@@ -1,0 +1,18 @@
+name: proyecto1
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: proyecto1_pg
+    restart: unless-stopped
+    ports:
+      - "5435:5432"
+    environment:
+      POSTGRES_USER: proyecto1
+      POSTGRES_PASSWORD: proyecto1123
+      POSTGRES_DB: proyecto1
+    volumes:
+      - proyecto1_pg_data:/var/lib/postgresql/data
+
+volumes:
+  proyecto1_pg_data:
