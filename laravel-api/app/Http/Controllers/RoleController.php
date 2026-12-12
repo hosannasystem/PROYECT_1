@@ -30,6 +30,14 @@ class RoleController extends Controller
 
         $data = $this->validarDatos($request, $role->id);
 
+        // El rol gerente lo usa el sistema por su nombre: se le pueden
+        // cambiar los permisos, pero no renombrar.
+        abort_if(
+            $role->name === User::ROL_GERENTE && $data['name'] !== User::ROL_GERENTE,
+            409,
+            'El rol gerente no se puede renombrar; solo se pueden cambiar sus permisos.'
+        );
+
         $role->update(['name' => $data['name']]);
         $role->syncPermissions($data['permissions'] ?? []);
 
@@ -38,7 +46,7 @@ class RoleController extends Controller
 
     public function destroy(Role $role)
     {
-        abort_if($role->name === User::ROL_SUPER_ADMIN, 409, 'No se puede eliminar el rol Super Admin.');
+        abort_if(in_array($role->name, User::ROLES_DEL_SISTEMA, true), 409, "El rol {$role->name} es del sistema y no se puede eliminar.");
         abort_if(User::role($role->name)->exists(), 409, 'No se puede eliminar un rol con usuarios asignados.');
 
         $role->delete();
@@ -58,7 +66,14 @@ class RoleController extends Controller
                     ->where(fn ($query) => $query->where('guard_name', 'sanctum_staff')),
             ],
             'permissions' => ['sometimes', 'array'],
-            'permissions.*' => [Rule::exists('permissions', 'name')],
+            'permissions.*' => [
+                Rule::exists('permissions', 'name'),
+                // Estos permisos dan acceso a todas las empresas: solo
+                // los tiene el Super Admin, nunca otro rol.
+                Rule::notIn(User::PERMISOS_SOLO_SUPER_ADMIN),
+            ],
+        ], [
+            'permissions.*.not_in' => 'El permiso :input es exclusivo del Super Admin.',
         ]);
     }
 }

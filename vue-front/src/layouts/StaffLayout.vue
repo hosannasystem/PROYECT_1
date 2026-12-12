@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, UserFilled, Lock, House, Fold, Expand, Menu } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, Lock, House, Fold, Expand, Menu } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 
 const appStore = useAppStore()
@@ -28,7 +28,6 @@ async function salir() {
 // nuevo, con su `permission` si corresponde (string o array = OR).
 const NAV = [
   { to: '/staff', label: 'Inicio', icon: House },
-  { to: '/staff/usuarios', label: 'Usuarios', icon: UserFilled, permission: 'usuarios.administrar' },
   { to: '/staff/roles', label: 'Roles y permisos', icon: Lock, permission: 'roles.administrar' },
 ]
 

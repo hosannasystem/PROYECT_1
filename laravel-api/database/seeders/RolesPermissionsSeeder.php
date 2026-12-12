@@ -35,10 +35,17 @@ class RolesPermissionsSeeder extends Seeder
         $superAdmin = Role::firstOrCreate(['name' => User::ROL_SUPER_ADMIN, 'guard_name' => 'sanctum_staff']);
         $superAdmin->syncPermissions($permisos);
 
-        // Rol de ejemplo para mostrar el patrón de "no todo es admin" —
-        // ajustar/renombrar/borrar al armar el dominio real del proyecto.
-        $editor = Role::firstOrCreate(['name' => 'editor', 'guard_name' => 'sanctum_staff']);
-        $editor->syncPermissions([]);
+        // Gerente de cada empresa. Solo se crea si falta: sus permisos los
+        // decide el Super Admin desde "Roles y permisos", y volver a correr
+        // este seeder no debe pisar lo que él configuró.
+        Role::firstOrCreate(['name' => User::ROL_GERENTE, 'guard_name' => 'sanctum_staff']);
+
+        // El rol de ejemplo "editor" de la plantilla ya no aplica: el
+        // Super Admin no crea usuarios sueltos. Se borra si nadie lo usa.
+        $editor = Role::where('name', 'editor')->where('guard_name', 'sanctum_staff')->first();
+        if ($editor && ! User::role('editor')->exists()) {
+            $editor->delete();
+        }
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();
     }

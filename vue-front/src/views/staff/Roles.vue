@@ -17,6 +17,9 @@ const editando = ref(null) // null = creando
 
 const form = ref({ name: '', permissions: [] })
 
+// Roles que usa el sistema por su nombre: no se borran (y gerente no se renombra).
+const ROLES_DEL_SISTEMA = ['super_admin', 'gerente']
+
 const busqueda = ref('')
 const rolesFiltrados = computed(() =>
   roles.value.filter(
@@ -110,7 +113,7 @@ onMounted(cargar)
         <el-table-column label="Acciones" width="160">
           <template #default="{ row }">
             <el-button size="small" :disabled="row.name === 'super_admin'" @click="abrirEditar(row)">Editar</el-button>
-            <el-button size="small" type="danger" :disabled="row.name === 'super_admin'" @click="eliminar(row)">Eliminar</el-button>
+            <el-button size="small" type="danger" :disabled="ROLES_DEL_SISTEMA.includes(row.name)" @click="eliminar(row)">Eliminar</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -128,12 +131,13 @@ onMounted(cargar)
     <el-dialog v-model="dialogoVisible" :title="editando ? 'Editar rol' : 'Nuevo rol'" width="90%" style="max-width: 480px">
       <el-form :model="form" label-position="top">
         <el-form-item label="Nombre">
-          <el-input v-model="form.name" />
+          <el-input v-model="form.name" :disabled="editando?.name === 'gerente'" />
         </el-form-item>
         <el-form-item label="Permisos">
           <el-checkbox-group v-model="form.permissions">
-            <el-checkbox v-for="p in permisos" :key="p" :value="p" :label="p" />
+            <el-checkbox v-for="p in permisos" :key="p.name" :value="p.name" :label="p.name" :disabled="p.solo_super_admin" />
           </el-checkbox-group>
+          <p class="w-full text-xs text-gray-500 mt-1">Los permisos bloqueados son exclusivos del Super Admin.</p>
         </el-form-item>
       </el-form>
       <template #footer>
