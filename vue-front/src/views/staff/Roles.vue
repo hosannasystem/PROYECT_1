@@ -109,8 +109,8 @@ onMounted(cargar)
         </el-table-column>
         <el-table-column label="Acciones" width="160">
           <template #default="{ row }">
-            <el-button size="small" :disabled="row.name === 'admin'" @click="abrirEditar(row)">Editar</el-button>
-            <el-button size="small" type="danger" :disabled="row.name === 'admin'" @click="eliminar(row)">Eliminar</el-button>
+            <el-button size="small" :disabled="row.name === 'super_admin'" @click="abrirEditar(row)">Editar</el-button>
+            <el-button size="small" type="danger" :disabled="row.name === 'super_admin'" @click="eliminar(row)">Eliminar</el-button>
           </template>
         </el-table-column>
       </el-table>

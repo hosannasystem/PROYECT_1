@@ -26,7 +26,7 @@ class RoleController extends Controller
 
     public function update(Request $request, Role $role)
     {
-        abort_if($role->name === 'admin', 409, 'No se puede modificar el rol admin.');
+        abort_if($role->name === User::ROL_SUPER_ADMIN, 409, 'No se puede modificar el rol Super Admin.');
 
         $data = $this->validarDatos($request, $role->id);
 
@@ -38,7 +38,7 @@ class RoleController extends Controller
 
     public function destroy(Role $role)
     {
-        abort_if($role->name === 'admin', 409, 'No se puede eliminar el rol admin.');
+        abort_if($role->name === User::ROL_SUPER_ADMIN, 409, 'No se puede eliminar el rol Super Admin.');
         abort_if(User::role($role->name)->exists(), 409, 'No se puede eliminar un rol con usuarios asignados.');
 
         $role->delete();

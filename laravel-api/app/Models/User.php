@@ -19,6 +19,12 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, HasRoles, Notifiable;
 
+    /**
+     * Rol del dueño del sistema: único, con todos los permisos, el único
+     * que puede crear empresas. No se asigna desde la pantalla de usuarios.
+     */
+    public const ROL_SUPER_ADMIN = 'super_admin';
+
     protected $guard_name = 'sanctum_staff';
 
     protected $fillable = [
@@ -40,5 +46,10 @@ class User extends Authenticatable
             'password' => 'hashed',
             'activo' => 'boolean',
         ];
+    }
+
+    public function esSuperAdmin(): bool
+    {
+        return $this->hasRole(self::ROL_SUPER_ADMIN);
     }
 }

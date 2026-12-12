@@ -31,12 +31,17 @@ class UserController extends Controller
 
     public function update(Request $request, User $user)
     {
-        $data = $this->validarDatos($request, $user->id);
+        // Al Super Admin solo se le cambian nombre, correo y contraseña:
+        // su rol y su estado activo quedan fijos para que el sistema
+        // nunca se quede sin dueño.
+        $esSuperAdmin = $user->esSuperAdmin();
+
+        $data = $this->validarDatos($request, $user->id, $esSuperAdmin);
 
         $user->fill([
             'name' => $data['name'],
             'email' => $data['email'],
-            'activo' => $data['activo'] ?? $user->activo,
+            'activo' => $esSuperAdmin ? true : ($data['activo'] ?? $user->activo),
         ]);
 
         if (! empty($data['password'])) {
@@ -44,7 +49,10 @@ class UserController extends Controller
         }
 
         $user->save();
-        $user->syncRoles($data['roles']);
+
+        if (! $esSuperAdmin) {
+            $user->syncRoles($data['roles']);
+        }
 
         return response()->json(['data' => $user->load('roles')]);
     }
@@ -52,21 +60,31 @@ class UserController extends Controller
     public function destroy(Request $request, User $user)
     {
         abort_if($user->id === $request->user()->id, 409, 'No podés eliminar tu propia cuenta.');
+        abort_if($user->esSuperAdmin(), 409, 'No se puede eliminar al Super Admin.');
 
         $user->delete();
 
         return response()->json(['data' => null]);
     }
 
-    private function validarDatos(Request $request, ?int $ignorarUserId = null): array
+    private function validarDatos(Request $request, ?int $ignorarUserId = null, bool $esSuperAdmin = false): array
     {
+        $reglasRoles = $esSuperAdmin
+            ? ['roles' => ['sometimes', 'array']]
+            : [
+                'roles' => ['required', 'array', 'min:1'],
+                // El Super Admin es único: su rol no se reparte desde acá.
+                'roles.*' => [Rule::exists('roles', 'name'), Rule::notIn([User::ROL_SUPER_ADMIN])],
+            ];
+
         return $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'email' => ['required', 'email', 'unique:users,email,'.($ignorarUserId ?? 'NULL').',id'],
             'password' => [$ignorarUserId ? 'nullable' : 'required', 'string', 'min:8'],
-            'roles' => ['required', 'array', 'min:1'],
-            'roles.*' => [Rule::exists('roles', 'name')],
+            ...$reglasRoles,
             'activo' => ['sometimes', 'boolean'],
+        ], [
+            'roles.*.not_in' => 'El rol Super Admin no se puede asignar.',
         ]);
     }
 }

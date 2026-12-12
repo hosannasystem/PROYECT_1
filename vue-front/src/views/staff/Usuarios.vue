@@ -19,6 +19,12 @@ const editando = ref(null) // null = creando
 
 const form = ref({ name: '', email: '', password: '', roles: [], activo: true })
 
+// El Super Admin es único: su rol no se ofrece y su cuenta no se borra ni desactiva.
+const SUPER_ADMIN = 'super_admin'
+const esSuperAdmin = (usuario) => usuario?.roles?.some((r) => r.name === SUPER_ADMIN)
+const rolesAsignables = computed(() => roles.value.filter((r) => r.name !== SUPER_ADMIN))
+const editandoSuperAdmin = computed(() => esSuperAdmin(editando.value))
+
 const busqueda = ref('')
 const usuariosFiltrados = computed(() =>
   usuarios.value.filter(
@@ -64,7 +70,7 @@ function seleccionarEmpleado(item) {
 
 function abrirNuevo() {
   editando.value = null
-  form.value = { name: '', email: '', password: '', roles: roles.value[0] ? [roles.value[0].name] : [], activo: true }
+  form.value = { name: '', email: '', password: '', roles: rolesAsignables.value[0] ? [rolesAsignables.value[0].name] : [], activo: true }
   dialogoVisible.value = true
 }
 
@@ -142,7 +148,7 @@ onMounted(cargar)
         <el-table-column label="Acciones" width="160">
           <template #default="{ row }">
             <el-button size="small" @click="abrirEditar(row)">Editar</el-button>
-            <el-button size="small" type="danger" @click="eliminar(row)">Eliminar</el-button>
+            <el-button size="small" type="danger" :disabled="esSuperAdmin(row)" @click="eliminar(row)">Eliminar</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -181,14 +187,20 @@ onMounted(cargar)
         <el-form-item :label="editando ? 'Contraseña (dejar vacío para no cambiar)' : 'Contraseña'">
           <el-input v-model="form.password" type="password" show-password />
         </el-form-item>
-        <el-form-item label="Roles">
-          <el-select v-model="form.roles" multiple class="w-full" placeholder="Seleccioná uno o más roles">
-            <el-option v-for="r in roles" :key="r.id" :value="r.name" :label="r.name" />
-          </el-select>
+        <el-form-item v-if="editandoSuperAdmin" label="Roles">
+          <el-tag>super_admin</el-tag>
+          <span class="ml-2 text-xs text-gray-500">El rol y el estado del Super Admin no se pueden cambiar.</span>
         </el-form-item>
-        <el-form-item label="Activo">
-          <el-switch v-model="form.activo" />
-        </el-form-item>
+        <template v-else>
+          <el-form-item label="Roles">
+            <el-select v-model="form.roles" multiple class="w-full" placeholder="Seleccioná uno o más roles">
+              <el-option v-for="r in rolesAsignables" :key="r.id" :value="r.name" :label="r.name" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="Activo">
+            <el-switch v-model="form.activo" />
+          </el-form-item>
+        </template>
       </el-form>
       <template #footer>
         <el-button @click="dialogoVisible = false">Cancelar</el-button>
