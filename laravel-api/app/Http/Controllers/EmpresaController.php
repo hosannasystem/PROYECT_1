@@ -17,7 +17,7 @@ use Throwable;
  */
 class EmpresaController extends Controller
 {
-    private const RELACIONES = ['distrito.provincia.departamento', 'gerente:id,empresa_id,name,email,activo'];
+    private const RELACIONES = ['distrito.provincia.departamento', 'gerente:id,empresa_id,name,email,activo,debe_cambiar_password,created_at'];
 
     public function index()
     {

@@ -3,8 +3,9 @@ import { ref, computed } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, Lock, House, Fold, Expand, Menu } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, Lock, House, OfficeBuilding, User, Fold, Expand, Menu } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
+import PerfilDialog from '@/components/PerfilDialog.vue'
 
 const appStore = useAppStore()
 const authStore = useAuthStore()
@@ -13,6 +14,7 @@ const route = useRoute()
 
 const colapsado = useStorage('staff-sidebar-colapsado', false)
 const mobileAbierto = ref(false)
+const perfilVisible = ref(false)
 
 const iniciales = computed(() => {
   const nombre = authStore.user?.name || ''
@@ -24,10 +26,11 @@ async function salir() {
   router.push({ name: 'login' })
 }
 
-// Única pantalla de ejemplo de la plantilla — sumar acá cada módulo
-// nuevo, con su `permission` si corresponde (string o array = OR).
+// Menú lateral — sumar acá cada módulo nuevo, con su `permission` si
+// corresponde (string o array = OR).
 const NAV = [
   { to: '/staff', label: 'Inicio', icon: House },
+  { to: '/staff/empresas', label: 'Empresas', icon: OfficeBuilding, permission: 'empresas.administrar' },
   { to: '/staff/roles', label: 'Roles y permisos', icon: Lock, permission: 'roles.administrar' },
 ]
 
@@ -88,14 +91,15 @@ function puedeVer(item) {
         <el-button :icon="Menu" circle class="md:hidden" @click="mobileAbierto = true" />
         <div class="flex-1" />
         <el-button :icon="appStore.isDark ? Sunny : Moon" circle @click="appStore.toggleDarkMode" />
-        <el-dropdown>
+        <el-dropdown trigger="click">
           <div class="w-8 h-8 rounded-full bg-brand-primary text-white flex items-center justify-center text-xs font-semibold cursor-pointer">
             {{ iniciales }}
           </div>
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item disabled>{{ authStore.user?.name }}</el-dropdown-item>
-              <el-dropdown-item :icon="SwitchButton" @click="salir">Cerrar sesión</el-dropdown-item>
+              <el-dropdown-item :icon="User" divided @click="perfilVisible = true">Mi perfil</el-dropdown-item>
+              <el-dropdown-item :icon="SwitchButton" divided @click="salir">Cerrar sesión</el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
@@ -105,6 +109,8 @@ function puedeVer(item) {
         <slot />
       </main>
     </div>
+
+    <PerfilDialog v-model="perfilVisible" />
   </div>
 </template>
 

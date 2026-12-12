@@ -51,7 +51,7 @@ export const useAuthStore = defineStore('auth', {
     },
     async actualizarPerfil(datos) {
       const { data } = await actualizarPerfilStaff(datos)
-      this.user = { ...this.user, ...data }
+      this.setUserStaff(data)
     },
     async fetchUser() {
       if (this.actor === 'staff') {
