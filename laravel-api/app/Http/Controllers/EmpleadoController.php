@@ -106,10 +106,10 @@ class EmpleadoController extends Controller
 
         $proyectos = Proyecto::visiblesPara($request->user())
             ->whereNull('proyecto_padre_id')
-            ->with(['adicionales' => fn ($q) => $q->select('id', 'proyecto_padre_id', 'codigo', 'nombre')->orderBy('id')])
+            ->with(['adicionales' => fn ($q) => $q->select('id', 'proyecto_padre_id', 'codigo', 'nombre', 'estado')->orderBy('id')])
             ->withCount(['empleados' => fn ($q) => $q->where('activo', true)])
             ->orderBy('id')
-            ->get(['id', 'codigo', 'nombre']);
+            ->get(['id', 'codigo', 'nombre', 'estado']);
 
         // Cantidad de activos de cada adicional (una sola consulta).
         $activosPorAdicional = Empleado::where('activo', true)

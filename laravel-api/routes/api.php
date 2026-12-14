@@ -72,6 +72,7 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empresas.administr
 // Se guardan por lote (pantalla tipo Excel). No hay DELETE a propósito.
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->group(function () {
     Route::get('/staff/proyectos/modalidades', [ProyectoController::class, 'modalidades']);
+    Route::get('/staff/proyectos/estados', [ProyectoController::class, 'estados']);
     Route::get('/staff/proyectos', [ProyectoController::class, 'index']);
     Route::get('/staff/proyectos/pdf', [ProyectoController::class, 'pdf']);
     Route::get('/staff/proyectos/{proyecto}/adicionales/pdf', [ProyectoController::class, 'adicionalesPdf']);

@@ -26,6 +26,8 @@ const todos = computed(() =>
     ...p.adicionales.map((a) => ({ ...a, esAdicional: true, padre: p })),
   ])
 )
+// Solo se avisa lo que no es «En ejecución».
+const AVISO_ESTADO = { paralizado: 'Paralizado', terminado: 'Terminado' }
 const activos = (n) => (n === 1 ? '1 activo' : `${n} activos`)
 const lugar = computed(() => todos.value.find((l) => l.id === lugarId.value) || null)
 
@@ -87,18 +89,23 @@ onMounted(async () => {
             <el-option :label="`${p.codigo} — ${p.nombre}`" :value="p.id">
               <span class="font-medium">{{ p.codigo }}</span>
               <span class="text-gray-500"> — {{ p.nombre }}</span>
+              <span v-if="AVISO_ESTADO[p.estado]" class="ml-1 text-xs text-amber-600">({{ AVISO_ESTADO[p.estado] }})</span>
               <span class="float-right text-xs text-gray-400">{{ activos(p.empleados_count) }}</span>
             </el-option>
             <el-option v-for="a in p.adicionales" :key="a.id" :label="`${a.codigo} — ${a.nombre} (adicional de ${p.codigo})`" :value="a.id">
               <span class="pl-4 text-gray-400">↳ </span>
               <span class="font-medium">{{ a.codigo }}</span>
               <span class="text-gray-500"> — {{ a.nombre }}</span>
+              <span v-if="AVISO_ESTADO[a.estado]" class="ml-1 text-xs text-amber-600">({{ AVISO_ESTADO[a.estado] }})</span>
               <span class="float-right text-xs text-gray-400">{{ activos(a.empleados_count) }}</span>
             </el-option>
           </el-option-group>
         </el-select>
         <el-tag v-if="lugar" :type="lugar.esAdicional ? 'warning' : 'primary'" size="small">
           {{ lugar.esAdicional ? `Adicional de ${lugar.padre.codigo}` : 'Proyecto' }}
+        </el-tag>
+        <el-tag v-if="lugar && AVISO_ESTADO[lugar.estado]" :type="lugar.estado === 'paralizado' ? 'warning' : 'info'" size="small">
+          {{ AVISO_ESTADO[lugar.estado] }}
         </el-tag>
       </div>
     </div>

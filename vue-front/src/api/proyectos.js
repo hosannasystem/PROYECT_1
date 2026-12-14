@@ -34,3 +34,8 @@ export function imprimirProyectos() {
 export function imprimirAdicionales(proyectoId) {
   return request({ url: `/staff/proyectos/${proyectoId}/adicionales/pdf`, method: 'get', responseType: 'blob' })
 }
+
+/** Estados del proyecto o adicional: [{ valor, texto }]. */
+export function listarEstados() {
+  return request({ url: '/staff/proyectos/estados', method: 'get' })
+}
