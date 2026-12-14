@@ -15,6 +15,7 @@ const route = useRoute()
 const colapsado = useStorage('staff-sidebar-colapsado', false)
 const mobileAbierto = ref(false)
 const perfilVisible = ref(false)
+const empresa = computed(() => authStore.user?.empresa || null)
 
 const iniciales = computed(() => {
   const nombre = authStore.user?.name || ''
@@ -50,8 +51,18 @@ function puedeVer(item) {
       :class="[mobileAbierto ? 'translate-x-0' : '-translate-x-full', colapsado ? 'md:w-16' : 'md:w-60']"
     >
       <div class="h-14 flex items-center gap-2 px-4 font-semibold border-b border-white/10">
-        <div class="w-7 h-7 shrink-0 rounded-md bg-brand-success flex items-center justify-center text-xs font-bold">P1</div>
-        <span v-if="!colapsado" class="truncate">PROYECT_1</span>
+        <!-- Usuario de una empresa: su logo y nombre. Super Admin: el sistema. -->
+        <template v-if="empresa">
+          <div class="w-8 h-8 shrink-0 rounded-md bg-white flex items-center justify-center overflow-hidden">
+            <img v-if="empresa.logo_url" :src="empresa.logo_url" alt="" class="w-full h-full object-contain" />
+            <span v-else class="text-brand-primary text-xs font-bold">{{ empresa.razon_social.slice(0, 2).toUpperCase() }}</span>
+          </div>
+          <span v-if="!colapsado" class="truncate" :title="empresa.razon_social">{{ empresa.razon_social }}</span>
+        </template>
+        <template v-else>
+          <div class="w-7 h-7 shrink-0 rounded-md bg-brand-success flex items-center justify-center text-xs font-bold">P1</div>
+          <span v-if="!colapsado" class="truncate">PROYECT_1</span>
+        </template>
       </div>
 
       <div class="flex-1 overflow-y-auto overflow-x-hidden">

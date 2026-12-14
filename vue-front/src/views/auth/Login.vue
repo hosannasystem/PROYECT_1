@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/AuthStore'
@@ -12,6 +12,16 @@ const cargando = ref(false)
 
 const formEmpleado = ref({ usuario: '', password: '' })
 const formStaff = ref({ email: '', password: '' })
+
+// Motivo por el que se cerró la sesión (cuenta o empresa desactivada).
+onMounted(() => {
+  const aviso = sessionStorage.getItem('aviso_login')
+  if (aviso) {
+    sessionStorage.removeItem('aviso_login')
+    tab.value = 'staff'
+    ElMessage({ type: 'warning', message: aviso, duration: 8000, showClose: true })
+  }
+})
 
 async function entrarEmpleado() {
   cargando.value = true

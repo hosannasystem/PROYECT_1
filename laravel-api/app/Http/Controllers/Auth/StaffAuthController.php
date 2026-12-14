@@ -31,6 +31,12 @@ class StaffAuthController extends Controller
             ]);
         }
 
+        if ($user->empresa_id !== null && ! $user->empresa?->activo) {
+            throw ValidationException::withMessages([
+                'email' => ["La empresa {$user->empresa?->razon_social} está desactivada. Comunícate con el administrador del sistema."],
+            ]);
+        }
+
         $token = $user->createToken('staff')->plainTextToken;
 
         return response()->json([

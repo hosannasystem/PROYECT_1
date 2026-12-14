@@ -19,10 +19,20 @@ service.interceptors.response.use(
     // tenés permiso para ESTO", no "tu sesión es inválida" — tratarlo
     // igual encadenaría un loop de redirect si un rol sin un permiso
     // puntual pisa una pantalla que no le corresponde.
-    if (error.response && error.response.status === 401) {
+    const { status, data } = error.response || {}
+
+    if (status === 401) {
+      // Cuenta o empresa desactivada mientras estaba conectado: el login
+      // muestra el motivo en vez de solo volver a pedir los datos.
+      if (data?.codigo === 'cuenta_bloqueada') sessionStorage.setItem('aviso_login', data.message)
       removeToken()
       localStorage.removeItem('auth')
       window.location.href = '/login'
+    }
+
+    // El backend exige cambiar la contraseña temporal antes de seguir.
+    if (status === 403 && data?.codigo === 'debe_cambiar_password' && window.location.pathname !== '/staff/cambiar-password') {
+      window.location.href = '/staff/cambiar-password'
     }
     return Promise.reject(error)
   }

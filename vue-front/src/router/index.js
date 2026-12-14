@@ -35,6 +35,17 @@ router.beforeEach((to) => {
   if (!authStore.isLoggedIn) return { name: 'login' }
   if (to.meta.actor && to.meta.actor !== authStore.actor) return { name: 'login' }
 
+  if (authStore.actor === 'staff') {
+    // Contraseña temporal: no se puede ir a ningún otro lado hasta cambiarla.
+    if (authStore.user?.debe_cambiar_password && to.name !== 'staff-cambiar-password') {
+      return { name: 'staff-cambiar-password' }
+    }
+    // Pantalla sin permiso (p. ej. un gerente escribiendo /staff/empresas).
+    if (to.meta.permission && !authStore.hasPermission(to.meta.permission)) {
+      return { name: authStore.staffHomeRoute }
+    }
+  }
+
   return true
 })
 

@@ -1,14 +1,35 @@
 <script setup>
+import { computed } from 'vue'
 import StaffLayout from '@/layouts/StaffLayout.vue'
+import { useAuthStore } from '@/stores/AuthStore'
+import { OfficeBuilding } from '@element-plus/icons-vue'
+
+const authStore = useAuthStore()
+const user = computed(() => authStore.user || {})
+const empresa = computed(() => user.value.empresa || null)
 </script>
 
 <template>
   <StaffLayout>
-    <div class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-6">
-      <h2 class="text-lg font-semibold mb-2">Bienvenido</h2>
-      <p class="text-sm text-gray-500 dark:text-gray-400">
-        Esta es la pantalla base del actor "staff" — acá va el dashboard real del dominio.
-      </p>
+    <div class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-6">
+      <div class="flex items-center gap-4">
+        <div
+          v-if="empresa"
+          class="w-16 h-16 shrink-0 rounded-xl bg-gray-100 dark:bg-gray-800 flex items-center justify-center overflow-hidden"
+        >
+          <img v-if="empresa.logo_url" :src="empresa.logo_url" alt="" class="w-full h-full object-contain" />
+          <el-icon v-else :size="28" class="text-gray-400"><OfficeBuilding /></el-icon>
+        </div>
+        <div>
+          <h2 class="text-lg font-semibold">Bienvenido, {{ user.name }}</h2>
+          <p v-if="empresa" class="text-sm text-gray-500 dark:text-gray-400">
+            {{ empresa.razon_social }} · RUC {{ empresa.ruc }}
+          </p>
+          <p v-else class="text-sm text-gray-500 dark:text-gray-400">
+            Administración general del sistema: desde «Empresas» creas y gestionas las empresas y sus gerentes.
+          </p>
+        </div>
+      </div>
     </div>
   </StaffLayout>
 </template>
