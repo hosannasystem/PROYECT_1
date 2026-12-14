@@ -23,8 +23,8 @@ export default [
   {
     path: '/staff/proyectos',
     name: 'staff-proyectos',
-    component: () => import('@/views/staff/EnConstruccion.vue'),
-    meta: { actor: 'staff', permission: 'proyectos.administrar', titulo: 'Proyectos' },
+    component: () => import('@/views/staff/Proyectos.vue'),
+    meta: { actor: 'staff', permission: 'proyectos.administrar' },
   },
   {
     path: '/staff/areas',
