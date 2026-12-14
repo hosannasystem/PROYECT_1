@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, Lock, House, OfficeBuilding, User, UserFilled, Folder, Grid, Fold, Expand, Menu } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, Lock, House, OfficeBuilding, User, UserFilled, Folder, FolderAdd, Grid, Fold, Expand, Menu } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import PerfilDialog from '@/components/PerfilDialog.vue'
 
@@ -33,6 +33,7 @@ const NAV = [
   { to: '/staff', label: 'Inicio', icon: House },
   { to: '/staff/empresas', label: 'Empresas', icon: OfficeBuilding, permission: 'empresas.administrar' },
   { to: '/staff/proyectos', label: 'Proyectos', icon: Folder, permission: 'proyectos.administrar' },
+  { to: '/staff/adicionales', label: 'Adicionales', icon: FolderAdd, permission: 'proyectos.administrar' },
   { to: '/staff/areas', label: 'Áreas', icon: Grid, permission: 'areas.administrar' },
   { to: '/staff/empleados', label: 'Empleados', icon: UserFilled, permission: 'empleados.administrar' },
   { to: '/staff/roles', label: 'Roles y permisos', icon: Lock, permission: 'roles.administrar' },

@@ -27,6 +27,12 @@ export default [
     meta: { actor: 'staff', permission: 'proyectos.administrar' },
   },
   {
+    path: '/staff/adicionales',
+    name: 'staff-adicionales',
+    component: () => import('@/views/staff/Adicionales.vue'),
+    meta: { actor: 'staff', permission: 'proyectos.administrar' },
+  },
+  {
     path: '/staff/areas',
     name: 'staff-areas',
     component: () => import('@/views/staff/EnConstruccion.vue'),

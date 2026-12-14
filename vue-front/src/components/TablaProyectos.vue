@@ -441,7 +441,14 @@ defineExpose({ hayCambios })
 
         <el-table-column v-if="!esAdicional" label="Adicionales" width="105" align="center">
           <template #default="{ row }">
-            <span v-if="row.id">{{ row.adicionales_count }}</span>
+            <el-tooltip v-if="row.id" content="Ver y registrar sus adicionales" placement="left">
+              <router-link
+                :to="{ name: 'staff-adicionales', query: { proyecto: row.id } }"
+                class="inline-flex items-center justify-center min-w-8 px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-900/40 dark:text-blue-200 font-medium hover:underline"
+              >
+                {{ row.adicionales_count }}
+              </router-link>
+            </el-tooltip>
           </template>
         </el-table-column>
 
