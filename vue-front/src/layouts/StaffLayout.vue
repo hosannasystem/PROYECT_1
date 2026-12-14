@@ -35,7 +35,7 @@ const NAV = [
   { to: '/staff/proyectos', label: 'Proyectos', icon: Folder, permission: 'proyectos.administrar' },
   { to: '/staff/adicionales', label: 'Adicionales', icon: FolderAdd, permission: 'proyectos.administrar' },
   { to: '/staff/areas', label: 'Áreas', icon: Grid, permission: 'areas.administrar' },
-  { to: '/staff/empleados', label: 'Empleados', icon: UserFilled, permission: 'empleados.administrar' },
+  { to: '/staff/empleados', label: 'Empleados corporativos', icon: UserFilled, permission: 'empleados.administrar' },
   { to: '/staff/roles', label: 'Roles y permisos', icon: Lock, permission: 'roles.administrar' },
 ]
 
