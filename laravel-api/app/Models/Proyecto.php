@@ -60,6 +60,12 @@ class Proyecto extends Model
         return $this->hasMany(self::class, 'proyecto_padre_id');
     }
 
+    /** Personal del proyecto (o del adicional). */
+    public function empleados(): HasMany
+    {
+        return $this->hasMany(Empleado::class);
+    }
+
     public function distrito(): BelongsTo
     {
         return $this->belongsTo(Distrito::class);

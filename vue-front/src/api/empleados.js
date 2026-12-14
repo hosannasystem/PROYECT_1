@@ -15,3 +15,8 @@ export function listarEmpleados(proyectoId = null) {
 export function guardarLoteEmpleados(proyectoId, filas) {
   return request({ url: '/staff/empleados/lote', method: 'put', data: { proyecto_id: proyectoId, filas } })
 }
+
+/** Proyectos de la empresa, cada uno con sus adicionales y cuántos empleados activos tiene. */
+export function listarLugaresDeTrabajo() {
+  return request({ url: '/staff/empleados/lugares', method: 'get' })
+}

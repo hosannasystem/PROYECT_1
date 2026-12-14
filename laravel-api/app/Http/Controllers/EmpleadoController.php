@@ -47,6 +47,36 @@ class EmpleadoController extends Controller
     }
 
     /**
+     * Lugares donde se puede cargar personal: los proyectos de la empresa,
+     * cada uno con sus adicionales. Va aparte de /staff/proyectos para que
+     * baste el permiso de empleados.
+     */
+    public function lugares(Request $request)
+    {
+        $this->empresaDelUsuario($request);
+
+        $proyectos = Proyecto::visiblesPara($request->user())
+            ->whereNull('proyecto_padre_id')
+            ->with(['adicionales' => fn ($q) => $q->select('id', 'proyecto_padre_id', 'codigo', 'nombre')->orderBy('id')])
+            ->withCount(['empleados' => fn ($q) => $q->where('activo', true)])
+            ->orderBy('id')
+            ->get(['id', 'codigo', 'nombre']);
+
+        // Cantidad de activos de cada adicional (una sola consulta).
+        $activosPorAdicional = Empleado::where('activo', true)
+            ->whereIn('proyecto_id', $proyectos->flatMap->adicionales->pluck('id'))
+            ->selectRaw('proyecto_id, count(*) as total')
+            ->groupBy('proyecto_id')
+            ->pluck('total', 'proyecto_id');
+
+        $proyectos->each(fn ($p) => $p->adicionales->each(
+            fn ($a) => $a->setAttribute('empleados_count', (int) ($activosPorAdicional[$a->id] ?? 0))
+        ));
+
+        return response()->json(['data' => $proyectos]);
+    }
+
+    /**
      * Guarda de una vez las filas nuevas (sin `id`) y las corregidas (con
      * `id`) de un lugar: corporativo (`proyecto_id` vacío) o un proyecto.
      */

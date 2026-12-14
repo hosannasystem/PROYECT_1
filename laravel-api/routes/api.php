@@ -94,6 +94,7 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:areas.administrar'
 // propósito: quien sale queda Inactivo y guarda su historia.
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administrar'])->group(function () {
     Route::get('/staff/empleados', [EmpleadoController::class, 'index']);
+    Route::get('/staff/empleados/lugares', [EmpleadoController::class, 'lugares']);
     Route::put('/staff/empleados/lote', [EmpleadoController::class, 'guardarLote']);
 });
 
