@@ -6,7 +6,6 @@ use App\Http\Controllers\Auth\StaffAuthController;
 use App\Http\Controllers\EmpleadoController;
 use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\UbigeoController;
-use App\Http\Controllers\ImportController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\ProyectoController;
 use App\Http\Controllers\RoleController;
@@ -43,7 +42,6 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:usuarios.administr
     Route::put('/staff/usuarios/{user}', [UserController::class, 'update']);
     Route::delete('/staff/usuarios/{user}', [UserController::class, 'destroy']);
     Route::get('/staff/usuarios', [UserController::class, 'index']);
-    Route::get('/staff/empleados', [EmpleadoController::class, 'index']);
 });
 
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:usuarios.administrar|roles.administrar'])->group(function () {
@@ -91,15 +89,17 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:areas.administrar'
     Route::patch('/staff/areas/{area}/estado', [AreaController::class, 'cambiarEstado']);
 });
 
+// Empleados de la empresa: corporativos (sin ?proyecto) o de un proyecto
+// o adicional (?proyecto=ID). Se guardan por lote. No hay DELETE a
+// propósito: quien sale queda Inactivo y guarda su historia.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administrar'])->group(function () {
+    Route::get('/staff/empleados', [EmpleadoController::class, 'index']);
+    Route::put('/staff/empleados/lote', [EmpleadoController::class, 'guardarLote']);
+});
+
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
 Route::middleware(['auth:sanctum', 'actor:staff'])->prefix('ubigeo')->group(function () {
     Route::get('/departamentos', [UbigeoController::class, 'departamentos']);
     Route::get('/departamentos/{departamento}/provincias', [UbigeoController::class, 'provincias']);
     Route::get('/provincias/{provincia}/distritos', [UbigeoController::class, 'distritos']);
-});
-
-// Ejemplo del patrón de import CSV — ajustar el permiso y mover a donde
-// corresponda una vez que exista el dominio real.
-Route::middleware(['auth:sanctum', 'actor:staff', 'permission:usuarios.administrar'])->group(function () {
-    Route::post('/staff/empleados/importar', [ImportController::class, 'empleados']);
 });

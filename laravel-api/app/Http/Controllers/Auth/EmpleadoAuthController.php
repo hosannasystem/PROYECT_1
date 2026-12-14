@@ -12,6 +12,15 @@ class EmpleadoAuthController extends Controller
 {
     public function login(Request $request)
     {
+        // El ingreso de empleados se activa cuando se definan los módulos
+        // de cada área (decisión del negocio, dic 2026). Hasta entonces
+        // ningún empleado puede entrar: tampoco tienen contraseña aún.
+        // Además el DNI ya no es único en todo el sistema (una persona
+        // puede estar en varios proyectos): el ingreso se rediseñará.
+        throw ValidationException::withMessages([
+            'usuario' => ['El ingreso de empleados estará disponible próximamente.'],
+        ]);
+
         $data = $request->validate([
             'usuario' => ['required', 'string'],
             'password' => ['required', 'string'],
