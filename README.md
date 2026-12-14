@@ -20,7 +20,8 @@ cp .env.example .env
 composer install
 php artisan key:generate
 php artisan migrate --force
-php artisan db:seed --force
+php artisan db:seed --force      # roles, ubigeo INEI y usuario de prueba
+php artisan storage:link          # para que se vean los logos de las empresas
 php artisan serve --port=8002
 
 # 3. Frontend (otra terminal)

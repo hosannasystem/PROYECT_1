@@ -3,6 +3,8 @@
 use App\Http\Controllers\Auth\EmpleadoAuthController;
 use App\Http\Controllers\Auth\StaffAuthController;
 use App\Http\Controllers\EmpleadoController;
+use App\Http\Controllers\EmpresaController;
+use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\ImportController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\RoleController;
@@ -51,6 +53,26 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:roles.administrar'
     Route::put('/staff/roles/{role}', [RoleController::class, 'update']);
     Route::delete('/staff/roles/{role}', [RoleController::class, 'destroy']);
     Route::get('/staff/permisos', [PermissionController::class, 'index']);
+});
+
+// Empresas: solo el Super Admin (empresas.administrar es exclusivo suyo).
+// No hay DELETE a propósito: las empresas se desactivan, no se borran.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empresas.administrar'])->group(function () {
+    Route::get('/staff/empresas', [EmpresaController::class, 'index']);
+    Route::post('/staff/empresas', [EmpresaController::class, 'store']);
+    Route::get('/staff/empresas/{empresa}', [EmpresaController::class, 'show']);
+    Route::put('/staff/empresas/{empresa}', [EmpresaController::class, 'update']);
+    Route::post('/staff/empresas/{empresa}/logo', [EmpresaController::class, 'actualizarLogo']);
+    Route::delete('/staff/empresas/{empresa}/logo', [EmpresaController::class, 'eliminarLogo']);
+    Route::patch('/staff/empresas/{empresa}/estado', [EmpresaController::class, 'cambiarEstado']);
+    Route::post('/staff/empresas/{empresa}/gerente/restablecer-password', [EmpresaController::class, 'restablecerPasswordGerente']);
+});
+
+// Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
+Route::middleware(['auth:sanctum', 'actor:staff'])->prefix('ubigeo')->group(function () {
+    Route::get('/departamentos', [UbigeoController::class, 'departamentos']);
+    Route::get('/departamentos/{departamento}/provincias', [UbigeoController::class, 'provincias']);
+    Route::get('/provincias/{provincia}/distritos', [UbigeoController::class, 'distritos']);
 });
 
 // Ejemplo del patrón de import CSV — ajustar el permiso y mover a donde

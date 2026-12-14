@@ -12,6 +12,11 @@ use Symfony\Component\HttpFoundation\Response;
  * Evita que un token de un actor se use en rutas del otro actor — un
  * empleado autenticado no puede pegarle a rutas de staff ni viceversa,
  * aunque ambos pasen por `auth:sanctum` igual.
+ *
+ * Para staff además revisa, en cada pedido:
+ * - que su cuenta y su empresa sigan activas (si no, cierra la sesión);
+ * - que no tenga una contraseña temporal pendiente de cambio (si la
+ *   tiene, solo puede ver sus datos, cambiar la contraseña o salir).
  */
 class EnsureActorType
 {
@@ -20,14 +25,52 @@ class EnsureActorType
         'empleado' => Empleado::class,
     ];
 
+    /** Lo único que puede hacer alguien con contraseña temporal. */
+    private const PERMITIDO_CON_PASSWORD_TEMPORAL = [
+        'api/auth/staff/user',
+        'api/auth/staff/logout',
+        'api/auth/staff/perfil',
+    ];
+
     public function handle(Request $request, Closure $next, string $tipo): Response
     {
         $esperado = self::MAPA[$tipo] ?? User::class;
+        $usuario = $request->user();
 
-        if (! $request->user() instanceof $esperado) {
+        if (! $usuario instanceof $esperado) {
             abort(403, 'No autorizado para este recurso.');
         }
 
+        if ($usuario instanceof User) {
+            if ($respuesta = $this->revisarStaff($request, $usuario)) {
+                return $respuesta;
+            }
+        }
+
         return $next($request);
+    }
+
+    private function revisarStaff(Request $request, User $usuario): ?Response
+    {
+        $motivo = match (true) {
+            ! $usuario->activo => 'Tu cuenta está desactivada. Comunícate con el administrador.',
+            $usuario->empresa_id !== null && ! $usuario->empresa?->activo => 'Tu empresa está desactivada. Comunícate con el administrador del sistema.',
+            default => null,
+        };
+
+        if ($motivo) {
+            $usuario->currentAccessToken()?->delete();
+
+            return response()->json(['message' => $motivo, 'codigo' => 'cuenta_bloqueada'], 401);
+        }
+
+        if ($usuario->debe_cambiar_password && ! $request->is(self::PERMITIDO_CON_PASSWORD_TEMPORAL)) {
+            return response()->json([
+                'message' => 'Debes cambiar tu contraseña temporal antes de continuar.',
+                'codigo' => 'debe_cambiar_password',
+            ], 403);
+        }
+
+        return null;
     }
 }

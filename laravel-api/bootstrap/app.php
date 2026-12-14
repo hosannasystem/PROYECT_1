@@ -39,4 +39,12 @@ return Application::configure(basePath: dirname(__DIR__))
                 return response()->json(['message' => 'No autenticado.'], 401);
             }
         });
+
+        // Igual con el 403 de spatie/laravel-permission ("User does not
+        // have the right permissions."), que tampoco pasa por traducciones.
+        $exceptions->render(function (\Spatie\Permission\Exceptions\UnauthorizedException $e, Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json(['message' => 'No tienes permiso para realizar esta acción.'], 403);
+            }
+        });
     })->create();

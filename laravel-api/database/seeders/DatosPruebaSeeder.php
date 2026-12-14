@@ -12,9 +12,9 @@ class DatosPruebaSeeder extends Seeder
     {
         $admin = User::firstOrCreate(
             ['email' => 'admin@proyecto1.local'],
-            ['name' => 'Administrador', 'password' => 'Admin1234!', 'activo' => true]
+            ['name' => 'Super Admin', 'password' => 'Admin1234!', 'activo' => true]
         );
-        $admin->syncRoles(['admin']);
+        $admin->syncRoles([User::ROL_SUPER_ADMIN]);
 
         Empleado::firstOrCreate(
             ['email' => 'empleado@proyecto1.local'],

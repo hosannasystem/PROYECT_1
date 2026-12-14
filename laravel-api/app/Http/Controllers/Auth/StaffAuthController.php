@@ -31,19 +31,25 @@ class StaffAuthController extends Controller
             ]);
         }
 
+        if ($user->empresa_id !== null && ! $user->empresa?->activo) {
+            throw ValidationException::withMessages([
+                'email' => ["La empresa {$user->empresa?->razon_social} está desactivada. Comunícate con el administrador del sistema."],
+            ]);
+        }
+
         $token = $user->createToken('staff')->plainTextToken;
 
         return response()->json([
             'data' => [
                 'token' => $token,
-                'user' => $user->load('roles.permissions'),
+                'user' => $this->conRelaciones($user),
             ],
         ]);
     }
 
     public function user(Request $request)
     {
-        return response()->json(['data' => $request->user()->load('roles.permissions')]);
+        return response()->json(['data' => $this->conRelaciones($request->user())]);
     }
 
     public function logout(Request $request)
@@ -59,8 +65,20 @@ class StaffAuthController extends Controller
 
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:100'],
-            'password' => ['sometimes', 'string', 'min:8', 'confirmed'],
+            'password_actual' => ['required_with:password', 'string'],
+            'password' => ['sometimes', 'string', 'min:8', 'confirmed', 'different:password_actual'],
+        ], [
+            'password.different' => 'La nueva contraseña debe ser distinta de la actual.',
+        ], [
+            'password_actual' => 'contraseña actual',
+            'password' => 'nueva contraseña',
         ]);
+
+        if (isset($data['password']) && ! Hash::check($data['password_actual'], $user->password)) {
+            throw ValidationException::withMessages([
+                'password_actual' => ['La contraseña actual no es correcta.'],
+            ]);
+        }
 
         if (isset($data['name'])) {
             $user->name = $data['name'];
@@ -68,10 +86,18 @@ class StaffAuthController extends Controller
 
         if (isset($data['password'])) {
             $user->password = $data['password'];
+            // Ya eligió su propia contraseña: deja de ser temporal.
+            $user->debe_cambiar_password = false;
         }
 
         $user->save();
 
-        return response()->json(['data' => $user]);
+        return response()->json(['data' => $this->conRelaciones($user)]);
+    }
+
+    /** Datos del usuario que necesita la pantalla: roles, permisos y su empresa. */
+    private function conRelaciones(User $user): User
+    {
+        return $user->load(['roles.permissions', 'empresa:id,razon_social,ruc,logo_path']);
     }
 }
