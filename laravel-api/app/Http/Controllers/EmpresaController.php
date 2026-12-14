@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Empresa;
+use DomainException;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -134,6 +135,30 @@ class EmpresaController extends Controller
         });
 
         return response()->json(['data' => $empresa->load(self::RELACIONES)]);
+    }
+
+    /**
+     * Nueva contraseña temporal para el gerente. Igual que al crear la
+     * empresa, se devuelve solo en esta respuesta.
+     */
+    public function restablecerPasswordGerente(Empresa $empresa)
+    {
+        try {
+            [$gerente, $passwordTemporal] = $empresa->restablecerPasswordGerente();
+        } catch (DomainException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'data' => [
+                'empresa' => $empresa->load(self::RELACIONES),
+                'acceso_gerente' => [
+                    'nombre' => $gerente->name,
+                    'correo' => $gerente->email,
+                    'password_temporal' => $passwordTemporal,
+                ],
+            ],
+        ]);
     }
 
     private function validarEmpresa(Request $request, ?int $ignorarId = null, array $reglasExtra = []): array

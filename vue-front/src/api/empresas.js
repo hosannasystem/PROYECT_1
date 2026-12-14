@@ -26,3 +26,8 @@ export function quitarLogoEmpresa(id) {
 export function cambiarEstadoEmpresa(id, activo) {
   return request({ url: `/staff/empresas/${id}/estado`, method: 'patch', data: { activo } })
 }
+
+/** Nueva contraseña temporal para el gerente: la respuesta la trae una sola vez. */
+export function restablecerPasswordGerente(id) {
+  return request({ url: `/staff/empresas/${id}/gerente/restablecer-password`, method: 'post' })
+}

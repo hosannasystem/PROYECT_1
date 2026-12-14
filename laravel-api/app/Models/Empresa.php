@@ -93,6 +93,35 @@ class Empresa extends Model
         });
     }
 
+    /**
+     * Le da al gerente una nueva contraseña temporal (p. ej. si olvidó la
+     * suya o no se guardó la primera). Debe cambiarla al entrar, y se
+     * cierran las sesiones que tuviera abiertas.
+     * Devuelve [gerente, contraseña temporal en texto plano] — solo se
+     * puede mostrar en ese momento.
+     *
+     * @return array{0: User, 1: string}
+     */
+    public function restablecerPasswordGerente(): array
+    {
+        $gerente = $this->gerente()->first();
+
+        if (! $gerente) {
+            throw new DomainException("La empresa {$this->razon_social} no tiene gerente.");
+        }
+
+        $passwordTemporal = Str::password(10, symbols: false);
+
+        DB::transaction(function () use ($gerente, $passwordTemporal) {
+            $gerente->password = $passwordTemporal;
+            $gerente->debe_cambiar_password = true;
+            $gerente->save();
+            $gerente->tokens()->delete();
+        });
+
+        return [$gerente, $passwordTemporal];
+    }
+
     public function getLogoUrlAttribute(): ?string
     {
         return $this->logo_path ? Storage::disk('public')->url($this->logo_path) : null;

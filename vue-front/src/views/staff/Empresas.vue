@@ -9,11 +9,12 @@ import {
   subirLogoEmpresa,
   quitarLogoEmpresa,
   cambiarEstadoEmpresa,
+  restablecerPasswordGerente,
 } from '@/api/empresas'
 import { listarDepartamentos, listarProvincias, listarDistritos } from '@/api/ubigeo'
 import { usePaginacion } from '@/composables/usePaginacion'
 import { coincideTexto } from '@/utils/texto'
-import { Plus, Search, Picture, Delete, CopyDocument, OfficeBuilding } from '@element-plus/icons-vue'
+import { Plus, Search, Picture, Delete, CopyDocument, OfficeBuilding, Key } from '@element-plus/icons-vue'
 
 const LOGO_MAX_MB = 2
 const LOGO_TIPOS = ['image/jpeg', 'image/png', 'image/webp']
@@ -238,9 +239,34 @@ async function guardar() {
 const accesoVisible = ref(false)
 const acceso = ref(null)
 
-function mostrarAcceso(empresa, datos) {
-  acceso.value = { empresa: empresa.razon_social, ...datos, url: window.location.origin }
+function mostrarAcceso(empresa, datos, titulo = 'Empresa creada') {
+  acceso.value = { titulo, empresa: empresa.razon_social, ...datos, url: window.location.origin }
   accesoVisible.value = true
+}
+
+// ---------- Restablecer contraseña del gerente ----------
+const restableciendo = ref(false)
+
+async function restablecerPassword(empresa) {
+  try {
+    await ElMessageBox.confirm(
+      `Se generará una nueva contraseña temporal para ${empresa.gerente.name}. La anterior dejará de funcionar y se cerrarán sus sesiones abiertas. ¿Continuar?`,
+      'Restablecer contraseña del gerente',
+      { confirmButtonText: 'Restablecer', cancelButtonText: 'Cancelar', type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  restableciendo.value = true
+  try {
+    const { data } = await restablecerPasswordGerente(empresa.id)
+    mostrarAcceso(data.empresa, data.acceso_gerente, 'Contraseña restablecida')
+    await cargar()
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || 'No se pudo restablecer la contraseña.')
+  } finally {
+    restableciendo.value = false
+  }
 }
 
 const textoAcceso = computed(() =>
@@ -443,6 +469,12 @@ onMounted(cargar)
             <el-tag v-if="detalle.gerente.debe_cambiar_password" type="warning" size="small">Temporal — aún no ingresó</el-tag>
             <el-tag v-else type="success" size="small">Ya la cambió</el-tag>
           </dd>
+          <dt></dt>
+          <dd>
+            <el-button size="small" :icon="Key" :loading="restableciendo" @click="restablecerPassword(detalle)">
+              Restablecer contraseña
+            </el-button>
+          </dd>
         </dl>
         <p v-else class="text-sm text-gray-400 mb-5">Sin gerente.</p>
 
@@ -573,10 +605,10 @@ onMounted(cargar)
       </template>
     </el-dialog>
 
-    <!-- Datos de acceso del gerente recién creado -->
+    <!-- Datos de acceso del gerente (empresa recién creada o contraseña restablecida) -->
     <el-dialog
       v-model="accesoVisible"
-      title="Empresa creada"
+      :title="acceso?.titulo || 'Empresa creada'"
       width="95%"
       style="max-width: 480px"
       :close-on-click-modal="false"

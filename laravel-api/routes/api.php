@@ -65,6 +65,7 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empresas.administr
     Route::post('/staff/empresas/{empresa}/logo', [EmpresaController::class, 'actualizarLogo']);
     Route::delete('/staff/empresas/{empresa}/logo', [EmpresaController::class, 'eliminarLogo']);
     Route::patch('/staff/empresas/{empresa}/estado', [EmpresaController::class, 'cambiarEstado']);
+    Route::post('/staff/empresas/{empresa}/gerente/restablecer-password', [EmpresaController::class, 'restablecerPasswordGerente']);
 });
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
