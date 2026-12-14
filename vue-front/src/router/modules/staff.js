@@ -19,6 +19,37 @@ export default [
     component: () => import('@/views/staff/Empresas.vue'),
     meta: { actor: 'staff', permission: 'empresas.administrar' },
   },
+  // Módulos de la empresa (gerente). Por ahora, pantalla "en construcción".
+  {
+    path: '/staff/proyectos',
+    name: 'staff-proyectos',
+    component: () => import('@/views/staff/Proyectos.vue'),
+    meta: { actor: 'staff', permission: 'proyectos.administrar' },
+  },
+  {
+    path: '/staff/adicionales',
+    name: 'staff-adicionales',
+    component: () => import('@/views/staff/Adicionales.vue'),
+    meta: { actor: 'staff', permission: 'proyectos.administrar' },
+  },
+  {
+    path: '/staff/areas',
+    name: 'staff-areas',
+    component: () => import('@/views/staff/Areas.vue'),
+    meta: { actor: 'staff', permission: 'areas.administrar' },
+  },
+  {
+    path: '/staff/empleados',
+    name: 'staff-empleados',
+    component: () => import('@/views/staff/EmpleadosCorporativos.vue'),
+    meta: { actor: 'staff', permission: 'empleados.administrar' },
+  },
+  {
+    path: '/staff/empleados-proyecto',
+    name: 'staff-empleados-proyecto',
+    component: () => import('@/views/staff/EmpleadosProyecto.vue'),
+    meta: { actor: 'staff', permission: 'empleados.administrar' },
+  },
   {
     path: '/staff/usuarios',
     name: 'staff-usuarios',

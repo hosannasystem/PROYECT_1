@@ -1,12 +1,13 @@
 <?php
 
+use App\Http\Controllers\AreaController;
 use App\Http\Controllers\Auth\EmpleadoAuthController;
 use App\Http\Controllers\Auth\StaffAuthController;
 use App\Http\Controllers\EmpleadoController;
 use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\UbigeoController;
-use App\Http\Controllers\ImportController;
 use App\Http\Controllers\PermissionController;
+use App\Http\Controllers\ProyectoController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
@@ -41,7 +42,6 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:usuarios.administr
     Route::put('/staff/usuarios/{user}', [UserController::class, 'update']);
     Route::delete('/staff/usuarios/{user}', [UserController::class, 'destroy']);
     Route::get('/staff/usuarios', [UserController::class, 'index']);
-    Route::get('/staff/empleados', [EmpleadoController::class, 'index']);
 });
 
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:usuarios.administrar|roles.administrar'])->group(function () {
@@ -68,15 +68,42 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empresas.administr
     Route::post('/staff/empresas/{empresa}/gerente/restablecer-password', [EmpresaController::class, 'restablecerPasswordGerente']);
 });
 
+// Proyectos y adicionales de la empresa del usuario (gerente).
+// Se guardan por lote (pantalla tipo Excel). No hay DELETE a propósito.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->group(function () {
+    Route::get('/staff/proyectos/modalidades', [ProyectoController::class, 'modalidades']);
+    Route::get('/staff/proyectos', [ProyectoController::class, 'index']);
+    Route::get('/staff/proyectos/pdf', [ProyectoController::class, 'pdf']);
+    Route::get('/staff/proyectos/{proyecto}/adicionales/pdf', [ProyectoController::class, 'adicionalesPdf']);
+    Route::put('/staff/proyectos/lote', [ProyectoController::class, 'guardarLote']);
+    Route::get('/staff/proyectos/{proyecto}/adicionales', [ProyectoController::class, 'adicionales']);
+});
+
+// Áreas de la empresa (dos listas: corporativo / proyecto). La lista la
+// ve también quien carga empleados; cambiarla, solo areas.administrar.
+// No hay DELETE a propósito: las áreas se desactivan.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:areas.administrar|empleados.administrar'])->group(function () {
+    Route::get('/staff/areas', [AreaController::class, 'index']);
+});
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:areas.administrar'])->group(function () {
+    Route::post('/staff/areas', [AreaController::class, 'store']);
+    Route::put('/staff/areas/{area}', [AreaController::class, 'update']);
+    Route::patch('/staff/areas/{area}/estado', [AreaController::class, 'cambiarEstado']);
+});
+
+// Empleados de la empresa: corporativos (sin ?proyecto) o de un proyecto
+// o adicional (?proyecto=ID). Se guardan por lote. No hay DELETE a
+// propósito: quien sale queda Inactivo y guarda su historia.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administrar'])->group(function () {
+    Route::get('/staff/empleados', [EmpleadoController::class, 'index']);
+    Route::get('/staff/empleados/lugares', [EmpleadoController::class, 'lugares']);
+    Route::get('/staff/empleados/pdf', [EmpleadoController::class, 'pdf']);
+    Route::put('/staff/empleados/lote', [EmpleadoController::class, 'guardarLote']);
+});
+
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
 Route::middleware(['auth:sanctum', 'actor:staff'])->prefix('ubigeo')->group(function () {
     Route::get('/departamentos', [UbigeoController::class, 'departamentos']);
     Route::get('/departamentos/{departamento}/provincias', [UbigeoController::class, 'provincias']);
     Route::get('/provincias/{provincia}/distritos', [UbigeoController::class, 'distritos']);
-});
-
-// Ejemplo del patrón de import CSV — ajustar el permiso y mover a donde
-// corresponda una vez que exista el dominio real.
-Route::middleware(['auth:sanctum', 'actor:staff', 'permission:usuarios.administrar'])->group(function () {
-    Route::post('/staff/empleados/importar', [ImportController::class, 'empleados']);
 });

@@ -45,7 +45,9 @@ async function cargar() {
     const [{ data: datosUsuarios }, { data: datosRoles }, { data: datosEmpleados }] = await Promise.all([
       listarUsuarios(),
       listarRoles(),
-      listarEmpleados(),
+      // Las sugerencias de empleados son opcionales: sin permiso de
+      // empleados (p. ej. el Super Admin) la pantalla sigue funcionando.
+      listarEmpleados().catch(() => ({ data: [] })),
     ])
     usuarios.value = datosUsuarios
     roles.value = datosRoles

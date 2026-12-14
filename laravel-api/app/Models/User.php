@@ -25,7 +25,8 @@ class User extends Authenticatable
     use HasApiTokens, HasFactory, HasRoles, Notifiable, PerteneceAEmpresa;
 
     /**
-     * Rol del dueño del sistema: único, con todos los permisos, el único
+     * Rol del dueño del sistema: único, con todos los permisos de
+     * administración del sistema (no los de empresa), el único
      * que puede crear empresas. No se asigna desde la pantalla de usuarios.
      */
     public const ROL_SUPER_ADMIN = 'super_admin';
@@ -48,6 +49,17 @@ class User extends Authenticatable
         'empresas.administrar',
         'roles.administrar',
         'usuarios.administrar',
+    ];
+
+    /**
+     * Permisos para trabajar DENTRO de una empresa (sus proyectos, áreas y
+     * empleados). Solo sirven a quien pertenece a una empresa: el Super
+     * Admin no los tiene, porque él no es de ninguna.
+     */
+    public const PERMISOS_DE_EMPRESA = [
+        'proyectos.administrar',
+        'areas.administrar',
+        'empleados.administrar',
     ];
 
     protected $guard_name = 'sanctum_staff';

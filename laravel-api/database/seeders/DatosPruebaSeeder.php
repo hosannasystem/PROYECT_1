@@ -2,7 +2,6 @@
 
 namespace Database\Seeders;
 
-use App\Models\Empleado;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 
@@ -16,15 +15,7 @@ class DatosPruebaSeeder extends Seeder
         );
         $admin->syncRoles([User::ROL_SUPER_ADMIN]);
 
-        Empleado::firstOrCreate(
-            ['email' => 'empleado@proyecto1.local'],
-            [
-                'dni' => '00000001',
-                'nombre_completo' => 'Empleado de Prueba',
-                'password' => 'Empleado1234!',
-                'cargo' => 'Asistente administrativo',
-                'activo' => true,
-            ]
-        );
+        // Los empleados ya no se siembran: los registra el gerente de cada
+        // empresa desde la pantalla Empleados.
     }
 }

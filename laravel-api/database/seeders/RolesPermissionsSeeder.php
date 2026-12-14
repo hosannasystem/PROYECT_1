@@ -14,14 +14,20 @@ class RolesPermissionsSeeder extends Seeder
     {
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
+        // Permisos de administración del sistema (los tiene el Super Admin).
         $permisos = [
             'usuarios.administrar',
             'roles.administrar',
             'empresas.administrar',
         ];
 
-        foreach ($permisos as $permiso) {
-            Permission::firstOrCreate(['name' => $permiso, 'guard_name' => 'sanctum_staff']);
+        // Los de empresa que nacen ahora se le dan al gerente (abajo).
+        $nuevosDeEmpresa = [];
+        foreach ([...$permisos, ...User::PERMISOS_DE_EMPRESA] as $permiso) {
+            $creado = Permission::firstOrCreate(['name' => $permiso, 'guard_name' => 'sanctum_staff']);
+            if ($creado->wasRecentlyCreated && in_array($permiso, User::PERMISOS_DE_EMPRESA, true)) {
+                $nuevosDeEmpresa[] = $permiso;
+            }
         }
 
         // Bases creadas con la plantilla original tienen el rol "admin":
@@ -31,14 +37,18 @@ class RolesPermissionsSeeder extends Seeder
             ->update(['name' => User::ROL_SUPER_ADMIN]);
 
         // Regla fija del proyecto: super_admin SIEMPRE tiene todos los
-        // permisos. Cada permiso nuevo del array de arriba lo recibe solo.
+        // permisos del sistema. Cada permiso nuevo de $permisos lo recibe
+        // solo. Los de empresa no: él no pertenece a ninguna empresa.
         $superAdmin = Role::firstOrCreate(['name' => User::ROL_SUPER_ADMIN, 'guard_name' => 'sanctum_staff']);
         $superAdmin->syncPermissions($permisos);
 
-        // Gerente de cada empresa. Solo se crea si falta: sus permisos los
-        // decide el Super Admin desde "Roles y permisos", y volver a correr
-        // este seeder no debe pisar lo que él configuró.
-        Role::firstOrCreate(['name' => User::ROL_GERENTE, 'guard_name' => 'sanctum_staff']);
+        // Gerente de cada empresa. Sus permisos los decide el Super Admin
+        // desde "Roles y permisos", y volver a correr este seeder no debe
+        // pisar lo que él configuró. Solo recibe, una única vez, los
+        // permisos de empresa recién creados (si después el Super Admin
+        // se los quita, no vuelven).
+        $gerente = Role::firstOrCreate(['name' => User::ROL_GERENTE, 'guard_name' => 'sanctum_staff']);
+        $gerente->givePermissionTo($nuevosDeEmpresa);
 
         // El rol de ejemplo "editor" de la plantilla ya no aplica: el
         // Super Admin no crea usuarios sueltos. Se borra si nadie lo usa.
