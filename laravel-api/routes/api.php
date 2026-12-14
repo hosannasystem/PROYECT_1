@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AreaController;
 use App\Http\Controllers\Auth\EmpleadoAuthController;
 use App\Http\Controllers\Auth\StaffAuthController;
 use App\Http\Controllers\EmpleadoController;
@@ -76,6 +77,18 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administ
     Route::get('/staff/proyectos', [ProyectoController::class, 'index']);
     Route::put('/staff/proyectos/lote', [ProyectoController::class, 'guardarLote']);
     Route::get('/staff/proyectos/{proyecto}/adicionales', [ProyectoController::class, 'adicionales']);
+});
+
+// Áreas de la empresa (dos listas: corporativo / proyecto). La lista la
+// ve también quien carga empleados; cambiarla, solo areas.administrar.
+// No hay DELETE a propósito: las áreas se desactivan.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:areas.administrar|empleados.administrar'])->group(function () {
+    Route::get('/staff/areas', [AreaController::class, 'index']);
+});
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:areas.administrar'])->group(function () {
+    Route::post('/staff/areas', [AreaController::class, 'store']);
+    Route::put('/staff/areas/{area}', [AreaController::class, 'update']);
+    Route::patch('/staff/areas/{area}/estado', [AreaController::class, 'cambiarEstado']);
 });
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.

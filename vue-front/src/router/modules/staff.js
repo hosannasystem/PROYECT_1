@@ -35,8 +35,8 @@ export default [
   {
     path: '/staff/areas',
     name: 'staff-areas',
-    component: () => import('@/views/staff/EnConstruccion.vue'),
-    meta: { actor: 'staff', permission: 'areas.administrar', titulo: 'Áreas' },
+    component: () => import('@/views/staff/Areas.vue'),
+    meta: { actor: 'staff', permission: 'areas.administrar' },
   },
   {
     path: '/staff/empleados',

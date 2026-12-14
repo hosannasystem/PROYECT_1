@@ -1,0 +1,81 @@
+<?php
+
+namespace App\Models;
+
+use App\Models\Concerns\PerteneceAEmpresa;
+use Illuminate\Database\Eloquent\Model;
+
+/**
+ * Área de trabajo de una empresa. Hay dos listas separadas:
+ * - corporativo: oficina central;
+ * - proyecto: una sola lista para todos los proyectos y adicionales.
+ * No se borran (los empleados guardan la historia del área en que
+ * estuvieron): se desactivan. «Gerente general» es del sistema: ahí
+ * está el gerente, y no se renombra ni se desactiva.
+ */
+class Area extends Model
+{
+    use PerteneceAEmpresa;
+
+    public const TIPO_CORPORATIVO = 'corporativo';
+
+    public const TIPO_PROYECTO = 'proyecto';
+
+    public const TIPOS = [self::TIPO_CORPORATIVO, self::TIPO_PROYECTO];
+
+    public const GERENTE_GENERAL = 'Gerente general';
+
+    /** Áreas con las que empieza cada empresa (de sus hojas de Excel). */
+    public const AREAS_INICIALES = [
+        self::TIPO_CORPORATIVO => [
+            self::GERENTE_GENERAL,
+            'Administrador corporativo',
+            'Contabilidad',
+            'Almacenero principal',
+            'Logístico',
+            'Asistente administrativo',
+        ],
+        self::TIPO_PROYECTO => [
+            'Control de calidad',
+            'SSOMA',
+            'Producción',
+            'Almacenero de obra',
+            'Oficina técnica',
+            'Topografía',
+            'Mantenimiento de equipos',
+            'Residente de obra',
+            'Recursos humanos',
+            'Administrador de obra',
+            'Maestro de obra',
+            'Supervisor de campo',
+        ],
+    ];
+
+    /** empresa_id, tipo y del_sistema los fija el sistema, nunca el formulario. */
+    protected $fillable = ['nombre', 'activo'];
+
+    protected function casts(): array
+    {
+        return [
+            'activo' => 'boolean',
+            'del_sistema' => 'boolean',
+        ];
+    }
+
+    /** Crea las áreas iniciales que le falten a una empresa (se puede repetir sin duplicar). */
+    public static function crearIniciales(int $empresaId): void
+    {
+        foreach (self::AREAS_INICIALES as $tipo => $nombres) {
+            foreach ($nombres as $nombre) {
+                $area = static::firstOrNew(['empresa_id' => $empresaId, 'tipo' => $tipo, 'nombre' => $nombre]);
+                if (! $area->exists) {
+                    $area->empresa_id = $empresaId;
+                    $area->tipo = $tipo;
+                    $area->activo = true;
+                    $area->del_sistema = $nombre === self::GERENTE_GENERAL;
+                    $area->save();
+                }
+            }
+        }
+    }
+}
