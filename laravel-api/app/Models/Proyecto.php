@@ -25,6 +25,15 @@ class Proyecto extends Model
         'otros' => 'Otros',
     ];
 
+    /** Estados del proyecto o adicional: clave guardada => texto que se muestra. */
+    public const ESTADOS = [
+        'en_ejecucion' => 'En ejecución',
+        'paralizado' => 'Paralizado',
+        'terminado' => 'Terminado',
+    ];
+
+    public const ESTADO_INICIAL = 'en_ejecucion';
+
     /** empresa_id y proyecto_padre_id no van aquí: los fija el sistema, nunca el formulario. */
     protected $fillable = [
         'nombre',
@@ -32,6 +41,7 @@ class Proyecto extends Model
         'numero_contrato',
         'modalidad',
         'modalidad_otro',
+        'estado',
         'direccion',
         'distrito_id',
         'tipo_establecimiento',
@@ -40,7 +50,9 @@ class Proyecto extends Model
         'fecha_fin',
     ];
 
-    protected $appends = ['modalidad_texto'];
+    protected $appends = ['modalidad_texto', 'estado_texto'];
+
+    protected $attributes = ['estado' => self::ESTADO_INICIAL];
 
     protected function casts(): array
     {
@@ -74,6 +86,11 @@ class Proyecto extends Model
     public function esAdicional(): bool
     {
         return $this->proyecto_padre_id !== null;
+    }
+
+    public function getEstadoTextoAttribute(): ?string
+    {
+        return self::ESTADOS[$this->estado] ?? $this->estado;
     }
 
     /** "Otros" muestra lo que se escribió; el resto, su nombre de la lista. */

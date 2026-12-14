@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Edit, Check, Close, Delete, Printer } from '@element-plus/icons-vue'
 import {
   listarModalidades,
+  listarEstados,
   listarProyectos,
   listarAdicionales,
   guardarLoteProyectos,
@@ -34,6 +35,10 @@ const guardando = ref(false)
 const editando = ref(false) // «Editar»: las filas guardadas se pueden corregir
 const errores = ref({}) // { [_key]: { campo: 'mensaje' } }
 const modalidades = ref([])
+const estados = ref([])
+const ESTADO_INICIAL = 'en_ejecucion'
+// Color de la etiqueta de cada estado.
+const TIPO_ETIQUETA_ESTADO = { en_ejecucion: 'success', paralizado: 'warning', terminado: 'info' }
 let siguienteClave = 1
 let firmasGuardadas = {} // id → cómo estaba la fila al cargarla (para saber si cambió)
 
@@ -71,6 +76,8 @@ function desdeApi(p) {
     modalidad: p.modalidad,
     modalidad_otro: p.modalidad_otro || '',
     modalidad_texto: p.modalidad_texto,
+    estado: p.estado,
+    estado_texto: p.estado_texto,
     fecha_inicio: p.fecha_inicio || null,
     fecha_fin: p.fecha_fin || null,
     direccion: p.direccion || '',
@@ -97,6 +104,7 @@ function filaNueva() {
     numero_contrato: '',
     modalidad: '',
     modalidad_otro: '',
+    estado: ESTADO_INICIAL,
     fecha_inicio: null,
     fecha_fin: null,
     direccion: '',
@@ -119,6 +127,7 @@ function paraApi(f) {
     numero_contrato: v(f.numero_contrato),
     modalidad: v(f.modalidad),
     modalidad_otro: f.modalidad === 'otros' ? v(f.modalidad_otro) : null,
+    estado: f.estado || ESTADO_INICIAL,
     fecha_inicio: v(f.fecha_inicio),
     fecha_fin: v(f.fecha_fin),
     direccion: v(f.direccion),
@@ -268,6 +277,10 @@ function fecha(valor) {
   return `${d}/${m}/${a}`
 }
 
+function textoEstado(fila) {
+  return estados.value.find((x) => x.valor === fila.estado)?.texto || fila.estado_texto || ''
+}
+
 function textoModalidad(fila) {
   if (fila.modalidad_texto) return fila.modalidad_texto
   return modalidades.value.find((x) => x.valor === fila.modalidad)?.texto || ''
@@ -295,8 +308,9 @@ function avisarAlCerrar(evento) {
 onMounted(async () => {
   window.addEventListener('beforeunload', avisarAlCerrar)
   try {
-    const [m, d] = await Promise.all([listarModalidades(), listarDepartamentos()])
+    const [m, d, e] = await Promise.all([listarModalidades(), listarDepartamentos(), listarEstados()])
     modalidades.value = m.data
+    estados.value = e.data
     departamentos.value = d.data
   } catch {
     /* las listas quedan vacías; cargar() avisa si falla la conexión */
@@ -404,6 +418,18 @@ defineExpose({ hayCambios })
               <div v-if="errorDe(row, 'fecha_fin')" class="msg-error">{{ errorDe(row, 'fecha_fin') }}</div>
             </template>
             <span v-else>{{ fecha(row.fecha_fin) }}</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="Estado" width="150">
+          <template #default="{ row }">
+            <template v-if="esEditable(row)">
+              <el-select v-model="row.estado" :class="{ 'con-error': errorDe(row, 'estado') }">
+                <el-option v-for="e in estados" :key="e.valor" :label="e.texto" :value="e.valor" />
+              </el-select>
+              <div v-if="errorDe(row, 'estado')" class="msg-error">{{ errorDe(row, 'estado') }}</div>
+            </template>
+            <el-tag v-else :type="TIPO_ETIQUETA_ESTADO[row.estado] || 'info'" size="small">{{ textoEstado(row) }}</el-tag>
           </template>
         </el-table-column>
 

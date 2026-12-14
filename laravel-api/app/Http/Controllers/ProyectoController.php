@@ -29,6 +29,15 @@ class ProyectoController extends Controller
         return response()->json(['data' => $lista]);
     }
 
+    public function estados()
+    {
+        $lista = collect(Proyecto::ESTADOS)
+            ->map(fn ($texto, $valor) => ['valor' => $valor, 'texto' => $texto])
+            ->values();
+
+        return response()->json(['data' => $lista]);
+    }
+
     /** Proyectos principales de la empresa, con cuántos adicionales tiene cada uno. */
     public function index(Request $request)
     {
@@ -113,16 +122,17 @@ class ProyectoController extends Controller
     {
         $columnas = [
             ['titulo' => 'Ítem', 'ancho' => '3%'],
-            ['titulo' => $esProyecto ? 'Nombre del proyecto' : 'Nombre del adicional', 'ancho' => '15%'],
+            ['titulo' => $esProyecto ? 'Nombre del proyecto' : 'Nombre del adicional', 'ancho' => '14%'],
             ['titulo' => 'Código', 'ancho' => '6%'],
-            ['titulo' => 'N.º contrato / orden', 'ancho' => '8%'],
+            ['titulo' => 'N.º contrato / orden', 'ancho' => '7%'],
             ['titulo' => 'Modalidad', 'ancho' => '8%'],
             ['titulo' => 'Inicio', 'ancho' => '6%'],
             ['titulo' => 'Fin', 'ancho' => '6%'],
-            ['titulo' => 'Dirección', 'ancho' => '11%'],
+            ['titulo' => 'Estado', 'ancho' => '6%'],
+            ['titulo' => 'Dirección', 'ancho' => '9%'],
             ['titulo' => 'Departamento', 'ancho' => '7%'],
-            ['titulo' => 'Provincia', 'ancho' => '7%'],
-            ['titulo' => 'Distrito', 'ancho' => '7%'],
+            ['titulo' => 'Provincia', 'ancho' => '6%'],
+            ['titulo' => 'Distrito', 'ancho' => '6%'],
             ['titulo' => 'Tipo de establecimiento', 'ancho' => '7%'],
             ['titulo' => 'Actividad económica', 'ancho' => $esProyecto ? '6%' : '9%'],
         ];
@@ -145,6 +155,7 @@ class ProyectoController extends Controller
                 $p->modalidad_texto,
                 $p->fecha_inicio?->format('d/m/Y'),
                 $p->fecha_fin?->format('d/m/Y'),
+                $p->estado_texto,
                 $p->direccion,
                 $prov?->departamento?->nombre,
                 $prov?->nombre,
@@ -198,6 +209,7 @@ class ProyectoController extends Controller
             'filas.*.numero_contrato' => ['nullable', 'string', 'max:100'],
             'filas.*.modalidad' => ['required', Rule::in(array_keys(Proyecto::MODALIDADES))],
             'filas.*.modalidad_otro' => ['nullable', 'required_if:filas.*.modalidad,otros', 'string', 'max:100'],
+            'filas.*.estado' => ['nullable', Rule::in(array_keys(Proyecto::ESTADOS))],
             'filas.*.direccion' => ['nullable', 'string', 'max:200'],
             'filas.*.distrito_id' => ['nullable', 'string', 'size:6', 'exists:distritos,id'],
             'filas.*.tipo_establecimiento' => ['nullable', 'string', 'max:100'],
@@ -215,6 +227,7 @@ class ProyectoController extends Controller
             'filas.*.numero_contrato' => 'número de contrato u orden',
             'filas.*.modalidad' => 'modalidad',
             'filas.*.modalidad_otro' => 'modalidad',
+            'filas.*.estado' => 'estado',
             'filas.*.direccion' => 'dirección',
             'filas.*.distrito_id' => 'distrito',
             'filas.*.tipo_establecimiento' => 'tipo de establecimiento',
@@ -224,12 +237,19 @@ class ProyectoController extends Controller
         ]);
     }
 
-    /** Código en mayúsculas y sin espacios; "otra modalidad" solo si eligió Otros. */
+    /**
+     * Código en mayúsculas y sin espacios; "otra modalidad" solo si eligió
+     * Otros. Sin estado: no se toca (uno nuevo queda «En ejecución»; uno
+     * corregido conserva el que tenía).
+     */
     private function normalizar(array $fila): array
     {
         $fila['codigo'] = mb_strtoupper(trim($fila['codigo']));
         if ($fila['modalidad'] !== 'otros') {
             $fila['modalidad_otro'] = null;
+        }
+        if (empty($fila['estado'])) {
+            unset($fila['estado']);
         }
 
         return $fila;
