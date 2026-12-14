@@ -78,6 +78,12 @@ class Proyecto extends Model
         return $this->hasMany(Empleado::class);
     }
 
+    /** Almacenes de obra del proyecto (puede tener varios). */
+    public function almacenes(): HasMany
+    {
+        return $this->hasMany(Almacen::class);
+    }
+
     public function distrito(): BelongsTo
     {
         return $this->belongsTo(Distrito::class);
