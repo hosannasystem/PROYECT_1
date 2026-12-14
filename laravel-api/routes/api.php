@@ -7,6 +7,7 @@ use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\ImportController;
 use App\Http\Controllers\PermissionController;
+use App\Http\Controllers\ProyectoController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
@@ -66,6 +67,15 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empresas.administr
     Route::delete('/staff/empresas/{empresa}/logo', [EmpresaController::class, 'eliminarLogo']);
     Route::patch('/staff/empresas/{empresa}/estado', [EmpresaController::class, 'cambiarEstado']);
     Route::post('/staff/empresas/{empresa}/gerente/restablecer-password', [EmpresaController::class, 'restablecerPasswordGerente']);
+});
+
+// Proyectos y adicionales de la empresa del usuario (gerente).
+// Se guardan por lote (pantalla tipo Excel). No hay DELETE a propósito.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->group(function () {
+    Route::get('/staff/proyectos/modalidades', [ProyectoController::class, 'modalidades']);
+    Route::get('/staff/proyectos', [ProyectoController::class, 'index']);
+    Route::put('/staff/proyectos/lote', [ProyectoController::class, 'guardarLote']);
+    Route::get('/staff/proyectos/{proyecto}/adicionales', [ProyectoController::class, 'adicionales']);
 });
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
