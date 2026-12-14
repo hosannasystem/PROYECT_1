@@ -73,6 +73,8 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empresas.administr
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->group(function () {
     Route::get('/staff/proyectos/modalidades', [ProyectoController::class, 'modalidades']);
     Route::get('/staff/proyectos', [ProyectoController::class, 'index']);
+    Route::get('/staff/proyectos/pdf', [ProyectoController::class, 'pdf']);
+    Route::get('/staff/proyectos/{proyecto}/adicionales/pdf', [ProyectoController::class, 'adicionalesPdf']);
     Route::put('/staff/proyectos/lote', [ProyectoController::class, 'guardarLote']);
     Route::get('/staff/proyectos/{proyecto}/adicionales', [ProyectoController::class, 'adicionales']);
 });
@@ -95,6 +97,7 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:areas.administrar'
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administrar'])->group(function () {
     Route::get('/staff/empleados', [EmpleadoController::class, 'index']);
     Route::get('/staff/empleados/lugares', [EmpleadoController::class, 'lugares']);
+    Route::get('/staff/empleados/pdf', [EmpleadoController::class, 'pdf']);
     Route::put('/staff/empleados/lote', [EmpleadoController::class, 'guardarLote']);
 });
 

@@ -2,8 +2,16 @@
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Edit, Check, Close, Delete } from '@element-plus/icons-vue'
-import { listarModalidades, listarProyectos, listarAdicionales, guardarLoteProyectos } from '@/api/proyectos'
+import { Plus, Edit, Check, Close, Delete, Printer } from '@element-plus/icons-vue'
+import {
+  listarModalidades,
+  listarProyectos,
+  listarAdicionales,
+  guardarLoteProyectos,
+  imprimirProyectos,
+  imprimirAdicionales,
+} from '@/api/proyectos'
+import { abrirPdf } from '@/utils/abrirPdf'
 import { listarDepartamentos, listarProvincias, listarDistritos } from '@/api/ubigeo'
 
 /**
@@ -206,6 +214,31 @@ async function guardar() {
     }
   } finally {
     guardando.value = false
+  }
+}
+
+// ---------- Imprimir (PDF de lo guardado) ----------
+const imprimiendo = ref(false)
+
+async function imprimir() {
+  if (hayCambios.value) {
+    try {
+      await ElMessageBox.confirm('Tienes cambios sin guardar: el PDF mostrará solo lo que ya está guardado. ¿Imprimir igual?', 'Imprimir', {
+        confirmButtonText: 'Imprimir',
+        cancelButtonText: 'Volver',
+        type: 'info',
+      })
+    } catch {
+      return
+    }
+  }
+  imprimiendo.value = true
+  try {
+    await abrirPdf(() => (props.padreId === null ? imprimirProyectos() : imprimirAdicionales(props.padreId)), `${nombreItem.value}s.pdf`)
+  } catch {
+    ElMessage.error('No se pudo generar el PDF.')
+  } finally {
+    imprimiendo.value = false
   }
 }
 
@@ -469,6 +502,7 @@ defineExpose({ hayCambios })
       <el-button type="warning" :icon="Check" :loading="guardando" :disabled="!hayCambios && !editando" @click="guardar">Guardar</el-button>
       <el-button v-if="hayCambios || editando" :icon="Close" @click="cancelar">Cancelar</el-button>
       <span v-if="hayCambios" class="text-sm text-amber-600 dark:text-amber-400 ml-1">Hay cambios sin guardar.</span>
+      <el-button class="!ml-auto" :icon="Printer" :loading="imprimiendo" :disabled="!filas.some((f) => f.id)" @click="imprimir">Imprimir</el-button>
     </div>
   </div>
 </template>

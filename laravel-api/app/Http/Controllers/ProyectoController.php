@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Proyecto;
+use App\Services\ReporteListadoPdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -74,6 +75,89 @@ class ProyectoController extends Controller
         });
 
         return response()->json(['data' => $this->lista($request, $padreId)]);
+    }
+
+    /** PDF de los proyectos de la empresa. */
+    public function pdf(Request $request, ReporteListadoPdf $reporte)
+    {
+        $this->empresaDelUsuario($request);
+        $empresa = $request->user()->empresa;
+
+        return $reporte->generar(
+            $empresa,
+            'Proyectos',
+            null,
+            $this->columnasPdf(true),
+            $this->filasPdf($this->lista($request, null), true),
+            "proyectos {$empresa->razon_social}"
+        );
+    }
+
+    /** PDF de los adicionales de un proyecto. */
+    public function adicionalesPdf(Request $request, Proyecto $proyecto, ReporteListadoPdf $reporte)
+    {
+        $this->verificarProyectoPrincipal($request, $proyecto);
+        $empresa = $request->user()->empresa;
+
+        return $reporte->generar(
+            $empresa,
+            'Adicionales de proyecto',
+            "Proyecto {$proyecto->codigo} — {$proyecto->nombre}",
+            $this->columnasPdf(false),
+            $this->filasPdf($this->lista($request, $proyecto->id), false),
+            "adicionales {$proyecto->codigo}"
+        );
+    }
+
+    private function columnasPdf(bool $esProyecto): array
+    {
+        $columnas = [
+            ['titulo' => 'Ítem', 'ancho' => '3%'],
+            ['titulo' => $esProyecto ? 'Nombre del proyecto' : 'Nombre del adicional', 'ancho' => '15%'],
+            ['titulo' => 'Código', 'ancho' => '6%'],
+            ['titulo' => 'N.º contrato / orden', 'ancho' => '8%'],
+            ['titulo' => 'Modalidad', 'ancho' => '8%'],
+            ['titulo' => 'Inicio', 'ancho' => '6%'],
+            ['titulo' => 'Fin', 'ancho' => '6%'],
+            ['titulo' => 'Dirección', 'ancho' => '11%'],
+            ['titulo' => 'Departamento', 'ancho' => '7%'],
+            ['titulo' => 'Provincia', 'ancho' => '7%'],
+            ['titulo' => 'Distrito', 'ancho' => '7%'],
+            ['titulo' => 'Tipo de establecimiento', 'ancho' => '7%'],
+            ['titulo' => 'Actividad económica', 'ancho' => $esProyecto ? '6%' : '9%'],
+        ];
+        if ($esProyecto) {
+            $columnas[] = ['titulo' => 'Adicio-nales', 'ancho' => '3%'];
+        }
+
+        return $columnas;
+    }
+
+    private function filasPdf($proyectos, bool $esProyecto): array
+    {
+        return $proyectos->values()->map(function (Proyecto $p, int $i) use ($esProyecto) {
+            $prov = $p->distrito?->provincia;
+            $celdas = [
+                $i + 1,
+                $p->nombre,
+                $p->codigo,
+                $p->numero_contrato,
+                $p->modalidad_texto,
+                $p->fecha_inicio?->format('d/m/Y'),
+                $p->fecha_fin?->format('d/m/Y'),
+                $p->direccion,
+                $prov?->departamento?->nombre,
+                $prov?->nombre,
+                $p->distrito?->nombre,
+                $p->tipo_establecimiento,
+                $p->actividad_economica,
+            ];
+            if ($esProyecto) {
+                $celdas[] = $p->adicionales_count;
+            }
+
+            return ['celdas' => $celdas];
+        })->all();
     }
 
     private function lista(Request $request, ?int $padreId)

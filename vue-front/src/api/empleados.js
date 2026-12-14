@@ -20,3 +20,8 @@ export function guardarLoteEmpleados(proyectoId, filas) {
 export function listarLugaresDeTrabajo() {
   return request({ url: '/staff/empleados/lugares', method: 'get' })
 }
+
+/** PDF del personal (Blob): corporativo si `proyectoId` es null. */
+export function imprimirEmpleados(proyectoId = null) {
+  return request({ url: '/staff/empleados/pdf', method: 'get', params: proyectoId ? { proyecto: proyectoId } : {}, responseType: 'blob' })
+}

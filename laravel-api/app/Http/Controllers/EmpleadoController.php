@@ -6,6 +6,7 @@ use App\Models\Area;
 use App\Models\Empleado;
 use App\Models\Proyecto;
 use App\Models\User;
+use App\Services\ReporteListadoPdf;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -44,6 +45,54 @@ class EmpleadoController extends Controller
         }
 
         return response()->json($respuesta);
+    }
+
+    /** PDF del personal: corporativo (sin ?proyecto) o de un proyecto/adicional. */
+    public function pdf(Request $request, ReporteListadoPdf $reporte)
+    {
+        $empresaId = $this->empresaDelUsuario($request);
+        $proyectoId = $this->proyectoElegido($request, $request->query('proyecto'));
+        $empresa = $request->user()->empresa;
+        $proyecto = $proyectoId ? Proyecto::with('padre:id,codigo')->find($proyectoId) : null;
+
+        if (! $proyecto) {
+            [$titulo, $subtitulo, $archivo] = ['Empleados corporativos', 'Oficina central', "empleados corporativos {$empresa->razon_social}"];
+        } else {
+            $titulo = $proyecto->esAdicional() ? 'Empleados del adicional' : 'Empleados del proyecto';
+            $subtitulo = "{$proyecto->codigo} — {$proyecto->nombre}".($proyecto->esAdicional() ? " (adicional de {$proyecto->padre->codigo})" : '');
+            $archivo = "empleados {$proyecto->codigo}";
+        }
+
+        $columnas = [
+            ['titulo' => 'Ítem', 'ancho' => '4%'],
+            ['titulo' => 'Área', 'ancho' => '13%'],
+            ['titulo' => 'Código', 'ancho' => '7%'],
+            ['titulo' => 'Nombres y apellidos', 'ancho' => '18%'],
+            ['titulo' => 'DNI', 'ancho' => '7%'],
+            ['titulo' => 'Profesión', 'ancho' => '12%'],
+            ['titulo' => 'Fecha de ingreso', 'ancho' => '7%'],
+            ['titulo' => 'Fecha de salida', 'ancho' => '7%'],
+            ['titulo' => 'Estado', 'ancho' => '6%'],
+            ['titulo' => 'Correo', 'ancho' => '19%'],
+        ];
+
+        $filas = $this->lista($empresaId, $proyectoId)->values()->map(fn (Empleado $e, int $i) => [
+            'atenuada' => ! $e->activo,
+            'celdas' => [
+                $i + 1,
+                $e->area?->nombre,
+                $e->codigo,
+                $e->nombre_completo,
+                $e->dni,
+                $e->profesion,
+                $e->fecha_ingreso?->format('d/m/Y'),
+                $e->fecha_salida?->format('d/m/Y'),
+                $e->activo ? 'Activo' : 'Inactivo',
+                $e->email,
+            ],
+        ])->all();
+
+        return $reporte->generar($empresa, $titulo, $subtitulo, $columnas, $filas, $archivo);
     }
 
     /**
@@ -91,9 +140,11 @@ class EmpleadoController extends Controller
 
         try {
             DB::transaction(function () use ($filas, $existentes, $empresaId, $proyectoId) {
-                // Primero las que se desactivan: así un DNI que sale y
-                // vuelve a entrar en el mismo lote no choca consigo mismo.
-                $ordenadas = $filas->sortBy(fn ($f) => $f['activo'] ? 1 : 0);
+                // Primero las ya guardadas que se desactivan: así un DNI
+                // que sale y vuelve a entrar en el mismo lote no choca
+                // consigo mismo. El resto, en el orden en que se cargó
+                // (las nuevas reciben su número de ítem en ese orden).
+                $ordenadas = $filas->sortBy(fn ($f) => isset($f['id']) && ! $f['activo'] ? 0 : 1);
 
                 foreach ($ordenadas as $fila) {
                     $empleado = isset($fila['id']) ? $existentes->get($fila['id']) : new Empleado;

@@ -24,3 +24,13 @@ export function listarAdicionales(proyectoId) {
 export function guardarLoteProyectos(proyectoPadreId, filas) {
   return request({ url: '/staff/proyectos/lote', method: 'put', data: { proyecto_padre_id: proyectoPadreId, filas } })
 }
+
+/** PDF de los proyectos (Blob). */
+export function imprimirProyectos() {
+  return request({ url: '/staff/proyectos/pdf', method: 'get', responseType: 'blob' })
+}
+
+/** PDF de los adicionales de un proyecto (Blob). */
+export function imprimirAdicionales(proyectoId) {
+  return request({ url: `/staff/proyectos/${proyectoId}/adicionales/pdf`, method: 'get', responseType: 'blob' })
+}
