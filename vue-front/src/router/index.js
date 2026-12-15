@@ -51,6 +51,10 @@ router.beforeEach((to) => {
     if (authStore.empleado?.debe_cambiar_password && to.name !== 'empleado-cambiar-password') {
       return { name: 'empleado-cambiar-password' }
     }
+    // Pantalla de un módulo que su área no tiene.
+    if (to.meta.modulo && !(authStore.empleado?.modulos || []).some((m) => m.valor === to.meta.modulo)) {
+      return { name: 'empleado-home' }
+    }
   }
 
   return true

@@ -12,6 +12,8 @@ const authStore = useAuthStore()
 const empleado = computed(() => authStore.empleado || {})
 const lugares = computed(() => empleado.value.lugares || [])
 const modulos = computed(() => empleado.value.modulos || [])
+// Pantalla de cada módulo.
+const RUTA_MODULO = { almacen: '/empleado/almacenes' }
 
 // Datos al día (pudo cambiar su área o sus lugares desde la última vez).
 onMounted(() => authStore.fetchUser().catch(() => {}))
@@ -58,7 +60,9 @@ function tituloLugar(l) {
         </header>
         <div class="p-4">
           <div v-if="modulos.length" class="flex flex-wrap gap-2">
-            <el-tag v-for="m in modulos" :key="m.valor" size="large">{{ m.texto }}</el-tag>
+            <router-link v-for="m in modulos" :key="m.valor" :to="RUTA_MODULO[m.valor] || '/empleado'">
+              <el-tag size="large" class="cursor-pointer hover:opacity-80">{{ m.texto }} →</el-tag>
+            </router-link>
           </div>
           <p v-else class="text-sm text-gray-500">
             Tu área todavía no tiene módulos asignados. Cuando el gerente los habilite, aparecerán aquí y en el menú.

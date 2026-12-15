@@ -7,6 +7,7 @@ use App\Http\Controllers\Auth\EmpleadoAuthController;
 use App\Http\Controllers\Auth\StaffAuthController;
 use App\Http\Controllers\EmpleadoController;
 use App\Http\Controllers\EmpresaController;
+use App\Http\Controllers\MisAlmacenesController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\ProyectoController;
@@ -39,6 +40,12 @@ Route::prefix('auth/empleado')->group(function () {
 // A partir de acá: el dominio real del sistema va bajo /empleado (actor
 // "empleado", self-service) y /staff (actor "staff", gestión/aprobación),
 // con permisos puntuales via Spatie, igual al patrón usado en usuarios/roles.
+
+// Empleado: almacenes de los que es responsable (su área debe tener el
+// módulo Almacén; si no, 403).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->group(function () {
+    Route::get('/empleado/almacenes', [MisAlmacenesController::class, 'index']);
+});
 
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:usuarios.administrar'])->group(function () {
     Route::post('/staff/usuarios', [UserController::class, 'store']);
