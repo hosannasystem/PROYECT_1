@@ -56,6 +56,14 @@ class CuentaEmpleado extends Authenticatable
         return $this->empleados()->where('activo', true);
     }
 
+    /** ¿Alguno de sus lugares ACTIVOS tiene un área con este módulo? */
+    public function usaModulo(string $modulo): bool
+    {
+        return $this->empleadosActivos()
+            ->whereHas('area', fn ($q) => $q->whereJsonContains('modulos', $modulo))
+            ->exists();
+    }
+
     /**
      * Por qué no puede entrar (o null si puede): sin ningún lugar activo
      * (renunció en todos o le quitaron el acceso) o empresa desactivada.

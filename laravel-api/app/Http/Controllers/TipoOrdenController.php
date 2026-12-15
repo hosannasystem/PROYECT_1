@@ -10,12 +10,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Tipos de orden de la empresa (permiso tipos_orden.administrar).
+ * Tipos de orden de la empresa. Los administran el gerente (permiso
+ * tipos_orden.administrar, rutas /staff) y los empleados cuya área tiene
+ * el módulo Logística (rutas /empleado). Ambos tienen `empresa_id`: cada
+ * uno solo ve y toca los de su empresa.
  * Pantalla tipo Excel: se agregan/corrigen varias filas y se guardan
  * juntas con `guardarLote` (todo o nada). No hay borrar: se desactivan.
- *
- * La lógica recibe la empresa como dato, para que más adelante también
- * la usen los empleados con el módulo Logística.
  */
 class TipoOrdenController extends Controller
 {

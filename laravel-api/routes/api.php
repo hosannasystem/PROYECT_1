@@ -136,6 +136,13 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:tipos_orden.admini
     Route::put('/staff/tipos-orden/lote', [TipoOrdenController::class, 'guardarLote']);
 });
 
+// Lo mismo para los empleados cuya área tiene el módulo Logística: misma
+// lógica y misma empresa (la de su cuenta).
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group(function () {
+    Route::get('/empleado/tipos-orden', [TipoOrdenController::class, 'index']);
+    Route::put('/empleado/tipos-orden/lote', [TipoOrdenController::class, 'guardarLote']);
+});
+
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
 Route::middleware(['auth:sanctum', 'actor:staff'])->prefix('ubigeo')->group(function () {
     Route::get('/departamentos', [UbigeoController::class, 'departamentos']);

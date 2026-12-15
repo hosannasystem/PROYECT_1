@@ -53,16 +53,18 @@ class Area extends Model
 
     /**
      * Módulos del sistema que un área puede usar: clave => nombre.
-     * Se suman aquí a medida que se programan (por ahora, solo Almacén).
+     * Se suman aquí a medida que se programan.
      */
     public const MODULOS = [
         'almacen' => 'Almacén',
+        'logistica' => 'Logística',
     ];
 
     /** Áreas iniciales que ya vienen con módulos marcados. */
     public const MODULOS_INICIALES = [
         'Almacenero principal' => ['almacen'],
         'Almacenero de obra' => ['almacen'],
+        'Logístico' => ['logistica'],
     ];
 
     /** empresa_id, tipo, del_sistema y modulos los fija el sistema, nunca el formulario. */
