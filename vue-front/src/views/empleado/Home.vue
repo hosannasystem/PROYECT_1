@@ -13,7 +13,12 @@ const empleado = computed(() => authStore.empleado || {})
 const lugares = computed(() => empleado.value.lugares || [])
 const modulos = computed(() => empleado.value.modulos || [])
 // Pantalla de cada módulo.
-const RUTA_MODULO = { almacen: '/empleado/almacenes', logistica: '/empleado/tipos-orden' }
+const RUTA_MODULO = {
+  almacen: '/empleado/almacenes',
+  logistica: '/empleado/tipos-orden',
+  contabilidad: '/empleado/tipos-cambio',
+  administracion: '/empleado/tipos-requerimiento',
+}
 
 // Datos al día (pudo cambiar su área o sus lugares desde la última vez).
 onMounted(() => authStore.fetchUser().catch(() => {}))
