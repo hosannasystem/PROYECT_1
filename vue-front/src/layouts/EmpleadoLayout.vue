@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 
 const appStore = useAppStore()
@@ -25,18 +25,26 @@ async function salir() {
   router.push({ name: 'login' })
 }
 
-// Menú: Inicio + las opciones de cada módulo que tienen sus áreas.
+// Menú: Inicio + las opciones de cada módulo que tienen sus áreas. Una
+// pantalla puede ser de varios módulos (Tipo de cambio: Logística y
+// Contabilidad): si tiene los dos, sale una sola vez.
+const TIPO_CAMBIO = { to: '/empleado/tipos-cambio', label: 'Tipo de cambio', icon: Money }
+const TIPOS_REQUERIMIENTO = { to: '/empleado/tipos-requerimiento', label: 'Tipos de requerimiento', icon: Memo }
 const MODULOS_MENU = {
   almacen: [{ to: '/empleado/almacenes', label: 'Mis almacenes', icon: Box }],
   logistica: [
     { to: '/empleado/tipos-orden', label: 'Tipos de orden', icon: Tickets },
     { to: '/empleado/correos-recepcion', label: 'Correos de recepción', icon: Message },
+    TIPO_CAMBIO,
+    TIPOS_REQUERIMIENTO,
   ],
+  contabilidad: [TIPO_CAMBIO],
+  administracion: [TIPOS_REQUERIMIENTO],
 }
-const NAV = computed(() => [
-  { to: '/empleado', label: 'Inicio', icon: House },
-  ...(authStore.empleado?.modulos || []).flatMap((m) => MODULOS_MENU[m.valor] || []),
-])
+const NAV = computed(() => {
+  const opciones = (authStore.empleado?.modulos || []).flatMap((m) => MODULOS_MENU[m.valor] || [])
+  return [{ to: '/empleado', label: 'Inicio', icon: House }, ...new Set(opciones)]
+})
 </script>
 
 <template>

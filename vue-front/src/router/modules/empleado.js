@@ -27,6 +27,20 @@ export default [
     meta: { actor: 'empleado', modulo: 'logistica' },
   },
   {
+    path: '/empleado/tipos-cambio',
+    name: 'empleado-tipos-cambio',
+    component: () => import('@/views/empleado/TiposCambio.vue'),
+    // Si alguna de sus áreas tiene Logística o Contabilidad (basta una).
+    meta: { actor: 'empleado', modulo: ['logistica', 'contabilidad'] },
+  },
+  {
+    path: '/empleado/tipos-requerimiento',
+    name: 'empleado-tipos-requerimiento',
+    component: () => import('@/views/empleado/TiposRequerimiento.vue'),
+    // Si alguna de sus áreas tiene Logística o Administración (basta una).
+    meta: { actor: 'empleado', modulo: ['logistica', 'administracion'] },
+  },
+  {
     path: '/empleado/cambiar-password',
     name: 'empleado-cambiar-password',
     component: () => import('@/views/empleado/CambiarPassword.vue'),

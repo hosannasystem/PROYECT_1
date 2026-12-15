@@ -8,6 +8,7 @@ use App\Models\FaseProyecto;
 use App\Models\Moneda;
 use App\Models\TipoComprobante;
 use App\Models\TipoOrden;
+use App\Models\TipoRequerimiento;
 use DomainException;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -67,6 +68,7 @@ class EmpresaController extends Controller
                 TipoComprobante::crearIniciales($empresa->id);
                 Moneda::crearIniciales($empresa->id);
                 FaseProyecto::crearIniciales($empresa->id);
+                TipoRequerimiento::crearIniciales($empresa->id);
 
                 return [$empresa, $gerente, $passwordTemporal];
             });

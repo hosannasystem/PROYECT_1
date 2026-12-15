@@ -105,6 +105,12 @@ export default [
     meta: { actor: 'staff', permission: 'tipos_cambio.administrar' },
   },
   {
+    path: '/staff/tipos-requerimiento',
+    name: 'staff-tipos-requerimiento',
+    component: () => import('@/views/staff/TiposRequerimiento.vue'),
+    meta: { actor: 'staff', permission: 'tipos_requerimiento.administrar' },
+  },
+  {
     path: '/staff/usuarios',
     name: 'staff-usuarios',
     component: () => import('@/views/staff/Usuarios.vue'),

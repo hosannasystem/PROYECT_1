@@ -14,6 +14,7 @@ use App\Http\Controllers\MonedaController;
 use App\Http\Controllers\TipoCambioController;
 use App\Http\Controllers\TipoComprobanteController;
 use App\Http\Controllers\TipoOrdenController;
+use App\Http\Controllers\TipoRequerimientoController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\ProyectoController;
@@ -199,6 +200,19 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:tipos_cambio.admin
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,contabilidad'])->group(function () {
     Route::get('/empleado/tipos-cambio', [TipoCambioController::class, 'index']);
     Route::put('/empleado/tipos-cambio/lote', [TipoCambioController::class, 'guardarLote']);
+});
+
+// Tipos de requerimiento de la empresa (SERVICIOS, MATERIALES...), cada
+// uno con el tipo de orden que genera. Se guardan por lote. No hay
+// DELETE a propósito: se desactivan.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:tipos_requerimiento.administrar'])->group(function () {
+    Route::get('/staff/tipos-requerimiento', [TipoRequerimientoController::class, 'index']);
+    Route::put('/staff/tipos-requerimiento/lote', [TipoRequerimientoController::class, 'guardarLote']);
+});
+// Lo mismo para los empleados cuya área tiene Logística o Administración.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,administracion'])->group(function () {
+    Route::get('/empleado/tipos-requerimiento', [TipoRequerimientoController::class, 'index']);
+    Route::put('/empleado/tipos-requerimiento/lote', [TipoRequerimientoController::class, 'guardarLote']);
 });
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
