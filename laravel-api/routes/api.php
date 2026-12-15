@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AlmacenController;
 use App\Http\Controllers\AreaController;
 use App\Http\Controllers\Auth\EmpleadoAuthController;
 use App\Http\Controllers\Auth\StaffAuthController;
@@ -100,6 +101,16 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administ
     Route::get('/staff/empleados/lugares', [EmpleadoController::class, 'lugares']);
     Route::get('/staff/empleados/pdf', [EmpleadoController::class, 'pdf']);
     Route::put('/staff/empleados/lote', [EmpleadoController::class, 'guardarLote']);
+});
+
+// Almacenes de la empresa: de proyecto (obra), sede central y tránsito
+// (?tipo=...). Se guardan por lote. No hay DELETE a propósito: un
+// almacén que ya no se usa se pasa a «Cerrado».
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:almacenes.administrar'])->group(function () {
+    Route::get('/staff/almacenes/estados', [AlmacenController::class, 'estados']);
+    Route::get('/staff/almacenes/proyectos', [AlmacenController::class, 'proyectos']);
+    Route::get('/staff/almacenes', [AlmacenController::class, 'index']);
+    Route::put('/staff/almacenes/lote', [AlmacenController::class, 'guardarLote']);
 });
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
