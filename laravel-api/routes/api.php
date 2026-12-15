@@ -247,9 +247,11 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group
 // Administración solo lo ven.
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:materiales.ver'])->group(function () {
     Route::get('/staff/materiales', [MaterialController::class, 'index']);
+    Route::get('/staff/materiales/excel', [MaterialController::class, 'excel']);
 });
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,administracion'])->group(function () {
     Route::get('/empleado/materiales', [MaterialController::class, 'index']);
+    Route::get('/empleado/materiales/excel', [MaterialController::class, 'excel']);
 });
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group(function () {
     Route::put('/empleado/materiales/lote', [MaterialController::class, 'guardarLote']);

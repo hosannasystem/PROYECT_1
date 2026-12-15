@@ -10,6 +10,11 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Border;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 /**
  * Catálogo de materiales de la empresa (hoja «1.1 Crear catálogo»).
@@ -134,6 +139,68 @@ class MaterialController extends Controller
         $materiales = Material::with(['unidadMedida', 'grupoMaterial'])->whereIn('id', $guardados)->get()->keyBy('id');
 
         return response()->json(['data' => $guardados->map(fn ($id) => $this->paraLista($materiales->get($id)))->values()]);
+    }
+
+    /**
+     * El catálogo en Excel (.xlsx), con los mismos filtros de la lista pero
+     * sin páginas: todo lo que coincide. Mismas columnas que la hoja
+     * «1.1 Crear catálogo», más el estado.
+     */
+    public function excel(Request $request)
+    {
+        $empresaId = $this->empresaDelUsuario($request);
+
+        $filtros = $request->validate([
+            'buscar' => ['nullable', 'string', 'max:100'],
+            'grupo_material_id' => ['nullable', 'integer'],
+            'estado' => ['nullable', 'in:activos,inactivos,todos'],
+        ]);
+
+        $libro = new Spreadsheet;
+        $hoja = $libro->getActiveSheet();
+        $hoja->setTitle('Catálogo de materiales');
+
+        $titulos = ['ITEM', 'CÓDIGO', 'DESCRIPCIÓN PRINCIPAL', 'SUBCÓDIGO', 'DESCRIPCIÓN ESPECÍFICA', 'UNIDAD DE MEDIDA', 'MARCA', 'GRUPO DE MATERIAL', 'ESTADO'];
+        $hoja->fromArray($titulos, null, 'A1');
+        $ultimaColumna = 'I';
+        $hoja->getStyle("A1:{$ultimaColumna}1")->applyFromArray([
+            'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
+            'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '002060']],
+        ]);
+
+        $fila = 2;
+        $this->consulta($empresaId, $filtros)->chunk(500, function ($materiales) use ($hoja, &$fila) {
+            foreach ($materiales as $m) {
+                $hoja->fromArray([
+                    $fila - 1,
+                    $m->codigo,
+                    $m->descripcion,
+                    $m->subcodigo,
+                    $m->descripcion_especifica,
+                    $m->unidadMedida?->nombre,
+                    $m->marca,
+                    $m->grupoMaterial?->nombre,
+                    $m->activo ? 'ACTIVO' : 'INACTIVO',
+                ], null, "A{$fila}");
+                // Códigos como texto: «001» no debe volverse 1.
+                foreach (['B', 'D'] as $col) {
+                    $hoja->getCell("{$col}{$fila}")->setValueExplicit((string) $hoja->getCell("{$col}{$fila}")->getValue(), DataType::TYPE_STRING);
+                }
+                $fila++;
+            }
+        });
+
+        $hoja->getStyle('A1:'.$ultimaColumna.max(1, $fila - 1))->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
+        foreach (range('A', $ultimaColumna) as $col) {
+            $hoja->getColumnDimension($col)->setAutoSize(true);
+        }
+        $hoja->freezePane('A2');
+
+        return response()->streamDownload(function () use ($libro) {
+            (new Xlsx($libro))->save('php://output');
+        }, 'catalogo-materiales.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
     }
 
     /** Borra un material que todavía no se ha usado. Si ya se usó, solo se puede desactivar. */

@@ -62,6 +62,13 @@ export default [
     meta: { actor: 'empleado', modulo: 'logistica' },
   },
   {
+    path: '/empleado/materiales',
+    name: 'empleado-materiales',
+    component: () => import('@/views/empleado/Materiales.vue'),
+    // Logística lo edita; Administración solo lo ve.
+    meta: { actor: 'empleado', modulo: ['logistica', 'administracion'] },
+  },
+  {
     path: '/empleado/cambiar-password',
     name: 'empleado-cambiar-password',
     component: () => import('@/views/empleado/CambiarPassword.vue'),
