@@ -318,6 +318,9 @@ class AlmacenController extends Controller
             ->when($tipo === 'proyecto', fn ($q) => $q->whereNotNull('proyecto_id'), fn ($q) => $q->whereNull('proyecto_id'))
             ->whereHas('area', fn ($q) => $q->whereJsonContains('modulos', 'almacen'))
             ->orderBy('nombre_completo')
+            // Desempate fijo: la misma persona en varios proyectos sale siempre igual.
+            ->orderBy('proyecto_id')
+            ->orderBy('id')
             ->get();
     }
 
