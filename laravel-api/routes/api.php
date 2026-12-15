@@ -194,6 +194,12 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:tipos_cambio.admin
     Route::get('/staff/tipos-cambio', [TipoCambioController::class, 'index']);
     Route::put('/staff/tipos-cambio/lote', [TipoCambioController::class, 'guardarLote']);
 });
+// Lo mismo para los empleados cuya área tiene Logística o Contabilidad:
+// misma lógica y misma empresa (la de su cuenta).
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,contabilidad'])->group(function () {
+    Route::get('/empleado/tipos-cambio', [TipoCambioController::class, 'index']);
+    Route::put('/empleado/tipos-cambio/lote', [TipoCambioController::class, 'guardarLote']);
+});
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
 Route::middleware(['auth:sanctum', 'actor:staff'])->prefix('ubigeo')->group(function () {

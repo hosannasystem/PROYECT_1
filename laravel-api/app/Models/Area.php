@@ -58,6 +58,7 @@ class Area extends Model
     public const MODULOS = [
         'almacen' => 'Almacén',
         'logistica' => 'Logística',
+        'contabilidad' => 'Contabilidad',
     ];
 
     /** Áreas iniciales que ya vienen con módulos marcados. */
@@ -65,6 +66,7 @@ class Area extends Model
         'Almacenero principal' => ['almacen'],
         'Almacenero de obra' => ['almacen'],
         'Logístico' => ['logistica'],
+        'Contabilidad' => ['contabilidad'],
     ];
 
     /** empresa_id, tipo, del_sistema y modulos los fija el sistema, nunca el formulario. */
