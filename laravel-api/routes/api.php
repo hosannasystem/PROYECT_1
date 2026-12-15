@@ -11,6 +11,7 @@ use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\MisAlmacenesController;
 use App\Http\Controllers\MonedaController;
+use App\Http\Controllers\TipoCambioController;
 use App\Http\Controllers\TipoComprobanteController;
 use App\Http\Controllers\TipoOrdenController;
 use App\Http\Controllers\UbigeoController;
@@ -184,6 +185,20 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:fases_proyecto.administrar'])->group(function () {
     Route::get('/staff/fases-proyecto', [FaseProyectoController::class, 'index']);
     Route::put('/staff/fases-proyecto/lote', [FaseProyectoController::class, 'guardarLote']);
+});
+
+// Tipo de cambio de la empresa (soles por 1 dólar, uno por día), por
+// mes (?mes=AAAA-MM). Se guarda por lote. No hay DELETE a propósito: se
+// corrige.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:tipos_cambio.administrar'])->group(function () {
+    Route::get('/staff/tipos-cambio', [TipoCambioController::class, 'index']);
+    Route::put('/staff/tipos-cambio/lote', [TipoCambioController::class, 'guardarLote']);
+});
+// Lo mismo para los empleados cuya área tiene Logística o Contabilidad:
+// misma lógica y misma empresa (la de su cuenta).
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,contabilidad'])->group(function () {
+    Route::get('/empleado/tipos-cambio', [TipoCambioController::class, 'index']);
+    Route::put('/empleado/tipos-cambio/lote', [TipoCambioController::class, 'guardarLote']);
 });
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
