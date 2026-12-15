@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 
 const appStore = useAppStore()
@@ -25,14 +25,17 @@ async function salir() {
   router.push({ name: 'login' })
 }
 
-// Menú: Inicio + una opción por cada módulo que tienen sus áreas.
+// Menú: Inicio + las opciones de cada módulo que tienen sus áreas.
 const MODULOS_MENU = {
-  almacen: { to: '/empleado/almacenes', label: 'Mis almacenes', icon: Box },
-  logistica: { to: '/empleado/tipos-orden', label: 'Tipos de orden', icon: Tickets },
+  almacen: [{ to: '/empleado/almacenes', label: 'Mis almacenes', icon: Box }],
+  logistica: [
+    { to: '/empleado/tipos-orden', label: 'Tipos de orden', icon: Tickets },
+    { to: '/empleado/correos-recepcion', label: 'Correos de recepción', icon: Message },
+  ],
 }
 const NAV = computed(() => [
   { to: '/empleado', label: 'Inicio', icon: House },
-  ...(authStore.empleado?.modulos || []).map((m) => MODULOS_MENU[m.valor]).filter(Boolean),
+  ...(authStore.empleado?.modulos || []).flatMap((m) => MODULOS_MENU[m.valor] || []),
 ])
 </script>
 

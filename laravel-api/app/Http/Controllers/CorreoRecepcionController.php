@@ -40,7 +40,12 @@ class CorreoRecepcionController extends Controller
         $data = $request->validate([
             'filas' => ['required', 'array', 'min:1', 'max:100'],
             'filas.*.id' => ['nullable', 'integer'],
-            'filas.*.correo' => ['required', 'string', 'max:150', 'distinct:ignore_case'],
+            'filas.*.correo' => ['required', 'string', 'max:150', 'distinct:ignore_case', function ($campo, $valor, $falla) {
+                // Junto con las demás reglas, para marcar todos los errores de una vez.
+                if (is_string($valor) && ! $this->esCorreoValido(mb_strtolower(trim($valor)))) {
+                    $falla('Escribe un correo válido (ej.: facturas@empresa.com).');
+                }
+            }],
             'filas.*.recibe' => ['required', Rule::in(array_keys(CorreoRecepcion::RECIBE))],
             'filas.*.activo' => ['nullable', 'boolean'],
         ], [

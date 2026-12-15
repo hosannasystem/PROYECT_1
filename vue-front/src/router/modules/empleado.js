@@ -20,6 +20,13 @@ export default [
     meta: { actor: 'empleado', modulo: 'logistica' },
   },
   {
+    path: '/empleado/correos-recepcion',
+    name: 'empleado-correos-recepcion',
+    component: () => import('@/views/empleado/CorreosRecepcion.vue'),
+    // Solo si alguna de sus áreas tiene el módulo Logística.
+    meta: { actor: 'empleado', modulo: 'logistica' },
+  },
+  {
     path: '/empleado/cambiar-password',
     name: 'empleado-cambiar-password',
     component: () => import('@/views/empleado/CambiarPassword.vue'),
