@@ -3,10 +3,8 @@
 namespace App\Models;
 
 use App\Models\Concerns\PerteneceAEmpresa;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Foundation\Auth\User as Authenticatable;
-use Illuminate\Notifications\Notifiable;
-use Laravel\Sanctum\HasApiTokens;
 
 /**
  * Empleado de una empresa: corporativo (oficina central, sin
@@ -14,14 +12,14 @@ use Laravel\Sanctum\HasApiTokens;
  * No se borra: si sale, queda Inactivo (con o sin fecha de salida) y
  * guarda la historia; si vuelve, se le crea un registro nuevo.
  *
- * También es el actor "empleado" (guard `sanctum_empleado`) para cuando
- * los empleados entren al sistema — por ahora ese ingreso está apagado.
+ * Para entrar al sistema usa una CuentaEmpleado (`cuenta_empleado_id`):
+ * una por persona, compartida por sus registros de distintos lugares.
  */
-class Empleado extends Authenticatable
+class Empleado extends Model
 {
-    use HasApiTokens, Notifiable, PerteneceAEmpresa;
+    use PerteneceAEmpresa;
 
-    /** empresa_id, proyecto_id y user_id los fija el sistema, nunca el formulario. */
+    /** empresa_id, proyecto_id, user_id y cuenta_empleado_id los fija el sistema, nunca el formulario. */
     protected $fillable = [
         'area_id',
         'dni',
@@ -33,17 +31,11 @@ class Empleado extends Authenticatable
         'email',
     ];
 
-    protected $hidden = [
-        'password',
-        'remember_token',
-    ];
-
     protected $appends = ['codigo'];
 
     protected function casts(): array
     {
         return [
-            'password' => 'hashed',
             'activo' => 'boolean',
             'fecha_ingreso' => 'date:Y-m-d',
             'fecha_salida' => 'date:Y-m-d',
@@ -63,6 +55,12 @@ class Empleado extends Authenticatable
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** Cuenta para entrar al sistema (null = sin acceso). */
+    public function cuenta(): BelongsTo
+    {
+        return $this->belongsTo(CuentaEmpleado::class, 'cuenta_empleado_id');
     }
 
     public function esCorporativo(): bool

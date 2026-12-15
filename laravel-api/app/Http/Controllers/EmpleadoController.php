@@ -25,7 +25,7 @@ use Illuminate\Validation\ValidationException;
  */
 class EmpleadoController extends Controller
 {
-    private const RELACIONES = ['area:id,nombre,tipo,activo,del_sistema'];
+    private const RELACIONES = ['area:id,nombre,tipo,activo,del_sistema', 'cuenta:id,email,debe_cambiar_password'];
 
     /** ?proyecto=ID → empleados de ese proyecto/adicional; sin él → corporativos. */
     public function index(Request $request)
@@ -298,6 +298,11 @@ class EmpleadoController extends Controller
                     $errores["filas.$i.es_gerente"] = ['El gerente ya está registrado o no corresponde a esta lista.'];
                 }
             }
+            // Con acceso al sistema, el correo es su usuario: no se cambia aquí.
+            if ($actual && $actual->cuenta_empleado_id !== null && ($fila['email'] ?? null) !== $actual->email) {
+                $errores["filas.$i.email"] = ['Este empleado entra al sistema con este correo. Para cambiarlo, primero quítale el acceso.'];
+            }
+
             if ($esGerente && ! $fila['activo']) {
                 $errores["filas.$i.activo"] = ['El gerente no se puede marcar como inactivo.'];
             }

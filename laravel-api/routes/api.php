@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AccesoEmpleadoController;
 use App\Http\Controllers\AlmacenController;
 use App\Http\Controllers\AreaController;
 use App\Http\Controllers\Auth\EmpleadoAuthController;
@@ -102,6 +103,10 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administ
     Route::get('/staff/empleados/lugares', [EmpleadoController::class, 'lugares']);
     Route::get('/staff/empleados/pdf', [EmpleadoController::class, 'pdf']);
     Route::put('/staff/empleados/lote', [EmpleadoController::class, 'guardarLote']);
+    // Acceso al sistema (cuenta con correo + clave temporal).
+    Route::post('/staff/empleados/{empleado}/acceso', [AccesoEmpleadoController::class, 'dar']);
+    Route::post('/staff/empleados/{empleado}/acceso/restablecer', [AccesoEmpleadoController::class, 'restablecer']);
+    Route::delete('/staff/empleados/{empleado}/acceso', [AccesoEmpleadoController::class, 'quitar']);
 });
 
 // Almacenes de la empresa: de proyecto (obra), sede central y tránsito

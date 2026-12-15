@@ -2,8 +2,16 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Edit, Check, Close, Delete, Lock, Printer } from '@element-plus/icons-vue'
-import { listarEmpleados, guardarLoteEmpleados, imprimirEmpleados } from '@/api/empleados'
+import { Plus, Edit, Check, Close, Delete, Lock, Printer, Key, ArrowDown } from '@element-plus/icons-vue'
+import {
+  listarEmpleados,
+  guardarLoteEmpleados,
+  imprimirEmpleados,
+  darAccesoEmpleado,
+  restablecerClaveEmpleado,
+  quitarAccesoEmpleado,
+} from '@/api/empleados'
+import VentanaClaveTemporal from '@/components/VentanaClaveTemporal.vue'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { listarAreas } from '@/api/areas'
 
@@ -63,6 +71,7 @@ function desdeApi(e) {
     fecha_salida: e.fecha_salida || null,
     activo: e.activo,
     email: e.email || '',
+    cuenta: e.cuenta || null, // acceso al sistema: { id, email, debe_cambiar_password }
   }
 }
 
@@ -253,6 +262,110 @@ function fecha(valor) {
 
 const claseFila = ({ row }) => (row.activo ? '' : 'fila-inactiva')
 
+// ---------- Acceso al sistema ----------
+const accesoVisible = ref(false)
+const datosAcceso = ref(null)
+const trabajandoAcceso = ref(null) // id de la fila mientras se procesa
+
+/** Por qué no se puede dar acceso a una fila (o null si se puede). */
+function motivoSinAcceso(fila) {
+  if (editando.value || hayCambios.value) return 'Guarda o cancela los cambios de la tabla primero.'
+  if (!fila.activo) return 'Solo un empleado activo puede tener acceso.'
+  if (!fila.email) return 'Registra primero su correo (con «Editar» y «Guardar»): con él entrará al sistema.'
+  return null
+}
+
+function actualizarFila(empleado) {
+  const nueva = desdeApi(empleado)
+  const i = filas.value.findIndex((f) => f.id === empleado.id)
+  if (i >= 0) filas.value[i] = nueva
+  firmasGuardadas[empleado.id] = firma(nueva)
+}
+
+const mensajeError = (e, porDefecto) =>
+  e?.response?.data?.errors?.acceso?.[0] || e?.response?.data?.message || porDefecto
+
+async function darAcceso(fila) {
+  try {
+    await ElMessageBox.confirm(
+      `${fila.nombre_completo} podrá entrar al sistema con su correo ${fila.email}. Se creará una contraseña temporal que solo se mostrará una vez. ¿Continuar?`,
+      'Dar acceso al sistema',
+      { confirmButtonText: 'Dar acceso', cancelButtonText: 'Cancelar', type: 'info' }
+    )
+  } catch {
+    return
+  }
+  trabajandoAcceso.value = fila.id
+  try {
+    const respuesta = await darAccesoEmpleado(fila.id)
+    actualizarFila(respuesta.data)
+    if (respuesta.acceso) {
+      datosAcceso.value = { titulo: 'Acceso al sistema creado', ...respuesta.acceso }
+      accesoVisible.value = true
+    } else {
+      ElMessageBox.alert(
+        `${fila.nombre_completo} ya tenía usuario porque trabaja en otro lugar de la empresa. Entra con su mismo correo y su misma contraseña, y ahora también verá este lugar.`,
+        'Acceso al sistema',
+        { confirmButtonText: 'Entendido', type: 'success' }
+      )
+    }
+  } catch (e) {
+    ElMessage.error(mensajeError(e, 'No se pudo dar el acceso.'))
+  } finally {
+    trabajandoAcceso.value = null
+  }
+}
+
+async function restablecerClave(fila) {
+  try {
+    await ElMessageBox.confirm(
+      `Se generará una nueva contraseña temporal para ${fila.nombre_completo}. La anterior dejará de funcionar y se cerrarán sus sesiones abiertas. ¿Continuar?`,
+      'Restablecer contraseña',
+      { confirmButtonText: 'Restablecer', cancelButtonText: 'Cancelar', type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  trabajandoAcceso.value = fila.id
+  try {
+    const respuesta = await restablecerClaveEmpleado(fila.id)
+    actualizarFila(respuesta.data)
+    datosAcceso.value = { titulo: 'Contraseña restablecida', ...respuesta.acceso }
+    accesoVisible.value = true
+  } catch (e) {
+    ElMessage.error(mensajeError(e, 'No se pudo restablecer la contraseña.'))
+  } finally {
+    trabajandoAcceso.value = null
+  }
+}
+
+async function quitarAcceso(fila) {
+  try {
+    await ElMessageBox.confirm(
+      `${fila.nombre_completo} ya no podrá entrar al sistema por este lugar de trabajo. Sus datos y su historia se conservan. ¿Quitar el acceso?`,
+      'Quitar acceso',
+      { confirmButtonText: 'Quitar acceso', cancelButtonText: 'Cancelar', type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  trabajandoAcceso.value = fila.id
+  try {
+    const respuesta = await quitarAccesoEmpleado(fila.id)
+    actualizarFila(respuesta.data)
+    ElMessage.success('Acceso quitado.')
+  } catch (e) {
+    ElMessage.error(mensajeError(e, 'No se pudo quitar el acceso.'))
+  } finally {
+    trabajandoAcceso.value = null
+  }
+}
+
+function alElegirAccion(accion, fila) {
+  if (accion === 'restablecer') restablecerClave(fila)
+  else if (accion === 'quitar') quitarAcceso(fila)
+}
+
 // ---------- Aviso al salir con cambios sin guardar ----------
 onBeforeRouteLeave(async () => {
   if (!hayCambios.value) return true
@@ -419,10 +532,55 @@ defineExpose({ hayCambios })
         <el-table-column label="Correo" min-width="200">
           <template #default="{ row }">
             <template v-if="esEditable(row)">
-              <el-input v-model="row.email" maxlength="150" type="email" :class="{ 'con-error': errorDe(row, 'email') }" />
+              <el-tooltip :disabled="!row.cuenta" content="Entra al sistema con este correo: para cambiarlo, primero quítale el acceso." placement="top">
+                <el-input v-model="row.email" maxlength="150" type="email" :disabled="!!row.cuenta" :class="{ 'con-error': errorDe(row, 'email') }" />
+              </el-tooltip>
               <div v-if="errorDe(row, 'email')" class="msg-error">{{ errorDe(row, 'email') }}</div>
             </template>
             <span v-else class="break-all">{{ row.email }}</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="Acceso al sistema" width="190">
+          <template #default="{ row }">
+            <span v-if="row.es_gerente" class="text-xs text-gray-500">Entra como gerente</span>
+            <span v-else-if="!row.id" class="text-xs text-gray-400">Guarda primero</span>
+            <div v-else-if="row.cuenta" class="flex items-center gap-1 flex-wrap">
+              <el-tooltip
+                :content="row.cuenta.debe_cambiar_password ? 'Tiene una contraseña temporal: todavía no entró a cambiarla.' : 'Ya entró y creó su propia contraseña.'"
+                placement="top"
+              >
+                <el-tag :type="row.cuenta.debe_cambiar_password ? 'warning' : 'success'" size="small">
+                  {{ row.cuenta.debe_cambiar_password ? 'Clave temporal' : 'Con acceso' }}
+                </el-tag>
+              </el-tooltip>
+              <el-dropdown trigger="click" :disabled="trabajandoAcceso === row.id" @command="(accion) => alElegirAccion(accion, row)">
+                <el-button size="small" text :loading="trabajandoAcceso === row.id">
+                  Opciones<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                </el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="restablecer">Restablecer contraseña</el-dropdown-item>
+                    <el-dropdown-item command="quitar" divided>Quitar acceso</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </div>
+            <el-tooltip v-else :disabled="!motivoSinAcceso(row)" :content="motivoSinAcceso(row) || ''" placement="left">
+              <span>
+                <el-button
+                  size="small"
+                  type="primary"
+                  plain
+                  :icon="Key"
+                  :disabled="!!motivoSinAcceso(row)"
+                  :loading="trabajandoAcceso === row.id"
+                  @click="darAcceso(row)"
+                >
+                  Dar acceso
+                </el-button>
+              </span>
+            </el-tooltip>
           </template>
         </el-table-column>
 
@@ -448,6 +606,9 @@ defineExpose({ hayCambios })
       <span v-if="hayCambios" class="text-sm text-amber-600 dark:text-amber-400 ml-1">Hay cambios sin guardar.</span>
       <el-button class="!ml-auto" :icon="Printer" :loading="imprimiendo" :disabled="!filas.some((f) => f.id)" @click="imprimir">Imprimir</el-button>
     </div>
+
+    <!-- Correo y contraseña temporal del empleado (se muestran una sola vez) -->
+    <VentanaClaveTemporal v-model="accesoVisible" :datos="datosAcceso" />
   </div>
 </template>
 

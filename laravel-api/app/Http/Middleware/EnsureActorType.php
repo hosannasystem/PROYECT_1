@@ -2,7 +2,7 @@
 
 namespace App\Http\Middleware;
 
-use App\Models\Empleado;
+use App\Models\CuentaEmpleado;
 use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
@@ -22,7 +22,7 @@ class EnsureActorType
 {
     private const MAPA = [
         'staff' => User::class,
-        'empleado' => Empleado::class,
+        'empleado' => CuentaEmpleado::class,
     ];
 
     /** Lo único que puede hacer alguien con contraseña temporal. */

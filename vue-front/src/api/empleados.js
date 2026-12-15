@@ -21,6 +21,23 @@ export function listarLugaresDeTrabajo() {
   return request({ url: '/staff/empleados/lugares', method: 'get' })
 }
 
+// ---------- Acceso al sistema (cuenta del empleado) ----------
+// Dar y restablecer devuelven { data: empleado, acceso: { nombre, correo,
+// password_temporal } }; «acceso» es null si el empleado ya tenía cuenta
+// por trabajar en otro lugar (usa la misma clave).
+
+export function darAccesoEmpleado(id) {
+  return request({ url: `/staff/empleados/${id}/acceso`, method: 'post' })
+}
+
+export function restablecerClaveEmpleado(id) {
+  return request({ url: `/staff/empleados/${id}/acceso/restablecer`, method: 'post' })
+}
+
+export function quitarAccesoEmpleado(id) {
+  return request({ url: `/staff/empleados/${id}/acceso`, method: 'delete' })
+}
+
 /** PDF del personal (Blob): corporativo si `proyectoId` es null. */
 export function imprimirEmpleados(proyectoId = null) {
   return request({ url: '/staff/empleados/pdf', method: 'get', params: proyectoId ? { proyecto: proyectoId } : {}, responseType: 'blob' })
