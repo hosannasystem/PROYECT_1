@@ -69,6 +69,12 @@ export default [
     meta: { actor: 'staff', permission: 'almacenes.administrar' },
   },
   {
+    path: '/staff/tipos-orden',
+    name: 'staff-tipos-orden',
+    component: () => import('@/views/staff/TiposOrden.vue'),
+    meta: { actor: 'staff', permission: 'tipos_orden.administrar' },
+  },
+  {
     path: '/staff/usuarios',
     name: 'staff-usuarios',
     component: () => import('@/views/staff/Usuarios.vue'),

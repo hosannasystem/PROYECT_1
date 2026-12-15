@@ -1,11 +1,15 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
 import StaffLayout from '@/layouts/StaffLayout.vue'
 import { useAuthStore } from '@/stores/AuthStore'
 import { OfficeBuilding } from '@element-plus/icons-vue'
 
 const authStore = useAuthStore()
 const user = computed(() => authStore.user || {})
+
+// Datos y permisos al día (el Super Admin pudo cambiarlos o hay módulos
+// nuevos desde la última vez que entró): así el menú muestra lo correcto.
+onMounted(() => authStore.fetchUser().catch(() => {}))
 const empresa = computed(() => user.value.empresa || null)
 </script>
 

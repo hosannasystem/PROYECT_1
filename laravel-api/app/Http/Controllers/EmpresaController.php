@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Area;
 use App\Models\Empresa;
+use App\Models\TipoOrden;
 use DomainException;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -59,6 +60,7 @@ class EmpresaController extends Controller
 
                 [$gerente, $passwordTemporal] = $empresa->crearGerente($data['gerente_nombre'], $data['gerente_correo']);
                 Area::crearIniciales($empresa->id);
+                TipoOrden::crearIniciales($empresa->id);
 
                 return [$empresa, $gerente, $passwordTemporal];
             });
