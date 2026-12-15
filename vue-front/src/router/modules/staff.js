@@ -99,6 +99,12 @@ export default [
     meta: { actor: 'staff', permission: 'fases_proyecto.administrar' },
   },
   {
+    path: '/staff/tipos-cambio',
+    name: 'staff-tipos-cambio',
+    component: () => import('@/views/staff/TiposCambio.vue'),
+    meta: { actor: 'staff', permission: 'tipos_cambio.administrar' },
+  },
+  {
     path: '/staff/usuarios',
     name: 'staff-usuarios',
     component: () => import('@/views/staff/Usuarios.vue'),
