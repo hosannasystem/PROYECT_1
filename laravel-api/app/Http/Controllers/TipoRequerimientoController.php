@@ -12,8 +12,8 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Tipos de requerimiento de la empresa. Los administra el gerente
- * (permiso tipos_requerimiento.administrar, rutas /staff) y, más
- * adelante, los empleados con Logística o Administración. Cada uno solo
+ * (permiso tipos_requerimiento.administrar, rutas /staff) y los
+ * empleados con Logística o Administración (rutas /empleado). Cada uno solo
  * ve y toca los de su empresa.
  * Pantalla tipo Excel: se agregan/corrigen varias filas y se guardan
  * juntas con `guardarLote` (todo o nada). No hay borrar: se desactivan.

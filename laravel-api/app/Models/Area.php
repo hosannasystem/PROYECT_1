@@ -59,6 +59,7 @@ class Area extends Model
         'almacen' => 'Almacén',
         'logistica' => 'Logística',
         'contabilidad' => 'Contabilidad',
+        'administracion' => 'Administración',
     ];
 
     /** Áreas iniciales que ya vienen con módulos marcados. */
@@ -67,6 +68,8 @@ class Area extends Model
         'Almacenero de obra' => ['almacen'],
         'Logístico' => ['logistica'],
         'Contabilidad' => ['contabilidad'],
+        'Administrador corporativo' => ['administracion'],
+        'Administrador de obra' => ['administracion'],
     ];
 
     /** empresa_id, tipo, del_sistema y modulos los fija el sistema, nunca el formulario. */

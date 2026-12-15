@@ -209,6 +209,11 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:tipos_requerimient
     Route::get('/staff/tipos-requerimiento', [TipoRequerimientoController::class, 'index']);
     Route::put('/staff/tipos-requerimiento/lote', [TipoRequerimientoController::class, 'guardarLote']);
 });
+// Lo mismo para los empleados cuya área tiene Logística o Administración.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,administracion'])->group(function () {
+    Route::get('/empleado/tipos-requerimiento', [TipoRequerimientoController::class, 'index']);
+    Route::put('/empleado/tipos-requerimiento/lote', [TipoRequerimientoController::class, 'guardarLote']);
+});
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
 Route::middleware(['auth:sanctum', 'actor:staff'])->prefix('ubigeo')->group(function () {
