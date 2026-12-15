@@ -8,6 +8,7 @@ use App\Models\FaseProyecto;
 use App\Models\Moneda;
 use App\Models\TipoComprobante;
 use App\Models\TipoOrden;
+use App\Models\TipoCompra;
 use App\Models\TipoRequerimiento;
 use DomainException;
 use Illuminate\Http\Request;
@@ -69,6 +70,7 @@ class EmpresaController extends Controller
                 Moneda::crearIniciales($empresa->id);
                 FaseProyecto::crearIniciales($empresa->id);
                 TipoRequerimiento::crearIniciales($empresa->id);
+                TipoCompra::crearIniciales($empresa->id);
 
                 return [$empresa, $gerente, $passwordTemporal];
             });

@@ -41,6 +41,13 @@ export default [
     meta: { actor: 'empleado', modulo: ['logistica', 'administracion'] },
   },
   {
+    path: '/empleado/tipos-compra',
+    name: 'empleado-tipos-compra',
+    component: () => import('@/views/empleado/TiposCompra.vue'),
+    // Solo si alguna de sus áreas tiene Administración.
+    meta: { actor: 'empleado', modulo: 'administracion' },
+  },
+  {
     path: '/empleado/cambiar-password',
     name: 'empleado-cambiar-password',
     component: () => import('@/views/empleado/CambiarPassword.vue'),
