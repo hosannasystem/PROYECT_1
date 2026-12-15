@@ -17,6 +17,7 @@ use App\Http\Controllers\TipoOrdenController;
 use App\Http\Controllers\TipoCompraController;
 use App\Http\Controllers\UnidadMedidaController;
 use App\Http\Controllers\GrupoMaterialController;
+use App\Http\Controllers\MaterialController;
 use App\Http\Controllers\TipoRequerimientoController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\PermissionController;
@@ -239,6 +240,20 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group
     Route::put('/empleado/unidades-medida/lote', [UnidadMedidaController::class, 'guardarLote']);
     Route::get('/empleado/grupos-material', [GrupoMaterialController::class, 'index']);
     Route::put('/empleado/grupos-material/lote', [GrupoMaterialController::class, 'guardarLote']);
+});
+
+// Catálogo de materiales. Logística lo administra (guardar por lote y
+// eliminar mientras no se haya usado); el gerente (materiales.ver) y
+// Administración solo lo ven.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:materiales.ver'])->group(function () {
+    Route::get('/staff/materiales', [MaterialController::class, 'index']);
+});
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,administracion'])->group(function () {
+    Route::get('/empleado/materiales', [MaterialController::class, 'index']);
+});
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group(function () {
+    Route::put('/empleado/materiales/lote', [MaterialController::class, 'guardarLote']);
+    Route::delete('/empleado/materiales/{id}', [MaterialController::class, 'eliminar'])->whereNumber('id');
 });
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
