@@ -16,6 +16,15 @@ export function listarProyectosParaAlmacen() {
   return request({ url: '/staff/almacenes/proyectos', method: 'get' })
 }
 
+/**
+ * Quiénes pueden ser responsables en almacenes de un tipo (empleados activos
+ * con área que usa el módulo Almacén): [{ id, nombre_completo, dni,
+ * proyecto_id, area, tiene_acceso }]. En obra, cada fila filtra por su proyecto.
+ */
+export function listarResponsablesAlmacen(tipo) {
+  return request({ url: '/staff/almacenes/responsables', method: 'get', params: { tipo } })
+}
+
 export function listarAlmacenes(tipo) {
   return request({ url: '/staff/almacenes', method: 'get', params: { tipo } })
 }

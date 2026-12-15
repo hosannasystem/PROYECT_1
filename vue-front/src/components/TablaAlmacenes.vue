@@ -2,10 +2,11 @@
 import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Edit, Check, Close, Delete } from '@element-plus/icons-vue'
+import { Plus, Edit, Check, Close, Delete, WarningFilled } from '@element-plus/icons-vue'
 import {
   listarEstadosAlmacen,
   listarProyectosParaAlmacen,
+  listarResponsablesAlmacen,
   listarAlmacenes,
   guardarLoteAlmacenes,
 } from '@/api/almacenes'
@@ -17,6 +18,9 @@ import { listarDepartamentos, listarProvincias, listarDistritos } from '@/api/ub
  * - «Guardar» guarda todo junto (todo o nada) y bloquea las filas.
  * - «Editar» habilita corregir las filas ya guardadas.
  * Solo el almacén de proyecto (obra) tiene la columna «Asignar proyecto».
+ * «Responsable» (opcional): en obra, personal de SU proyecto; en sede
+ * central y tránsito, personal corporativo. Solo aparecen empleados
+ * activos cuya área tiene el módulo Almacén.
  */
 const props = defineProps({
   tipo: { type: String, required: true }, // 'proyecto' | 'sede_central' | 'transito'
@@ -33,6 +37,7 @@ const editando = ref(false) // «Editar»: las filas guardadas se pueden corregi
 const errores = ref({}) // { [_key]: { campo: 'mensaje' } }
 const estados = ref([])
 const proyectos = ref([]) // para «Asignar proyecto»
+const candidatos = ref([]) // para «Responsable»: [{ id, nombre_completo, dni, proyecto_id, area, tiene_acceso }]
 const listasCargadas = ref(false) // ya llegaron las listas (para no avisar «sin proyectos» antes de tiempo)
 const ESTADO_INICIAL = 'activo'
 // Color de la etiqueta de cada estado.
@@ -70,6 +75,8 @@ function desdeApi(a) {
     id: a.id,
     proyecto_id: a.proyecto_id ?? null,
     proyecto: a.proyecto || null,
+    responsable_id: a.responsable_id ?? null,
+    responsable: a.responsable || null, // como está guardado (puede estar inactivo)
     nombre: a.nombre,
     codigo: a.codigo,
     direccion: a.direccion || '',
@@ -96,6 +103,8 @@ function filaNueva() {
     id: null,
     proyecto_id: null,
     proyecto: null,
+    responsable_id: null,
+    responsable: null,
     nombre: '',
     codigo: '',
     direccion: '',
@@ -116,6 +125,7 @@ function paraApi(f) {
   return {
     ...(f.id ? { id: f.id } : {}),
     ...(esDeObra.value ? { proyecto_id: f.proyecto_id || null } : {}),
+    responsable_id: f.responsable_id || null,
     nombre: v(f.nombre),
     codigo: v(f.codigo),
     direccion: v(f.direccion),
@@ -259,6 +269,49 @@ function descripcionProyecto(p) {
   return p.es_adicional ? `${p.nombre} (adicional de ${p.padre_codigo})` : p.nombre
 }
 
+// ---------- Responsable ----------
+/**
+ * Personas que se pueden elegir en una fila: en obra, las de SU proyecto
+ * (sin proyecto elegido, nadie). Si la fila ya tenía a alguien que dejó de
+ * cumplir (p. ej. pasó a Inactivo), se muestra también, para verlo.
+ */
+function opcionesResponsable(fila) {
+  const lista = esDeObra.value
+    ? candidatos.value.filter((c) => fila.proyecto_id && c.proyecto_id === fila.proyecto_id)
+    : candidatos.value
+  const guardado = fila.responsable
+  if (guardado && guardado.id === fila.responsable_id && !lista.some((c) => c.id === guardado.id)) {
+    return [{ id: guardado.id, nombre_completo: guardado.nombre_completo, area: guardado.area?.nombre, tiene_acceso: !!guardado.cuenta_empleado_id, no_valido: true }, ...lista]
+  }
+  return lista
+}
+
+/** Responsable para mostrar: el elegido de la lista o el que trajo la fila. */
+function responsableDe(fila) {
+  if (!fila.responsable_id) return null
+  const c = candidatos.value.find((x) => x.id === fila.responsable_id)
+  if (c) return { ...c, activo: true }
+  const r = fila.responsable
+  if (r && r.id === fila.responsable_id) {
+    return { nombre_completo: r.nombre_completo, area: r.area?.nombre, tiene_acceso: !!r.cuenta_empleado_id, activo: r.activo }
+  }
+  return null
+}
+
+/** Al cambiar el proyecto de un almacén de obra, su responsable ya no corresponde. */
+function alCambiarProyecto(fila) {
+  if (fila.responsable_id && !opcionesResponsable(fila).some((c) => c.id === fila.responsable_id && !c.no_valido)) {
+    fila.responsable_id = null
+  }
+}
+
+function sinCandidatosTexto(fila) {
+  if (esDeObra.value && !fila.proyecto_id) return 'Primero elige el proyecto.'
+  return esDeObra.value
+    ? 'Nadie de este proyecto puede ser responsable: registra su personal con un área que tenga el módulo Almacén.'
+    : 'Ningún empleado corporativo puede ser responsable: su área debe tener el módulo Almacén.'
+}
+
 // ---------- Avisos antes de salir con cambios sin guardar ----------
 onBeforeRouteLeave(async () => {
   if (!hayCambios.value) return true
@@ -280,14 +333,16 @@ function avisarAlCerrar(evento) {
 
 async function cargarListas() {
   try {
-    const [e, d, p] = await Promise.all([
+    const [e, d, p, r] = await Promise.all([
       listarEstadosAlmacen(),
       listarDepartamentos(),
       esDeObra.value ? listarProyectosParaAlmacen() : Promise.resolve({ data: [] }),
+      listarResponsablesAlmacen(props.tipo),
     ])
     estados.value = e.data
     departamentos.value = d.data
     proyectos.value = p.data
+    candidatos.value = r.data
   } catch {
     /* las listas quedan vacías; cargar() avisa si falla la conexión */
   } finally {
@@ -447,6 +502,7 @@ defineExpose({ hayCambios })
                 placeholder="Elegir código"
                 popper-class="opciones-proyecto"
                 :class="{ 'con-error': errorDe(row, 'proyecto_id') }"
+                @change="alCambiarProyecto(row)"
               >
                 <el-option v-for="p in proyectos" :key="p.id" :label="p.codigo" :value="p.id">
                   <div class="flex items-baseline gap-2" :class="{ 'pl-4': p.es_adicional }">
@@ -462,6 +518,57 @@ defineExpose({ hayCambios })
             <el-tooltip v-else-if="proyectoDe(row)" :content="descripcionProyecto(proyectoDe(row))" placement="top">
               <span class="font-medium cursor-help underline decoration-dotted">{{ proyectoDe(row).codigo }}</span>
             </el-tooltip>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="Responsable" width="220">
+          <template #default="{ row }">
+            <template v-if="esEditable(row)">
+              <el-select
+                v-model="row.responsable_id"
+                filterable
+                clearable
+                placeholder="Sin responsable"
+                popper-class="opciones-proyecto"
+                :disabled="esDeObra && !row.proyecto_id"
+                :no-data-text="sinCandidatosTexto(row)"
+                :class="{ 'con-error': errorDe(row, 'responsable_id') }"
+              >
+                <el-option
+                  v-for="c in opcionesResponsable(row)"
+                  :key="c.id"
+                  :label="c.nombre_completo"
+                  :value="c.id"
+                  :disabled="c.no_valido"
+                >
+                  <div class="flex items-baseline gap-2">
+                    <span class="font-medium">{{ c.nombre_completo }}</span>
+                    <span class="text-xs text-gray-500 truncate">{{ c.area }}</span>
+                    <span v-if="c.no_valido" class="text-xs text-red-500 ml-auto">Ya no puede</span>
+                    <span v-else-if="!c.tiene_acceso" class="text-xs text-amber-600 ml-auto">Sin acceso al sistema</span>
+                  </div>
+                </el-option>
+              </el-select>
+              <div v-if="errorDe(row, 'responsable_id')" class="msg-error">{{ errorDe(row, 'responsable_id') }}</div>
+              <div v-else-if="esDeObra && !row.proyecto_id" class="text-xs text-gray-400 mt-1">Primero elige el proyecto.</div>
+              <div v-else-if="responsableDe(row) && !responsableDe(row).activo" class="msg-error">Está inactivo: elige a otra persona.</div>
+              <div v-else-if="responsableDe(row) && !responsableDe(row).tiene_acceso" class="text-xs text-amber-600 mt-1 leading-tight">
+                Sin acceso al sistema: dáselo en la lista de empleados para que vea este almacén.
+              </div>
+            </template>
+            <template v-else-if="responsableDe(row)">
+              <div class="font-medium leading-tight" :class="{ 'text-red-500 line-through': !responsableDe(row).activo }">
+                {{ responsableDe(row).nombre_completo }}
+              </div>
+              <div class="text-xs text-gray-500">{{ responsableDe(row).area }}</div>
+              <el-tag v-if="!responsableDe(row).activo" type="danger" size="small" class="mt-1">
+                <el-icon class="mr-1 align-middle"><WarningFilled /></el-icon>Inactivo: elige a otro
+              </el-tag>
+              <el-tooltip v-else-if="!responsableDe(row).tiene_acceso" content="Dale acceso en la lista de empleados para que pueda entrar y ver este almacén." placement="top">
+                <el-tag type="warning" size="small" class="mt-1 cursor-help">Sin acceso al sistema</el-tag>
+              </el-tooltip>
+            </template>
+            <span v-else class="text-xs text-gray-400">Sin responsable</span>
           </template>
         </el-table-column>
 
