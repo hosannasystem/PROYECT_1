@@ -117,6 +117,12 @@ export default [
     meta: { actor: 'staff', permission: 'tipos_compra.administrar' },
   },
   {
+    path: '/staff/materiales',
+    name: 'staff-materiales',
+    component: () => import('@/views/staff/Materiales.vue'),
+    meta: { actor: 'staff', permission: 'materiales.ver' },
+  },
+  {
     path: '/staff/usuarios',
     name: 'staff-usuarios',
     component: () => import('@/views/staff/Usuarios.vue'),

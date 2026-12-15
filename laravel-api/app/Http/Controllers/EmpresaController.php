@@ -9,6 +9,8 @@ use App\Models\Moneda;
 use App\Models\TipoComprobante;
 use App\Models\TipoOrden;
 use App\Models\TipoCompra;
+use App\Models\UnidadMedida;
+use App\Models\GrupoMaterial;
 use App\Models\TipoRequerimiento;
 use DomainException;
 use Illuminate\Http\Request;
@@ -71,6 +73,8 @@ class EmpresaController extends Controller
                 FaseProyecto::crearIniciales($empresa->id);
                 TipoRequerimiento::crearIniciales($empresa->id);
                 TipoCompra::crearIniciales($empresa->id);
+                UnidadMedida::crearIniciales($empresa->id);
+                GrupoMaterial::crearIniciales($empresa->id);
 
                 return [$empresa, $gerente, $passwordTemporal];
             });

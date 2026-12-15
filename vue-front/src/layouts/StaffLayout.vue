@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Fold, Expand, Menu } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Goods, Fold, Expand, Menu } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import PerfilDialog from '@/components/PerfilDialog.vue'
 
@@ -48,6 +48,7 @@ const NAV = [
   { to: '/staff/tipos-cambio', label: 'Tipo de cambio', icon: Money, permission: 'tipos_cambio.administrar' },
   { to: '/staff/tipos-requerimiento', label: 'Tipos de requerimiento', icon: Memo, permission: 'tipos_requerimiento.administrar' },
   { to: '/staff/tipos-compra', label: 'Tipos de compra', icon: ShoppingCart, permission: 'tipos_compra.administrar' },
+  { to: '/staff/materiales', label: 'Catálogo de materiales', icon: Goods, permission: 'materiales.ver' },
   { to: '/staff/roles', label: 'Roles y permisos', icon: Lock, permission: 'roles.administrar' },
 ]
 

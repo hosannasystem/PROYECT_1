@@ -15,6 +15,10 @@ use App\Http\Controllers\TipoCambioController;
 use App\Http\Controllers\TipoComprobanteController;
 use App\Http\Controllers\TipoOrdenController;
 use App\Http\Controllers\TipoCompraController;
+use App\Http\Controllers\UnidadMedidaController;
+use App\Http\Controllers\GrupoMaterialController;
+use App\Http\Controllers\MaterialController;
+use App\Http\Controllers\MaterialExcelController;
 use App\Http\Controllers\TipoRequerimientoController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\PermissionController;
@@ -227,6 +231,35 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:tipos_compra.admin
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:administracion'])->group(function () {
     Route::get('/empleado/tipos-compra', [TipoCompraController::class, 'index']);
     Route::put('/empleado/tipos-compra/lote', [TipoCompraController::class, 'guardarLote']);
+});
+
+// Listas de apoyo del catálogo de materiales: unidades de medida y grupos
+// de material. Solo las administran los empleados con Logística. Se
+// guardan por lote. No hay DELETE a propósito: se desactivan.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group(function () {
+    Route::get('/empleado/unidades-medida', [UnidadMedidaController::class, 'index']);
+    Route::put('/empleado/unidades-medida/lote', [UnidadMedidaController::class, 'guardarLote']);
+    Route::get('/empleado/grupos-material', [GrupoMaterialController::class, 'index']);
+    Route::put('/empleado/grupos-material/lote', [GrupoMaterialController::class, 'guardarLote']);
+});
+
+// Catálogo de materiales. Logística lo administra (guardar por lote y
+// eliminar mientras no se haya usado); el gerente (materiales.ver) y
+// Administración solo lo ven.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:materiales.ver'])->group(function () {
+    Route::get('/staff/materiales', [MaterialController::class, 'index']);
+    Route::get('/staff/materiales/excel', [MaterialController::class, 'excel']);
+});
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,administracion'])->group(function () {
+    Route::get('/empleado/materiales', [MaterialController::class, 'index']);
+    Route::get('/empleado/materiales/excel', [MaterialController::class, 'excel']);
+});
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group(function () {
+    Route::put('/empleado/materiales/lote', [MaterialController::class, 'guardarLote']);
+    Route::delete('/empleado/materiales/{id}', [MaterialController::class, 'eliminar'])->whereNumber('id');
+    // Subir desde Excel (hoja 1.2): plantilla y revisión/guardado del archivo.
+    Route::get('/empleado/materiales/modelo', [MaterialExcelController::class, 'modelo']);
+    Route::post('/empleado/materiales/importar', [MaterialExcelController::class, 'importar']);
 });
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.

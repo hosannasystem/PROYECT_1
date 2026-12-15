@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 
 const appStore = useAppStore()
@@ -30,6 +30,7 @@ async function salir() {
 // Contabilidad): si tiene los dos, sale una sola vez.
 const TIPO_CAMBIO = { to: '/empleado/tipos-cambio', label: 'Tipo de cambio', icon: Money }
 const TIPOS_REQUERIMIENTO = { to: '/empleado/tipos-requerimiento', label: 'Tipos de requerimiento', icon: Memo }
+const MATERIALES = { to: '/empleado/materiales', label: 'Catálogo de materiales', icon: Goods }
 const MODULOS_MENU = {
   almacen: [{ to: '/empleado/almacenes', label: 'Mis almacenes', icon: Box }],
   logistica: [
@@ -37,9 +38,12 @@ const MODULOS_MENU = {
     { to: '/empleado/correos-recepcion', label: 'Correos de recepción', icon: Message },
     TIPO_CAMBIO,
     TIPOS_REQUERIMIENTO,
+    { to: '/empleado/unidades-medida', label: 'Unidades de medida', icon: Odometer },
+    { to: '/empleado/grupos-material', label: 'Grupos de material', icon: Collection },
+    MATERIALES,
   ],
   contabilidad: [TIPO_CAMBIO],
-  administracion: [TIPOS_REQUERIMIENTO, { to: '/empleado/tipos-compra', label: 'Tipos de compra', icon: ShoppingCart }],
+  administracion: [TIPOS_REQUERIMIENTO, { to: '/empleado/tipos-compra', label: 'Tipos de compra', icon: ShoppingCart }, MATERIALES],
 }
 const NAV = computed(() => {
   const opciones = (authStore.empleado?.modulos || []).flatMap((m) => MODULOS_MENU[m.valor] || [])
