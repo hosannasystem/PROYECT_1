@@ -24,15 +24,24 @@ service.interceptors.response.use(
     if (status === 401) {
       // Cuenta o empresa desactivada mientras estaba conectado: el login
       // muestra el motivo en vez de solo volver a pedir los datos.
-      if (data?.codigo === 'cuenta_bloqueada') sessionStorage.setItem('aviso_login', data.message)
+      if (data?.codigo === 'cuenta_bloqueada') {
+        sessionStorage.setItem('aviso_login', data.message)
+        // Para abrir el login en la pestaña de quien estaba conectado.
+        try {
+          sessionStorage.setItem('aviso_login_actor', JSON.parse(localStorage.getItem('auth') || '{}').actor || 'staff')
+        } catch {
+          /* sin datos: queda la pestaña por defecto */
+        }
+      }
       removeToken()
       localStorage.removeItem('auth')
       window.location.href = '/login'
     }
 
     // El backend exige cambiar la contraseña temporal antes de seguir.
-    if (status === 403 && data?.codigo === 'debe_cambiar_password' && window.location.pathname !== '/staff/cambiar-password') {
-      window.location.href = '/staff/cambiar-password'
+    if (status === 403 && data?.codigo === 'debe_cambiar_password') {
+      const destino = window.location.pathname.startsWith('/empleado') ? '/empleado/cambiar-password' : '/staff/cambiar-password'
+      if (window.location.pathname !== destino) window.location.href = destino
     }
     return Promise.reject(error)
   }

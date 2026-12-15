@@ -8,13 +8,14 @@ import {
   loginEmpleado as apiLoginEmpleado,
   fetchEmpleado,
   logoutEmpleado as apiLogoutEmpleado,
+  cambiarPasswordEmpleado as apiCambiarPasswordEmpleado,
 } from '@/api/auth'
 
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     actor: null, // 'staff' | 'empleado' | null
     user: null, // staff: { id, name, email, roles: [...] }
-    empleado: null,
+    empleado: null, // { id, email, nombre_completo, debe_cambiar_password, empresa, lugares, modulos }
     roles: [],
     permissions: [],
   }),
@@ -48,6 +49,10 @@ export const useAuthStore = defineStore('auth', {
     async loginEmpleado(credenciales) {
       const { data } = await apiLoginEmpleado(credenciales)
       this.setUserEmpleado(data.empleado, data.token)
+    },
+    async cambiarPasswordEmpleado(datos) {
+      const { data } = await apiCambiarPasswordEmpleado(datos)
+      this.setUserEmpleado(data)
     },
     async actualizarPerfil(datos) {
       const { data } = await actualizarPerfilStaff(datos)

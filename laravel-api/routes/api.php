@@ -1,11 +1,13 @@
 <?php
 
+use App\Http\Controllers\AccesoEmpleadoController;
 use App\Http\Controllers\AlmacenController;
 use App\Http\Controllers\AreaController;
 use App\Http\Controllers\Auth\EmpleadoAuthController;
 use App\Http\Controllers\Auth\StaffAuthController;
 use App\Http\Controllers\EmpleadoController;
 use App\Http\Controllers\EmpresaController;
+use App\Http\Controllers\MisAlmacenesController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\ProyectoController;
@@ -31,12 +33,19 @@ Route::prefix('auth/empleado')->group(function () {
     Route::middleware(['auth:sanctum', 'actor:empleado'])->group(function () {
         Route::get('/empleado', [EmpleadoAuthController::class, 'empleado']);
         Route::post('/logout', [EmpleadoAuthController::class, 'logout']);
+        Route::put('/password', [EmpleadoAuthController::class, 'cambiarPassword']);
     });
 });
 
 // A partir de acá: el dominio real del sistema va bajo /empleado (actor
 // "empleado", self-service) y /staff (actor "staff", gestión/aprobación),
 // con permisos puntuales via Spatie, igual al patrón usado en usuarios/roles.
+
+// Empleado: almacenes de los que es responsable (su área debe tener el
+// módulo Almacén; si no, 403).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->group(function () {
+    Route::get('/empleado/almacenes', [MisAlmacenesController::class, 'index']);
+});
 
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:usuarios.administrar'])->group(function () {
     Route::post('/staff/usuarios', [UserController::class, 'store']);
@@ -91,6 +100,7 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:areas.administrar'
     Route::post('/staff/areas', [AreaController::class, 'store']);
     Route::put('/staff/areas/{area}', [AreaController::class, 'update']);
     Route::patch('/staff/areas/{area}/estado', [AreaController::class, 'cambiarEstado']);
+    Route::put('/staff/areas/{area}/modulos', [AreaController::class, 'cambiarModulos']);
 });
 
 // Empleados de la empresa: corporativos (sin ?proyecto) o de un proyecto
@@ -101,6 +111,10 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administ
     Route::get('/staff/empleados/lugares', [EmpleadoController::class, 'lugares']);
     Route::get('/staff/empleados/pdf', [EmpleadoController::class, 'pdf']);
     Route::put('/staff/empleados/lote', [EmpleadoController::class, 'guardarLote']);
+    // Acceso al sistema (cuenta con correo + clave temporal).
+    Route::post('/staff/empleados/{empleado}/acceso', [AccesoEmpleadoController::class, 'dar']);
+    Route::post('/staff/empleados/{empleado}/acceso/restablecer', [AccesoEmpleadoController::class, 'restablecer']);
+    Route::delete('/staff/empleados/{empleado}/acceso', [AccesoEmpleadoController::class, 'quitar']);
 });
 
 // Almacenes de la empresa: de proyecto (obra), sede central y tránsito
@@ -109,6 +123,7 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administ
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:almacenes.administrar'])->group(function () {
     Route::get('/staff/almacenes/estados', [AlmacenController::class, 'estados']);
     Route::get('/staff/almacenes/proyectos', [AlmacenController::class, 'proyectos']);
+    Route::get('/staff/almacenes/responsables', [AlmacenController::class, 'responsables']);
     Route::get('/staff/almacenes', [AlmacenController::class, 'index']);
     Route::put('/staff/almacenes/lote', [AlmacenController::class, 'guardarLote']);
 });

@@ -1,6 +1,6 @@
 <?php
 
-use App\Models\Empleado;
+use App\Models\CuentaEmpleado;
 use App\Models\User;
 
 return [
@@ -85,7 +85,7 @@ return [
 
         'empleados' => [
             'driver' => 'eloquent',
-            'model' => Empleado::class,
+            'model' => CuentaEmpleado::class,
         ],
 
         // 'users' => [
