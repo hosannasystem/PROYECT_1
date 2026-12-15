@@ -14,6 +14,7 @@ use App\Http\Controllers\MonedaController;
 use App\Http\Controllers\TipoCambioController;
 use App\Http\Controllers\TipoComprobanteController;
 use App\Http\Controllers\TipoOrdenController;
+use App\Http\Controllers\TipoCompraController;
 use App\Http\Controllers\TipoRequerimientoController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\PermissionController;
@@ -213,6 +214,19 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:tipos_requerimient
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,administracion'])->group(function () {
     Route::get('/empleado/tipos-requerimiento', [TipoRequerimientoController::class, 'index']);
     Route::put('/empleado/tipos-requerimiento/lote', [TipoRequerimientoController::class, 'guardarLote']);
+});
+
+// Tipos de compra de la empresa (ACTIVOS FIJOS, MERCADERÍAS, BIENES
+// INMUEBLES...). Se guardan por lote. No hay DELETE a propósito: se
+// desactivan.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:tipos_compra.administrar'])->group(function () {
+    Route::get('/staff/tipos-compra', [TipoCompraController::class, 'index']);
+    Route::put('/staff/tipos-compra/lote', [TipoCompraController::class, 'guardarLote']);
+});
+// Lo mismo para los empleados cuya área tiene Administración.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:administracion'])->group(function () {
+    Route::get('/empleado/tipos-compra', [TipoCompraController::class, 'index']);
+    Route::put('/empleado/tipos-compra/lote', [TipoCompraController::class, 'guardarLote']);
 });
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
