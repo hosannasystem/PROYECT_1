@@ -31,3 +31,22 @@ export function eliminarMaterial(id) {
 export function descargarExcelMateriales(actor, filtros = {}) {
   return request({ url: `/${actor}/materiales/excel`, method: 'get', params: filtros, responseType: 'blob', timeout: 60000 })
 }
+
+// ---------- Subir desde Excel (hoja 1.2): solo Logística ----------
+
+/** La plantilla vacía (.xlsx) con desplegables de unidad y grupo. */
+export function descargarModeloMateriales() {
+  return request({ url: '/empleado/materiales/modelo', method: 'get', responseType: 'blob', timeout: 60000 })
+}
+
+/**
+ * Sube el archivo. Sin `guardar` solo lo revisa: devuelve cada fila con sus
+ * errores ({ filas: [{ fila, codigo, ..., errores: { campo: msg } }], total,
+ * con_errores, guardados }). Con `guardar` guarda todo (o nada, con 422).
+ */
+export function importarMateriales(archivo, guardar = false) {
+  const datos = new FormData()
+  datos.append('archivo', archivo)
+  if (guardar) datos.append('guardar', '1')
+  return request({ url: '/empleado/materiales/importar', method: 'post', data: datos, timeout: 120000 })
+}

@@ -2,9 +2,10 @@
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Edit, Check, Close, Delete, Search, Download } from '@element-plus/icons-vue'
+import { Plus, Edit, Check, Close, Delete, Search, Download, Upload } from '@element-plus/icons-vue'
 import { listarMateriales, guardarLoteMateriales, eliminarMaterial, descargarExcelMateriales } from '@/api/materiales'
 import { descargarArchivo } from '@/utils/descargarArchivo'
+import SubirMaterialesExcel from '@/components/SubirMaterialesExcel.vue'
 
 /**
  * Tabla tipo Excel del catálogo de materiales (hoja «1.1 Crear catálogo»):
@@ -34,6 +35,7 @@ const descargando = ref(false)
 const editando = ref(false)
 const errores = ref({}) // { [_key]: { campo: 'mensaje' } }
 const seleccion = ref([])
+const subirVisible = ref(false)
 const ESTADOS = [
   { valor: true, texto: 'Activo' },
   { valor: false, texto: 'Inactivo' },
@@ -342,6 +344,12 @@ async function descargarExcel() {
   }
 }
 
+/** «Subir desde Excel»: al terminar se recarga el catálogo (se pierden los cambios sin guardar). */
+async function abrirSubir() {
+  if (!(await puedeDescartar())) return
+  subirVisible.value = true
+}
+
 // ---------- Aviso al salir con cambios sin guardar ----------
 onBeforeRouteLeave(async () => {
   if (!hayCambios.value) return true
@@ -581,7 +589,10 @@ defineExpose({ hayCambios })
       <el-button type="warning" :icon="Check" :loading="guardando" :disabled="!hayCambios && !editando" @click="guardar">Guardar</el-button>
       <el-button v-if="hayCambios || editando" :icon="Close" @click="cancelar">Cancelar</el-button>
       <span v-if="hayCambios" class="text-sm text-amber-600 dark:text-amber-400 ml-1">Hay cambios sin guardar.</span>
+      <el-button class="ml-auto" :icon="Upload" :disabled="cargando || editando" @click="abrirSubir">Subir desde Excel</el-button>
     </div>
+
+    <SubirMaterialesExcel v-if="editable" v-model="subirVisible" @guardado="cargar(true)" />
   </div>
 </template>
 

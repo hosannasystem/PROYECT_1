@@ -5,10 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\GrupoMaterial;
 use App\Models\Material;
 use App\Models\UnidadMedida;
-use Illuminate\Database\QueryException;
+use App\Services\ReglasMateriales;
 use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -27,6 +25,8 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
  */
 class MaterialController extends Controller
 {
+    public function __construct(private ReglasMateriales $reglas) {}
+
     public const POR_PAGINA = 50;
 
     public const POR_PAGINA_MAXIMO = 200;
@@ -106,35 +106,12 @@ class MaterialController extends Controller
             'filas.*.activo' => 'estado',
         ]);
 
-        $filas = collect($data['filas'])->map(fn ($f) => $this->normalizar($f));
-        $existentes = $this->verificarFilas($empresaId, $filas);
-
-        try {
-            $guardados = DB::transaction(function () use ($filas, $existentes, $empresaId) {
-                // Si dos filas intercambian código, la regla de «no repetir»
-                // chocaría a mitad de camino: primero un código provisional.
-                foreach ($filas as $fila) {
-                    if (isset($fila['id'])) {
-                        $existentes->get($fila['id'])->forceFill(['codigo' => "TMP{$fila['id']}", 'subcodigo' => null])->saveQuietly();
-                    }
-                }
-
-                return $filas->map(function ($fila) use ($existentes, $empresaId) {
-                    $material = isset($fila['id']) ? $existentes->get($fila['id']) : new Material;
-                    $material->fill(collect($fila)->except('id')->all());
-                    $material->empresa_id = $empresaId;
-                    $material->save();
-
-                    return $material->id;
-                });
-            });
-        } catch (QueryException $e) {
-            // Choque de último momento con otro guardado simultáneo.
-            if (str_contains($e->getMessage(), 'materiales_empresa_id_codigo_subcodigo_unique')) {
-                throw ValidationException::withMessages(['filas' => ['Un código quedó repetido. Vuelve a cargar la lista e inténtalo de nuevo.']]);
-            }
-            throw $e;
+        $filas = collect($data['filas'])->map(fn ($f) => ReglasMateriales::normalizar($f))->values();
+        $existentes = $this->reglas->existentes($empresaId, $filas);
+        if ($errores = $this->reglas->errores($empresaId, $filas, $existentes)) {
+            throw ValidationException::withMessages(collect($errores)->mapWithKeys(fn ($m, $k) => ["filas.$k" => [$m]])->all());
         }
+        $guardados = $this->reglas->guardar($empresaId, $filas, $existentes);
 
         $materiales = Material::with(['unidadMedida', 'grupoMaterial'])->whereIn('id', $guardados)->get()->keyBy('id');
 
@@ -273,101 +250,6 @@ class MaterialController extends Controller
             'grupos' => GrupoMaterial::where('empresa_id', $empresaId)->orderBy('nombre')->get(['id', 'nombre', 'activo']),
             'marcas' => Material::where('empresa_id', $empresaId)->whereNotNull('marca')->distinct()->orderBy('marca')->pluck('marca'),
         ];
-    }
-
-    // ---------- Guardar ----------
-
-    /** Mayúsculas y sin espacios de más; vacío → null. Sin estado: no se toca. */
-    private function normalizar(array $fila): array
-    {
-        $texto = fn ($v) => ($v = mb_strtoupper(preg_replace('/\s+/u', ' ', trim((string) $v)))) === '' ? null : $v;
-
-        $fila['codigo'] = $texto($fila['codigo']);
-        $fila['descripcion'] = $texto($fila['descripcion']);
-        $fila['subcodigo'] = $texto($fila['subcodigo'] ?? null);
-        $fila['descripcion_especifica'] = $texto($fila['descripcion_especifica'] ?? null);
-        $fila['marca'] = $texto($fila['marca'] ?? null);
-        if (! array_key_exists('activo', $fila) || $fila['activo'] === null) {
-            unset($fila['activo']);
-        } else {
-            $fila['activo'] = (bool) $fila['activo'];
-        }
-
-        return $fila;
-    }
-
-    /**
-     * Reglas que miran la fila completa o la base de datos: formato de los
-     * códigos, subcódigo y descripción específica juntos, código +
-     * subcódigo sin repetir (en el lote y en la empresa), unidad y grupo de
-     * la empresa y activos (salvo que la fila ya los tuviera).
-     */
-    private function verificarFilas(int $empresaId, Collection $filas): Collection
-    {
-        $ids = $filas->pluck('id')->filter()->all();
-        $existentes = Material::where('empresa_id', $empresaId)->whereIn('id', $ids)->get()->keyBy('id');
-        $unidades = UnidadMedida::where('empresa_id', $empresaId)->get()->keyBy('id');
-        $grupos = GrupoMaterial::where('empresa_id', $empresaId)->get()->keyBy('id');
-        $clave = fn ($f) => $f['codigo'].'|'.($f['subcodigo'] ?? '');
-        $nombre = fn ($f) => $f['codigo'].($f['subcodigo'] ? " / {$f['subcodigo']}" : '');
-
-        // Otros materiales de la empresa que usan los mismos códigos (y no están en el lote).
-        $otros = Material::where('empresa_id', $empresaId)->whereNotIn('id', $ids)
-            ->whereIn('codigo', $filas->pluck('codigo')->filter()->unique()->all())
-            ->get()->keyBy(fn ($m) => $m->codigo.'|'.($m->subcodigo ?? ''));
-
-        $errores = [];
-        $vistos = [];
-        foreach ($filas as $i => $fila) {
-            $previo = isset($fila['id']) ? $existentes->get($fila['id']) : null;
-            if (isset($fila['id']) && ! $previo) {
-                $errores["filas.$i.id"] = ['Este ítem no existe o no pertenece a tu empresa.'];
-            }
-
-            foreach (['codigo' => 'El código', 'subcodigo' => 'El subcódigo'] as $campo => $txt) {
-                if ($fila[$campo] !== null && ! preg_match(Material::PATRON_CODIGO, $fila[$campo])) {
-                    $errores["filas.$i.$campo"] = ["$txt solo puede tener letras y números, sin espacios (ej.: CE001)."];
-                }
-            }
-            if ($fila['descripcion'] === null) {
-                $errores["filas.$i.descripcion"] = ['Escribe la descripción principal.'];
-            }
-            if ($fila['subcodigo'] !== null && $fila['descripcion_especifica'] === null) {
-                $errores["filas.$i.descripcion_especifica"] = ['Con subcódigo, escribe también la descripción específica.'];
-            }
-            if ($fila['subcodigo'] === null && $fila['descripcion_especifica'] !== null) {
-                $errores["filas.$i.subcodigo"] = ['Con descripción específica, escribe también el subcódigo.'];
-            }
-
-            if ($fila['codigo'] !== null) {
-                $k = $clave($fila);
-                if (isset($vistos[$k])) {
-                    $errores["filas.$i.codigo"] = ['Este código'.($fila['subcodigo'] ? ' y subcódigo están repetidos' : ' está repetido').' en la lista.'];
-                } elseif ($otro = $otros->get($k)) {
-                    $errores["filas.$i.codigo"] = ["El código {$nombre($fila)} ya existe ({$otro->descripcion}".($otro->activo ? ').' : ', inactivo: actívalo en vez de crearlo de nuevo).')];
-                }
-                $vistos[$k] = true;
-            }
-
-            $unidad = $unidades->get($fila['unidad_medida_id']);
-            if (! $unidad) {
-                $errores["filas.$i.unidad_medida_id"] = ['Elige una unidad de medida de la lista.'];
-            } elseif (! $unidad->activo && $previo?->unidad_medida_id !== $unidad->id) {
-                $errores["filas.$i.unidad_medida_id"] = ["La unidad {$unidad->nombre} está inactiva: elige otra o actívala en «Unidades de medida»."];
-            }
-            $grupo = $grupos->get($fila['grupo_material_id']);
-            if (! $grupo) {
-                $errores["filas.$i.grupo_material_id"] = ['Elige un grupo de material de la lista.'];
-            } elseif (! $grupo->activo && $previo?->grupo_material_id !== $grupo->id) {
-                $errores["filas.$i.grupo_material_id"] = ["El grupo {$grupo->nombre} está inactivo: elige otro o actívalo en «Grupos de material»."];
-            }
-        }
-
-        if ($errores) {
-            throw ValidationException::withMessages($errores);
-        }
-
-        return $existentes;
     }
 
     private function empresaDelUsuario(Request $request): int

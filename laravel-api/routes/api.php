@@ -18,6 +18,7 @@ use App\Http\Controllers\TipoCompraController;
 use App\Http\Controllers\UnidadMedidaController;
 use App\Http\Controllers\GrupoMaterialController;
 use App\Http\Controllers\MaterialController;
+use App\Http\Controllers\MaterialExcelController;
 use App\Http\Controllers\TipoRequerimientoController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\PermissionController;
@@ -256,6 +257,9 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,administr
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group(function () {
     Route::put('/empleado/materiales/lote', [MaterialController::class, 'guardarLote']);
     Route::delete('/empleado/materiales/{id}', [MaterialController::class, 'eliminar'])->whereNumber('id');
+    // Subir desde Excel (hoja 1.2): plantilla y revisión/guardado del archivo.
+    Route::get('/empleado/materiales/modelo', [MaterialExcelController::class, 'modelo']);
+    Route::post('/empleado/materiales/importar', [MaterialExcelController::class, 'importar']);
 });
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
