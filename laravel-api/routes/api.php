@@ -8,6 +8,7 @@ use App\Http\Controllers\Auth\StaffAuthController;
 use App\Http\Controllers\CorreoRecepcionController;
 use App\Http\Controllers\EmpleadoController;
 use App\Http\Controllers\EmpresaController;
+use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\MisAlmacenesController;
 use App\Http\Controllers\MonedaController;
 use App\Http\Controllers\TipoComprobanteController;
@@ -174,6 +175,15 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:correos_recepcion.
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group(function () {
     Route::get('/empleado/correos-recepcion', [CorreoRecepcionController::class, 'index']);
     Route::put('/empleado/correos-recepcion/lote', [CorreoRecepcionController::class, 'guardarLote']);
+});
+
+// Fases de proyecto de la empresa (ESTUDIO, EJECUCIÓN, LIQUIDACIÓN...).
+// Por ahora solo el gerente; más adelante también Residencia y
+// Administración. Se guardan por lote. No hay DELETE a propósito: se
+// desactivan.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:fases_proyecto.administrar'])->group(function () {
+    Route::get('/staff/fases-proyecto', [FaseProyectoController::class, 'index']);
+    Route::put('/staff/fases-proyecto/lote', [FaseProyectoController::class, 'guardarLote']);
 });
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
