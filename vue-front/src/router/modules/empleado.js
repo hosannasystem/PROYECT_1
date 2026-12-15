@@ -48,6 +48,20 @@ export default [
     meta: { actor: 'empleado', modulo: 'administracion' },
   },
   {
+    path: '/empleado/unidades-medida',
+    name: 'empleado-unidades-medida',
+    component: () => import('@/views/empleado/UnidadesMedida.vue'),
+    // Solo si alguna de sus áreas tiene el módulo Logística.
+    meta: { actor: 'empleado', modulo: 'logistica' },
+  },
+  {
+    path: '/empleado/grupos-material',
+    name: 'empleado-grupos-material',
+    component: () => import('@/views/empleado/GruposMaterial.vue'),
+    // Solo si alguna de sus áreas tiene el módulo Logística.
+    meta: { actor: 'empleado', modulo: 'logistica' },
+  },
+  {
     path: '/empleado/cambiar-password',
     name: 'empleado-cambiar-password',
     component: () => import('@/views/empleado/CambiarPassword.vue'),

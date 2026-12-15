@@ -15,6 +15,8 @@ use App\Http\Controllers\TipoCambioController;
 use App\Http\Controllers\TipoComprobanteController;
 use App\Http\Controllers\TipoOrdenController;
 use App\Http\Controllers\TipoCompraController;
+use App\Http\Controllers\UnidadMedidaController;
+use App\Http\Controllers\GrupoMaterialController;
 use App\Http\Controllers\TipoRequerimientoController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\PermissionController;
@@ -227,6 +229,16 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:tipos_compra.admin
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:administracion'])->group(function () {
     Route::get('/empleado/tipos-compra', [TipoCompraController::class, 'index']);
     Route::put('/empleado/tipos-compra/lote', [TipoCompraController::class, 'guardarLote']);
+});
+
+// Listas de apoyo del catálogo de materiales: unidades de medida y grupos
+// de material. Solo las administran los empleados con Logística. Se
+// guardan por lote. No hay DELETE a propósito: se desactivan.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group(function () {
+    Route::get('/empleado/unidades-medida', [UnidadMedidaController::class, 'index']);
+    Route::put('/empleado/unidades-medida/lote', [UnidadMedidaController::class, 'guardarLote']);
+    Route::get('/empleado/grupos-material', [GrupoMaterialController::class, 'index']);
+    Route::put('/empleado/grupos-material/lote', [GrupoMaterialController::class, 'guardarLote']);
 });
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
