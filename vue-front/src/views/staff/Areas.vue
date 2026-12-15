@@ -3,12 +3,14 @@ import { ref, computed, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Edit, Check, Close, Lock } from '@element-plus/icons-vue'
 import StaffLayout from '@/layouts/StaffLayout.vue'
-import { listarAreas, crearArea, renombrarArea, cambiarEstadoArea } from '@/api/areas'
+import { listarAreas, crearArea, renombrarArea, cambiarEstadoArea, cambiarModulosArea } from '@/api/areas'
 
 /**
  * Áreas de la empresa en dos listas separadas: corporativas (oficina
  * central) y de proyecto (una sola lista para todas las obras).
  * No se borran: se desactivan. «Gerente general» es del sistema.
+ * Cada área marca los módulos que usa: eso decide qué ven sus empleados
+ * al entrar al sistema.
  */
 const LISTAS = [
   { tipo: 'corporativo', titulo: 'Áreas corporativas', ayuda: 'Oficina central.' },
@@ -16,6 +18,8 @@ const LISTAS = [
 ]
 
 const areas = ref([])
+const modulos = ref([]) // catálogo: [{ valor, texto }]
+const guardandoModulo = ref(null) // 'areaId:modulo' mientras se guarda
 const cargando = ref(true)
 const nuevoNombre = reactive({ corporativo: '', proyecto: '' })
 const errorNuevo = reactive({ corporativo: '', proyecto: '' })
@@ -28,7 +32,9 @@ const activas = (tipo) => deTipo(tipo).filter((a) => a.activo).length
 async function cargar() {
   cargando.value = true
   try {
-    areas.value = (await listarAreas()).data
+    const respuesta = await listarAreas()
+    areas.value = respuesta.data
+    modulos.value = respuesta.modulos || []
   } catch {
     ElMessage.error('No se pudo cargar la lista de áreas.')
   } finally {
@@ -109,6 +115,20 @@ async function alternarEstado(area) {
   }
 }
 
+async function alternarModulo(area, modulo, marcado) {
+  const nuevos = marcado ? [...(area.modulos || []), modulo.valor] : (area.modulos || []).filter((m) => m !== modulo.valor)
+  guardandoModulo.value = `${area.id}:${modulo.valor}`
+  try {
+    const { data } = await cambiarModulosArea(area.id, nuevos)
+    reemplazar(data)
+    ElMessage.success(marcado ? `«${area.nombre}» ahora usa el módulo ${modulo.texto}.` : `«${area.nombre}» ya no usa el módulo ${modulo.texto}.`)
+  } catch (e) {
+    ElMessage.error(mensajeDe(e, 'No se pudo guardar el cambio.'))
+  } finally {
+    guardandoModulo.value = null
+  }
+}
+
 onMounted(cargar)
 </script>
 
@@ -118,6 +138,7 @@ onMounted(cargar)
       <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Áreas</h2>
       <p class="text-sm text-gray-500 dark:text-gray-400">
         Áreas de trabajo de tu empresa. Las áreas no se borran: si una ya no se usa, desactívala.
+        Marca los <strong>módulos</strong> que usa cada área: sus empleados los verán al entrar al sistema.
       </p>
     </div>
 
@@ -152,6 +173,20 @@ onMounted(cargar)
             <!-- Normal -->
             <template v-else>
               <span class="flex-1 min-w-0 truncate" :class="{ 'text-gray-400 line-through': !area.activo }">{{ area.nombre }}</span>
+              <template v-if="!area.del_sistema">
+                <el-checkbox
+                  v-for="m in modulos"
+                  :key="m.valor"
+                  :model-value="(area.modulos || []).includes(m.valor)"
+                  :disabled="guardandoModulo === `${area.id}:${m.valor}`"
+                  size="small"
+                  border
+                  class="!mr-0"
+                  @change="(v) => alternarModulo(area, m, v)"
+                >
+                  {{ m.texto }}
+                </el-checkbox>
+              </template>
               <el-tag v-if="area.del_sistema" size="small" type="info"><el-icon class="mr-1 align-middle"><Lock /></el-icon>Del sistema</el-tag>
               <template v-else>
                 <el-tag v-if="!area.activo" size="small" type="info">Inactiva</el-tag>

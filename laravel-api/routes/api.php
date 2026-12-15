@@ -91,6 +91,7 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:areas.administrar'
     Route::post('/staff/areas', [AreaController::class, 'store']);
     Route::put('/staff/areas/{area}', [AreaController::class, 'update']);
     Route::patch('/staff/areas/{area}/estado', [AreaController::class, 'cambiarEstado']);
+    Route::put('/staff/areas/{area}/modulos', [AreaController::class, 'cambiarModulos']);
 });
 
 // Empleados de la empresa: corporativos (sin ?proyecto) o de un proyecto

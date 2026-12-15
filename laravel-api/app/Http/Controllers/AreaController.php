@@ -10,8 +10,8 @@ use Illuminate\Validation\ValidationException;
 /**
  * Áreas de la empresa del usuario: dos listas (corporativo / proyecto).
  * Ver la lista: areas.administrar o empleados.administrar (para elegir
- * el área de un empleado). Crear, renombrar, activar/desactivar: solo
- * areas.administrar. No hay borrar.
+ * el área de un empleado). Crear, renombrar, activar/desactivar y marcar
+ * sus módulos: solo areas.administrar. No hay borrar.
  */
 class AreaController extends Controller
 {
@@ -22,7 +22,11 @@ class AreaController extends Controller
             ->orderBy('id')
             ->get();
 
-        return response()->json(['data' => $areas]);
+        $modulos = collect(Area::MODULOS)
+            ->map(fn ($texto, $valor) => ['valor' => $valor, 'texto' => $texto])
+            ->values();
+
+        return response()->json(['data' => $areas, 'modulos' => $modulos]);
     }
 
     public function store(Request $request)
@@ -67,6 +71,28 @@ class AreaController extends Controller
 
         $data = $request->validate(['activo' => ['required', 'boolean']]);
         $area->update(['activo' => $data['activo']]);
+
+        return response()->json(['data' => $area]);
+    }
+
+    /**
+     * Módulos que usa el área (casillas en la pantalla Áreas). El área
+     * «Gerente general» no: el gerente entra como usuario de la empresa
+     * y ya ve todo lo que su rol permite.
+     */
+    public function cambiarModulos(Request $request, Area $area)
+    {
+        $this->verificarPropia($request, $area);
+        abort_if($area->del_sistema, 409, 'El área «'.Area::GERENTE_GENERAL.'» es del sistema: sus módulos no se cambian.');
+
+        $data = $request->validate([
+            'modulos' => ['present', 'array'],
+            'modulos.*' => ['string', 'distinct', Rule::in(array_keys(Area::MODULOS))],
+        ], ['modulos.*.in' => 'Ese módulo no existe.']);
+
+        // Se guardan en el orden del catálogo, sin repetidos.
+        $area->modulos = array_values(array_intersect(array_keys(Area::MODULOS), $data['modulos']));
+        $area->save();
 
         return response()->json(['data' => $area]);
     }

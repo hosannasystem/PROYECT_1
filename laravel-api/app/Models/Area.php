@@ -51,15 +51,37 @@ class Area extends Model
         ],
     ];
 
-    /** empresa_id, tipo y del_sistema los fija el sistema, nunca el formulario. */
+    /**
+     * Módulos del sistema que un área puede usar: clave => nombre.
+     * Se suman aquí a medida que se programan (por ahora, solo Almacén).
+     */
+    public const MODULOS = [
+        'almacen' => 'Almacén',
+    ];
+
+    /** Áreas iniciales que ya vienen con módulos marcados. */
+    public const MODULOS_INICIALES = [
+        'Almacenero principal' => ['almacen'],
+        'Almacenero de obra' => ['almacen'],
+    ];
+
+    /** empresa_id, tipo, del_sistema y modulos los fija el sistema, nunca el formulario. */
     protected $fillable = ['nombre', 'activo'];
+
+    protected $attributes = ['modulos' => '[]'];
 
     protected function casts(): array
     {
         return [
             'activo' => 'boolean',
             'del_sistema' => 'boolean',
+            'modulos' => 'array',
         ];
+    }
+
+    public function usaModulo(string $modulo): bool
+    {
+        return in_array($modulo, $this->modulos ?? [], true);
     }
 
     /** Crea las áreas iniciales que le falten a una empresa (se puede repetir sin duplicar). */
@@ -73,6 +95,7 @@ class Area extends Model
                     $area->tipo = $tipo;
                     $area->activo = true;
                     $area->del_sistema = $nombre === self::GERENTE_GENERAL;
+                    $area->modulos = self::MODULOS_INICIALES[$nombre] ?? [];
                     $area->save();
                 }
             }
