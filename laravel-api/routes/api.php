@@ -8,6 +8,7 @@ use App\Http\Controllers\Auth\StaffAuthController;
 use App\Http\Controllers\EmpleadoController;
 use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\MisAlmacenesController;
+use App\Http\Controllers\TipoOrdenController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\ProyectoController;
@@ -126,6 +127,13 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:almacenes.administ
     Route::get('/staff/almacenes/responsables', [AlmacenController::class, 'responsables']);
     Route::get('/staff/almacenes', [AlmacenController::class, 'index']);
     Route::put('/staff/almacenes/lote', [AlmacenController::class, 'guardarLote']);
+});
+
+// Tipos de orden de la empresa (COMPRA, SERVICIO, MANTENIMIENTO...). Se
+// guardan por lote. No hay DELETE a propósito: se desactivan.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:tipos_orden.administrar'])->group(function () {
+    Route::get('/staff/tipos-orden', [TipoOrdenController::class, 'index']);
+    Route::put('/staff/tipos-orden/lote', [TipoOrdenController::class, 'guardarLote']);
 });
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
