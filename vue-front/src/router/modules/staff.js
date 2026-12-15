@@ -111,6 +111,12 @@ export default [
     meta: { actor: 'staff', permission: 'tipos_requerimiento.administrar' },
   },
   {
+    path: '/staff/tipos-compra',
+    name: 'staff-tipos-compra',
+    component: () => import('@/views/staff/TiposCompra.vue'),
+    meta: { actor: 'staff', permission: 'tipos_compra.administrar' },
+  },
+  {
     path: '/staff/usuarios',
     name: 'staff-usuarios',
     component: () => import('@/views/staff/Usuarios.vue'),
