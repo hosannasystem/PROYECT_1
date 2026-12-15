@@ -7,7 +7,7 @@ import { useAuthStore } from '@/stores/AuthStore'
 /**
  * Muestra UNA sola vez los datos para que un empleado entre al sistema
  * (correo y clave temporal), con botón para copiarlos y entregárselos.
- * `datos`: { titulo, nombre, correo, password_temporal }.
+ * `datos`: { titulo, nombre, correo, password_temporal, lugares? }.
  */
 const visible = defineModel({ type: Boolean, default: false })
 const props = defineProps({
@@ -23,6 +23,7 @@ const texto = computed(() =>
     ? `Acceso a HOSANNA SYSTEM — ${empresa.value}\n` +
       `Página: ${pagina}  (pestaña «Empleado»)\n` +
       `Correo: ${props.datos.correo}\n` +
+      (props.datos.lugares?.length > 1 ? `Lugares de trabajo: ${props.datos.lugares.join(', ')}\n` : '') +
       `Contraseña temporal: ${props.datos.password_temporal}\n` +
       `Al ingresar por primera vez, el sistema te pedirá cambiarla.`
     : ''
@@ -101,6 +102,13 @@ async function cerrar() {
         <dd class="font-mono">{{ datos.correo }}</dd>
         <dt class="text-gray-500">Contraseña</dt>
         <dd class="font-mono text-base font-semibold tracking-wider">{{ datos.password_temporal }}</dd>
+        <template v-if="datos.lugares?.length > 1">
+          <dt class="text-gray-500">Lugares</dt>
+          <dd>
+            {{ datos.lugares.join(', ') }}
+            <div class="text-xs text-gray-500">Con este mismo usuario entra en todos.</div>
+          </dd>
+        </template>
       </dl>
     </template>
     <template #footer>

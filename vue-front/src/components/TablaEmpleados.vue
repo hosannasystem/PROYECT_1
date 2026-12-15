@@ -288,7 +288,7 @@ const mensajeError = (e, porDefecto) =>
 async function darAcceso(fila) {
   try {
     await ElMessageBox.confirm(
-      `${fila.nombre_completo} podrá entrar al sistema con su correo ${fila.email}. Se creará una contraseña temporal que solo se mostrará una vez. ¿Continuar?`,
+      `${fila.nombre_completo} podrá entrar al sistema con su correo ${fila.email}. Si trabaja en otros lugares de la empresa con ese mismo correo (oficina central, proyectos o adicionales), el acceso valdrá también para ellos. ¿Continuar?`,
       'Dar acceso al sistema',
       { confirmButtonText: 'Dar acceso', cancelButtonText: 'Cancelar', type: 'info' }
     )
@@ -299,12 +299,13 @@ async function darAcceso(fila) {
   try {
     const respuesta = await darAccesoEmpleado(fila.id)
     actualizarFila(respuesta.data)
+    const lugares = respuesta.lugares || []
     if (respuesta.acceso) {
-      datosAcceso.value = { titulo: 'Acceso al sistema creado', ...respuesta.acceso }
+      datosAcceso.value = { titulo: 'Acceso al sistema creado', ...respuesta.acceso, lugares }
       accesoVisible.value = true
     } else {
       ElMessageBox.alert(
-        `${fila.nombre_completo} ya tenía usuario porque trabaja en otro lugar de la empresa. Entra con su mismo correo y su misma contraseña, y ahora también verá este lugar.`,
+        `${fila.nombre_completo} ya tenía usuario porque trabaja en otro lugar de la empresa. Entra con su mismo correo y su misma contraseña, y ahora también verá este lugar. Sus lugares: ${lugares.join(', ')}.`,
         'Acceso al sistema',
         { confirmButtonText: 'Entendido', type: 'success' }
       )
@@ -342,7 +343,7 @@ async function restablecerClave(fila) {
 async function quitarAcceso(fila) {
   try {
     await ElMessageBox.confirm(
-      `${fila.nombre_completo} ya no podrá entrar al sistema por este lugar de trabajo. Sus datos y su historia se conservan. ¿Quitar el acceso?`,
+      `${fila.nombre_completo} ya no podrá entrar al sistema en NINGÚN lugar de la empresa (si trabaja en varios, se le quita en todos). Sus datos y su historia se conservan. Si solo dejó de trabajar aquí, mejor pásalo a Inactivo en esta lista. ¿Quitar el acceso?`,
       'Quitar acceso',
       { confirmButtonText: 'Quitar acceso', cancelButtonText: 'Cancelar', type: 'warning' }
     )
@@ -353,7 +354,8 @@ async function quitarAcceso(fila) {
   try {
     const respuesta = await quitarAccesoEmpleado(fila.id)
     actualizarFila(respuesta.data)
-    ElMessage.success('Acceso quitado.')
+    const lugares = respuesta.lugares || []
+    ElMessage.success(lugares.length > 1 ? `Acceso quitado en todos sus lugares: ${lugares.join(', ')}.` : 'Acceso quitado.')
   } catch (e) {
     ElMessage.error(mensajeError(e, 'No se pudo quitar el acceso.'))
   } finally {

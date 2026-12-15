@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Area;
+use App\Models\CuentaEmpleado;
 use App\Models\Empleado;
 use App\Models\Proyecto;
 use App\Models\User;
@@ -155,6 +156,8 @@ class EmpleadoController extends Controller
                         $empleado->user_id = $this->gerenteDeLaEmpresa($empresaId)->id;
                     }
                     $empleado->save();
+                    // Si ya entra al sistema por otro lugar, este se une solo.
+                    CuentaEmpleado::unirSiYaTieneCuenta($empleado);
                 }
             });
         } catch (QueryException $e) {
