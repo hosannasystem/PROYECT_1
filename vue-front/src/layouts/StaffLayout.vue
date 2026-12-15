@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Fold, Expand, Menu } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Fold, Expand, Menu } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import PerfilDialog from '@/components/PerfilDialog.vue'
 
@@ -41,6 +41,7 @@ const NAV = [
   { to: '/staff/almacenes-sede-central', label: 'Almacén sede central', icon: Shop, permission: 'almacenes.administrar' },
   { to: '/staff/almacenes-transito', label: 'Almacén de tránsito', icon: Van, permission: 'almacenes.administrar' },
   { to: '/staff/tipos-orden', label: 'Tipos de orden', icon: Tickets, permission: 'tipos_orden.administrar' },
+  { to: '/staff/tipos-comprobante', label: 'Tipos de comprobante', icon: Document, permission: 'tipos_comprobante.administrar' },
   { to: '/staff/roles', label: 'Roles y permisos', icon: Lock, permission: 'roles.administrar' },
 ]
 

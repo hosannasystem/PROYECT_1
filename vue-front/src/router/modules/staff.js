@@ -75,6 +75,12 @@ export default [
     meta: { actor: 'staff', permission: 'tipos_orden.administrar' },
   },
   {
+    path: '/staff/tipos-comprobante',
+    name: 'staff-tipos-comprobante',
+    component: () => import('@/views/staff/TiposComprobante.vue'),
+    meta: { actor: 'staff', permission: 'tipos_comprobante.administrar' },
+  },
+  {
     path: '/staff/usuarios',
     name: 'staff-usuarios',
     component: () => import('@/views/staff/Usuarios.vue'),
