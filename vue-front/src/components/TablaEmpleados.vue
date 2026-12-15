@@ -24,7 +24,8 @@ const esCorporativo = computed(() => props.proyectoId === null)
 const tipoArea = computed(() => (esCorporativo.value ? 'corporativo' : 'proyecto'))
 
 const filas = ref([])
-const cargando = ref(false)
+const cargando = ref(true) // true desde el inicio: no se agregan filas hasta tener la lista
+let ultimaCarga = 0 // si llegan dos respuestas, solo vale la del último pedido
 const guardando = ref(false)
 const editando = ref(false)
 const errores = ref({}) // { [_key]: { campo: 'mensaje' } }
@@ -130,18 +131,21 @@ function ponerFilas(lista) {
 }
 
 async function cargar() {
+  const esta = ++ultimaCarga
   cargando.value = true
   errores.value = {}
   editando.value = false
   try {
     const respuesta = await listarEmpleados(props.proyectoId)
+    if (esta !== ultimaCarga) return // ya se pidió otra lista (cambió el proyecto)
     gerente.value = respuesta.gerente ?? null
     ponerFilas(respuesta.data)
   } catch {
+    if (esta !== ultimaCarga) return
     filas.value = []
     ElMessage.error('No se pudo cargar la lista de empleados.')
   } finally {
-    cargando.value = false
+    if (esta === ultimaCarga) cargando.value = false
   }
 }
 
@@ -270,13 +274,18 @@ function avisarAlCerrar(evento) {
 
 onMounted(async () => {
   window.addEventListener('beforeunload', avisarAlCerrar)
+  // Primero las áreas: la fila sugerida del gerente toma de ahí «Gerente general».
+  await cargarAreas()
+  await cargar()
+})
+
+async function cargarAreas() {
   try {
     areas.value = (await listarAreas()).data
   } catch {
     /* cargar() avisa si falla la conexión */
   }
-  await cargar()
-})
+}
 
 onBeforeUnmount(() => window.removeEventListener('beforeunload', avisarAlCerrar))
 
@@ -432,7 +441,7 @@ defineExpose({ hayCambios })
     </p>
 
     <div class="mt-4 flex flex-wrap items-center gap-2">
-      <el-button type="primary" :icon="Plus" @click="agregarItem">Agregar ítem</el-button>
+      <el-button type="primary" :icon="Plus" :disabled="cargando" @click="agregarItem">Agregar ítem</el-button>
       <el-button type="success" :icon="Edit" :disabled="editando || !filas.some((f) => f.id)" @click="editando = true">Editar</el-button>
       <el-button type="warning" :icon="Check" :loading="guardando" :disabled="!hayCambios && !editando" @click="guardar">Guardar</el-button>
       <el-button v-if="hayCambios || editando" :icon="Close" @click="cancelar">Cancelar</el-button>
