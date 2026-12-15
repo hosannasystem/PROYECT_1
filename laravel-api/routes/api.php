@@ -116,6 +116,7 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administ
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:almacenes.administrar'])->group(function () {
     Route::get('/staff/almacenes/estados', [AlmacenController::class, 'estados']);
     Route::get('/staff/almacenes/proyectos', [AlmacenController::class, 'proyectos']);
+    Route::get('/staff/almacenes/responsables', [AlmacenController::class, 'responsables']);
     Route::get('/staff/almacenes', [AlmacenController::class, 'index']);
     Route::put('/staff/almacenes/lote', [AlmacenController::class, 'guardarLote']);
 });

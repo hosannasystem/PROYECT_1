@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * Almacén de una empresa: de proyecto (obra), de sede central o de
  * tránsito. Solo el de proyecto tiene `proyecto_id`. No se elimina:
- * se cierra.
+ * se cierra. Puede tener UN responsable (`responsable_id`, un empleado).
  */
 class Almacen extends Model
 {
@@ -33,7 +33,7 @@ class Almacen extends Model
 
     public const ESTADO_INICIAL = 'activo';
 
-    /** empresa_id, tipo y proyecto_id no van aquí: los fija el sistema tras validarlos. */
+    /** empresa_id, tipo, proyecto_id y responsable_id no van aquí: los fija el sistema tras validarlos. */
     protected $fillable = [
         'nombre',
         'codigo',
@@ -53,6 +53,12 @@ class Almacen extends Model
     public function proyecto(): BelongsTo
     {
         return $this->belongsTo(Proyecto::class);
+    }
+
+    /** Empleado a cargo del almacén. */
+    public function responsable(): BelongsTo
+    {
+        return $this->belongsTo(Empleado::class, 'responsable_id');
     }
 
     public function distrito(): BelongsTo

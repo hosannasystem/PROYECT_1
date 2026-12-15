@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Almacen;
+use App\Models\Empleado;
 use App\Models\Proyecto;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -17,13 +18,26 @@ use Illuminate\Validation\ValidationException;
  * Pantallas tipo Excel: se agregan/corrigen varias filas de un tipo y se
  * guardan juntas con `guardarLote` (todo o nada). No hay borrar: un
  * almacén que ya no se usa se pasa a «Cerrado».
+ *
+ * Responsable (opcional, uno por almacén): un empleado ACTIVO cuya área
+ * usa el módulo Almacén, del personal de ese proyecto/adicional (almacén
+ * de obra) o corporativo (sede central y tránsito).
  */
 class AlmacenController extends Controller
 {
     private const RELACIONES = [
         'distrito.provincia.departamento',
+        'responsable:id,nombre_completo,dni,activo,proyecto_id,area_id,cuenta_empleado_id',
+        'responsable.area:id,nombre,modulos',
         'proyecto:id,codigo,nombre,estado,proyecto_padre_id',
         'proyecto.padre:id,codigo,nombre',
+    ];
+
+    /** Las de obra traen además su proyecto. */
+    private const RELACIONES_SIN_PROYECTO = [
+        'distrito.provincia.departamento',
+        'responsable:id,nombre_completo,dni,activo,proyecto_id,area_id,cuenta_empleado_id',
+        'responsable.area:id,nombre,modulos',
     ];
 
     public function estados()
@@ -60,6 +74,31 @@ class AlmacenController extends Controller
         return response()->json(['data' => $lista]);
     }
 
+    /**
+     * Quiénes pueden ser responsables en almacenes de un tipo: empleados
+     * activos cuya área usa el módulo Almacén. De obra: personal de
+     * proyectos (cada fila elige entre los de SU proyecto, por
+     * `proyecto_id`); sede central y tránsito: personal corporativo.
+     */
+    public function responsables(Request $request)
+    {
+        $empresaId = $this->empresaDelUsuario($request);
+        $tipo = $this->validarTipo($request);
+
+        $lista = $this->candidatos($empresaId, $tipo)
+            ->map(fn (Empleado $e) => [
+                'id' => $e->id,
+                'nombre_completo' => $e->nombre_completo,
+                'dni' => $e->dni,
+                'proyecto_id' => $e->proyecto_id,
+                'area' => $e->area?->nombre,
+                'tiene_acceso' => $e->cuenta_empleado_id !== null,
+            ])
+            ->values();
+
+        return response()->json(['data' => $lista]);
+    }
+
     /** Almacenes de un tipo (?tipo=proyecto|sede_central|transito). */
     public function index(Request $request)
     {
@@ -88,6 +127,10 @@ class AlmacenController extends Controller
                 $almacen->empresa_id = $empresaId;
                 $almacen->tipo = $tipo;
                 $almacen->proyecto_id = $fila['proyecto_id'];
+                // Sin la clave `responsable_id` en la fila: se conserva el que tenía.
+                if (array_key_exists('responsable_id', $fila)) {
+                    $almacen->responsable_id = $fila['responsable_id'];
+                }
                 $almacen->save();
             }
         });
@@ -111,7 +154,7 @@ class AlmacenController extends Controller
     private function lista(Request $request, string $tipo)
     {
         return Almacen::visiblesPara($request->user())
-            ->with($tipo === 'proyecto' ? self::RELACIONES : [self::RELACIONES[0]])
+            ->with($tipo === 'proyecto' ? self::RELACIONES : self::RELACIONES_SIN_PROYECTO)
             ->where('tipo', $tipo)
             ->orderBy('id')
             ->get();
@@ -145,6 +188,7 @@ class AlmacenController extends Controller
             'filas' => ['required', 'array', 'min:1', 'max:200'],
             'filas.*.id' => ['nullable', 'integer'],
             'filas.*.proyecto_id' => $proyecto,
+            'filas.*.responsable_id' => ['nullable', 'integer'],
             'filas.*.nombre' => ['required', 'string', 'max:200'],
             'filas.*.codigo' => ['required', 'string', 'max:30', 'regex:/^[A-Za-z0-9._\/-]+$/', 'distinct:ignore_case'],
             'filas.*.direccion' => ['nullable', 'string', 'max:200'],
@@ -162,6 +206,7 @@ class AlmacenController extends Controller
             'filas.*.codigo.distinct' => 'Este código está repetido en la lista.',
         ], [
             'filas.*.proyecto_id' => 'proyecto',
+            'filas.*.responsable_id' => 'responsable',
             'filas.*.nombre' => 'nombre del almacén',
             'filas.*.codigo' => 'código de almacén',
             'filas.*.direccion' => 'ubicación',
@@ -183,6 +228,9 @@ class AlmacenController extends Controller
     {
         $fila['codigo'] = mb_strtoupper(trim($fila['codigo']));
         $fila['proyecto_id'] = $tipo === 'proyecto' ? (int) $fila['proyecto_id'] : null;
+        if (array_key_exists('responsable_id', $fila)) {
+            $fila['responsable_id'] = empty($fila['responsable_id']) ? null : (int) $fila['responsable_id'];
+        }
         if (empty($fila['estado'])) {
             unset($fila['estado']);
         }
@@ -208,6 +256,16 @@ class AlmacenController extends Controller
             ->pluck('id')
             ->all();
 
+        // Responsables elegidos: cualquiera de la empresa (se revisa cada regla abajo).
+        $responsables = Empleado::with('area:id,modulos')
+            ->where('empresa_id', $empresaId)
+            ->whereIn('id', [
+                ...$filas->pluck('responsable_id')->filter()->all(),
+                ...Almacen::whereIn('id', $idsDelLote)->pluck('responsable_id')->filter()->all(),
+            ])
+            ->get()
+            ->keyBy('id');
+
         $codigosOcupados = Almacen::where('empresa_id', $empresaId)
             ->whereNotIn('id', $idsDelLote)
             ->pluck('codigo')
@@ -226,6 +284,20 @@ class AlmacenController extends Controller
                 $errores["filas.$i.proyecto_id"] = ['El proyecto elegido no existe.'];
             }
 
+            $actual = isset($fila['id']) ? $existentes->get($fila['id']) : null;
+            // El que queda a cargo: el enviado o, si no se envió, el que ya tenía.
+            $responsableId = array_key_exists('responsable_id', $fila) ? $fila['responsable_id'] : $actual?->responsable_id;
+            if ($responsableId !== null) {
+                $sinCambio = $actual && $actual->responsable_id === $responsableId
+                    && $actual->proyecto_id === $fila['proyecto_id'];
+                $motivo = $this->motivoResponsableInvalido($responsables->get($responsableId), $tipo, $fila['proyecto_id']);
+                // Si ya estaba así guardado (p. ej. luego pasó a Inactivo), se
+                // puede corregir el resto de la fila sin tocar al responsable.
+                if ($motivo && ! $sinCambio) {
+                    $errores["filas.$i.responsable_id"] = [$motivo];
+                }
+            }
+
             if (in_array($fila['codigo'], $codigosOcupados, true)) {
                 $errores["filas.$i.codigo"] = ["El código {$fila['codigo']} ya lo usa otro almacén de la empresa."];
             }
@@ -234,5 +306,32 @@ class AlmacenController extends Controller
         if ($errores) {
             throw ValidationException::withMessages($errores);
         }
+    }
+
+    /** Empleados que pueden estar a cargo de almacenes de un tipo. */
+    private function candidatos(int $empresaId, string $tipo)
+    {
+        return Empleado::with('area:id,nombre,modulos')
+            ->where('empresa_id', $empresaId)
+            ->where('activo', true)
+            ->whereNull('user_id') // el gerente no
+            ->when($tipo === 'proyecto', fn ($q) => $q->whereNotNull('proyecto_id'), fn ($q) => $q->whereNull('proyecto_id'))
+            ->whereHas('area', fn ($q) => $q->whereJsonContains('modulos', 'almacen'))
+            ->orderBy('nombre_completo')
+            ->get();
+    }
+
+    /** Por qué un empleado no puede ser responsable de este almacén (o null si puede). */
+    private function motivoResponsableInvalido(?Empleado $e, string $tipo, ?int $proyectoId): ?string
+    {
+        return match (true) {
+            ! $e => 'El responsable elegido no existe.',
+            ! $e->activo => "{$e->nombre_completo} está inactivo: elige a otra persona.",
+            $e->user_id !== null => 'El gerente no puede ser responsable de un almacén.',
+            ! $e->area?->usaModulo('almacen') => "El área de {$e->nombre_completo} no tiene el módulo Almacén (márcalo en «Áreas»).",
+            $tipo === 'proyecto' && $e->proyecto_id !== $proyectoId => "{$e->nombre_completo} no es personal del proyecto de este almacén.",
+            $tipo !== 'proyecto' && $e->proyecto_id !== null => "{$e->nombre_completo} no es personal corporativo.",
+            default => null,
+        };
     }
 }
