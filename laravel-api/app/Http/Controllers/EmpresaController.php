@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Area;
 use App\Models\Empresa;
+use App\Models\Moneda;
 use App\Models\TipoComprobante;
 use App\Models\TipoOrden;
 use DomainException;
@@ -63,6 +64,7 @@ class EmpresaController extends Controller
                 Area::crearIniciales($empresa->id);
                 TipoOrden::crearIniciales($empresa->id);
                 TipoComprobante::crearIniciales($empresa->id);
+                Moneda::crearIniciales($empresa->id);
 
                 return [$empresa, $gerente, $passwordTemporal];
             });

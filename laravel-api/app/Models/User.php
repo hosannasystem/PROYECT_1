@@ -53,7 +53,7 @@ class User extends Authenticatable
 
     /**
      * Permisos para trabajar DENTRO de una empresa (sus proyectos, áreas,
-     * empleados, almacenes, tipos de orden y de comprobante). Solo sirven a quien pertenece a una empresa: el Super
+     * empleados, almacenes, tipos de orden y de comprobante, monedas). Solo sirven a quien pertenece a una empresa: el Super
      * Admin no los tiene, porque él no es de ninguna.
      */
     public const PERMISOS_DE_EMPRESA = [
@@ -63,6 +63,7 @@ class User extends Authenticatable
         'almacenes.administrar',
         'tipos_orden.administrar',
         'tipos_comprobante.administrar',
+        'monedas.administrar',
     ];
 
     protected $guard_name = 'sanctum_staff';

@@ -8,6 +8,7 @@ use App\Http\Controllers\Auth\StaffAuthController;
 use App\Http\Controllers\EmpleadoController;
 use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\MisAlmacenesController;
+use App\Http\Controllers\MonedaController;
 use App\Http\Controllers\TipoComprobanteController;
 use App\Http\Controllers\TipoOrdenController;
 use App\Http\Controllers\UbigeoController;
@@ -151,6 +152,14 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:tipos_comprobante.administrar'])->group(function () {
     Route::get('/staff/tipos-comprobante', [TipoComprobanteController::class, 'index']);
     Route::put('/staff/tipos-comprobante/lote', [TipoComprobanteController::class, 'guardarLote']);
+});
+
+// Monedas de la empresa (PEN, USD...). Por ahora solo el gerente; más
+// adelante las usarán Contabilidad y Logística. Se guardan por lote. No
+// hay DELETE a propósito: se desactivan.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:monedas.administrar'])->group(function () {
+    Route::get('/staff/monedas', [MonedaController::class, 'index']);
+    Route::put('/staff/monedas/lote', [MonedaController::class, 'guardarLote']);
 });
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
