@@ -5,6 +5,7 @@ use App\Http\Controllers\AlmacenController;
 use App\Http\Controllers\AreaController;
 use App\Http\Controllers\Auth\EmpleadoAuthController;
 use App\Http\Controllers\Auth\StaffAuthController;
+use App\Http\Controllers\CorreoRecepcionController;
 use App\Http\Controllers\EmpleadoController;
 use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\MisAlmacenesController;
@@ -160,6 +161,19 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:tipos_comprobante.
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:monedas.administrar'])->group(function () {
     Route::get('/staff/monedas', [MonedaController::class, 'index']);
     Route::put('/staff/monedas/lote', [MonedaController::class, 'guardarLote']);
+});
+
+// Correos que reciben las facturas y guías de los proveedores (más
+// adelante Logística les enviará el XML y el PDF). Los administran el
+// gerente y los empleados con el módulo Logística, con la misma lógica.
+// Se guardan por lote. No hay DELETE a propósito: se desactivan.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:correos_recepcion.administrar'])->group(function () {
+    Route::get('/staff/correos-recepcion', [CorreoRecepcionController::class, 'index']);
+    Route::put('/staff/correos-recepcion/lote', [CorreoRecepcionController::class, 'guardarLote']);
+});
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group(function () {
+    Route::get('/empleado/correos-recepcion', [CorreoRecepcionController::class, 'index']);
+    Route::put('/empleado/correos-recepcion/lote', [CorreoRecepcionController::class, 'guardarLote']);
 });
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.

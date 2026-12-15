@@ -87,6 +87,12 @@ export default [
     meta: { actor: 'staff', permission: 'monedas.administrar' },
   },
   {
+    path: '/staff/correos-recepcion',
+    name: 'staff-correos-recepcion',
+    component: () => import('@/views/staff/CorreosRecepcion.vue'),
+    meta: { actor: 'staff', permission: 'correos_recepcion.administrar' },
+  },
+  {
     path: '/staff/usuarios',
     name: 'staff-usuarios',
     component: () => import('@/views/staff/Usuarios.vue'),
