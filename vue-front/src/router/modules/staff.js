@@ -81,6 +81,12 @@ export default [
     meta: { actor: 'staff', permission: 'tipos_comprobante.administrar' },
   },
   {
+    path: '/staff/monedas',
+    name: 'staff-monedas',
+    component: () => import('@/views/staff/Monedas.vue'),
+    meta: { actor: 'staff', permission: 'monedas.administrar' },
+  },
+  {
     path: '/staff/usuarios',
     name: 'staff-usuarios',
     component: () => import('@/views/staff/Usuarios.vue'),
