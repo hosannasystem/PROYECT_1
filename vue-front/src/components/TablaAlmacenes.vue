@@ -23,6 +23,8 @@ const props = defineProps({
 })
 
 const esDeObra = computed(() => props.tipo === 'proyecto')
+// Ejemplo de código según la hoja de Excel de cada tipo.
+const EJEMPLO_CODIGO = { proyecto: 'ALM001', sede_central: 'PRI001', transito: 'TRA01' }
 
 const filas = ref([])
 const cargando = ref(true) // true desde el inicio: no se agregan filas hasta tener la lista
@@ -343,7 +345,7 @@ defineExpose({ hayCambios })
               <el-input
                 v-model="row.codigo"
                 maxlength="30"
-                placeholder="Ej.: ALM001"
+                :placeholder="`Ej.: ${EJEMPLO_CODIGO[tipo] || 'ALM001'}`"
                 :class="{ 'con-error': errorDe(row, 'codigo') }"
                 @input="row.codigo = row.codigo.toUpperCase()"
               />
