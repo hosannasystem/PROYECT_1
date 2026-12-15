@@ -1,0 +1,30 @@
+import request from '@/utils/request'
+
+// Almacenes de la empresa del usuario. `tipo`: 'proyecto' (obra),
+// 'sede_central' o 'transito'.
+
+/** Estados del almacén: [{ valor, texto }]. */
+export function listarEstadosAlmacen() {
+  return request({ url: '/staff/almacenes/estados', method: 'get' })
+}
+
+/**
+ * Proyectos y adicionales que se pueden asignar a un almacén de obra:
+ * [{ id, codigo, nombre, estado, estado_texto, es_adicional, padre_codigo }].
+ */
+export function listarProyectosParaAlmacen() {
+  return request({ url: '/staff/almacenes/proyectos', method: 'get' })
+}
+
+export function listarAlmacenes(tipo) {
+  return request({ url: '/staff/almacenes', method: 'get', params: { tipo } })
+}
+
+/**
+ * Guarda juntas las filas nuevas (sin id) y las corregidas (con id) de un
+ * tipo. Todo o nada: si una fila tiene error no se guarda ninguna
+ * (errores con claves `filas.N.campo`). Devuelve la lista al día.
+ */
+export function guardarLoteAlmacenes(tipo, filas) {
+  return request({ url: '/staff/almacenes/lote', method: 'put', params: { tipo }, data: { filas } })
+}

@@ -1,0 +1,538 @@
+<script setup>
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus, Edit, Check, Close, Delete } from '@element-plus/icons-vue'
+import {
+  listarEstadosAlmacen,
+  listarProyectosParaAlmacen,
+  listarAlmacenes,
+  guardarLoteAlmacenes,
+} from '@/api/almacenes'
+import { listarDepartamentos, listarProvincias, listarDistritos } from '@/api/ubigeo'
+
+/**
+ * Tabla tipo Excel de almacenes de un tipo:
+ * - «Agregar ítem» suma filas nuevas, ya listas para escribir.
+ * - «Guardar» guarda todo junto (todo o nada) y bloquea las filas.
+ * - «Editar» habilita corregir las filas ya guardadas.
+ * Solo el almacén de proyecto (obra) tiene la columna «Asignar proyecto».
+ */
+const props = defineProps({
+  tipo: { type: String, required: true }, // 'proyecto' | 'sede_central' | 'transito'
+})
+
+const esDeObra = computed(() => props.tipo === 'proyecto')
+
+const filas = ref([])
+const cargando = ref(true) // true desde el inicio: no se agregan filas hasta tener la lista
+const guardando = ref(false)
+const editando = ref(false) // «Editar»: las filas guardadas se pueden corregir
+const errores = ref({}) // { [_key]: { campo: 'mensaje' } }
+const estados = ref([])
+const proyectos = ref([]) // para «Asignar proyecto»
+const listasCargadas = ref(false) // ya llegaron las listas (para no avisar «sin proyectos» antes de tiempo)
+const ESTADO_INICIAL = 'activo'
+// Color de la etiqueta de cada estado.
+const TIPO_ETIQUETA_ESTADO = { activo: 'success', suspendido: 'warning', cerrado: 'info' }
+let siguienteClave = 1
+let firmasGuardadas = {} // id → cómo estaba la fila al cargarla (para saber si cambió)
+
+// ---------- Ubigeo: listas compartidas por todas las filas ----------
+const departamentos = ref([])
+const provinciasDe = reactive({}) // departamento_id → provincias
+const distritosDe = reactive({}) // provincia_id → distritos
+
+async function asegurarProvincias(depId) {
+  if (depId && !provinciasDe[depId]) provinciasDe[depId] = (await listarProvincias(depId)).data
+}
+async function asegurarDistritos(provId) {
+  if (provId && !distritosDe[provId]) distritosDe[provId] = (await listarDistritos(provId)).data
+}
+
+async function alCambiarDepartamento(fila) {
+  fila.provincia_id = ''
+  fila.distrito_id = ''
+  await asegurarProvincias(fila.departamento_id)
+}
+async function alCambiarProvincia(fila) {
+  fila.distrito_id = ''
+  await asegurarDistritos(fila.provincia_id)
+}
+
+// ---------- Filas ----------
+function desdeApi(a) {
+  const prov = a.distrito?.provincia
+  return {
+    _key: `a${a.id}`,
+    id: a.id,
+    proyecto_id: a.proyecto_id ?? null,
+    proyecto: a.proyecto || null,
+    nombre: a.nombre,
+    codigo: a.codigo,
+    direccion: a.direccion || '',
+    departamento_id: prov?.departamento?.id || '',
+    provincia_id: prov?.id || '',
+    distrito_id: a.distrito_id || '',
+    nombres_ubigeo: {
+      departamento: prov?.departamento?.nombre || '',
+      provincia: prov?.nombre || '',
+      distrito: a.distrito?.nombre || '',
+    },
+    referencia: a.referencia || '',
+    codigo_establecimiento: a.codigo_establecimiento || '',
+    tipo_establecimiento: a.tipo_establecimiento || '',
+    actividad_economica: a.actividad_economica || '',
+    estado: a.estado,
+    estado_texto: a.estado_texto,
+  }
+}
+
+function filaNueva() {
+  return {
+    _key: `n${siguienteClave++}`,
+    id: null,
+    proyecto_id: null,
+    proyecto: null,
+    nombre: '',
+    codigo: '',
+    direccion: '',
+    departamento_id: '',
+    provincia_id: '',
+    distrito_id: '',
+    referencia: '',
+    codigo_establecimiento: '',
+    tipo_establecimiento: '',
+    actividad_economica: '',
+    estado: ESTADO_INICIAL,
+  }
+}
+
+/** Lo que viaja al backend (los vacíos van como null). */
+function paraApi(f) {
+  const v = (x) => (typeof x === 'string' ? x.trim() : x) || null
+  return {
+    ...(f.id ? { id: f.id } : {}),
+    ...(esDeObra.value ? { proyecto_id: f.proyecto_id || null } : {}),
+    nombre: v(f.nombre),
+    codigo: v(f.codigo),
+    direccion: v(f.direccion),
+    distrito_id: v(f.distrito_id),
+    referencia: v(f.referencia),
+    codigo_establecimiento: v(f.codigo_establecimiento),
+    tipo_establecimiento: v(f.tipo_establecimiento),
+    actividad_economica: v(f.actividad_economica),
+    estado: f.estado || ESTADO_INICIAL,
+  }
+}
+
+const firma = (f) => JSON.stringify(paraApi(f))
+const esEditable = (f) => !f.id || editando.value
+const filaCambiada = (f) => !f.id || firmasGuardadas[f.id] !== firma(f)
+
+const hayCambios = computed(() => filas.value.some(filaCambiada))
+
+function ponerFilas(lista) {
+  filas.value = lista.map(desdeApi)
+  firmasGuardadas = Object.fromEntries(filas.value.map((f) => [f.id, firma(f)]))
+}
+
+async function cargar() {
+  cargando.value = true
+  errores.value = {}
+  editando.value = false
+  try {
+    const { data } = await listarAlmacenes(props.tipo)
+    ponerFilas(data)
+  } catch {
+    filas.value = []
+    ElMessage.error('No se pudo cargar la lista.')
+  } finally {
+    cargando.value = false
+  }
+}
+
+// ---------- Botones ----------
+function agregarItem() {
+  filas.value.push(filaNueva())
+}
+
+function quitarFilaNueva(fila) {
+  filas.value = filas.value.filter((f) => f._key !== fila._key)
+  delete errores.value[fila._key]
+}
+
+async function editar() {
+  editando.value = true
+  // Que los desplegables de ubicación de cada fila ya tengan sus opciones.
+  await Promise.all([
+    ...new Set(filas.value.map((f) => f.departamento_id).filter(Boolean)),
+  ].map(asegurarProvincias))
+  await Promise.all([
+    ...new Set(filas.value.map((f) => f.provincia_id).filter(Boolean)),
+  ].map(asegurarDistritos))
+}
+
+async function cancelar() {
+  if (hayCambios.value) {
+    try {
+      await ElMessageBox.confirm('Se perderán los cambios que no guardaste. ¿Continuar?', 'Cancelar cambios', {
+        confirmButtonText: 'Sí, descartar',
+        cancelButtonText: 'Volver',
+        type: 'warning',
+      })
+    } catch {
+      return
+    }
+  }
+  await cargar()
+}
+
+async function guardar() {
+  const aEnviar = filas.value.filter(filaCambiada)
+  if (!aEnviar.length) {
+    editando.value = false
+    ElMessage.info('No hay cambios por guardar.')
+    return
+  }
+
+  guardando.value = true
+  errores.value = {}
+  try {
+    const { data } = await guardarLoteAlmacenes(props.tipo, aEnviar.map(paraApi))
+    ponerFilas(data)
+    editando.value = false
+    ElMessage.success(aEnviar.length === 1 ? 'Se guardó 1 ítem.' : `Se guardaron ${aEnviar.length} ítems.`)
+  } catch (e) {
+    if (e?.response?.status === 422) {
+      mostrarErrores(e.response.data.errors || {}, aEnviar)
+      ElMessage.error('Hay datos por corregir (marcados en rojo). No se guardó nada.')
+    } else {
+      ElMessage.error(e?.response?.data?.message || 'No se pudo guardar.')
+    }
+  } finally {
+    guardando.value = false
+  }
+}
+
+/** `filas.3.codigo` → error en la celda «código» de la 4.ª fila enviada. */
+function mostrarErrores(lista, enviadas) {
+  const porFila = {}
+  for (const [clave, mensajes] of Object.entries(lista)) {
+    const m = clave.match(/^filas\.(\d+)\.(\w+)$/)
+    if (!m) {
+      ElMessage.error(mensajes[0])
+      continue
+    }
+    const fila = enviadas[Number(m[1])]
+    if (!fila) continue
+    porFila[fila._key] ??= {}
+    porFila[fila._key][m[2]] = mensajes[0]
+  }
+  errores.value = porFila
+}
+
+const errorDe = (fila, campo) => errores.value[fila._key]?.[campo]
+
+// ---------- Mostrar ----------
+function textoEstado(fila) {
+  return estados.value.find((x) => x.valor === fila.estado)?.texto || fila.estado_texto || ''
+}
+
+/** Proyecto asignado, desde la lista (o, si no está, desde lo que trajo la fila). */
+function proyectoDe(fila) {
+  const p = proyectos.value.find((x) => x.id === fila.proyecto_id)
+  if (p) return p
+  if (!fila.proyecto) return null
+  return {
+    codigo: fila.proyecto.codigo,
+    nombre: fila.proyecto.nombre,
+    es_adicional: !!fila.proyecto.padre,
+    padre_codigo: fila.proyecto.padre?.codigo,
+  }
+}
+
+function descripcionProyecto(p) {
+  if (!p) return ''
+  return p.es_adicional ? `${p.nombre} (adicional de ${p.padre_codigo})` : p.nombre
+}
+
+// ---------- Avisos antes de salir con cambios sin guardar ----------
+onBeforeRouteLeave(async () => {
+  if (!hayCambios.value) return true
+  try {
+    await ElMessageBox.confirm('Tienes cambios sin guardar. ¿Salir de todas formas?', 'Cambios sin guardar', {
+      confirmButtonText: 'Salir sin guardar',
+      cancelButtonText: 'Quedarme',
+      type: 'warning',
+    })
+    return true
+  } catch {
+    return false
+  }
+})
+
+function avisarAlCerrar(evento) {
+  if (hayCambios.value) evento.preventDefault()
+}
+
+async function cargarListas() {
+  try {
+    const [e, d, p] = await Promise.all([
+      listarEstadosAlmacen(),
+      listarDepartamentos(),
+      esDeObra.value ? listarProyectosParaAlmacen() : Promise.resolve({ data: [] }),
+    ])
+    estados.value = e.data
+    departamentos.value = d.data
+    proyectos.value = p.data
+  } catch {
+    /* las listas quedan vacías; cargar() avisa si falla la conexión */
+  } finally {
+    listasCargadas.value = true
+  }
+}
+
+onMounted(async () => {
+  window.addEventListener('beforeunload', avisarAlCerrar)
+  await Promise.all([cargarListas(), cargar()])
+})
+
+onBeforeUnmount(() => window.removeEventListener('beforeunload', avisarAlCerrar))
+
+defineExpose({ hayCambios })
+</script>
+
+<template>
+  <div>
+    <el-alert
+      v-if="esDeObra && listasCargadas && !proyectos.length"
+      type="info"
+      show-icon
+      :closable="false"
+      class="!mb-3"
+      title="Todavía no tienes proyectos registrados. Créalos en «Proyectos» para poder asignarlos a un almacén."
+    />
+
+    <div class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 overflow-hidden">
+      <el-table
+        :data="filas"
+        row-key="_key"
+        v-loading="cargando"
+        border
+        class="tabla-excel"
+        empty-text="Todavía no hay almacenes. Usa «Agregar ítem»."
+      >
+        <el-table-column label="Ítem" width="60" align="center" fixed="left">
+          <template #default="{ $index }">{{ $index + 1 }}</template>
+        </el-table-column>
+
+        <el-table-column label="Nombre del almacén" min-width="230" fixed="left">
+          <template #default="{ row }">
+            <template v-if="esEditable(row)">
+              <el-input v-model="row.nombre" type="textarea" autosize maxlength="200" :class="{ 'con-error': errorDe(row, 'nombre') }" />
+              <div v-if="errorDe(row, 'nombre')" class="msg-error">{{ errorDe(row, 'nombre') }}</div>
+            </template>
+            <span v-else>{{ row.nombre }}</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="Código de almacén" width="140">
+          <template #default="{ row }">
+            <template v-if="esEditable(row)">
+              <el-input
+                v-model="row.codigo"
+                maxlength="30"
+                placeholder="Ej.: ALM001"
+                :class="{ 'con-error': errorDe(row, 'codigo') }"
+                @input="row.codigo = row.codigo.toUpperCase()"
+              />
+              <div v-if="errorDe(row, 'codigo')" class="msg-error">{{ errorDe(row, 'codigo') }}</div>
+            </template>
+            <span v-else class="font-medium">{{ row.codigo }}</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="Dirección según SUNAT" align="center">
+          <el-table-column label="Ubicación" min-width="190">
+            <template #default="{ row }">
+              <template v-if="esEditable(row)">
+                <el-input v-model="row.direccion" type="textarea" autosize maxlength="200" />
+                <div v-if="errorDe(row, 'direccion')" class="msg-error">{{ errorDe(row, 'direccion') }}</div>
+              </template>
+              <span v-else>{{ row.direccion }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="Departamento" width="160">
+            <template #default="{ row }">
+              <el-select v-if="esEditable(row)" v-model="row.departamento_id" filterable clearable placeholder="Elegir" @change="alCambiarDepartamento(row)">
+                <el-option v-for="d in departamentos" :key="d.id" :label="d.nombre" :value="d.id" />
+              </el-select>
+              <span v-else>{{ row.nombres_ubigeo?.departamento }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="Provincia" width="160">
+            <template #default="{ row }">
+              <el-select
+                v-if="esEditable(row)"
+                v-model="row.provincia_id"
+                filterable
+                clearable
+                placeholder="Elegir"
+                :disabled="!row.departamento_id"
+                @change="alCambiarProvincia(row)"
+              >
+                <el-option v-for="p in provinciasDe[row.departamento_id] || []" :key="p.id" :label="p.nombre" :value="p.id" />
+              </el-select>
+              <span v-else>{{ row.nombres_ubigeo?.provincia }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="Distrito" width="170">
+            <template #default="{ row }">
+              <template v-if="esEditable(row)">
+                <el-select v-model="row.distrito_id" filterable clearable placeholder="Elegir" :disabled="!row.provincia_id" :class="{ 'con-error': errorDe(row, 'distrito_id') }">
+                  <el-option v-for="d in distritosDe[row.provincia_id] || []" :key="d.id" :label="d.nombre" :value="d.id" />
+                </el-select>
+                <div v-if="errorDe(row, 'distrito_id')" class="msg-error">{{ errorDe(row, 'distrito_id') }}</div>
+              </template>
+              <span v-else>{{ row.nombres_ubigeo?.distrito }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="Referencia" min-width="170">
+            <template #default="{ row }">
+              <template v-if="esEditable(row)">
+                <el-input v-model="row.referencia" type="textarea" autosize maxlength="200" placeholder="Ej.: Al frente del colegio" />
+                <div v-if="errorDe(row, 'referencia')" class="msg-error">{{ errorDe(row, 'referencia') }}</div>
+              </template>
+              <span v-else>{{ row.referencia }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="Código" width="110">
+            <template #default="{ row }">
+              <template v-if="esEditable(row)">
+                <el-input v-model="row.codigo_establecimiento" maxlength="30" />
+                <div v-if="errorDe(row, 'codigo_establecimiento')" class="msg-error">{{ errorDe(row, 'codigo_establecimiento') }}</div>
+              </template>
+              <span v-else>{{ row.codigo_establecimiento }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="Tipo de establecimiento" width="170">
+            <template #default="{ row }">
+              <template v-if="esEditable(row)">
+                <el-input v-model="row.tipo_establecimiento" maxlength="100" placeholder="Ej.: Almacén" />
+                <div v-if="errorDe(row, 'tipo_establecimiento')" class="msg-error">{{ errorDe(row, 'tipo_establecimiento') }}</div>
+              </template>
+              <span v-else>{{ row.tipo_establecimiento }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="Actividad económica" width="180">
+            <template #default="{ row }">
+              <template v-if="esEditable(row)">
+                <el-input v-model="row.actividad_economica" maxlength="150" />
+                <div v-if="errorDe(row, 'actividad_economica')" class="msg-error">{{ errorDe(row, 'actividad_economica') }}</div>
+              </template>
+              <span v-else>{{ row.actividad_economica }}</span>
+            </template>
+          </el-table-column>
+        </el-table-column>
+
+        <el-table-column v-if="esDeObra" label="Asignar proyecto" width="170">
+          <template #default="{ row }">
+            <template v-if="esEditable(row)">
+              <el-select
+                v-model="row.proyecto_id"
+                filterable
+                placeholder="Elegir código"
+                popper-class="opciones-proyecto"
+                :class="{ 'con-error': errorDe(row, 'proyecto_id') }"
+              >
+                <el-option v-for="p in proyectos" :key="p.id" :label="p.codigo" :value="p.id">
+                  <div class="flex items-baseline gap-2" :class="{ 'pl-4': p.es_adicional }">
+                    <span class="font-medium">{{ p.codigo }}</span>
+                    <span class="text-xs text-gray-500 truncate">{{ descripcionProyecto(p) }}</span>
+                    <span v-if="p.estado !== 'en_ejecucion'" class="text-xs text-amber-600 ml-auto">{{ p.estado_texto }}</span>
+                  </div>
+                </el-option>
+              </el-select>
+              <div v-if="errorDe(row, 'proyecto_id')" class="msg-error">{{ errorDe(row, 'proyecto_id') }}</div>
+              <div v-else-if="proyectoDe(row)" class="text-xs text-gray-500 mt-1 leading-tight">{{ descripcionProyecto(proyectoDe(row)) }}</div>
+            </template>
+            <el-tooltip v-else-if="proyectoDe(row)" :content="descripcionProyecto(proyectoDe(row))" placement="top">
+              <span class="font-medium cursor-help underline decoration-dotted">{{ proyectoDe(row).codigo }}</span>
+            </el-tooltip>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="Estado de almacén" width="150">
+          <template #default="{ row }">
+            <template v-if="esEditable(row)">
+              <el-select v-model="row.estado" :class="{ 'con-error': errorDe(row, 'estado') }">
+                <el-option v-for="e in estados" :key="e.valor" :label="e.texto" :value="e.valor" />
+              </el-select>
+              <div v-if="errorDe(row, 'estado')" class="msg-error">{{ errorDe(row, 'estado') }}</div>
+            </template>
+            <el-tag v-else :type="TIPO_ETIQUETA_ESTADO[row.estado] || 'info'" size="small">{{ textoEstado(row) }}</el-tag>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="" width="56" align="center" fixed="right">
+          <template #default="{ row }">
+            <el-tooltip v-if="!row.id" content="Quitar esta fila (aún no está guardada)" placement="left">
+              <el-button :icon="Delete" circle size="small" type="danger" plain @click="quitarFilaNueva(row)" />
+            </el-tooltip>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
+
+    <!-- Botones, como en la hoja de Excel -->
+    <div class="mt-4 flex flex-wrap items-center gap-2">
+      <el-button type="primary" :icon="Plus" :disabled="cargando" @click="agregarItem">Agregar ítem</el-button>
+      <el-button type="success" :icon="Edit" :disabled="editando || !filas.some((f) => f.id)" @click="editar">Editar</el-button>
+      <el-button type="warning" :icon="Check" :loading="guardando" :disabled="!hayCambios && !editando" @click="guardar">Guardar</el-button>
+      <el-button v-if="hayCambios || editando" :icon="Close" @click="cancelar">Cancelar</el-button>
+      <span v-if="hayCambios" class="text-sm text-amber-600 dark:text-amber-400 ml-1">Hay cambios sin guardar.</span>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+/* Encabezados en el azul de su hoja de Excel. */
+.tabla-excel {
+  --el-table-header-bg-color: #002060;
+  --el-table-header-text-color: #fff;
+}
+.tabla-excel :deep(.el-table__cell) {
+  vertical-align: top;
+}
+.tabla-excel :deep(.el-table__header th.el-table__cell) {
+  background-color: #002060 !important;
+  color: #fff;
+  font-weight: 600;
+  vertical-align: middle;
+}
+.tabla-excel :deep(.cell) {
+  word-break: break-word;
+}
+.con-error :deep(.el-input__wrapper),
+.con-error :deep(.el-select__wrapper),
+.con-error :deep(.el-textarea__inner) {
+  box-shadow: 0 0 0 1px var(--el-color-danger) inset;
+}
+.msg-error {
+  color: var(--el-color-danger);
+  font-size: 12px;
+  line-height: 1.3;
+  margin-top: 2px;
+}
+</style>
+
+<style>
+/* La lista desplegable de proyectos necesita más ancho que la columna. */
+.opciones-proyecto {
+  min-width: 380px !important;
+}
+.opciones-proyecto .el-select-dropdown__item {
+  max-width: 460px;
+}
+</style>

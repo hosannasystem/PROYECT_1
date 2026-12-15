@@ -51,6 +51,12 @@ export default [
     meta: { actor: 'staff', permission: 'empleados.administrar' },
   },
   {
+    path: '/staff/almacenes-proyecto',
+    name: 'staff-almacenes-proyecto',
+    component: () => import('@/views/staff/AlmacenesProyecto.vue'),
+    meta: { actor: 'staff', permission: 'almacenes.administrar' },
+  },
+  {
     path: '/staff/usuarios',
     name: 'staff-usuarios',
     component: () => import('@/views/staff/Usuarios.vue'),
