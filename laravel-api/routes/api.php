@@ -8,6 +8,7 @@ use App\Http\Controllers\Auth\StaffAuthController;
 use App\Http\Controllers\EmpleadoController;
 use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\MisAlmacenesController;
+use App\Http\Controllers\TipoComprobanteController;
 use App\Http\Controllers\TipoOrdenController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\PermissionController;
@@ -141,6 +142,15 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:tipos_orden.admini
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group(function () {
     Route::get('/empleado/tipos-orden', [TipoOrdenController::class, 'index']);
     Route::put('/empleado/tipos-orden/lote', [TipoOrdenController::class, 'guardarLote']);
+});
+
+// Tipos de comprobante de la empresa (FACTURA, BOLETA, RECIBO POR
+// HONORARIOS, OTROS...). Por ahora solo el gerente; más adelante los
+// usarán Contabilidad y Logística. Se guardan por lote. No hay DELETE a
+// propósito: se desactivan.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:tipos_comprobante.administrar'])->group(function () {
+    Route::get('/staff/tipos-comprobante', [TipoComprobanteController::class, 'index']);
+    Route::put('/staff/tipos-comprobante/lote', [TipoComprobanteController::class, 'guardarLote']);
 });
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
