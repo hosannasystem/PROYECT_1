@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Area;
 use App\Models\Empresa;
+use App\Models\FaseProyecto;
 use App\Models\Moneda;
 use App\Models\TipoComprobante;
 use App\Models\TipoOrden;
@@ -65,6 +66,7 @@ class EmpresaController extends Controller
                 TipoOrden::crearIniciales($empresa->id);
                 TipoComprobante::crearIniciales($empresa->id);
                 Moneda::crearIniciales($empresa->id);
+                FaseProyecto::crearIniciales($empresa->id);
 
                 return [$empresa, $gerente, $passwordTemporal];
             });
