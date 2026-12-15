@@ -3,60 +3,82 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
-use App\Models\Empleado;
+use App\Models\CuentaEmpleado;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
+/**
+ * Ingreso de los empleados (actor «empleado»): correo + clave de su
+ * CuentaEmpleado. Entra si la cuenta sigue unida a algún registro ACTIVO
+ * y su empresa está activa. La primera vez debe cambiar la clave temporal
+ * (el middleware EnsureActorType no le deja hacer otra cosa).
+ */
 class EmpleadoAuthController extends Controller
 {
     public function login(Request $request)
     {
-        // El ingreso de empleados se activa cuando se definan los módulos
-        // de cada área (decisión del negocio, dic 2026). Hasta entonces
-        // ningún empleado puede entrar: tampoco tienen contraseña aún.
-        // Además el DNI ya no es único en todo el sistema (una persona
-        // puede estar en varios proyectos): el ingreso se rediseñará.
-        throw ValidationException::withMessages([
-            'usuario' => ['El ingreso de empleados estará disponible próximamente.'],
-        ]);
-
         $data = $request->validate([
-            'usuario' => ['required', 'string'],
+            'email' => ['required', 'email'],
             'password' => ['required', 'string'],
-        ]);
+        ], [], ['email' => 'correo', 'password' => 'contraseña']);
 
-        // El empleado entra con su correo o con su DNI — muchos no tienen
-        // correo cargado todavía (ver importación desde el sistema legado).
-        $empleado = Empleado::where('email', $data['usuario'])
-            ->orWhere('dni', $data['usuario'])
-            ->first();
+        $cuenta = CuentaEmpleado::where('email', mb_strtolower(trim($data['email'])))->first();
 
-        if (! $empleado || ! Hash::check($data['password'], $empleado->password)) {
+        if (! $cuenta || ! Hash::check($data['password'], $cuenta->password)) {
             throw ValidationException::withMessages([
-                'usuario' => ['Las credenciales no coinciden con nuestros registros.'],
+                'email' => ['El correo o la contraseña no son correctos.'],
             ]);
         }
 
-        if (! $empleado->activo) {
-            throw ValidationException::withMessages([
-                'usuario' => ['Esta cuenta está desactivada. Contacta a Recursos Humanos.'],
-            ]);
+        if ($motivo = $cuenta->motivoBloqueo()) {
+            throw ValidationException::withMessages(['email' => [$motivo]]);
         }
 
-        $token = $empleado->createToken('empleado')->plainTextToken;
+        $token = $cuenta->createToken('empleado')->plainTextToken;
 
         return response()->json([
             'data' => [
                 'token' => $token,
-                'empleado' => $empleado,
+                'empleado' => $cuenta->perfil(),
             ],
         ]);
     }
 
     public function empleado(Request $request)
     {
-        return response()->json(['data' => $request->user()]);
+        return response()->json(['data' => $request->user()->perfil()]);
+    }
+
+    /** Cambiar la clave (obligatorio la primera vez: reemplaza la temporal). */
+    public function cambiarPassword(Request $request)
+    {
+        $cuenta = $request->user();
+
+        $data = $request->validate([
+            'password_actual' => ['required', 'string'],
+            'password' => ['required', 'string', 'min:8', 'confirmed', 'different:password_actual'],
+        ], [
+            'password.different' => 'La nueva contraseña debe ser distinta de la actual.',
+        ], [
+            'password_actual' => 'contraseña actual',
+            'password' => 'nueva contraseña',
+        ]);
+
+        if (! Hash::check($data['password_actual'], $cuenta->password)) {
+            throw ValidationException::withMessages([
+                'password_actual' => ['La contraseña actual no es correcta.'],
+            ]);
+        }
+
+        $cuenta->password = $data['password'];
+        $cuenta->debe_cambiar_password = false;
+        $cuenta->save();
+
+        // Se cierran sus otras sesiones; la actual sigue.
+        $cuenta->tokens()->where('id', '!=', $cuenta->currentAccessToken()->id)->delete();
+
+        return response()->json(['data' => $cuenta->perfil()]);
     }
 
     public function logout(Request $request)

@@ -13,7 +13,7 @@ use Symfony\Component\HttpFoundation\Response;
  * empleado autenticado no puede pegarle a rutas de staff ni viceversa,
  * aunque ambos pasen por `auth:sanctum` igual.
  *
- * Para staff además revisa, en cada pedido:
+ * Para staff y empleados además revisa, en cada pedido:
  * - que su cuenta y su empresa sigan activas (si no, cierra la sesión);
  * - que no tenga una contraseña temporal pendiente de cambio (si la
  *   tiene, solo puede ver sus datos, cambiar la contraseña o salir).
@@ -30,6 +30,9 @@ class EnsureActorType
         'api/auth/staff/user',
         'api/auth/staff/logout',
         'api/auth/staff/perfil',
+        'api/auth/empleado/empleado',
+        'api/auth/empleado/logout',
+        'api/auth/empleado/password',
     ];
 
     public function handle(Request $request, Closure $next, string $tipo): Response
@@ -47,7 +50,32 @@ class EnsureActorType
             }
         }
 
+        if ($usuario instanceof CuentaEmpleado) {
+            if ($respuesta = $this->revisarEmpleado($request, $usuario)) {
+                return $respuesta;
+            }
+        }
+
         return $next($request);
+    }
+
+    /** Empleado: sin lugares activos o empresa desactivada, se cierra su sesión. */
+    private function revisarEmpleado(Request $request, CuentaEmpleado $cuenta): ?Response
+    {
+        if ($motivo = $cuenta->motivoBloqueo()) {
+            $cuenta->currentAccessToken()?->delete();
+
+            return response()->json(['message' => $motivo, 'codigo' => 'cuenta_bloqueada'], 401);
+        }
+
+        if ($cuenta->debe_cambiar_password && ! $request->is(self::PERMITIDO_CON_PASSWORD_TEMPORAL)) {
+            return response()->json([
+                'message' => 'Debes cambiar tu contraseña temporal antes de continuar.',
+                'codigo' => 'debe_cambiar_password',
+            ], 403);
+        }
+
+        return null;
     }
 
     private function revisarStaff(Request $request, User $usuario): ?Response

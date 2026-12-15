@@ -45,6 +45,77 @@ class CuentaEmpleado extends Authenticatable
         return $this->hasMany(Empleado::class);
     }
 
+    /** Lugares de trabajo ACTIVOS de esta cuenta (los únicos que le dan entrada). */
+    public function empleadosActivos(): HasMany
+    {
+        return $this->empleados()->where('activo', true);
+    }
+
+    /**
+     * Por qué no puede entrar (o null si puede): sin ningún lugar activo
+     * (renunció en todos o le quitaron el acceso) o empresa desactivada.
+     */
+    public function motivoBloqueo(): ?string
+    {
+        if (! $this->empresa?->activo) {
+            return 'Tu empresa está desactivada. Comunícate con tu empresa.';
+        }
+        if (! $this->empleadosActivos()->exists()) {
+            return 'Tu acceso al sistema no está activo. Comunícate con el gerente de tu empresa.';
+        }
+
+        return null;
+    }
+
+    /**
+     * Lo que el sistema necesita saber del empleado que entró: su nombre,
+     * su empresa, sus lugares de trabajo activos (con área) y los módulos
+     * que puede usar (los que tienen marcados sus áreas).
+     */
+    public function perfil(): array
+    {
+        $empleados = $this->empleadosActivos()
+            ->with(['area:id,nombre,modulos', 'proyecto:id,codigo,nombre,estado,proyecto_padre_id', 'proyecto.padre:id,codigo'])
+            ->orderBy('proyecto_id')
+            ->orderBy('id')
+            ->get();
+        $empresa = $this->empresa;
+
+        $lugares = $empleados->map(fn (Empleado $e) => [
+            'empleado_id' => $e->id,
+            'corporativo' => $e->esCorporativo(),
+            'proyecto' => $e->proyecto ? [
+                'id' => $e->proyecto->id,
+                'codigo' => $e->proyecto->codigo,
+                'nombre' => $e->proyecto->nombre,
+                'estado_texto' => $e->proyecto->estado_texto,
+                'es_adicional' => $e->proyecto->esAdicional(),
+                'padre_codigo' => $e->proyecto->padre?->codigo,
+            ] : null,
+            'area' => $e->area?->nombre,
+            'modulos' => $e->area?->modulos ?? [],
+        ])->values();
+
+        $modulos = collect(Area::MODULOS)
+            ->filter(fn ($texto, $clave) => $lugares->contains(fn ($l) => in_array($clave, $l['modulos'], true)))
+            ->map(fn ($texto, $clave) => ['valor' => $clave, 'texto' => $texto])
+            ->values();
+
+        return [
+            'id' => $this->id,
+            'email' => $this->email,
+            'debe_cambiar_password' => $this->debe_cambiar_password,
+            // El nombre del registro más reciente (por si se corrigió).
+            'nombre_completo' => $empleados->sortByDesc('id')->first()?->nombre_completo ?? $this->email,
+            'empresa' => $empresa ? [
+                'razon_social' => $empresa->razon_social,
+                'logo_url' => $empresa->logo_url,
+            ] : null,
+            'lugares' => $lugares,
+            'modulos' => $modulos,
+        ];
+    }
+
     /**
      * Da acceso al sistema a un empleado:
      * - si ya hay una cuenta de su empresa con su correo (trabaja en otro

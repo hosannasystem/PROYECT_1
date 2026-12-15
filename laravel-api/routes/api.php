@@ -32,6 +32,7 @@ Route::prefix('auth/empleado')->group(function () {
     Route::middleware(['auth:sanctum', 'actor:empleado'])->group(function () {
         Route::get('/empleado', [EmpleadoAuthController::class, 'empleado']);
         Route::post('/logout', [EmpleadoAuthController::class, 'logout']);
+        Route::put('/password', [EmpleadoAuthController::class, 'cambiarPassword']);
     });
 });
 

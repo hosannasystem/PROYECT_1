@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 
 const appStore = useAppStore()
@@ -13,6 +13,7 @@ const route = useRoute()
 
 const colapsado = useStorage('empleado-sidebar-colapsado', false)
 const mobileAbierto = ref(false)
+const empresa = computed(() => authStore.empleado?.empresa || null)
 
 const iniciales = computed(() => {
   const nombre = authStore.empleado?.nombre_completo || ''
@@ -36,8 +37,12 @@ const NAV = [{ to: '/empleado', label: 'Inicio', icon: House }]
       :class="[mobileAbierto ? 'translate-x-0' : '-translate-x-full', colapsado ? 'md:w-16' : 'md:w-60']"
     >
       <div class="h-14 flex items-center gap-2 px-4 font-semibold border-b border-white/10">
-        <div class="w-7 h-7 shrink-0 rounded-md bg-brand-success flex items-center justify-center text-xs font-bold">P1</div>
-        <span v-if="!colapsado" class="truncate">PROYECT_1</span>
+        <!-- Logo y nombre de su empresa -->
+        <div class="w-8 h-8 shrink-0 rounded-md bg-white flex items-center justify-center overflow-hidden">
+          <img v-if="empresa?.logo_url" :src="empresa.logo_url" alt="" class="w-full h-full object-contain" />
+          <span v-else class="text-brand-primary text-xs font-bold">{{ (empresa?.razon_social || '··').slice(0, 2).toUpperCase() }}</span>
+        </div>
+        <span v-if="!colapsado" class="truncate" :title="empresa?.razon_social">{{ empresa?.razon_social }}</span>
       </div>
 
       <div class="flex-1 overflow-y-auto overflow-x-hidden">
@@ -84,6 +89,7 @@ const NAV = [{ to: '/empleado', label: 'Inicio', icon: House }]
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item disabled>{{ authStore.empleado?.nombre_completo }}</el-dropdown-item>
+              <el-dropdown-item :icon="Lock" @click="router.push({ name: 'empleado-cambiar-password' })">Cambiar contraseña</el-dropdown-item>
               <el-dropdown-item :icon="SwitchButton" @click="salir">Cerrar sesión</el-dropdown-item>
             </el-dropdown-menu>
           </template>

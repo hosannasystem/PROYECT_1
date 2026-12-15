@@ -24,6 +24,11 @@ export function fetchEmpleado() {
   return request({ url: '/auth/empleado/empleado', method: 'get' })
 }
 
+/** Cambia la clave del empleado (obligatorio la primera vez). Devuelve su perfil. */
+export function cambiarPasswordEmpleado(data) {
+  return request({ url: '/auth/empleado/password', method: 'put', data })
+}
+
 export function logoutEmpleado() {
   return request({ url: '/auth/empleado/logout', method: 'post' })
 }

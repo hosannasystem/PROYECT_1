@@ -10,7 +10,7 @@ const authStore = useAuthStore()
 const tab = ref('empleado')
 const cargando = ref(false)
 
-const formEmpleado = ref({ usuario: '', password: '' })
+const formEmpleado = ref({ email: '', password: '' })
 const formStaff = ref({ email: '', password: '' })
 
 // Motivo por el que se cerró la sesión (cuenta o empresa desactivada).
@@ -18,7 +18,8 @@ onMounted(() => {
   const aviso = sessionStorage.getItem('aviso_login')
   if (aviso) {
     sessionStorage.removeItem('aviso_login')
-    tab.value = 'staff'
+    tab.value = sessionStorage.getItem('aviso_login_actor') === 'empleado' ? 'empleado' : 'staff'
+    sessionStorage.removeItem('aviso_login_actor')
     ElMessage({ type: 'warning', message: aviso, duration: 8000, showClose: true })
   }
 })
@@ -27,7 +28,7 @@ async function entrarEmpleado() {
   cargando.value = true
   try {
     await authStore.loginEmpleado(formEmpleado.value)
-    router.push({ name: 'empleado-home' })
+    router.push({ name: authStore.empleado?.debe_cambiar_password ? 'empleado-cambiar-password' : 'empleado-home' })
   } catch (e) {
     ElMessage.error(e?.response?.data?.message || 'No se pudo iniciar sesión.')
   } finally {
@@ -82,8 +83,8 @@ async function entrarStaff() {
         <el-tabs v-model="tab" stretch>
           <el-tab-pane label="Empleado" name="empleado">
             <el-form :model="formEmpleado" label-position="top" @submit.prevent="entrarEmpleado">
-              <el-form-item label="Correo o DNI">
-                <el-input v-model="formEmpleado.usuario" autocomplete="username" />
+              <el-form-item label="Correo">
+                <el-input v-model="formEmpleado.email" type="email" autocomplete="username" />
               </el-form-item>
               <el-form-item label="Contraseña">
                 <el-input v-model="formEmpleado.password" type="password" show-password autocomplete="current-password" />

@@ -46,6 +46,13 @@ router.beforeEach((to) => {
     }
   }
 
+  if (authStore.actor === 'empleado') {
+    // Contraseña temporal: primero debe crear la suya.
+    if (authStore.empleado?.debe_cambiar_password && to.name !== 'empleado-cambiar-password') {
+      return { name: 'empleado-cambiar-password' }
+    }
+  }
+
   return true
 })
 
