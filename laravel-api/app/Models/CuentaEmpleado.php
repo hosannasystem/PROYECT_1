@@ -16,6 +16,11 @@ use Laravel\Sanctum\HasApiTokens;
  * estar unida a varios registros de empleado (los lugares donde trabaja)
  * siempre que tengan el mismo correo y sean de la misma empresa.
  *
+ * Se da UNA vez por persona: al darla, se unen todos sus registros de
+ * la empresa con ese correo (oficina central, proyectos, adicionales), y
+ * los que se registren después con ese correo se unen solos al guardar.
+ * Quitar el acceso lo quita en todos sus lugares.
+ *
  * El gerente la da desde la lista de empleados. La clave inicial es
  * temporal: se muestra una sola vez y el empleado debe cambiarla al
  * entrar.
@@ -121,6 +126,8 @@ class CuentaEmpleado extends Authenticatable
      * - si ya hay una cuenta de su empresa con su correo (trabaja en otro
      *   lugar), lo une a esa cuenta: misma clave, ve los dos lugares;
      * - si no, crea la cuenta con una clave temporal.
+     * En ambos casos se unen también sus OTROS registros de la empresa con
+     * el mismo correo (sin contar el del gerente), para darlo una sola vez.
      * Devuelve [cuenta, clave temporal en texto plano o null si se usó una
      * cuenta que ya existía]. La clave solo se puede mostrar en ese momento.
      *
@@ -150,9 +157,43 @@ class CuentaEmpleado extends Authenticatable
 
             $empleado->cuenta_empleado_id = $cuenta->id;
             $empleado->save();
+            $cuenta->unirRegistrosSueltos();
 
             return [$cuenta, $clave];
         });
+    }
+
+    /**
+     * Une a esta cuenta los registros de empleado de su empresa con el
+     * mismo correo que todavía no tienen acceso (no el del gerente, que
+     * entra con su usuario de la empresa). Devuelve cuántos unió.
+     */
+    public function unirRegistrosSueltos(): int
+    {
+        return Empleado::where('empresa_id', $this->empresa_id)
+            ->whereNull('user_id')
+            ->whereNull('cuenta_empleado_id')
+            ->whereRaw('lower(email) = ?', [mb_strtolower($this->email)])
+            ->update(['cuenta_empleado_id' => $this->id]);
+    }
+
+    /**
+     * Al guardar la lista de empleados: si un registro sin acceso tiene el
+     * correo de una cuenta de su empresa (la persona ya entra al sistema
+     * por otro lugar), se une a ella.
+     */
+    public static function unirSiYaTieneCuenta(Empleado $empleado): void
+    {
+        if ($empleado->cuenta_empleado_id !== null || $empleado->user_id !== null || empty($empleado->email)) {
+            return;
+        }
+        $cuenta = static::where('email', mb_strtolower(trim($empleado->email)))
+            ->where('empresa_id', $empleado->empresa_id)
+            ->first();
+        if ($cuenta) {
+            $empleado->cuenta_empleado_id = $cuenta->id;
+            $empleado->save();
+        }
     }
 
     /** Nueva clave temporal (olvido, o no se guardó la primera). Cierra sus sesiones. */
@@ -171,20 +212,43 @@ class CuentaEmpleado extends Authenticatable
     }
 
     /**
-     * Quita el acceso de un registro de empleado. Si la cuenta ya no
-     * queda unida a ningún lugar, se elimina (y se cierran sus sesiones).
+     * Quita el acceso a la persona en TODOS sus lugares: se sueltan sus
+     * registros, se cierran sus sesiones y se elimina la cuenta. (Quitarlo
+     * de un solo lugar no serviría: al guardar, el registro se volvería a
+     * unir por tener el mismo correo.) Para que deje de entrar por un solo
+     * lugar, basta pasarlo a Inactivo ahí.
      */
     public static function quitarAccesoA(Empleado $empleado): void
     {
         DB::transaction(function () use ($empleado) {
             $cuenta = $empleado->cuenta;
-            $empleado->cuenta_empleado_id = null;
-            $empleado->save();
-
-            if ($cuenta && ! $cuenta->empleados()->exists()) {
-                $cuenta->tokens()->delete();
-                $cuenta->delete();
+            if (! $cuenta) {
+                return;
             }
+            $cuenta->empleados()->update(['cuenta_empleado_id' => null]);
+            $cuenta->tokens()->delete();
+            $cuenta->delete();
         });
+    }
+
+    /**
+     * Los lugares ACTIVOS donde entra con esta cuenta, en texto
+     * («Oficina central», «CON001», «PO1 (adicional de CON001)»), para
+     * los avisos. La oficina central va primero.
+     *
+     * @return list<string>
+     */
+    public function lugaresEnTexto(): array
+    {
+        return $this->empleadosActivos()
+            ->with(['proyecto:id,codigo,proyecto_padre_id', 'proyecto.padre:id,codigo'])
+            ->orderByRaw('proyecto_id IS NOT NULL')->orderBy('proyecto_id')->orderBy('id')
+            ->get()
+            ->map(fn (Empleado $e) => match (true) {
+                $e->proyecto === null => 'Oficina central',
+                $e->proyecto->padre !== null => "{$e->proyecto->codigo} (adicional de {$e->proyecto->padre->codigo})",
+                default => $e->proyecto->codigo,
+            })
+            ->unique()->values()->all();
     }
 }

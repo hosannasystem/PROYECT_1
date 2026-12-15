@@ -11,7 +11,9 @@ use Illuminate\Validation\ValidationException;
 /**
  * Acceso de los empleados al sistema (permiso empleados.administrar):
  * dar acceso, restablecer la clave y quitar el acceso. Cada empresa solo
- * toca a sus empleados.
+ * toca a sus empleados. Todo vale para la PERSONA (su cuenta): se da una
+ * vez y alcanza a todos sus registros con el mismo correo; quitarlo lo
+ * quita en todos.
  *
  * La clave temporal viaja una sola vez, en la respuesta: no se puede
  * volver a consultar (si se pierde, se restablece).
@@ -43,6 +45,8 @@ class AccesoEmpleadoController extends Controller
             'data' => $this->conCuenta($empleado),
             // null = ya tenía cuenta (trabaja en otro lugar): usa su misma clave.
             'acceso' => $clave === null ? null : $this->datosDeAcceso($empleado, $cuenta, $clave),
+            // Dónde puede entrar ahora (este lugar y sus otros registros).
+            'lugares' => $cuenta->lugaresEnTexto(),
         ]);
     }
 
@@ -62,11 +66,11 @@ class AccesoEmpleadoController extends Controller
     public function quitar(Request $request, Empleado $empleado)
     {
         $this->verificarPropio($request, $empleado);
-        $this->cuentaDe($empleado);
+        $lugares = $this->cuentaDe($empleado)->lugaresEnTexto();
 
         CuentaEmpleado::quitarAccesoA($empleado);
 
-        return response()->json(['data' => $this->conCuenta($empleado)]);
+        return response()->json(['data' => $this->conCuenta($empleado), 'lugares' => $lugares]);
     }
 
     /** Un empleado de otra empresa se trata como inexistente. */
