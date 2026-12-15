@@ -13,6 +13,13 @@ export default [
     meta: { actor: 'empleado', modulo: 'almacen' },
   },
   {
+    path: '/empleado/tipos-orden',
+    name: 'empleado-tipos-orden',
+    component: () => import('@/views/empleado/TiposOrden.vue'),
+    // Solo si alguna de sus áreas tiene el módulo Logística.
+    meta: { actor: 'empleado', modulo: 'logistica' },
+  },
+  {
     path: '/empleado/cambiar-password',
     name: 'empleado-cambiar-password',
     component: () => import('@/views/empleado/CambiarPassword.vue'),
