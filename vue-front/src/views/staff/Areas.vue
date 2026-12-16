@@ -3,7 +3,7 @@ import { ref, computed, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Edit, Check, Close, Lock } from '@element-plus/icons-vue'
 import StaffLayout from '@/layouts/StaffLayout.vue'
-import { listarAreas, crearArea, renombrarArea, cambiarEstadoArea, cambiarModulosArea } from '@/api/areas'
+import { listarAreas, crearArea, renombrarArea, cambiarEstadoArea, cambiarModulosArea, cambiarCodigoArea } from '@/api/areas'
 
 /**
  * Áreas de la empresa en dos listas separadas: corporativas (oficina
@@ -26,7 +26,8 @@ const errorNuevo = reactive({ corporativo: '', proyecto: '' })
 const agregando = reactive({ corporativo: false, proyecto: false })
 const renombrando = ref(null) // { id, nombre, error }
 
-const deTipo = (tipo) => areas.value.filter((a) => a.tipo === tipo)
+const deTipo = (tipo) => areas.value.filter((a) => a.tipo === tipo).sort((a, b) => b.del_sistema - a.del_sistema || a.codigo - b.codigo)
+const formatoCodigo = (n) => String(n ?? '').padStart(4, '0')
 const activas = (tipo) => deTipo(tipo).filter((a) => a.activo).length
 
 async function cargar() {
@@ -115,6 +116,34 @@ async function alternarEstado(area) {
   }
 }
 
+/** El código va en el número del requerimiento (0001-0007-2026). */
+async function cambiarCodigo(area) {
+  let valor
+  try {
+    ;({ value: valor } = await ElMessageBox.prompt(
+      `Código del área «${area.nombre}». Va en el número de sus requerimientos (ej.: 0001-${formatoCodigo(area.codigo)}-2026). Los requerimientos ya creados conservan su número.`,
+      'Cambiar código',
+      {
+        confirmButtonText: 'Guardar',
+        cancelButtonText: 'Cancelar',
+        inputValue: String(area.codigo),
+        inputPattern: /^\d{1,4}$/,
+        inputErrorMessage: 'Escribe un número de 1 a 9999.',
+      }
+    ))
+  } catch {
+    return
+  }
+  if (Number(valor) === area.codigo) return
+  try {
+    const { data } = await cambiarCodigoArea(area.id, Number(valor))
+    reemplazar(data)
+    ElMessage.success(`Código de «${data.nombre}»: ${formatoCodigo(data.codigo)}.`)
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.errors?.codigo?.[0] || mensajeDe(e, 'No se pudo cambiar el código.'))
+  }
+}
+
 async function alternarModulo(area, modulo, marcado) {
   const nuevos = marcado ? [...(area.modulos || []), modulo.valor] : (area.modulos || []).filter((m) => m !== modulo.valor)
   guardandoModulo.value = `${area.id}:${modulo.valor}`
@@ -139,6 +168,7 @@ onMounted(cargar)
       <p class="text-sm text-gray-500 dark:text-gray-400">
         Áreas de trabajo de tu empresa. Las áreas no se borran: si una ya no se usa, desactívala.
         Marca los <strong>módulos</strong> que usa cada área: sus empleados los verán al entrar al sistema.
+        El número gris (<span class="font-mono">0007</span>) es el <strong>código</strong> del área: va en el número de sus requerimientos.
       </p>
     </div>
 
@@ -157,8 +187,13 @@ onMounted(cargar)
         </header>
 
         <ul class="divide-y divide-gray-100 dark:divide-gray-800 flex-1">
-          <li v-for="(area, i) in deTipo(lista.tipo)" :key="area.id" class="px-4 py-2 flex items-center gap-3 min-h-12">
+          <li v-for="(area, i) in deTipo(lista.tipo)" :key="area.id" class="px-4 py-2 flex flex-wrap items-center gap-x-3 gap-y-2 min-h-12">
             <span class="w-6 text-right text-xs text-gray-400 shrink-0">{{ i + 1 }}</span>
+            <el-tooltip content="Código del área (va en el número del requerimiento). Clic para cambiarlo." placement="top">
+              <button type="button" class="font-mono text-xs px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:ring-1 hover:ring-brand-primary shrink-0" @click="cambiarCodigo(area)">
+                {{ formatoCodigo(area.codigo) }}
+              </button>
+            </el-tooltip>
 
             <!-- Renombrando -->
             <div v-if="renombrando?.id === area.id" class="flex-1 min-w-0">
@@ -172,7 +207,7 @@ onMounted(cargar)
 
             <!-- Normal -->
             <template v-else>
-              <span class="flex-1 min-w-0 truncate" :class="{ 'text-gray-400 line-through': !area.activo }">{{ area.nombre }}</span>
+              <span class="flex-1 min-w-[9rem] truncate" :class="{ 'text-gray-400 line-through': !area.activo }" :title="area.nombre">{{ area.nombre }}</span>
               <template v-if="!area.del_sistema">
                 <el-checkbox
                   v-for="m in modulos"

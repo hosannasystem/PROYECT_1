@@ -11,6 +11,8 @@ use App\Http\Controllers\EmpleadoController;
 use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\FaseProyectoController;
+use App\Http\Controllers\FlujoAprobacionController;
+use App\Http\Controllers\ReemplazoAprobacionController;
 use App\Http\Controllers\MisAlmacenesController;
 use App\Http\Controllers\MisDatosProveedorController;
 use App\Http\Controllers\MonedaController;
@@ -140,6 +142,7 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:areas.administrar'
     Route::put('/staff/areas/{area}', [AreaController::class, 'update']);
     Route::patch('/staff/areas/{area}/estado', [AreaController::class, 'cambiarEstado']);
     Route::put('/staff/areas/{area}/modulos', [AreaController::class, 'cambiarModulos']);
+    Route::put('/staff/areas/{area}/codigo', [AreaController::class, 'cambiarCodigo']);
 });
 
 // Empleados de la empresa: corporativos (sin ?proyecto) o de un proyecto
@@ -315,4 +318,16 @@ Route::middleware(['auth:sanctum', 'actor:staff'])->prefix('ubigeo')->group(func
     Route::get('/departamentos', [UbigeoController::class, 'departamentos']);
     Route::get('/departamentos/{departamento}/provincias', [UbigeoController::class, 'provincias']);
     Route::get('/provincias/{provincia}/distritos', [UbigeoController::class, 'distritos']);
+});
+
+// Aprobación de requerimientos (Bloque C): el gerente configura quién
+// aprueba (flujo de 1 a 3 niveles) y los reemplazos por ausencia.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:aprobaciones.administrar'])->group(function () {
+    Route::get('/staff/flujos-aprobacion', [FlujoAprobacionController::class, 'index']);
+    Route::put('/staff/flujos-aprobacion', [FlujoAprobacionController::class, 'guardar']);
+    Route::delete('/staff/flujos-aprobacion/{flujo}', [FlujoAprobacionController::class, 'eliminar']);
+    Route::get('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'index']);
+    Route::post('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'store']);
+    Route::put('/staff/reemplazos-aprobacion/{reemplazo}', [ReemplazoAprobacionController::class, 'update']);
+    Route::delete('/staff/reemplazos-aprobacion/{reemplazo}', [ReemplazoAprobacionController::class, 'destroy']);
 });

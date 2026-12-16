@@ -129,6 +129,18 @@ export default [
     meta: { actor: 'staff', permission: 'proveedores.ver' },
   },
   {
+    path: '/staff/flujo-aprobacion',
+    name: 'staff-flujo-aprobacion',
+    component: () => import('@/views/staff/FlujoAprobacion.vue'),
+    meta: { actor: 'staff', permission: 'aprobaciones.administrar' },
+  },
+  {
+    path: '/staff/reemplazos-aprobacion',
+    name: 'staff-reemplazos-aprobacion',
+    component: () => import('@/views/staff/ReemplazosAprobacion.vue'),
+    meta: { actor: 'staff', permission: 'aprobaciones.administrar' },
+  },
+  {
     path: '/staff/usuarios',
     name: 'staff-usuarios',
     component: () => import('@/views/staff/Usuarios.vue'),

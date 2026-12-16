@@ -45,6 +45,30 @@ class FlujoAprobacion extends Model
     }
 
     /**
+     * Flujos con los que empieza cada empresa (el gerente los cambia):
+     * corporativos → aprueba el gerente; proyectos → el Residente de obra.
+     * No pisa los que ya existen.
+     */
+    public static function crearIniciales(int $empresaId): void
+    {
+        $iniciales = [
+            self::AMBITO_CORPORATIVO => [Area::TIPO_CORPORATIVO, Area::GERENTE_GENERAL],
+            self::AMBITO_PROYECTO => [Area::TIPO_PROYECTO, 'Residente de obra'],
+        ];
+        foreach ($iniciales as $ambito => [$tipoArea, $nombreArea]) {
+            $existe = static::where('empresa_id', $empresaId)->where('ambito', $ambito)->whereNull('proyecto_id')->exists();
+            $area = Area::where('empresa_id', $empresaId)->where('tipo', $tipoArea)->where('nombre', $nombreArea)->first();
+            if (! $existe && $area) {
+                $flujo = new static;
+                $flujo->empresa_id = $empresaId;
+                $flujo->ambito = $ambito;
+                $flujo->save();
+                $flujo->niveles()->create(['nivel' => 1, 'area_id' => $area->id]);
+            }
+        }
+    }
+
+    /**
      * El flujo que toca a un requerimiento: si es de proyecto, primero el
      * de ese proyecto y si no hay, el general. null = no hay flujo.
      */

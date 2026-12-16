@@ -25,6 +25,7 @@ const props = defineProps({
 
 const filas = ref([])
 const tiposOrden = ref([]) // [{ id, nombre, abreviatura, activo }] de la empresa
+const clases = ref([]) // [{ valor, texto }]: cómo se llena el requerimiento
 const cargando = ref(true) // true desde el inicio: no se agregan filas hasta tener la lista
 const guardando = ref(false)
 const editando = ref(false)
@@ -46,6 +47,7 @@ function desdeApi(f) {
     nombre: f.nombre,
     codigo: String(f.codigo),
     tipo_orden_id: f.tipo_orden_id,
+    clase: f.clase,
     activo: f.activo,
     _tipoOrdenOriginal: f.tipo_orden_id, // puede seguir con él aunque esté inactivo
   }
@@ -66,7 +68,7 @@ function siguienteCodigo() {
 }
 
 function filaNueva() {
-  return { _key: `n${siguienteClave++}`, id: null, nombre: '', codigo: siguienteCodigo(), tipo_orden_id: null, activo: true }
+  return { _key: `n${siguienteClave++}`, id: null, nombre: '', codigo: siguienteCodigo(), tipo_orden_id: null, clase: null, activo: true }
 }
 
 /** Lo que viaja al backend. */
@@ -77,6 +79,7 @@ function paraApi(f) {
     nombre: f.nombre.trim(),
     codigo: codigo === '' ? '' : Number(codigo),
     tipo_orden_id: f.tipo_orden_id,
+    clase: f.clase,
     activo: f.activo,
   }
 }
@@ -89,6 +92,7 @@ const activos = computed(() => filas.value.filter((f) => f.id && f.activo).lengt
 
 function ponerFilas(respuesta) {
   tiposOrden.value = respuesta.tipos_orden || []
+  clases.value = respuesta.clases || []
   filas.value = respuesta.data.map(desdeApi)
   firmasGuardadas = Object.fromEntries(filas.value.map((f) => [f.id, firma(f)]))
 }
@@ -216,7 +220,7 @@ defineExpose({ hayCambios })
 </script>
 
 <template>
-  <div class="max-w-4xl">
+  <div class="max-w-6xl">
     <div class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 overflow-hidden">
       <el-table
         :data="filas"
@@ -303,6 +307,25 @@ defineExpose({ hayCambios })
                 <el-tag type="warning" size="small" class="ml-2 cursor-help">inactivo</el-tag>
               </el-tooltip>
             </div>
+          </template>
+        </el-table-column>
+
+        <el-table-column min-width="230">
+          <template #header>
+            <el-tooltip content="Cómo se llena el detalle del requerimiento: materiales (del catálogo o a mano), servicios (a mano) o restringido (aún no se puede usar)." placement="top">
+              <span class="cursor-help">Llenado</span>
+            </el-tooltip>
+          </template>
+          <template #default="{ row }">
+            <template v-if="esEditable(row)">
+              <el-select v-model="row.clase" placeholder="Elige" :class="{ 'con-error': errorDe(row, 'clase') }">
+                <el-option v-for="c in clases" :key="c.valor" :label="c.texto" :value="c.valor" />
+              </el-select>
+              <div v-if="errorDe(row, 'clase')" class="msg-error">{{ errorDe(row, 'clase') }}</div>
+            </template>
+            <el-tag v-else :type="row.clase === 'restringido' ? 'info' : row.clase === 'material' ? 'primary' : 'warning'" size="small">
+              {{ clases.find((c) => c.valor === row.clase)?.texto || '—' }}
+            </el-tag>
           </template>
         </el-table-column>
 

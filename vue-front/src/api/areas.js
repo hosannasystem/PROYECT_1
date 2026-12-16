@@ -19,6 +19,11 @@ export function cambiarModulosArea(id, modulos) {
   return request({ url: `/staff/areas/${id}/modulos`, method: 'put', data: { modulos } })
 }
 
+/** Código del área (va en el número del requerimiento: 0001-0007-2026). */
+export function cambiarCodigoArea(id, codigo) {
+  return request({ url: `/staff/areas/${id}/codigo`, method: 'put', data: { codigo } })
+}
+
 export function cambiarEstadoArea(id, activo) {
   return request({ url: `/staff/areas/${id}/estado`, method: 'patch', data: { activo } })
 }
