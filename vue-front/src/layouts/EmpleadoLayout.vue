@@ -1,10 +1,11 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
+import { usePorAprobar } from '@/composables/usePorAprobar'
 
 const appStore = useAppStore()
 const authStore = useAuthStore()
@@ -32,9 +33,11 @@ const TIPO_CAMBIO = { to: '/empleado/tipos-cambio', label: 'Tipo de cambio', ico
 const TIPOS_REQUERIMIENTO = { to: '/empleado/tipos-requerimiento', label: 'Tipos de requerimiento', icon: Memo }
 const MATERIALES = { to: '/empleado/materiales', label: 'Catálogo de materiales', icon: Goods }
 const PROVEEDORES = { to: '/empleado/proveedores', label: 'Relación de proveedores', icon: Suitcase }
+const REQUERIMIENTOS = { to: '/empleado/requerimientos', label: 'Requerimientos', icon: Files }
 const MODULOS_MENU = {
   almacen: [{ to: '/empleado/almacenes', label: 'Mis almacenes', icon: Box }],
   logistica: [
+    REQUERIMIENTOS,
     { to: '/empleado/tipos-orden', label: 'Tipos de orden', icon: Tickets },
     { to: '/empleado/correos-recepcion', label: 'Correos de recepción', icon: Message },
     TIPO_CAMBIO,
@@ -46,11 +49,16 @@ const MODULOS_MENU = {
     PROVEEDORES,
   ],
   contabilidad: [TIPO_CAMBIO],
-  administracion: [TIPOS_REQUERIMIENTO, { to: '/empleado/tipos-compra', label: 'Tipos de compra', icon: ShoppingCart }, MATERIALES, PROVEEDORES],
+  administracion: [REQUERIMIENTOS, TIPOS_REQUERIMIENTO, { to: '/empleado/tipos-compra', label: 'Tipos de compra', icon: ShoppingCart }, MATERIALES, PROVEEDORES],
 }
+const { porAprobar, refrescar: refrescarPorAprobar } = usePorAprobar()
+onMounted(() => refrescarPorAprobar('empleado'))
 const NAV = computed(() => {
   const opciones = (authStore.empleado?.modulos || []).flatMap((m) => MODULOS_MENU[m.valor] || [])
-  return [{ to: '/empleado', label: 'Inicio', icon: House }, ...new Set(opciones)]
+  // «Mis requerimientos» lo tienen todos los empleados.
+  // «Por aprobar» solo para quien aprueba (su área está en un flujo o reemplaza a alguien).
+  const aprobar = porAprobar.esAprobador ? [{ to: '/empleado/por-aprobar', label: 'Por aprobar', icon: Checked, badge: true }] : []
+  return [{ to: '/empleado', label: 'Inicio', icon: House }, { to: '/empleado/mis-requerimientos', label: 'Mis requerimientos', icon: Document }, ...aprobar, ...new Set(opciones)]
 })
 </script>
 
@@ -82,7 +90,10 @@ const NAV = computed(() => {
         >
           <el-menu-item v-for="item in NAV" :key="item.to" :index="item.to">
             <el-icon><component :is="item.icon" /></el-icon>
-            <template #title>{{ item.label }}</template>
+            <template #title>
+              <span class="flex-1">{{ item.label }}</span>
+              <span v-if="item.badge && porAprobar.pendientes" class="ml-2 min-w-5 px-1.5 rounded-full bg-red-500 text-white text-xs leading-5 text-center">{{ porAprobar.pendientes }}</span>
+            </template>
           </el-menu-item>
         </el-menu>
 

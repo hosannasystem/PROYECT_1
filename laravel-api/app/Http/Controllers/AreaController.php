@@ -19,7 +19,7 @@ class AreaController extends Controller
     {
         $areas = Area::visiblesPara($request->user())
             ->orderByDesc('del_sistema')
-            ->orderBy('id')
+            ->orderBy('codigo')
             ->get();
 
         $modulos = collect(Area::MODULOS)
@@ -71,6 +71,35 @@ class AreaController extends Controller
 
         $data = $request->validate(['activo' => ['required', 'boolean']]);
         $area->update(['activo' => $data['activo']]);
+
+        return response()->json(['data' => $area]);
+    }
+
+    /**
+     * Código del área (va en el número del requerimiento: 0001-0007-2026).
+     * Único en la empresa. También el de «Gerente general». Cambiarlo no
+     * cambia el número de los requerimientos ya creados.
+     */
+    public function cambiarCodigo(Request $request, Area $area)
+    {
+        $this->verificarPropia($request, $area);
+
+        $data = $request->validate([
+            'codigo' => ['required', 'integer', 'min:1', 'max:'.Area::CODIGO_MAXIMO],
+        ], [
+            'codigo.required' => 'Escribe el código.',
+            'codigo.integer' => 'El código debe ser un número entero (ej.: 7).',
+            'codigo.min' => 'El código debe ser 1 o más.',
+            'codigo.max' => 'El código puede ser como máximo '.Area::CODIGO_MAXIMO.'.',
+        ]);
+        $codigo = (int) $data['codigo'];
+        $otra = Area::where('empresa_id', $area->empresa_id)->where('codigo', $codigo)->where('id', '!=', $area->id)->first();
+        if ($otra) {
+            throw ValidationException::withMessages(['codigo' => ['El código '.Area::formatoCodigo($codigo).' ya lo usa el área «'.$otra->nombre.'».']]);
+        }
+
+        $area->codigo = $codigo;
+        $area->save();
 
         return response()->json(['data' => $area]);
     }

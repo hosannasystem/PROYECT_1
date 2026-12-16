@@ -8,6 +8,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -44,6 +45,7 @@ class TipoRequerimientoController extends Controller
             'filas.*.codigo' => ['required', 'integer', 'min:0', 'max:'.TipoRequerimiento::CODIGO_MAXIMO, 'distinct'],
             'filas.*.tipo_orden_id' => ['required', 'integer'],
             'filas.*.activo' => ['nullable', 'boolean'],
+            'filas.*.clase' => ['nullable', Rule::in(array_keys(TipoRequerimiento::CLASES))],
         ], [
             'filas.required' => 'Agrega al menos un ítem antes de guardar.',
             'filas.*.nombre.distinct' => 'Este nombre está repetido en la lista.',
@@ -53,11 +55,13 @@ class TipoRequerimientoController extends Controller
             'filas.*.codigo.distinct' => 'Este código está repetido en la lista.',
             'filas.*.tipo_orden_id.required' => 'Elige el tipo de orden.',
             'filas.*.tipo_orden_id.integer' => 'Elige el tipo de orden.',
+            'filas.*.clase.in' => 'Elige cómo se llena el requerimiento.',
         ], [
             'filas.*.nombre' => 'tipo de requerimiento',
             'filas.*.codigo' => 'código',
             'filas.*.tipo_orden_id' => 'tipo de orden',
             'filas.*.activo' => 'estado',
+            'filas.*.clase' => 'llenado',
         ]);
 
         $filas = collect($data['filas'])->map(fn ($f) => $this->normalizar($f));
@@ -104,15 +108,19 @@ class TipoRequerimientoController extends Controller
                 ->orderBy('codigo')->orderBy('id')->get(),
             'tipos_orden' => TipoOrden::where('empresa_id', $empresaId)
                 ->orderBy('nombre')->get(['id', 'nombre', 'abreviatura', 'activo']),
+            'clases' => collect(TipoRequerimiento::CLASES)->map(fn ($texto, $valor) => ['valor' => $valor, 'texto' => $texto])->values(),
         ];
     }
 
-    /** Nombre en mayúsculas, sin espacios de más; números como números. Sin estado: no se toca. */
+    /** Nombre en mayúsculas, sin espacios de más; números como números. Sin estado o sin clase: no se tocan. */
     private function normalizar(array $fila): array
     {
         $fila['nombre'] = mb_strtoupper(preg_replace('/\s+/u', ' ', trim($fila['nombre'])));
         $fila['codigo'] = (int) $fila['codigo'];
         $fila['tipo_orden_id'] = (int) $fila['tipo_orden_id'];
+        if (($fila['clase'] ?? null) === null) {
+            unset($fila['clase']);
+        }
         if (! array_key_exists('activo', $fila) || $fila['activo'] === null) {
             unset($fila['activo']);
         } else {

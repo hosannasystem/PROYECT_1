@@ -46,11 +46,11 @@ class Material extends Model
 
     /**
      * ¿Ya lo usa algún requerimiento, cotización u orden? Entonces no se
-     * puede borrar, solo desactivar. Hoy nada usa el catálogo todavía:
-     * cuando existan esas tablas, se revisan aquí.
+     * puede borrar, solo desactivar. Hoy: requerimientos; cuando existan
+     * cotizaciones y órdenes, se revisan aquí también.
      */
     public function enUso(): bool
     {
-        return false;
+        return RequerimientoItem::where('material_id', $this->id)->exists();
     }
 }

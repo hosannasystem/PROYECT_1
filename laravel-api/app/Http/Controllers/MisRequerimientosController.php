@@ -1,0 +1,348 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\CuentaEmpleado;
+use App\Models\Empleado;
+use App\Models\FaseProyecto;
+use App\Models\FlujoAprobacion;
+use App\Models\Material;
+use App\Models\Requerimiento;
+use App\Models\RequerimientoAprobacion;
+use App\Models\TipoRequerimiento;
+use App\Models\UnidadMedida;
+use App\Services\RequerimientoPdf;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Requerimientos del empleado que entró (actor «empleado»): cualquier
+ * empleado con acceso puede pedir. Si trabaja en varios lugares, elige
+ * desde cuál pide (eso fija el área y el proyecto).
+ * - Crear: número automático (correlativo por área y año), fecha de hoy y
+ *   los niveles de aprobación copiados del flujo que configuró el gerente.
+ * - Ver los suyos y anularlos mientras sigan pendientes de aprobación.
+ */
+class MisRequerimientosController extends Controller
+{
+    public const MAXIMO_ITEMS = 200;
+
+    /** Lo que necesita el formulario: lugares, tipos, unidades, fases. */
+    public function opciones(Request $request)
+    {
+        $cuenta = $this->cuenta($request);
+        $empresaId = $cuenta->empresa_id;
+
+        $lugares = $this->lugares($cuenta)->map(function (Empleado $e) use ($empresaId) {
+            $flujo = FlujoAprobacion::paraRequerimiento($empresaId, $e->proyecto_id);
+
+            return [
+                'empleado_id' => $e->id,
+                'area' => $e->area?->nombre,
+                'codigo_area' => $e->area?->codigo,
+                'proyecto' => $e->proyecto ? ['id' => $e->proyecto->id, 'codigo' => $e->proyecto->codigo, 'nombre' => $e->proyecto->nombre] : null,
+                // Quién aprobará (para mostrarlo antes de enviar).
+                'aprobadores' => $flujo ? $flujo->niveles()->with('area:id,nombre')->get()->map(fn ($n) => $n->area->nombre)->all() : [],
+            ];
+        })->values();
+
+        return response()->json([
+            'lugares' => $lugares,
+            'tipos' => TipoRequerimiento::where('empresa_id', $empresaId)->where('activo', true)
+                ->whereIn('clase', [Requerimiento::CLASE_MATERIAL, Requerimiento::CLASE_SERVICIO])
+                ->orderBy('codigo')->get(['id', 'nombre', 'codigo', 'clase']),
+            'unidades' => UnidadMedida::where('empresa_id', $empresaId)->where('activo', true)
+                ->orderBy('nombre')->get(['id', 'nombre', 'abreviatura']),
+            'fases' => FaseProyecto::where('empresa_id', $empresaId)->where('activo', true)
+                ->orderBy('codigo')->get(['id', 'nombre', 'codigo']),
+            'estados' => collect(Requerimiento::ESTADOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
+            'hoy' => now(Requerimiento::ZONA)->toDateString(),
+            'maximo_items' => self::MAXIMO_ITEMS,
+        ]);
+    }
+
+    /** Buscar en el catálogo de materiales (activos) para elegir en el detalle. */
+    public function materiales(Request $request)
+    {
+        $cuenta = $this->cuenta($request);
+        $buscar = trim((string) $request->query('buscar', ''));
+
+        $materiales = Material::where('empresa_id', $cuenta->empresa_id)->where('activo', true)
+            ->when($buscar !== '', function ($q) use ($buscar) {
+                foreach (preg_split('/\s+/u', mb_strtoupper($buscar)) as $palabra) {
+                    $like = '%'.str_replace(['%', '_'], ['\%', '\_'], $palabra).'%';
+                    $q->where(fn ($w) => $w->where('codigo', 'like', $like)->orWhere('descripcion', 'like', $like)
+                        ->orWhere('descripcion_especifica', 'like', $like)->orWhere('marca', 'like', $like)
+                        ->orWhere('subcodigo', 'like', $like));
+                }
+            })
+            ->with('unidadMedida:id,nombre,abreviatura')
+            ->orderBy('descripcion')->orderBy('codigo')
+            ->limit(30)
+            ->get(['id', 'codigo', 'subcodigo', 'descripcion', 'descripcion_especifica', 'marca', 'unidad_medida_id']);
+
+        return response()->json(['data' => $materiales->map(fn (Material $m) => [
+            'id' => $m->id,
+            'codigo' => $m->subcodigo ?: $m->codigo,
+            'descripcion' => self::descripcionDe($m),
+            'unidad_medida_id' => $m->unidad_medida_id,
+            'unidad' => $m->unidadMedida?->abreviatura,
+        ])]);
+    }
+
+    public function index(Request $request)
+    {
+        $cuenta = $this->cuenta($request);
+        $request->validate(['estado' => ['nullable', 'string'], 'por_pagina' => ['nullable', 'integer', 'min:5', 'max:100']]);
+
+        $pagina = Requerimiento::where('empresa_id', $cuenta->empresa_id)
+            ->whereIn('empleado_id', $cuenta->empleados()->pluck('id'))
+            ->when($request->query('estado'), fn ($q, $estado) => $q->where('estado', $estado))
+            ->with(['tipoRequerimiento:id,nombre', 'proyecto:id,codigo,nombre'])
+            ->withCount('items')
+            ->orderByDesc('created_at')->orderByDesc('id')
+            ->paginate((int) $request->query('por_pagina', 20));
+
+        return response()->json($pagina);
+    }
+
+    public function show(Request $request, Requerimiento $requerimiento)
+    {
+        $cuenta = $this->cuenta($request);
+        $this->verificarPropio($cuenta, $requerimiento);
+
+        return response()->json(['data' => $requerimiento->paraFormato()]);
+    }
+
+    public function pdf(Request $request, Requerimiento $requerimiento, RequerimientoPdf $pdf)
+    {
+        $this->verificarPropio($this->cuenta($request), $requerimiento);
+
+        return $pdf->generar($requerimiento);
+    }
+
+    public function store(Request $request)
+    {
+        $cuenta = $this->cuenta($request);
+        $empresaId = $cuenta->empresa_id;
+
+        $data = $request->validate([
+            'empleado_id' => ['required', 'integer'],
+            'tipo_requerimiento_id' => ['required', 'integer'],
+            'items' => ['required', 'array', 'min:1', 'max:'.self::MAXIMO_ITEMS],
+            'items.*.material_id' => ['nullable', 'integer'],
+            'items.*.descripcion' => ['nullable', 'string', 'max:300'],
+            'items.*.unidad_medida_id' => ['nullable', 'integer'],
+            'items.*.cantidad' => ['required', 'numeric', 'gt:0', 'max:99999999999'],
+            'items.*.centro_costo' => ['nullable', 'string', 'max:50'],
+            'items.*.observaciones' => ['nullable', 'string', 'max:300'],
+            'items.*.fase_proyecto_id' => ['nullable', 'integer'],
+        ], [
+            'empleado_id.required' => 'Elige desde qué lugar haces el requerimiento.',
+            'tipo_requerimiento_id.required' => 'Elige el tipo de requerimiento.',
+            'items.required' => 'Agrega al menos un ítem.',
+            'items.min' => 'Agrega al menos un ítem.',
+            'items.max' => 'Puede haber como máximo '.self::MAXIMO_ITEMS.' ítems.',
+            'items.*.cantidad.required' => 'Escribe la cantidad.',
+            'items.*.cantidad.numeric' => 'La cantidad debe ser un número.',
+            'items.*.cantidad.gt' => 'La cantidad debe ser mayor que 0.',
+            'items.*.cantidad.max' => 'La cantidad es demasiado grande.',
+            'items.*.descripcion.max' => 'La descripción puede tener como máximo 300 letras.',
+            'items.*.centro_costo.max' => 'El centro de costo puede tener como máximo 50 letras.',
+            'items.*.observaciones.max' => 'Las observaciones pueden tener como máximo 300 letras.',
+        ]);
+
+        // Lugar desde el que pide.
+        $empleado = $this->lugares($cuenta)->firstWhere('id', (int) $data['empleado_id']);
+        if (! $empleado) {
+            throw ValidationException::withMessages(['empleado_id' => ['Ese lugar de trabajo no es tuyo o ya no está activo.']]);
+        }
+
+        $tipo = TipoRequerimiento::where('empresa_id', $empresaId)->find($data['tipo_requerimiento_id']);
+        $clase = $tipo ? Requerimiento::claseDeTipo($tipo) : null;
+        if (! $tipo || ! $tipo->activo) {
+            throw ValidationException::withMessages(['tipo_requerimiento_id' => ['Ese tipo de requerimiento no existe o está inactivo.']]);
+        }
+        if ($clase === null) {
+            throw ValidationException::withMessages(['tipo_requerimiento_id' => ["Los requerimientos de {$tipo->nombre} todavía no están habilitados."]]);
+        }
+
+        $flujo = FlujoAprobacion::paraRequerimiento($empresaId, $empleado->proyecto_id);
+        $niveles = $flujo ? $flujo->niveles()->get() : collect();
+        if ($niveles->isEmpty()) {
+            throw ValidationException::withMessages(['empleado_id' => ['El gerente aún no configuró quién aprueba estos requerimientos. Avísale.']]);
+        }
+
+        $items = $this->validarItems($empresaId, $clase, $data['items']);
+
+        try {
+            $requerimiento = DB::transaction(function () use ($empresaId, $empleado, $tipo, $clase, $niveles, $items) {
+                $hoy = now(Requerimiento::ZONA);
+                $area = $empleado->area;
+                $req = new Requerimiento;
+                $req->forceFill([
+                    'empresa_id' => $empresaId,
+                    'area_id' => $area->id,
+                    'proyecto_id' => $empleado->proyecto_id,
+                    'tipo_requerimiento_id' => $tipo->id,
+                    'empleado_id' => $empleado->id,
+                    'correlativo' => Requerimiento::siguienteCorrelativo($area->id, (int) $hoy->year),
+                    'codigo_area' => $area->fresh()->codigo,
+                    'anio' => (int) $hoy->year,
+                    'fecha' => $hoy->toDateString(),
+                    'clase' => $clase,
+                    'estado' => Requerimiento::PENDIENTE,
+                    'nivel_actual' => 1,
+                    'solicitante_nombre' => mb_strtoupper($empleado->nombre_completo),
+                    'area_nombre' => $area->nombre,
+                ])->save();
+
+                foreach ($items as $i => $item) {
+                    $req->items()->create(['item' => $i + 1] + $item);
+                }
+                foreach ($niveles as $nivel) {
+                    $ap = new RequerimientoAprobacion;
+                    $ap->forceFill(['requerimiento_id' => $req->id, 'nivel' => $nivel->nivel, 'area_id' => $nivel->area_id])->save();
+                }
+
+                return $req;
+            });
+        } catch (QueryException $e) {
+            // Dos requerimientos de la misma área al mismo tiempo: casi imposible con el bloqueo, pero por si acaso.
+            if (str_contains($e->getMessage(), 'requerimientos_empresa_id_area_id_anio_correlativo_unique')) {
+                throw ValidationException::withMessages(['empleado_id' => ['Otro requerimiento de tu área se guardó al mismo tiempo. Vuelve a intentarlo.']]);
+            }
+            throw $e;
+        }
+
+        return response()->json(['data' => $requerimiento->paraFormato()], 201);
+    }
+
+    /** El solicitante anula su requerimiento mientras siga pendiente de aprobación. */
+    public function anular(Request $request, Requerimiento $requerimiento)
+    {
+        $cuenta = $this->cuenta($request);
+        $this->verificarPropio($cuenta, $requerimiento);
+        $data = $request->validate(['motivo' => ['required', 'string', 'max:300']], [
+            'motivo.required' => 'Escribe por qué lo anulas.',
+            'motivo.max' => 'El motivo puede tener como máximo 300 letras.',
+        ]);
+
+        $actualizado = Requerimiento::whereKey($requerimiento->id)->where('estado', Requerimiento::PENDIENTE)->update([
+            'estado' => Requerimiento::ANULADO,
+            'nivel_actual' => null,
+            'motivo_anulacion' => $this->texto($data['motivo']),
+            'anulado_en' => now(),
+            'updated_at' => now(),
+        ]);
+        abort_if($actualizado === 0, 409, 'Solo se puede anular un requerimiento pendiente de aprobación.');
+
+        return response()->json(['data' => $requerimiento->fresh()->paraFormato()]);
+    }
+
+    /**
+     * Revisa cada ítem y lo deja listo para guardar:
+     * - del catálogo (material_id, solo en materiales): descripción y unidad salen del catálogo;
+     * - a mano: descripción y unidad obligatorias.
+     */
+    private function validarItems(int $empresaId, string $clase, array $items): array
+    {
+        $materiales = Material::where('empresa_id', $empresaId)
+            ->whereIn('id', collect($items)->pluck('material_id')->filter()->all())->get()->keyBy('id');
+        $unidades = UnidadMedida::where('empresa_id', $empresaId)->get()->keyBy('id');
+        $fases = FaseProyecto::where('empresa_id', $empresaId)->get()->keyBy('id');
+
+        $errores = [];
+        $limpios = [];
+        foreach (array_values($items) as $i => $item) {
+            $fila = [
+                'material_id' => null,
+                'cantidad' => round((float) $item['cantidad'], 3),
+                'centro_costo' => $this->texto($item['centro_costo'] ?? null),
+                'observaciones' => $this->texto($item['observaciones'] ?? null),
+                'fase_proyecto_id' => null,
+            ];
+            if ($fila['cantidad'] <= 0) {
+                $errores["items.$i.cantidad"] = ['La cantidad debe ser mayor que 0 (hasta 3 decimales).'];
+            }
+
+            if (! empty($item['material_id'])) {
+                $material = $materiales->get((int) $item['material_id']);
+                if ($clase !== Requerimiento::CLASE_MATERIAL) {
+                    $errores["items.$i.material_id"] = ['En un requerimiento de servicios la descripción se escribe a mano.'];
+                } elseif (! $material || ! $material->activo) {
+                    $errores["items.$i.material_id"] = ['Ese material no existe en el catálogo o está inactivo.'];
+                } else {
+                    $fila['material_id'] = $material->id;
+                    $fila['descripcion'] = self::descripcionDe($material);
+                    $fila['unidad_medida_id'] = $material->unidad_medida_id;
+                }
+            } else {
+                $fila['descripcion'] = $this->texto($item['descripcion'] ?? null);
+                if ($fila['descripcion'] === null) {
+                    $errores["items.$i.descripcion"] = [$clase === Requerimiento::CLASE_MATERIAL ? 'Elige un material del catálogo o escribe la descripción.' : 'Escribe la descripción del servicio.'];
+                }
+                $unidad = $unidades->get((int) ($item['unidad_medida_id'] ?? 0));
+                if (! $unidad || ! $unidad->activo) {
+                    $errores["items.$i.unidad_medida_id"] = ['Elige la unidad de medida.'];
+                } else {
+                    $fila['unidad_medida_id'] = $unidad->id;
+                }
+            }
+
+            if (! empty($item['fase_proyecto_id'])) {
+                $fase = $fases->get((int) $item['fase_proyecto_id']);
+                if (! $fase || ! $fase->activo) {
+                    $errores["items.$i.fase_proyecto_id"] = ['Esa fase no existe o está inactiva.'];
+                } else {
+                    $fila['fase_proyecto_id'] = $fase->id;
+                }
+            }
+            $limpios[] = $fila;
+        }
+        if ($errores) {
+            throw ValidationException::withMessages($errores);
+        }
+
+        return $limpios;
+    }
+
+    /** «CEMENTO - CEMENTO SOL TIPO I» (descripción + descripción específica), hasta 300 letras. */
+    public static function descripcionDe(Material $m): string
+    {
+        $texto = $m->descripcion_especifica ? "{$m->descripcion} - {$m->descripcion_especifica}" : $m->descripcion;
+
+        return mb_substr($texto, 0, 300);
+    }
+
+    /** MAYÚSCULAS sin espacios de más; vacío → null. */
+    private function texto(?string $valor): ?string
+    {
+        $valor = $valor === null ? '' : mb_strtoupper(preg_replace('/\s+/u', ' ', trim($valor)));
+
+        return $valor === '' ? null : $valor;
+    }
+
+    /** Sus lugares de trabajo activos, con área y proyecto. */
+    private function lugares(CuentaEmpleado $cuenta)
+    {
+        return $cuenta->empleadosActivos()->with(['area:id,nombre,codigo', 'proyecto:id,codigo,nombre'])
+            ->orderBy('proyecto_id')->orderBy('id')->get();
+    }
+
+    private function verificarPropio(CuentaEmpleado $cuenta, Requerimiento $req): void
+    {
+        abort_unless($req->empresa_id === $cuenta->empresa_id
+            && $cuenta->empleados()->whereKey($req->empleado_id)->exists(), 404);
+    }
+
+    private function cuenta(Request $request): CuentaEmpleado
+    {
+        $cuenta = $request->user();
+        abort_unless($cuenta instanceof CuentaEmpleado, 403);
+
+        return $cuenta;
+    }
+}

@@ -1,4 +1,30 @@
 export default [
+  // Requerimientos: cualquier empleado con acceso (no depende de módulos).
+  {
+    path: '/empleado/mis-requerimientos',
+    name: 'empleado-mis-requerimientos',
+    component: () => import('@/views/empleado/MisRequerimientos.vue'),
+    meta: { actor: 'empleado' },
+  },
+  {
+    path: '/empleado/requerimientos',
+    name: 'empleado-requerimientos',
+    component: () => import('@/views/empleado/Requerimientos.vue'),
+    // Logística (gestiona) o Administración (solo ve).
+    meta: { actor: 'empleado', modulo: ['logistica', 'administracion'] },
+  },
+  {
+    path: '/empleado/por-aprobar',
+    name: 'empleado-por-aprobar',
+    component: () => import('@/views/empleado/PorAprobar.vue'),
+    meta: { actor: 'empleado' },
+  },
+  {
+    path: '/empleado/mis-requerimientos/nuevo',
+    name: 'empleado-nuevo-requerimiento',
+    component: () => import('@/views/empleado/NuevoRequerimiento.vue'),
+    meta: { actor: 'empleado' },
+  },
   {
     path: '/empleado',
     name: 'empleado-home',

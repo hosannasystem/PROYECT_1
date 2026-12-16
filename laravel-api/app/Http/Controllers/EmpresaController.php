@@ -10,6 +10,7 @@ use App\Models\TipoComprobante;
 use App\Models\TipoOrden;
 use App\Models\TipoCompra;
 use App\Models\UnidadMedida;
+use App\Models\FlujoAprobacion;
 use App\Models\GrupoMaterial;
 use App\Models\TipoRequerimiento;
 use DomainException;
@@ -75,6 +76,7 @@ class EmpresaController extends Controller
                 TipoCompra::crearIniciales($empresa->id);
                 UnidadMedida::crearIniciales($empresa->id);
                 GrupoMaterial::crearIniciales($empresa->id);
+                FlujoAprobacion::crearIniciales($empresa->id);
 
                 return [$empresa, $gerente, $passwordTemporal];
             });

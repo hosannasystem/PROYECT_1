@@ -77,11 +77,42 @@ class Area extends Model
 
     protected $attributes = ['modulos' => '[]'];
 
+    /** Código más alto (se muestra con 4 cifras: 0001). */
+    public const CODIGO_MAXIMO = 9999;
+
+    /** Si un área nueva no trae código, toma el siguiente libre de su empresa. */
+    protected static function booted(): void
+    {
+        static::creating(function (Area $area) {
+            if ($area->codigo === null) {
+                $area->codigo = static::siguienteCodigo($area->empresa_id);
+            }
+        });
+    }
+
+    public static function siguienteCodigo(int $empresaId): int
+    {
+        return ((int) static::where('empresa_id', $empresaId)->max('codigo')) + 1;
+    }
+
+    /** Código con 4 cifras, como va en el número del requerimiento (0001). */
+    public static function formatoCodigo(int $codigo): string
+    {
+        return str_pad((string) $codigo, 4, '0', STR_PAD_LEFT);
+    }
+
+    /** El área «Gerente general» representa al gerente en los flujos de aprobación. */
+    public function esGerencia(): bool
+    {
+        return $this->del_sistema && $this->nombre === self::GERENTE_GENERAL;
+    }
+
     protected function casts(): array
     {
         return [
             'activo' => 'boolean',
             'del_sistema' => 'boolean',
+            'codigo' => 'integer',
             'modulos' => 'array',
         ];
     }

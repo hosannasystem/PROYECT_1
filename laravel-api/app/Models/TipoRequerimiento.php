@@ -27,13 +27,24 @@ class TipoRequerimiento extends Model
         'MATERIALES' => [2, 'OC', 'COMPRA'],
     ];
 
+    /**
+     * Cómo se llena el detalle del requerimiento: material (catálogo o a
+     * mano), servicio (a mano) o restringido (ALIMENTACIÓN, HOSPEDAJE:
+     * deshabilitado hasta que existan sus módulos).
+     */
+    public const CLASES = [
+        'material' => 'Materiales (catálogo o a mano)',
+        'servicio' => 'Servicios (a mano)',
+        'restringido' => 'Restringido (aún no habilitado)',
+    ];
+
     /** Código más alto que se puede escribir. */
     public const CODIGO_MAXIMO = 99999;
 
     /** empresa_id no va aquí: lo fija el sistema. */
-    protected $fillable = ['nombre', 'codigo', 'tipo_orden_id', 'activo'];
+    protected $fillable = ['nombre', 'codigo', 'tipo_orden_id', 'clase', 'activo'];
 
-    protected $attributes = ['activo' => true];
+    protected $attributes = ['activo' => true, 'clase' => 'servicio'];
 
     protected function casts(): array
     {
@@ -59,7 +70,10 @@ class TipoRequerimiento extends Model
             $tipoOrden = TipoOrden::where('empresa_id', $empresaId)->where('abreviatura', $abreviatura)->first()
                 ?? TipoOrden::where('empresa_id', $empresaId)->where('nombre', $nombreOrden)->first();
             if (! $existe && $tipoOrden) {
-                $tipo = new static(['nombre' => $nombre, 'codigo' => $codigo, 'tipo_orden_id' => $tipoOrden->id]);
+                $tipo = new static([
+                    'nombre' => $nombre, 'codigo' => $codigo, 'tipo_orden_id' => $tipoOrden->id,
+                    'clase' => $abreviatura === 'OC' ? 'material' : 'servicio',
+                ]);
                 $tipo->empresa_id = $empresaId;
                 $tipo->save();
             }

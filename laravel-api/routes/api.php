@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccesoEmpleadoController;
 use App\Http\Controllers\AlmacenController;
+use App\Http\Controllers\AprobacionRequerimientoController;
 use App\Http\Controllers\AreaController;
 use App\Http\Controllers\Auth\EmpleadoAuthController;
 use App\Http\Controllers\Auth\ProveedorAuthController;
@@ -11,6 +12,10 @@ use App\Http\Controllers\EmpleadoController;
 use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\FaseProyectoController;
+use App\Http\Controllers\FlujoAprobacionController;
+use App\Http\Controllers\MisRequerimientosController;
+use App\Http\Controllers\ReemplazoAprobacionController;
+use App\Http\Controllers\RequerimientoController;
 use App\Http\Controllers\MisAlmacenesController;
 use App\Http\Controllers\MisDatosProveedorController;
 use App\Http\Controllers\MonedaController;
@@ -140,6 +145,7 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:areas.administrar'
     Route::put('/staff/areas/{area}', [AreaController::class, 'update']);
     Route::patch('/staff/areas/{area}/estado', [AreaController::class, 'cambiarEstado']);
     Route::put('/staff/areas/{area}/modulos', [AreaController::class, 'cambiarModulos']);
+    Route::put('/staff/areas/{area}/codigo', [AreaController::class, 'cambiarCodigo']);
 });
 
 // Empleados de la empresa: corporativos (sin ?proyecto) o de un proyecto
@@ -315,4 +321,69 @@ Route::middleware(['auth:sanctum', 'actor:staff'])->prefix('ubigeo')->group(func
     Route::get('/departamentos', [UbigeoController::class, 'departamentos']);
     Route::get('/departamentos/{departamento}/provincias', [UbigeoController::class, 'provincias']);
     Route::get('/provincias/{provincia}/distritos', [UbigeoController::class, 'distritos']);
+});
+
+// Aprobación de requerimientos (Bloque C): el gerente configura quién
+// aprueba (flujo de 1 a 3 niveles) y los reemplazos por ausencia.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:aprobaciones.administrar'])->group(function () {
+    Route::get('/staff/flujos-aprobacion', [FlujoAprobacionController::class, 'index']);
+    Route::put('/staff/flujos-aprobacion', [FlujoAprobacionController::class, 'guardar']);
+    Route::delete('/staff/flujos-aprobacion/{flujo}', [FlujoAprobacionController::class, 'eliminar']);
+    Route::get('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'index']);
+    Route::post('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'store']);
+    Route::put('/staff/reemplazos-aprobacion/{reemplazo}', [ReemplazoAprobacionController::class, 'update']);
+    Route::delete('/staff/reemplazos-aprobacion/{reemplazo}', [ReemplazoAprobacionController::class, 'destroy']);
+});
+
+// Requerimientos del empleado (Bloque C): cualquier empleado con acceso
+// pide desde uno de sus lugares de trabajo; ve los suyos y los anula
+// mientras estén pendientes de aprobación.
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/mis-requerimientos')->group(function () {
+    Route::get('/opciones', [MisRequerimientosController::class, 'opciones']);
+    Route::get('/materiales', [MisRequerimientosController::class, 'materiales']);
+    Route::get('/', [MisRequerimientosController::class, 'index']);
+    Route::post('/', [MisRequerimientosController::class, 'store']);
+    Route::get('/{requerimiento}', [MisRequerimientosController::class, 'show'])->whereNumber('requerimiento');
+    Route::post('/{requerimiento}/anular', [MisRequerimientosController::class, 'anular'])->whereNumber('requerimiento');
+    Route::get('/{requerimiento}/pdf', [MisRequerimientosController::class, 'pdf'])->whereNumber('requerimiento');
+});
+
+// Bandeja «Por aprobar» (Bloque C): el gerente y los empleados a los que
+// les toca un nivel (o lo reemplazan). Qué ve cada uno lo decide
+// App\Services\AprobacionRequerimientos.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:requerimientos.aprobar'])->prefix('staff/por-aprobar')->group(function () {
+    Route::get('/resumen', [AprobacionRequerimientoController::class, 'resumen']);
+    Route::get('/', [AprobacionRequerimientoController::class, 'index']);
+    Route::get('/{requerimiento}', [AprobacionRequerimientoController::class, 'show'])->whereNumber('requerimiento');
+    Route::post('/{requerimiento}/aprobar', [AprobacionRequerimientoController::class, 'aprobar'])->whereNumber('requerimiento');
+    Route::post('/{requerimiento}/rechazar', [AprobacionRequerimientoController::class, 'rechazar'])->whereNumber('requerimiento');
+    Route::get('/{requerimiento}/pdf', [AprobacionRequerimientoController::class, 'pdf'])->whereNumber('requerimiento');
+});
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/por-aprobar')->group(function () {
+    Route::get('/resumen', [AprobacionRequerimientoController::class, 'resumen']);
+    Route::get('/', [AprobacionRequerimientoController::class, 'index']);
+    Route::get('/{requerimiento}', [AprobacionRequerimientoController::class, 'show'])->whereNumber('requerimiento');
+    Route::post('/{requerimiento}/aprobar', [AprobacionRequerimientoController::class, 'aprobar'])->whereNumber('requerimiento');
+    Route::post('/{requerimiento}/rechazar', [AprobacionRequerimientoController::class, 'rechazar'])->whereNumber('requerimiento');
+    Route::get('/{requerimiento}/pdf', [AprobacionRequerimientoController::class, 'pdf'])->whereNumber('requerimiento');
+});
+
+// Todos los requerimientos de la empresa (Bloque C): el gerente
+// (requerimientos.ver) y Administración ven; Logística además los pasa a
+// «En proceso» y «Atendido».
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:requerimientos.ver'])->prefix('staff/requerimientos')->group(function () {
+    Route::get('/opciones', [RequerimientoController::class, 'opciones']);
+    Route::get('/', [RequerimientoController::class, 'index']);
+    Route::get('/{requerimiento}', [RequerimientoController::class, 'show'])->whereNumber('requerimiento');
+    Route::get('/{requerimiento}/pdf', [RequerimientoController::class, 'pdf'])->whereNumber('requerimiento');
+});
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,administracion'])->prefix('empleado/requerimientos')->group(function () {
+    Route::get('/opciones', [RequerimientoController::class, 'opciones']);
+    Route::get('/', [RequerimientoController::class, 'index']);
+    Route::get('/{requerimiento}', [RequerimientoController::class, 'show'])->whereNumber('requerimiento');
+    Route::get('/{requerimiento}/pdf', [RequerimientoController::class, 'pdf'])->whereNumber('requerimiento');
+});
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefix('empleado/requerimientos')->group(function () {
+    Route::post('/{requerimiento}/en-proceso', [RequerimientoController::class, 'enProceso'])->whereNumber('requerimiento');
+    Route::post('/{requerimiento}/atendido', [RequerimientoController::class, 'atendido'])->whereNumber('requerimiento');
 });
