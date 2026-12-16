@@ -41,6 +41,20 @@ export default [
     meta: { actor: 'empleado', modulo: ['logistica', 'administracion'] },
   },
   {
+    path: '/empleado/enlaces-proveedor',
+    name: 'empleado-enlaces-proveedor',
+    component: () => import('@/views/empleado/EnlacesProveedor.vue'),
+    // Solo Logística crea los links.
+    meta: { actor: 'empleado', modulo: 'logistica' },
+  },
+  {
+    path: '/empleado/proveedores',
+    name: 'empleado-proveedores',
+    component: () => import('@/views/empleado/Proveedores.vue'),
+    // Logística aprueba; Administración solo ve.
+    meta: { actor: 'empleado', modulo: ['logistica', 'administracion'] },
+  },
+  {
     path: '/empleado/tipos-compra',
     name: 'empleado-tipos-compra',
     component: () => import('@/views/empleado/TiposCompra.vue'),

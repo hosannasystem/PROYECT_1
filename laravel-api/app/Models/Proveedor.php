@@ -39,7 +39,7 @@ class Proveedor extends Authenticatable
     public const CAMPOS_DATOS = [
         'ruc', 'razon_social', 'direccion', 'distrito', 'provincia', 'departamento',
         'celular', 'correo', 'fecha_inicio_actividad',
-        'actividad_1', 'ciiu_1', 'actividad_2', 'ciiu_2', 'actividad_3', 'ciiu_3',
+        'actividad_1', 'ciiu_1', 'actividad_2', 'ciiu_2', 'actividad_3', 'ciiu_3', 'comentario',
     ];
 
     protected $fillable = self::CAMPOS_DATOS;

@@ -8,6 +8,7 @@ use App\Http\Controllers\Auth\StaffAuthController;
 use App\Http\Controllers\CorreoRecepcionController;
 use App\Http\Controllers\EmpleadoController;
 use App\Http\Controllers\EmpresaController;
+use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\MisAlmacenesController;
 use App\Http\Controllers\MonedaController;
@@ -22,6 +23,7 @@ use App\Http\Controllers\MaterialExcelController;
 use App\Http\Controllers\TipoRequerimientoController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\PermissionController;
+use App\Http\Controllers\ProveedorController;
 use App\Http\Controllers\ProyectoController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\UserController;
@@ -260,6 +262,27 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group
     // Subir desde Excel (hoja 1.2): plantilla y revisión/guardado del archivo.
     Route::get('/empleado/materiales/modelo', [MaterialExcelController::class, 'modelo']);
     Route::post('/empleado/materiales/importar', [MaterialExcelController::class, 'importar']);
+});
+
+// Proveedores (Bloque B de Logística). Logística crea los links para que
+// cada proveedor se registre, ve la relación y cambia su estado (aprobar,
+// inactivo); el gerente (proveedores.ver) y Administración solo ven y
+// descargan en Excel.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proveedores.ver'])->group(function () {
+    Route::get('/staff/proveedores', [ProveedorController::class, 'index']);
+    Route::get('/staff/proveedores/excel', [ProveedorController::class, 'excel']);
+});
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,administracion'])->group(function () {
+    Route::get('/empleado/proveedores', [ProveedorController::class, 'index']);
+    Route::get('/empleado/proveedores/excel', [ProveedorController::class, 'excel']);
+});
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group(function () {
+    Route::patch('/empleado/proveedores/{id}/estado', [ProveedorController::class, 'cambiarEstado'])->whereNumber('id');
+
+    Route::get('/empleado/enlaces-proveedor', [EnlaceProveedorController::class, 'index']);
+    Route::post('/empleado/enlaces-proveedor', [EnlaceProveedorController::class, 'crear']);
+    Route::patch('/empleado/enlaces-proveedor/{id}', [EnlaceProveedorController::class, 'actualizar'])->whereNumber('id');
+    Route::delete('/empleado/enlaces-proveedor/{id}', [EnlaceProveedorController::class, 'eliminar'])->whereNumber('id');
 });
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
