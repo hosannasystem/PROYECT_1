@@ -6,6 +6,7 @@ use App\Models\CuentaEmpleado;
 use App\Models\Requerimiento;
 use App\Models\User;
 use App\Services\AprobacionRequerimientos;
+use App\Services\RequerimientoPdf;
 use Illuminate\Http\Request;
 
 /**
@@ -60,6 +61,15 @@ class AprobacionRequerimientoController extends Controller
             'puedo_decidir' => (bool) $puede,
             'decido_en_reemplazo' => (bool) ($puede[1] ?? false),
         ]]);
+    }
+
+    public function pdf(Request $request, Requerimiento $requerimiento, RequerimientoPdf $pdf)
+    {
+        $actor = $this->actor($request);
+        abort_unless($this->aprobaciones->comoDecide($requerimiento, $actor)
+            || $this->aprobaciones->decididosPor($actor)->whereKey($requerimiento->id)->exists(), 404);
+
+        return $pdf->generar($requerimiento);
     }
 
     public function aprobar(Request $request, Requerimiento $requerimiento)

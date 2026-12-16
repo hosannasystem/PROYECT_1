@@ -73,6 +73,7 @@ class User extends Authenticatable
         'proveedores.ver',
         'aprobaciones.administrar',
         'requerimientos.aprobar',
+        'requerimientos.ver',
     ];
 
     protected $guard_name = 'sanctum_staff';

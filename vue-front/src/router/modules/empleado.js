@@ -7,6 +7,13 @@ export default [
     meta: { actor: 'empleado' },
   },
   {
+    path: '/empleado/requerimientos',
+    name: 'empleado-requerimientos',
+    component: () => import('@/views/empleado/Requerimientos.vue'),
+    // Logística (gestiona) o Administración (solo ve).
+    meta: { actor: 'empleado', modulo: ['logistica', 'administracion'] },
+  },
+  {
     path: '/empleado/por-aprobar',
     name: 'empleado-por-aprobar',
     component: () => import('@/views/empleado/PorAprobar.vue'),

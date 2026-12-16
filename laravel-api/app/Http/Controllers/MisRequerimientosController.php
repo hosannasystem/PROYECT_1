@@ -11,6 +11,7 @@ use App\Models\Requerimiento;
 use App\Models\RequerimientoAprobacion;
 use App\Models\TipoRequerimiento;
 use App\Models\UnidadMedida;
+use App\Services\RequerimientoPdf;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -113,6 +114,13 @@ class MisRequerimientosController extends Controller
         $this->verificarPropio($cuenta, $requerimiento);
 
         return response()->json(['data' => $requerimiento->paraFormato()]);
+    }
+
+    public function pdf(Request $request, Requerimiento $requerimiento, RequerimientoPdf $pdf)
+    {
+        $this->verificarPropio($this->cuenta($request), $requerimiento);
+
+        return $pdf->generar($requerimiento);
     }
 
     public function store(Request $request)

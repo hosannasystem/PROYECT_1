@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Goods, Suitcase, Stamp, Switch, Checked, Fold, Expand, Menu } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Goods, Suitcase, Stamp, Switch, Checked, Files, Fold, Expand, Menu } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 import PerfilDialog from '@/components/PerfilDialog.vue'
@@ -51,6 +51,7 @@ const NAV = [
   { to: '/staff/tipos-compra', label: 'Tipos de compra', icon: ShoppingCart, permission: 'tipos_compra.administrar' },
   { to: '/staff/materiales', label: 'Catálogo de materiales', icon: Goods, permission: 'materiales.ver' },
   { to: '/staff/proveedores', label: 'Relación de proveedores', icon: Suitcase, permission: 'proveedores.ver' },
+  { to: '/staff/requerimientos', label: 'Requerimientos', icon: Files, permission: 'requerimientos.ver' },
   { to: '/staff/por-aprobar', label: 'Por aprobar', icon: Checked, permission: 'requerimientos.aprobar', badge: true },
   { to: '/staff/flujo-aprobacion', label: 'Flujo de aprobación', icon: Stamp, permission: 'aprobaciones.administrar' },
   { to: '/staff/reemplazos-aprobacion', label: 'Reemplazos por ausencia', icon: Switch, permission: 'aprobaciones.administrar' },

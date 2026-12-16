@@ -66,6 +66,8 @@ class Requerimiento extends Model
             'aprobado_en' => 'datetime',
             'en_proceso_en' => 'datetime',
             'atendido_en' => 'datetime',
+            'en_proceso_por' => 'integer',
+            'atendido_por' => 'integer',
         ];
     }
 
@@ -89,6 +91,18 @@ class Requerimiento extends Model
         return $this->belongsTo(Empleado::class, 'empleado_id');
     }
 
+    /** Quién de Logística lo pasó a «En proceso». */
+    public function gestorEnProceso(): BelongsTo
+    {
+        return $this->belongsTo(Empleado::class, 'en_proceso_por');
+    }
+
+    /** Quién de Logística lo marcó «Atendido». */
+    public function gestorAtendido(): BelongsTo
+    {
+        return $this->belongsTo(Empleado::class, 'atendido_por');
+    }
+
     public function items(): HasMany
     {
         return $this->hasMany(RequerimientoItem::class)->orderBy('item');
@@ -109,6 +123,8 @@ class Requerimiento extends Model
             'items.fase:id,nombre,codigo',
             'aprobaciones.area:id,nombre',
             'empresa:id,razon_social,ruc,direccion,correo,telefono',
+            'gestorEnProceso:id,nombre_completo',
+            'gestorAtendido:id,nombre_completo',
         ]);
 
         return $this->toArray() + ['estado_texto' => self::ESTADOS[$this->estado] ?? $this->estado];

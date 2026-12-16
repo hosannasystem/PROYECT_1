@@ -22,7 +22,7 @@ class ReporteListadoPdf
     {
         $pdf = Pdf::loadView('documentos.listado', [
             'empresa' => $empresa,
-            'logo' => $this->logoEnLinea($empresa),
+            'logo' => self::logoEnLinea($empresa),
             'titulo' => $titulo,
             'subtitulo' => $subtitulo,
             'columnas' => $columnas,
@@ -50,7 +50,7 @@ class ReporteListadoPdf
     }
 
     /** El logo va dentro del PDF (data URI). dompdf no lee webp: en ese caso, sin logo. */
-    private function logoEnLinea(Empresa $empresa): ?string
+    public static function logoEnLinea(Empresa $empresa): ?string
     {
         $ruta = $empresa->logo_path;
         if (! $ruta || ! Storage::disk('public')->exists($ruta)) {

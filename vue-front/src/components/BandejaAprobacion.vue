@@ -1,10 +1,12 @@
 <script setup>
 import { ref, watch, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { View, Check, Close } from '@element-plus/icons-vue'
+import { View, Check, Close, Document } from '@element-plus/icons-vue'
 import VerRequerimiento from '@/components/VerRequerimiento.vue'
 import { listarPorAprobar, verPorAprobar, aprobarRequerimiento, rechazarRequerimiento } from '@/api/porAprobar'
 import { usePorAprobar } from '@/composables/usePorAprobar'
+import { pdfRequerimiento } from '@/api/requerimientos'
+import { abrirPdf } from '@/utils/abrirPdf'
 import { fechaCorta, fechaHora, ESTADO_TIPO, ESTADO_TEXTO } from '@/utils/requerimiento'
 
 /**
@@ -104,6 +106,14 @@ async function rechazar() {
   }
 }
 
+async function pdf() {
+  try {
+    await abrirPdf(() => pdfRequerimiento(props.actor === 'staff' ? 'aprobar-staff' : 'aprobar-empleado', abierto.value.id), `requerimiento-${abierto.value.numero}.pdf`)
+  } catch {
+    ElMessage.error('No se pudo generar el PDF.')
+  }
+}
+
 /** «Nivel 1 de 2 · Residente de obra» */
 function nivelTexto(r) {
   const niveles = r.aprobaciones || []
@@ -176,6 +186,7 @@ onMounted(() => {
       />
       <VerRequerimiento v-if="abierto" :req="abierto" />
       <template #footer>
+        <el-button :icon="Document" @click="pdf">PDF</el-button>
         <template v-if="abierto?.puedo_decidir">
           <el-button type="danger" plain :icon="Close" :loading="decidiendo" @click="rechazar">Rechazar</el-button>
           <el-button type="success" :icon="Check" :loading="decidiendo" @click="aprobar">Aprobar</el-button>

@@ -2,11 +2,13 @@
 import { ref, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, View, CircleClose } from '@element-plus/icons-vue'
+import { Plus, View, CircleClose, Document } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
 import VerRequerimiento from '@/components/VerRequerimiento.vue'
 import { listarMisRequerimientos, verMiRequerimiento, anularRequerimiento } from '@/api/misRequerimientos'
 import { fechaCorta, ESTADO_TIPO, ESTADO_TEXTO } from '@/utils/requerimiento'
+import { pdfRequerimiento } from '@/api/requerimientos'
+import { abrirPdf } from '@/utils/abrirPdf'
 
 /**
  * Requerimientos que hizo el empleado (desde cualquiera de sus lugares),
@@ -72,6 +74,14 @@ async function anular() {
   }
 }
 
+async function pdf() {
+  try {
+    await abrirPdf(() => pdfRequerimiento('mis', abierto.value.id), `requerimiento-${abierto.value.numero}.pdf`)
+  } catch {
+    ElMessage.error('No se pudo generar el PDF.')
+  }
+}
+
 onMounted(async () => {
   await cargar()
   if (route.query.ver) ver(Number(route.query.ver))
@@ -127,6 +137,7 @@ onMounted(async () => {
     <el-dialog v-model="viendo" width="1000px" top="4vh" :title="abierto ? `Requerimiento ${abierto.numero}` : ''">
       <VerRequerimiento v-if="abierto" :req="abierto" />
       <template #footer>
+        <el-button :icon="Document" @click="pdf">PDF</el-button>
         <el-button v-if="abierto?.estado === 'pendiente'" type="danger" plain :icon="CircleClose" @click="anular">Anular</el-button>
         <el-button @click="viendo = false">Cerrar</el-button>
       </template>

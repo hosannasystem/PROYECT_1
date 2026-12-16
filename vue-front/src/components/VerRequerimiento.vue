@@ -113,6 +113,10 @@ const formato = (n) => String(n ?? '').padStart(4, '0')
       </div>
     </div>
 
+    <div v-if="req.en_proceso_en || req.atendido_en" class="mt-3 text-sm text-gray-500 space-y-0.5">
+      <div v-if="req.en_proceso_en">Logística lo pasó a «En proceso» el {{ fechaHora(req.en_proceso_en).texto }}<span v-if="req.gestor_en_proceso"> ({{ req.gestor_en_proceso.nombre_completo }})</span>.</div>
+      <div v-if="req.atendido_en">Atendido el {{ fechaHora(req.atendido_en).texto }}<span v-if="req.gestor_atendido"> ({{ req.gestor_atendido.nombre_completo }})</span>.</div>
+    </div>
     <div v-if="req.estado === 'anulado'" class="mt-3 text-sm text-gray-500">
       Anulado el {{ fechaHora(req.anulado_en).texto }}. Motivo: {{ req.motivo_anulacion }}
     </div>
