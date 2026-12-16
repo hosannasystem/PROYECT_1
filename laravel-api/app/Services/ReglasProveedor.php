@@ -166,9 +166,14 @@ class ReglasProveedor
      *
      * @throws ValidationException
      */
-    public function validarCuentas(array $cuentas, int $empresaId, bool $obligatorias = false): void
+    public function validarCuentas(array $cuentas, int $empresaId, bool $obligatorias = false, array $monedaPrevia = []): void
     {
         $monedas = Moneda::where('empresa_id', $empresaId)->where('activo', true)->pluck('id')->all();
+        // `$monedaPrevia`: índice => moneda que esa cuenta ya tenía (vale aunque se haya desactivado).
+        $porCuenta = [];
+        foreach ($monedaPrevia as $i => $id) {
+            $porCuenta["cuentas.$i.moneda_id"] = ['required', 'integer', 'in:'.implode(',', [...$monedas, $id])];
+        }
 
         $validador = Validator::make(['cuentas' => $cuentas], [
             'cuentas' => [$obligatorias ? 'required' : 'present', 'array', 'max:'.self::MAX_CUENTAS],
@@ -178,6 +183,7 @@ class ReglasProveedor
             'cuentas.*.numero_cuenta' => ['required', 'string', 'max:30', 'regex:/^[0-9][0-9-]*$/'],
             'cuentas.*.cci' => ['nullable', 'string', 'regex:/^[0-9]{'.CuentaBancariaProveedor::LARGO_CCI.'}$/'],
             'cuentas.*.moneda_id' => ['required', 'integer', 'in:'.implode(',', $monedas ?: [0])],
+            ...$porCuenta,
         ], [
             'cuentas.required' => 'Agrega al menos una cuenta bancaria.',
             'cuentas.max' => 'Puedes registrar hasta '.self::MAX_CUENTAS.' cuentas.',
@@ -186,6 +192,7 @@ class ReglasProveedor
             'cuentas.*.cci.regex' => 'El CCI tiene '.CuentaBancariaProveedor::LARGO_CCI.' números.',
             'cuentas.*.moneda_id.in' => 'Elige una moneda de la lista.',
             'cuentas.*.moneda_id.required' => 'Elige la moneda.',
+            ...collect($porCuenta)->keys()->mapWithKeys(fn ($k) => ["$k.in" => 'Elige una moneda de la lista.'])->all(),
         ], self::NOMBRES);
 
         $validador->after(function ($v) use ($cuentas) {

@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/AuthStore'
 import staffRoutes from './modules/staff'
 import empleadoRoutes from './modules/empleado'
+import proveedorRoutes from './modules/proveedor'
 
 const routes = [
   {
@@ -20,6 +21,7 @@ const routes = [
   },
   ...staffRoutes,
   ...empleadoRoutes,
+  ...proveedorRoutes,
   { path: '/', redirect: '/login' },
 ]
 
@@ -35,7 +37,8 @@ router.beforeEach((to) => {
 
   if (to.meta.public) {
     if (authStore.isLoggedIn) {
-      return { name: authStore.actor === 'staff' ? authStore.staffHomeRoute : 'empleado-home' }
+      const inicio = { staff: authStore.staffHomeRoute, empleado: 'empleado-home', proveedor: 'proveedor-home' }
+      return { name: inicio[authStore.actor] || 'empleado-home' }
     }
     return true
   }

@@ -1,24 +1,37 @@
 <script setup>
-import { ref, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, watch, onMounted } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/AuthStore'
 
 const router = useRouter()
+const route = useRoute()
 const authStore = useAuthStore()
 
+// ?actor=proveedor (desde «¡Registro enviado!») abre la pestaña Proveedor.
 const tab = ref('empleado')
+watch(
+  () => route.query.actor,
+  (actor) => {
+    if (['empleado', 'staff', 'proveedor'].includes(actor)) tab.value = actor
+  },
+  { immediate: true },
+)
 const cargando = ref(false)
 
 const formEmpleado = ref({ email: '', password: '' })
 const formStaff = ref({ email: '', password: '' })
+const formProveedor = ref({ ruc: '', password: '', empresa_id: null })
+// Mismo RUC y clave en varias empresas: con cuál entra.
+const empresasProveedor = ref([])
 
 // Motivo por el que se cerró la sesión (cuenta o empresa desactivada).
 onMounted(() => {
   const aviso = sessionStorage.getItem('aviso_login')
   if (aviso) {
     sessionStorage.removeItem('aviso_login')
-    tab.value = sessionStorage.getItem('aviso_login_actor') === 'empleado' ? 'empleado' : 'staff'
+    const actor = sessionStorage.getItem('aviso_login_actor')
+    tab.value = ['empleado', 'proveedor'].includes(actor) ? actor : 'staff'
     sessionStorage.removeItem('aviso_login_actor')
     ElMessage({ type: 'warning', message: aviso, duration: 8000, showClose: true })
   }
@@ -34,6 +47,33 @@ async function entrarEmpleado() {
   } finally {
     cargando.value = false
   }
+}
+
+async function entrarProveedor() {
+  if (empresasProveedor.value.length && !formProveedor.value.empresa_id) {
+    ElMessage.warning('Elige con qué empresa quieres entrar.')
+    return
+  }
+  cargando.value = true
+  try {
+    const empresas = await authStore.loginProveedor(formProveedor.value)
+    if (empresas) {
+      empresasProveedor.value = empresas
+      formProveedor.value.empresa_id = null
+      return
+    }
+    router.push({ name: 'proveedor-home' })
+  } catch (e) {
+    ElMessage.error(e?.response?.status === 429 ? 'Demasiados intentos. Espera un minuto.' : e?.response?.data?.message || 'No se pudo iniciar sesión.')
+  } finally {
+    cargando.value = false
+  }
+}
+
+/** Si cambia el RUC o la clave, se vuelve a preguntar la empresa. */
+function olvidarEmpresa() {
+  empresasProveedor.value = []
+  formProveedor.value.empresa_id = null
 }
 
 async function entrarStaff() {
@@ -90,6 +130,31 @@ async function entrarStaff() {
                 <el-input v-model="formEmpleado.password" type="password" show-password autocomplete="current-password" />
               </el-form-item>
               <el-button type="primary" native-type="submit" :loading="cargando" class="w-full">Ingresar</el-button>
+            </el-form>
+          </el-tab-pane>
+
+          <el-tab-pane label="Proveedor" name="proveedor">
+            <el-form :model="formProveedor" label-position="top" @submit.prevent="entrarProveedor">
+              <el-form-item label="RUC">
+                <el-input
+                  :model-value="formProveedor.ruc"
+                  inputmode="numeric"
+                  maxlength="11"
+                  autocomplete="username"
+                  placeholder="11 números"
+                  @update:model-value="(v) => { formProveedor.ruc = (v || '').replace(/\D/g, '').slice(0, 11); olvidarEmpresa() }"
+                />
+              </el-form-item>
+              <el-form-item label="Clave">
+                <el-input v-model="formProveedor.password" type="password" show-password autocomplete="current-password" @input="olvidarEmpresa" />
+              </el-form-item>
+              <el-form-item v-if="empresasProveedor.length" label="Eres proveedor de varias empresas. ¿Con cuál entras?">
+                <el-radio-group v-model="formProveedor.empresa_id" class="flex flex-col !items-start gap-1">
+                  <el-radio v-for="e in empresasProveedor" :key="e.id" :value="e.id">{{ e.razon_social }}</el-radio>
+                </el-radio-group>
+              </el-form-item>
+              <el-button type="primary" native-type="submit" :loading="cargando" class="w-full">Ingresar</el-button>
+              <p class="text-xs text-gray-500 mt-3">¿Aún no estás registrado? Pide el link de registro al área de Logística de la empresa.</p>
             </el-form>
           </el-tab-pane>
 

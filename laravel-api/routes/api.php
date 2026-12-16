@@ -4,6 +4,7 @@ use App\Http\Controllers\AccesoEmpleadoController;
 use App\Http\Controllers\AlmacenController;
 use App\Http\Controllers\AreaController;
 use App\Http\Controllers\Auth\EmpleadoAuthController;
+use App\Http\Controllers\Auth\ProveedorAuthController;
 use App\Http\Controllers\Auth\StaffAuthController;
 use App\Http\Controllers\CorreoRecepcionController;
 use App\Http\Controllers\EmpleadoController;
@@ -11,6 +12,7 @@ use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\MisAlmacenesController;
+use App\Http\Controllers\MisDatosProveedorController;
 use App\Http\Controllers\MonedaController;
 use App\Http\Controllers\TipoCambioController;
 use App\Http\Controllers\TipoComprobanteController;
@@ -56,6 +58,23 @@ Route::prefix('auth/empleado')->group(function () {
 // solo con el token del link. Con límite de intentos por minuto.
 Route::get('/registro-proveedor/{token}', [RegistroProveedorController::class, 'ver'])->middleware('throttle:60,1');
 Route::post('/registro-proveedor/{token}', [RegistroProveedorController::class, 'registrar'])->middleware('throttle:10,1');
+
+// Proveedores: entran con RUC + clave (una cuenta por empresa) y ven y
+// corrigen sus datos generales y sus cuentas bancarias.
+Route::prefix('auth/proveedor')->group(function () {
+    Route::post('/login', [ProveedorAuthController::class, 'login'])->middleware('throttle:10,1');
+
+    Route::middleware(['auth:sanctum', 'actor:proveedor'])->group(function () {
+        Route::get('/proveedor', [ProveedorAuthController::class, 'proveedor']);
+        Route::post('/logout', [ProveedorAuthController::class, 'logout']);
+        Route::put('/password', [ProveedorAuthController::class, 'cambiarPassword']);
+    });
+});
+Route::middleware(['auth:sanctum', 'actor:proveedor'])->prefix('proveedor')->group(function () {
+    Route::get('/mis-datos', [MisDatosProveedorController::class, 'ver']);
+    Route::put('/mis-datos', [MisDatosProveedorController::class, 'guardarDatos']);
+    Route::put('/mis-cuentas', [MisDatosProveedorController::class, 'guardarCuentas']);
+});
 
 // A partir de acá: el dominio real del sistema va bajo /empleado (actor
 // "empleado", self-service) y /staff (actor "staff", gestión/aprobación),

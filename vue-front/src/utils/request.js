@@ -35,13 +35,16 @@ service.interceptors.response.use(
       }
       removeToken()
       localStorage.removeItem('auth')
-      window.location.href = '/login'
+      window.location.href = window.location.pathname.startsWith('/proveedor') ? '/login?actor=proveedor' : '/login'
     }
 
     // El backend exige cambiar la contraseña temporal antes de seguir.
     if (status === 403 && data?.codigo === 'debe_cambiar_password') {
-      const destino = window.location.pathname.startsWith('/empleado') ? '/empleado/cambiar-password' : '/staff/cambiar-password'
-      if (window.location.pathname !== destino) window.location.href = destino
+      // (Solo staff y empleados tienen clave temporal; el proveedor crea la suya.)
+      if (!window.location.pathname.startsWith('/proveedor')) {
+        const destino = window.location.pathname.startsWith('/empleado') ? '/empleado/cambiar-password' : '/staff/cambiar-password'
+        if (window.location.pathname !== destino) window.location.href = destino
+      }
     }
     return Promise.reject(error)
   }

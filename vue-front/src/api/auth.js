@@ -32,3 +32,26 @@ export function cambiarPasswordEmpleado(data) {
 export function logoutEmpleado() {
   return request({ url: '/auth/empleado/logout', method: 'post' })
 }
+
+// ---------- Proveedor (RUC + clave) ----------
+
+/**
+ * { ruc, password, empresa_id? }. Si el mismo RUC y clave sirven en varias
+ * empresas, no entra: devuelve { data: { elegir_empresa: [{ id, razon_social }] } }
+ * y hay que repetir con `empresa_id`.
+ */
+export function loginProveedor(data) {
+  return request({ url: '/auth/proveedor/login', method: 'post', data })
+}
+
+export function fetchProveedor() {
+  return request({ url: '/auth/proveedor/proveedor', method: 'get' })
+}
+
+export function cambiarPasswordProveedor(data) {
+  return request({ url: '/auth/proveedor/password', method: 'put', data })
+}
+
+export function logoutProveedor() {
+  return request({ url: '/auth/proveedor/logout', method: 'post' })
+}
