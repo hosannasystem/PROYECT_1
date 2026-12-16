@@ -10,6 +10,14 @@ const routes = [
     component: () => import('@/views/auth/Login.vue'),
     meta: { public: true },
   },
+  {
+    // Registro del proveedor con el link de Logística: se abre sin usuario
+    // (y aunque haya alguien conectado en este navegador).
+    path: '/registro-proveedor/:token',
+    name: 'registro-proveedor',
+    component: () => import('@/views/proveedor/Registro.vue'),
+    meta: { libre: true },
+  },
   ...staffRoutes,
   ...empleadoRoutes,
   { path: '/', redirect: '/login' },

@@ -25,6 +25,7 @@ use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\ProveedorController;
 use App\Http\Controllers\ProyectoController;
+use App\Http\Controllers\RegistroProveedorController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
@@ -50,6 +51,11 @@ Route::prefix('auth/empleado')->group(function () {
         Route::put('/password', [EmpleadoAuthController::class, 'cambiarPassword']);
     });
 });
+
+// Registro del proveedor con el link de Logística: público (sin usuario),
+// solo con el token del link. Con límite de intentos por minuto.
+Route::get('/registro-proveedor/{token}', [RegistroProveedorController::class, 'ver'])->middleware('throttle:60,1');
+Route::post('/registro-proveedor/{token}', [RegistroProveedorController::class, 'registrar'])->middleware('throttle:10,1');
 
 // A partir de acá: el dominio real del sistema va bajo /empleado (actor
 // "empleado", self-service) y /staff (actor "staff", gestión/aprobación),
