@@ -39,6 +39,12 @@ class Empresa extends Model
         ];
     }
 
+    /** Quién aprueba los precios de proveedores (lo elige el gerente; no es parte del formulario de empresa). */
+    public function modoAprobacionPrecios(): string
+    {
+        return $this->aprobacion_precios ?? CotizacionPrecioEnvio::MODO_GERENTE;
+    }
+
     /** Para mostrar provincia y departamento: Empresa::with('distrito.provincia.departamento'). */
     public function distrito(): BelongsTo
     {

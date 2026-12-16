@@ -51,6 +51,7 @@ class Material extends Model
      */
     public function enUso(): bool
     {
-        return RequerimientoItem::where('material_id', $this->id)->exists();
+        return RequerimientoItem::where('material_id', $this->id)->exists()
+            || CotizacionItem::where('material_id', $this->id)->exists();
     }
 }
