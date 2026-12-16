@@ -6,6 +6,7 @@ use App\Models\Area;
 use App\Models\Empleado;
 use App\Models\Proyecto;
 use App\Models\ReemplazoAprobacion;
+use App\Models\Requerimiento;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
@@ -138,7 +139,7 @@ class ReemplazoAprobacionController extends Controller
             'empleados' => Empleado::where('empresa_id', $empresaId)->where('activo', true)->whereNotNull('cuenta_empleado_id')
                 ->with(['area:id,nombre', 'proyecto:id,codigo'])->orderBy('nombre_completo')
                 ->get(['id', 'nombre_completo', 'dni', 'area_id', 'proyecto_id']),
-            'hoy' => now()->toDateString(),
+            'hoy' => now(Requerimiento::ZONA)->toDateString(),
         ];
     }
 

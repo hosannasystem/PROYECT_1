@@ -1,4 +1,17 @@
 export default [
+  // Requerimientos: cualquier empleado con acceso (no depende de módulos).
+  {
+    path: '/empleado/mis-requerimientos',
+    name: 'empleado-mis-requerimientos',
+    component: () => import('@/views/empleado/MisRequerimientos.vue'),
+    meta: { actor: 'empleado' },
+  },
+  {
+    path: '/empleado/mis-requerimientos/nuevo',
+    name: 'empleado-nuevo-requerimiento',
+    component: () => import('@/views/empleado/NuevoRequerimiento.vue'),
+    meta: { actor: 'empleado' },
+  },
   {
     path: '/empleado',
     name: 'empleado-home',

@@ -50,7 +50,7 @@ class ReemplazoAprobacion extends Model
     /** Los que valen en una fecha (por defecto, hoy). */
     public function scopeVigentes(Builder $query, ?string $fecha = null): Builder
     {
-        $fecha ??= now()->toDateString();
+        $fecha ??= now(Requerimiento::ZONA)->toDateString();
 
         return $query->whereDate('desde', '<=', $fecha)->whereDate('hasta', '>=', $fecha);
     }

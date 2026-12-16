@@ -12,6 +12,7 @@ use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\FlujoAprobacionController;
+use App\Http\Controllers\MisRequerimientosController;
 use App\Http\Controllers\ReemplazoAprobacionController;
 use App\Http\Controllers\MisAlmacenesController;
 use App\Http\Controllers\MisDatosProveedorController;
@@ -330,4 +331,16 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:aprobaciones.admin
     Route::post('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'store']);
     Route::put('/staff/reemplazos-aprobacion/{reemplazo}', [ReemplazoAprobacionController::class, 'update']);
     Route::delete('/staff/reemplazos-aprobacion/{reemplazo}', [ReemplazoAprobacionController::class, 'destroy']);
+});
+
+// Requerimientos del empleado (Bloque C): cualquier empleado con acceso
+// pide desde uno de sus lugares de trabajo; ve los suyos y los anula
+// mientras estén pendientes de aprobación.
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/mis-requerimientos')->group(function () {
+    Route::get('/opciones', [MisRequerimientosController::class, 'opciones']);
+    Route::get('/materiales', [MisRequerimientosController::class, 'materiales']);
+    Route::get('/', [MisRequerimientosController::class, 'index']);
+    Route::post('/', [MisRequerimientosController::class, 'store']);
+    Route::get('/{requerimiento}', [MisRequerimientosController::class, 'show'])->whereNumber('requerimiento');
+    Route::post('/{requerimiento}/anular', [MisRequerimientosController::class, 'anular'])->whereNumber('requerimiento');
 });

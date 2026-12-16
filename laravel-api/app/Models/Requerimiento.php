@@ -17,6 +17,9 @@ class Requerimiento extends Model
 {
     use PerteneceAEmpresa;
 
+    /** Zona horaria del negocio: la fecha del requerimiento es la de Perú (la app guarda en UTC). */
+    public const ZONA = 'America/Lima';
+
     public const PENDIENTE = 'pendiente';
 
     public const APROBADO = 'aprobado';
