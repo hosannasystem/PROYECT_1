@@ -1,0 +1,86 @@
+<script setup>
+import { computed, onMounted } from 'vue'
+import { Postcard, CreditCard, CircleCheckFilled, Clock } from '@element-plus/icons-vue'
+import ProveedorLayout from '@/layouts/ProveedorLayout.vue'
+import { useAuthStore } from '@/stores/AuthStore'
+
+/** Inicio del proveedor: en qué estado está y accesos a sus datos. */
+const authStore = useAuthStore()
+const p = computed(() => authStore.proveedor)
+
+// El estado puede haber cambiado (Logística lo aprobó): se pide al día.
+onMounted(() => authStore.fetchUser().catch(() => {}))
+</script>
+
+<template>
+  <ProveedorLayout>
+    <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Hola, {{ p?.razon_social }}</h2>
+    <p class="text-sm text-gray-500 mb-5">Eres proveedor de {{ p?.empresa?.razon_social }}.</p>
+
+    <div v-if="p?.estado === 'aprobado'" class="aviso aviso-ok">
+      <el-icon :size="28" color="#00b050"><CircleCheckFilled /></el-icon>
+      <div>
+        <div class="font-semibold">Estás aprobado</div>
+        <div class="text-sm">Logística ya revisó tus datos. Mantén al día tus datos generales y tus cuentas bancarias.</div>
+      </div>
+    </div>
+    <div v-else class="aviso aviso-pendiente">
+      <el-icon :size="28" color="#e6a23c"><Clock /></el-icon>
+      <div>
+        <div class="font-semibold">Pendiente de aprobación</div>
+        <div class="text-sm">El área de Logística está revisando tus datos. Mientras tanto puedes revisarlos y corregirlos.</div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-5 max-w-3xl">
+      <router-link to="/proveedor/datos-generales" class="acceso">
+        <el-icon :size="26"><Postcard /></el-icon>
+        <div>
+          <div class="font-semibold">Datos generales</div>
+          <div class="text-sm text-gray-500">RUC, razón social, dirección, actividades SUNAT…</div>
+        </div>
+      </router-link>
+      <router-link to="/proveedor/cuentas-bancarias" class="acceso">
+        <el-icon :size="26"><CreditCard /></el-icon>
+        <div>
+          <div class="font-semibold">Cuentas bancarias</div>
+          <div class="text-sm text-gray-500">Donde la empresa te paga.</div>
+        </div>
+      </router-link>
+    </div>
+  </ProveedorLayout>
+</template>
+
+<style scoped>
+.aviso {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 16px;
+  border-radius: 12px;
+  max-width: 48rem;
+}
+.aviso-ok {
+  background: #e8f7ee;
+  border: 1px solid #b7e4c7;
+  color: #1d5e37;
+}
+.aviso-pendiente {
+  background: #fdf6ec;
+  border: 1px solid #f5dab1;
+  color: #7a4d0b;
+}
+.acceso {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-lighter);
+  color: var(--el-text-color-primary);
+}
+.acceso:hover {
+  border-color: var(--el-color-primary);
+}
+</style>

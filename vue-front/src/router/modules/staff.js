@@ -123,6 +123,12 @@ export default [
     meta: { actor: 'staff', permission: 'materiales.ver' },
   },
   {
+    path: '/staff/proveedores',
+    name: 'staff-proveedores',
+    component: () => import('@/views/staff/Proveedores.vue'),
+    meta: { actor: 'staff', permission: 'proveedores.ver' },
+  },
+  {
     path: '/staff/usuarios',
     name: 'staff-usuarios',
     component: () => import('@/views/staff/Usuarios.vue'),

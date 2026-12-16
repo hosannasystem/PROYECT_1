@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\CuentaEmpleado;
+use App\Models\Proveedor;
 use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
@@ -13,6 +14,7 @@ use Symfony\Component\HttpFoundation\Response;
  * empleado autenticado no puede pegarle a rutas de staff ni viceversa,
  * aunque ambos pasen por `auth:sanctum` igual.
  *
+ * Para proveedores revisa que sigan activos (y su empresa).
  * Para staff y empleados además revisa, en cada pedido:
  * - que su cuenta y su empresa sigan activas (si no, cierra la sesión);
  * - que no tenga una contraseña temporal pendiente de cambio (si la
@@ -23,6 +25,7 @@ class EnsureActorType
     private const MAPA = [
         'staff' => User::class,
         'empleado' => CuentaEmpleado::class,
+        'proveedor' => Proveedor::class,
     ];
 
     /** Lo único que puede hacer alguien con contraseña temporal. */
@@ -54,6 +57,13 @@ class EnsureActorType
             if ($respuesta = $this->revisarEmpleado($request, $usuario)) {
                 return $respuesta;
             }
+        }
+
+        if ($usuario instanceof Proveedor && ($motivo = $usuario->motivoBloqueo())) {
+            // Pasado a inactivo o empresa desactivada: se cierra su sesión.
+            $usuario->currentAccessToken()?->delete();
+
+            return response()->json(['message' => $motivo, 'codigo' => 'cuenta_bloqueada'], 401);
         }
 
         return $next($request);

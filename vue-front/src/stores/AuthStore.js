@@ -9,13 +9,18 @@ import {
   fetchEmpleado,
   logoutEmpleado as apiLogoutEmpleado,
   cambiarPasswordEmpleado as apiCambiarPasswordEmpleado,
+  loginProveedor as apiLoginProveedor,
+  fetchProveedor,
+  logoutProveedor as apiLogoutProveedor,
+  cambiarPasswordProveedor as apiCambiarPasswordProveedor,
 } from '@/api/auth'
 
 export const useAuthStore = defineStore('auth', {
   state: () => ({
-    actor: null, // 'staff' | 'empleado' | null
+    actor: null, // 'staff' | 'empleado' | 'proveedor' | null
     user: null, // staff: { id, name, email, roles: [...] }
     empleado: null, // { id, email, nombre_completo, debe_cambiar_password, empresa, lugares, modulos }
+    proveedor: null, // { id, ruc, razon_social, estado, estado_texto, empresa }
     roles: [],
     permissions: [],
   }),
@@ -42,6 +47,27 @@ export const useAuthStore = defineStore('auth', {
       this.permissions = []
       if (token) setToken(token)
     },
+    setUserProveedor(proveedor, token) {
+      this.actor = 'proveedor'
+      this.proveedor = proveedor
+      this.roles = []
+      this.permissions = []
+      if (token) setToken(token)
+    },
+    /**
+     * Devuelve null si entró, o la lista de empresas para elegir cuando el
+     * mismo RUC y clave sirven en varias.
+     */
+    async loginProveedor(credenciales) {
+      const { data } = await apiLoginProveedor(credenciales)
+      if (data.elegir_empresa) return data.elegir_empresa
+      this.setUserProveedor(data.proveedor, data.token)
+      return null
+    },
+    async cambiarPasswordProveedor(datos) {
+      const { data } = await apiCambiarPasswordProveedor(datos)
+      this.setUserProveedor(data)
+    },
     async loginStaff(credenciales) {
       const { data } = await apiLoginStaff(credenciales)
       this.setUserStaff(data.user, data.token)
@@ -65,18 +91,23 @@ export const useAuthStore = defineStore('auth', {
       } else if (this.actor === 'empleado') {
         const { data } = await fetchEmpleado()
         this.setUserEmpleado(data)
+      } else if (this.actor === 'proveedor') {
+        const { data } = await fetchProveedor()
+        this.setUserProveedor(data)
       }
     },
     async logout() {
       try {
         if (this.actor === 'staff') await apiLogoutStaff()
         else if (this.actor === 'empleado') await apiLogoutEmpleado()
+        else if (this.actor === 'proveedor') await apiLogoutProveedor()
       } catch {
         // si el token ya venció, igual limpiamos el estado local
       }
       this.actor = null
       this.user = null
       this.empleado = null
+      this.proveedor = null
       this.roles = []
       this.permissions = []
       removeToken()

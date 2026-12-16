@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\CuentaEmpleado;
+use App\Models\Proveedor;
 use App\Models\User;
 
 return [
@@ -53,6 +54,12 @@ return [
             'driver' => 'sanctum',
             'provider' => 'empleados',
         ],
+
+        // Proveedores: entran con RUC + clave (una cuenta por empresa).
+        'sanctum_proveedor' => [
+            'driver' => 'sanctum',
+            'provider' => 'proveedores',
+        ],
     ],
 
     /*
@@ -86,6 +93,11 @@ return [
         'empleados' => [
             'driver' => 'eloquent',
             'model' => CuentaEmpleado::class,
+        ],
+
+        'proveedores' => [
+            'driver' => 'eloquent',
+            'model' => Proveedor::class,
         ],
 
         // 'users' => [
