@@ -59,6 +59,8 @@ return new class extends Migration
             $table->string('comentario', 500)->nullable();
             $table->string('estado', 15)->default('pendiente');
             $table->timestamp('aprobado_en')->nullable();
+            // Si un proveedor aprobado cambia sus cuentas, vuelve a pendiente: cuándo fue.
+            $table->timestamp('cuentas_cambiadas_en')->nullable();
             $table->string('password');
             $table->rememberToken();
             // created_at = «Fecha de creación de proveedor».

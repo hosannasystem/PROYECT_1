@@ -157,6 +157,8 @@ const fecha = (valor) => {
   if (solo) return `${solo[3]}/${solo[2]}/${solo[1]}`
   return new Date(valor).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
+/** Volvió a pendiente porque cambió sus cuentas después de aprobado: revisarlas. */
+const cambioCuentas = (p) => p.estado === 'pendiente' && p.aprobado_en && p.cuentas_cambiadas_en && p.cuentas_cambiadas_en >= p.aprobado_en
 const numeroItem = (index) => (meta.value.pagina - 1) * meta.value.por_pagina + index + 1
 
 onMounted(cargar)
@@ -218,6 +220,10 @@ onMounted(cargar)
                   <th>Aprobado el</th>
                   <td>{{ fecha(row.aprobado_en) || '—' }}</td>
                 </tr>
+                <tr v-if="row.cuentas_cambiadas_en">
+                  <th>Cuentas bancarias cambiadas el</th>
+                  <td colspan="5">{{ fecha(row.cuentas_cambiadas_en) }}</td>
+                </tr>
                 <tr>
                   <th>Actividad económica según SUNAT</th>
                   <td colspan="5">
@@ -277,6 +283,7 @@ onMounted(cargar)
         <el-table-column label="Estado" width="120">
           <template #default="{ row }">
             <el-tag :type="COLOR_ESTADO[row.estado]" effect="light" :title="row.estado_texto">{{ ESTADO_CORTO[row.estado] }}</el-tag>
+            <div v-if="cambioCuentas(row)" class="text-xs text-amber-600 mt-1 leading-tight">Cambió sus cuentas bancarias</div>
           </template>
         </el-table-column>
         <el-table-column v-if="editable" label="Acciones" width="180">

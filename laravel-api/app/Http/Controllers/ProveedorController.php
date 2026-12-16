@@ -211,6 +211,7 @@ class ProveedorController extends Controller
             'estado' => $p->estado,
             'estado_texto' => Proveedor::ESTADOS[$p->estado] ?? $p->estado,
             'aprobado_en' => $p->aprobado_en?->toIso8601String(),
+            'cuentas_cambiadas_en' => $p->cuentas_cambiadas_en?->toIso8601String(),
             'created_at' => $p->created_at?->toIso8601String(),
             'cuentas_bancarias' => $p->cuentasBancarias->map(fn ($c) => [
                 'id' => $c->id,

@@ -16,6 +16,8 @@ use Laravel\Sanctum\HasApiTokens;
  * dos registros, cada uno con su clave, y cada empresa ve solo lo suyo.
  * Se registra solo, con el link del logístico; nace «pendiente» y el
  * logístico lo aprueba. No se borra: se pasa a «inactivo».
+ * Si ya aprobado cambia sus cuentas bancarias, vuelve a «pendiente» (por
+ * seguridad: la cuenta donde se le paga) hasta que Logística lo apruebe.
  */
 class Proveedor extends Authenticatable
 {
@@ -54,6 +56,7 @@ class Proveedor extends Authenticatable
             'password' => 'hashed',
             'fecha_inicio_actividad' => 'date:Y-m-d',
             'aprobado_en' => 'datetime',
+            'cuentas_cambiadas_en' => 'datetime',
         ];
     }
 

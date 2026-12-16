@@ -16,6 +16,7 @@ use Illuminate\Validation\ValidationException;
  * Pantallas del proveedor que entró (actor «proveedor»): «Datos generales»
  * y «Cuentas bancarias» (pasos 1 y 3 del Proveedor). Ve y corrige lo suyo;
  * el RUC no cambia (es con lo que entra). Las mismas reglas del registro.
+ * Si ya estaba aprobado y cambia sus cuentas bancarias, vuelve a pendiente.
  */
 class MisDatosProveedorController extends Controller
 {
@@ -89,8 +90,13 @@ class MisDatosProveedorController extends Controller
 
         $this->reglas->validarCuentas($request->has('cuentas') ? $cuentas : [], $proveedor->empresa_id, obligatorias: true, monedaPrevia: $monedaPrevia);
 
+        // ¿Cambió algo de verdad? (banco, nomenclatura, número, CCI o moneda)
+        $firma = fn ($lista) => collect($lista)->map(fn ($c) => implode('|', ReglasProveedor::camposCuenta(is_array($c) ? $c : $c->toArray())))->sort()->values()->all();
+        $cambio = $firma($actuales->values()) !== $firma($cuentas);
+        $volvioAPendiente = $cambio && $proveedor->estado === Proveedor::ESTADO_APROBADO;
+
         try {
-            DB::transaction(function () use ($proveedor, $cuentas, $actuales) {
+            DB::transaction(function () use ($proveedor, $cuentas, $actuales, $cambio, $volvioAPendiente) {
                 $quedan = collect($cuentas)->pluck('id')->filter()->all();
                 $proveedor->cuentasBancarias()->whereNotIn('id', $quedan)->delete();
                 // Si dos cuentas intercambian número, la regla de «no repetir»
@@ -106,6 +112,13 @@ class MisDatosProveedorController extends Controller
                         $proveedor->cuentasBancarias()->create($campos);
                     }
                 }
+                if ($cambio) {
+                    $proveedor->cuentas_cambiadas_en = now();
+                    if ($volvioAPendiente) {
+                        $proveedor->estado = Proveedor::ESTADO_PENDIENTE;
+                    }
+                    $proveedor->save();
+                }
             });
         } catch (QueryException $e) {
             if (str_contains($e->getMessage(), 'proveedor_cuentas_bancarias_proveedor_id_banco_numero_cuenta_unique')) {
@@ -114,7 +127,14 @@ class MisDatosProveedorController extends Controller
             throw $e;
         }
 
-        return response()->json(['message' => 'Cuentas bancarias guardadas.', 'data' => $this->datos($proveedor->fresh())]);
+        return response()->json([
+            'message' => $volvioAPendiente
+                ? 'Cuentas bancarias guardadas. Por seguridad vuelves a «Pendiente de aprobación» hasta que Logística revise el cambio.'
+                : 'Cuentas bancarias guardadas.',
+            'volvio_a_pendiente' => $volvioAPendiente,
+            'data' => $this->datos($proveedor->fresh()),
+            'proveedor' => ProveedorAuthController::perfil($proveedor->fresh()),
+        ]);
     }
 
     private function datos(Proveedor $p): array

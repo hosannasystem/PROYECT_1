@@ -7,11 +7,15 @@ import ProveedorLayout from '@/layouts/ProveedorLayout.vue'
 import CuentasBancariasProveedor from '@/components/CuentasBancariasProveedor.vue'
 import { verMisDatos, guardarMisCuentas } from '@/api/misDatosProveedor'
 import { cuentaNueva, cuentaDesdeApi, cuentaParaApi, sinErroresDeCuentas } from '@/utils/proveedor'
+import { useAuthStore } from '@/stores/AuthStore'
 
 /**
  * «Datos bancarios» del proveedor (hoja 3): Agregar ítem, Editar y
  * Guardar (toda la lista de una vez). Debe quedar al menos una cuenta.
+ * Si ya está aprobado y cambia sus cuentas, vuelve a «Pendiente» hasta que
+ * Logística revise el cambio (se le avisa antes de guardar).
  */
+const authStore = useAuthStore()
 const cargando = ref(true)
 const guardando = ref(false)
 const editando = ref(false)
@@ -54,13 +58,29 @@ function cancelar() {
 }
 
 async function guardar() {
+  if (!hayCambios()) {
+    editando.value = false
+    return
+  }
+  if (authStore.proveedor?.estado === 'aprobado') {
+    try {
+      await ElMessageBox.confirm(
+        'Por seguridad, al cambiar tus cuentas bancarias vuelves a «Pendiente de aprobación» hasta que el área de Logística revise el cambio. ¿Guardar?',
+        'Cambiar cuentas bancarias',
+        { confirmButtonText: 'Sí, guardar', cancelButtonText: 'Volver', type: 'warning' },
+      )
+    } catch {
+      return
+    }
+  }
   errores.value = {}
   guardando.value = true
   try {
     const r = await guardarMisCuentas(cuentas.value.map(cuentaParaApi))
     poner(r.data.cuentas)
+    if (r.proveedor) authStore.setUserProveedor(r.proveedor)
     editando.value = false
-    ElMessage.success('Cuentas bancarias guardadas.')
+    ElMessage({ type: r.volvio_a_pendiente ? 'warning' : 'success', message: r.message, duration: r.volvio_a_pendiente ? 8000 : 3000, showClose: true })
   } catch (e) {
     if (e?.response?.status === 422) {
       errores.value = e.response.data.errors || {}
