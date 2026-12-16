@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccesoEmpleadoController;
 use App\Http\Controllers\AlmacenController;
+use App\Http\Controllers\AprobacionRequerimientoController;
 use App\Http\Controllers\AreaController;
 use App\Http\Controllers\Auth\EmpleadoAuthController;
 use App\Http\Controllers\Auth\ProveedorAuthController;
@@ -343,4 +344,22 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/mis-requ
     Route::post('/', [MisRequerimientosController::class, 'store']);
     Route::get('/{requerimiento}', [MisRequerimientosController::class, 'show'])->whereNumber('requerimiento');
     Route::post('/{requerimiento}/anular', [MisRequerimientosController::class, 'anular'])->whereNumber('requerimiento');
+});
+
+// Bandeja «Por aprobar» (Bloque C): el gerente y los empleados a los que
+// les toca un nivel (o lo reemplazan). Qué ve cada uno lo decide
+// App\Services\AprobacionRequerimientos.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:requerimientos.aprobar'])->prefix('staff/por-aprobar')->group(function () {
+    Route::get('/resumen', [AprobacionRequerimientoController::class, 'resumen']);
+    Route::get('/', [AprobacionRequerimientoController::class, 'index']);
+    Route::get('/{requerimiento}', [AprobacionRequerimientoController::class, 'show'])->whereNumber('requerimiento');
+    Route::post('/{requerimiento}/aprobar', [AprobacionRequerimientoController::class, 'aprobar'])->whereNumber('requerimiento');
+    Route::post('/{requerimiento}/rechazar', [AprobacionRequerimientoController::class, 'rechazar'])->whereNumber('requerimiento');
+});
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/por-aprobar')->group(function () {
+    Route::get('/resumen', [AprobacionRequerimientoController::class, 'resumen']);
+    Route::get('/', [AprobacionRequerimientoController::class, 'index']);
+    Route::get('/{requerimiento}', [AprobacionRequerimientoController::class, 'show'])->whereNumber('requerimiento');
+    Route::post('/{requerimiento}/aprobar', [AprobacionRequerimientoController::class, 'aprobar'])->whereNumber('requerimiento');
+    Route::post('/{requerimiento}/rechazar', [AprobacionRequerimientoController::class, 'rechazar'])->whereNumber('requerimiento');
 });

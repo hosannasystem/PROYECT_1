@@ -99,6 +99,21 @@ class Requerimiento extends Model
         return $this->hasMany(RequerimientoAprobacion::class)->orderBy('nivel');
     }
 
+    /** Cabecera + detalle + aprobaciones + datos de la empresa, como lo muestra el formato. */
+    public function paraFormato(): array
+    {
+        $this->load([
+            'tipoRequerimiento:id,nombre',
+            'proyecto:id,codigo,nombre',
+            'items.unidadMedida:id,nombre,abreviatura',
+            'items.fase:id,nombre,codigo',
+            'aprobaciones.area:id,nombre',
+            'empresa:id,razon_social,ruc,direccion,correo,telefono',
+        ]);
+
+        return $this->toArray() + ['estado_texto' => self::ESTADOS[$this->estado] ?? $this->estado];
+    }
+
     public function esCorporativo(): bool
     {
         return $this->proyecto_id === null;

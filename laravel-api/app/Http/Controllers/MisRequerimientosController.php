@@ -112,7 +112,7 @@ class MisRequerimientosController extends Controller
         $cuenta = $this->cuenta($request);
         $this->verificarPropio($cuenta, $requerimiento);
 
-        return response()->json(['data' => $this->detalle($requerimiento)]);
+        return response()->json(['data' => $requerimiento->paraFormato()]);
     }
 
     public function store(Request $request)
@@ -209,7 +209,7 @@ class MisRequerimientosController extends Controller
             throw $e;
         }
 
-        return response()->json(['data' => $this->detalle($requerimiento)], 201);
+        return response()->json(['data' => $requerimiento->paraFormato()], 201);
     }
 
     /** El solicitante anula su requerimiento mientras siga pendiente de aprobación. */
@@ -231,7 +231,7 @@ class MisRequerimientosController extends Controller
         ]);
         abort_if($actualizado === 0, 409, 'Solo se puede anular un requerimiento pendiente de aprobación.');
 
-        return response()->json(['data' => $this->detalle($requerimiento->fresh())]);
+        return response()->json(['data' => $requerimiento->fresh()->paraFormato()]);
     }
 
     /**
@@ -299,21 +299,6 @@ class MisRequerimientosController extends Controller
         }
 
         return $limpios;
-    }
-
-    /** Cabecera + detalle + aprobaciones, como lo muestra el formato. */
-    private function detalle(Requerimiento $req): array
-    {
-        $req->load([
-            'tipoRequerimiento:id,nombre',
-            'proyecto:id,codigo,nombre',
-            'items.unidadMedida:id,nombre,abreviatura',
-            'items.fase:id,nombre,codigo',
-            'aprobaciones.area:id,nombre',
-            'empresa:id,razon_social,ruc,direccion,correo,telefono',
-        ]);
-
-        return $req->toArray() + ['estado_texto' => Requerimiento::ESTADOS[$req->estado] ?? $req->estado];
     }
 
     /** «CEMENTO - CEMENTO SOL TIPO I» (descripción + descripción específica), hasta 300 letras. */

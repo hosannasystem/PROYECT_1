@@ -7,6 +7,12 @@ export default [
     meta: { actor: 'empleado' },
   },
   {
+    path: '/empleado/por-aprobar',
+    name: 'empleado-por-aprobar',
+    component: () => import('@/views/empleado/PorAprobar.vue'),
+    meta: { actor: 'empleado' },
+  },
+  {
     path: '/empleado/mis-requerimientos/nuevo',
     name: 'empleado-nuevo-requerimiento',
     component: () => import('@/views/empleado/NuevoRequerimiento.vue'),

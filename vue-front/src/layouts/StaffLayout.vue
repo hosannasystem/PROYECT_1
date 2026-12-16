@@ -1,10 +1,11 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Goods, Suitcase, Stamp, Switch, Fold, Expand, Menu } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Goods, Suitcase, Stamp, Switch, Checked, Fold, Expand, Menu } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
+import { usePorAprobar } from '@/composables/usePorAprobar'
 import PerfilDialog from '@/components/PerfilDialog.vue'
 
 const appStore = useAppStore()
@@ -50,6 +51,7 @@ const NAV = [
   { to: '/staff/tipos-compra', label: 'Tipos de compra', icon: ShoppingCart, permission: 'tipos_compra.administrar' },
   { to: '/staff/materiales', label: 'Catálogo de materiales', icon: Goods, permission: 'materiales.ver' },
   { to: '/staff/proveedores', label: 'Relación de proveedores', icon: Suitcase, permission: 'proveedores.ver' },
+  { to: '/staff/por-aprobar', label: 'Por aprobar', icon: Checked, permission: 'requerimientos.aprobar', badge: true },
   { to: '/staff/flujo-aprobacion', label: 'Flujo de aprobación', icon: Stamp, permission: 'aprobaciones.administrar' },
   { to: '/staff/reemplazos-aprobacion', label: 'Reemplazos por ausencia', icon: Switch, permission: 'aprobaciones.administrar' },
   { to: '/staff/roles', label: 'Roles y permisos', icon: Lock, permission: 'roles.administrar' },
@@ -60,6 +62,12 @@ function puedeVer(item) {
   const permisos = Array.isArray(item.permission) ? item.permission : [item.permission]
   return permisos.some((p) => authStore.hasPermission(p))
 }
+
+// Número de requerimientos por aprobar (solo para quien puede aprobar).
+const { porAprobar, refrescar: refrescarPorAprobar } = usePorAprobar()
+onMounted(() => {
+  if (puedeVer({ permission: 'requerimientos.aprobar' })) refrescarPorAprobar('staff')
+})
 </script>
 
 <template>
@@ -96,7 +104,10 @@ function puedeVer(item) {
         >
           <el-menu-item v-for="item in NAV.filter(puedeVer)" :key="item.to" :index="item.to">
             <el-icon><component :is="item.icon" /></el-icon>
-            <template #title>{{ item.label }}</template>
+            <template #title>
+              <span class="flex-1">{{ item.label }}</span>
+              <span v-if="item.badge && porAprobar.pendientes" class="ml-2 min-w-5 px-1.5 rounded-full bg-red-500 text-white text-xs leading-5 text-center">{{ porAprobar.pendientes }}</span>
+            </template>
           </el-menu-item>
         </el-menu>
 

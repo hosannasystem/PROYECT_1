@@ -129,6 +129,12 @@ export default [
     meta: { actor: 'staff', permission: 'proveedores.ver' },
   },
   {
+    path: '/staff/por-aprobar',
+    name: 'staff-por-aprobar',
+    component: () => import('@/views/staff/PorAprobar.vue'),
+    meta: { actor: 'staff', permission: 'requerimientos.aprobar' },
+  },
+  {
     path: '/staff/flujo-aprobacion',
     name: 'staff-flujo-aprobacion',
     component: () => import('@/views/staff/FlujoAprobacion.vue'),
