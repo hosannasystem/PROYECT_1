@@ -153,6 +153,12 @@ export default [
     meta: { actor: 'staff', permission: 'aprobaciones.administrar' },
   },
   {
+    path: '/staff/aprobacion-precios',
+    name: 'staff-aprobacion-precios',
+    component: () => import('@/views/staff/AprobacionPrecios.vue'),
+    meta: { actor: 'staff', permission: 'aprobaciones.administrar' },
+  },
+  {
     path: '/staff/usuarios',
     name: 'staff-usuarios',
     component: () => import('@/views/staff/Usuarios.vue'),

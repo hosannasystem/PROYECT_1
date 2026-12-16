@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccesoEmpleadoController;
 use App\Http\Controllers\AlmacenController;
+use App\Http\Controllers\AprobacionPreciosController;
 use App\Http\Controllers\AprobacionRequerimientoController;
 use App\Http\Controllers\AreaController;
 use App\Http\Controllers\Auth\EmpleadoAuthController;
@@ -329,6 +330,9 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:aprobaciones.admin
     Route::get('/staff/flujos-aprobacion', [FlujoAprobacionController::class, 'index']);
     Route::put('/staff/flujos-aprobacion', [FlujoAprobacionController::class, 'guardar']);
     Route::delete('/staff/flujos-aprobacion/{flujo}', [FlujoAprobacionController::class, 'eliminar']);
+    // Precios de proveedores (Bloque D): quién los aprueba.
+    Route::get('/staff/aprobacion-precios', [AprobacionPreciosController::class, 'index']);
+    Route::put('/staff/aprobacion-precios', [AprobacionPreciosController::class, 'guardar']);
     Route::get('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'index']);
     Route::post('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'store']);
     Route::put('/staff/reemplazos-aprobacion/{reemplazo}', [ReemplazoAprobacionController::class, 'update']);

@@ -30,3 +30,14 @@ export function actualizarReemplazo(id, datos) {
 export function eliminarReemplazo(id) {
   return request({ url: `/staff/reemplazos-aprobacion/${id}`, method: 'delete' })
 }
+
+// Precios de proveedores (Bloque D): quién los aprueba.
+
+export function verAprobacionPrecios() {
+  return request({ url: '/staff/aprobacion-precios', method: 'get' })
+}
+
+/** modo: gerente | administrador | ambos */
+export function guardarAprobacionPrecios(modo) {
+  return request({ url: '/staff/aprobacion-precios', method: 'put', data: { modo } })
+}
