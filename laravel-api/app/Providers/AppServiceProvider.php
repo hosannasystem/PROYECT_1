@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -19,6 +22,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        // Límites por minuto de las rutas públicas de proveedores. Cada una
+        // lleva su propio contador por IP: con «throttle:10,1» todas
+        // compartían uno solo, y abrir el formulario, enviarlo y entrar
+        // sumaban juntos.
+        RateLimiter::for('ver-registro-proveedor', fn (Request $request) => Limit::perMinute(60)->by('ver-registro|'.$request->ip()));
+        RateLimiter::for('registro-proveedor', fn (Request $request) => Limit::perMinute(10)->by('registro|'.$request->ip()));
+        RateLimiter::for('login-proveedor', fn (Request $request) => Limit::perMinute(10)->by('login|'.$request->ip()));
     }
 }

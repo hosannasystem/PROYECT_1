@@ -56,13 +56,13 @@ Route::prefix('auth/empleado')->group(function () {
 
 // Registro del proveedor con el link de Logística: público (sin usuario),
 // solo con el token del link. Con límite de intentos por minuto.
-Route::get('/registro-proveedor/{token}', [RegistroProveedorController::class, 'ver'])->middleware('throttle:60,1');
-Route::post('/registro-proveedor/{token}', [RegistroProveedorController::class, 'registrar'])->middleware('throttle:10,1');
+Route::get('/registro-proveedor/{token}', [RegistroProveedorController::class, 'ver'])->middleware('throttle:ver-registro-proveedor');
+Route::post('/registro-proveedor/{token}', [RegistroProveedorController::class, 'registrar'])->middleware('throttle:registro-proveedor');
 
 // Proveedores: entran con RUC + clave (una cuenta por empresa) y ven y
 // corrigen sus datos generales y sus cuentas bancarias.
 Route::prefix('auth/proveedor')->group(function () {
-    Route::post('/login', [ProveedorAuthController::class, 'login'])->middleware('throttle:10,1');
+    Route::post('/login', [ProveedorAuthController::class, 'login'])->middleware('throttle:login-proveedor');
 
     Route::middleware(['auth:sanctum', 'actor:proveedor'])->group(function () {
         Route::get('/proveedor', [ProveedorAuthController::class, 'proveedor']);
