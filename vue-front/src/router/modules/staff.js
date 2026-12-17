@@ -171,6 +171,18 @@ export default [
     meta: { actor: 'staff', permission: 'aprobaciones.administrar' },
   },
   {
+    path: '/staff/ordenes',
+    name: 'staff-ordenes',
+    component: () => import('@/views/staff/Ordenes.vue'),
+    meta: { actor: 'staff', permission: 'ordenes.aprobar' },
+  },
+  {
+    path: '/staff/aprobacion-ordenes',
+    name: 'staff-aprobacion-ordenes',
+    component: () => import('@/views/staff/AprobacionOrdenes.vue'),
+    meta: { actor: 'staff', permission: 'aprobaciones.administrar' },
+  },
+  {
     path: '/staff/usuarios',
     name: 'staff-usuarios',
     component: () => import('@/views/staff/Usuarios.vue'),

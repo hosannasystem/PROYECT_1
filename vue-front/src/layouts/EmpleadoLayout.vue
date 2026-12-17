@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 
@@ -41,6 +41,8 @@ const MODULOS_MENU = {
     REQUERIMIENTOS,
     { to: '/empleado/cotizaciones', label: 'Cotizaciones', icon: PriceTag },
     PRECIOS_PROVEEDOR,
+    { to: '/empleado/ordenes', label: 'Órdenes', icon: DocumentCopy },
+    { to: '/empleado/terminos-orden', label: 'Términos y condiciones', icon: Notebook },
     { to: '/empleado/tipos-orden', label: 'Tipos de orden', icon: Tickets },
     { to: '/empleado/correos-recepcion', label: 'Correos de recepción', icon: Message },
     TIPO_CAMBIO,
@@ -60,6 +62,8 @@ const NAV = computed(() => {
   const opciones = (authStore.empleado?.modulos || []).flatMap((m) => MODULOS_MENU[m.valor] || [])
   // El administrador corporativo aprueba los precios de proveedores.
   if (authStore.empleado?.aprueba_precios) opciones.unshift(PRECIOS_PROVEEDOR)
+  // El administrador (de obra o corporativo) aprueba las órdenes.
+  if (authStore.empleado?.aprueba_ordenes) opciones.unshift({ to: '/empleado/aprobacion-ordenes', label: 'Aprobar órdenes', icon: DocumentChecked })
   // «Mis requerimientos» lo tienen todos los empleados.
   // «Por aprobar» solo para quien aprueba (su área está en un flujo o reemplaza a alguien).
   const aprobar = porAprobar.esAprobador ? [{ to: '/empleado/por-aprobar', label: 'Por aprobar', icon: Checked, badge: true }] : []

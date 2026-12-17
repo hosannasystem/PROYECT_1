@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\AccesoEmpleadoController;
 use App\Http\Controllers\AlmacenController;
+use App\Http\Controllers\AprobacionOrdenController;
+use App\Http\Controllers\AprobacionOrdenesController;
 use App\Http\Controllers\AprobacionPreciosController;
 use App\Http\Controllers\AprobacionRequerimientoController;
 use App\Http\Controllers\AreaController;
@@ -10,6 +12,7 @@ use App\Http\Controllers\Auth\ProveedorAuthController;
 use App\Http\Controllers\Auth\StaffAuthController;
 use App\Http\Controllers\CorreoEnvioController;
 use App\Http\Controllers\CorreoRecepcionController;
+use App\Http\Controllers\CondicionPagoController;
 use App\Http\Controllers\CotizacionController;
 use App\Http\Controllers\CotizacionExcelController;
 use App\Http\Controllers\EmpleadoController;
@@ -25,6 +28,7 @@ use App\Http\Controllers\MisDatosProveedorController;
 use App\Http\Controllers\EnvioRequerimientoController;
 use App\Http\Controllers\MisRequerimientosController;
 use App\Http\Controllers\MonedaController;
+use App\Http\Controllers\OrdenController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\PreciosCotizarController;
 use App\Http\Controllers\PreciosProveedorController;
@@ -33,8 +37,10 @@ use App\Http\Controllers\ProyectoController;
 use App\Http\Controllers\ReemplazoAprobacionController;
 use App\Http\Controllers\RegistroProveedorController;
 use App\Http\Controllers\RequerimientoController;
+use App\Http\Controllers\OrdenesProveedorController;
 use App\Http\Controllers\RequerimientosProveedorController;
 use App\Http\Controllers\RoleController;
+use App\Http\Controllers\TerminoOrdenController;
 use App\Http\Controllers\TipoCambioController;
 use App\Http\Controllers\TipoCompraController;
 use App\Http\Controllers\TipoComprobanteController;
@@ -99,6 +105,10 @@ Route::middleware(['auth:sanctum', 'actor:proveedor'])->prefix('proveedor')->gro
     Route::post('/requerimientos/{requerimiento}/atender', [RequerimientosProveedorController::class, 'atender'])->whereNumber('requerimiento');
     Route::post('/requerimientos/{requerimiento}/observar', [RequerimientosProveedorController::class, 'observar'])->whereNumber('requerimiento');
     Route::get('/requerimientos/{requerimiento}/pdf', [RequerimientosProveedorController::class, 'pdf'])->whereNumber('requerimiento');
+    // «Mis órdenes» (Bloque E2): las órdenes que Logística le envió.
+    Route::get('/ordenes', [OrdenesProveedorController::class, 'index']);
+    Route::get('/ordenes/{orden}', [OrdenesProveedorController::class, 'show'])->whereNumber('orden');
+    Route::get('/ordenes/{orden}/pdf', [OrdenesProveedorController::class, 'pdf'])->whereNumber('orden');
 });
 
 // A partir de acá: el dominio real del sistema va bajo /empleado (actor
@@ -361,6 +371,9 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:aprobaciones.admin
     // Precios de proveedores (Bloque D): quién los aprueba.
     Route::get('/staff/aprobacion-precios', [AprobacionPreciosController::class, 'index']);
     Route::put('/staff/aprobacion-precios', [AprobacionPreciosController::class, 'guardar']);
+    // Órdenes de compra y servicio (Bloque E2): quién las aprueba.
+    Route::get('/staff/aprobacion-ordenes', [AprobacionOrdenesController::class, 'index']);
+    Route::put('/staff/aprobacion-ordenes', [AprobacionOrdenesController::class, 'guardar']);
     Route::get('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'index']);
     Route::post('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'store']);
     Route::put('/staff/reemplazos-aprobacion/{reemplazo}', [ReemplazoAprobacionController::class, 'update']);
@@ -459,5 +472,51 @@ foreach ([
         Route::get('/listas/{cotizacion}/comparativo', [PreciosProveedorController::class, 'comparativo'])->whereNumber('cotizacion');
         Route::get('/historial', [PreciosProveedorController::class, 'historial']);
         Route::post('/decidir', [PreciosProveedorController::class, 'decidir']);
+    });
+}
+
+// Órdenes de compra y servicio (Bloque E2): Logística escribe los términos y
+// condiciones de cada tipo de orden y la lista de condiciones de pago.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group(function () {
+    Route::get('/empleado/terminos-orden', [TerminoOrdenController::class, 'index']);
+    Route::put('/empleado/terminos-orden/{tipoOrden}', [TerminoOrdenController::class, 'guardar'])->whereNumber('tipoOrden');
+    Route::get('/empleado/condiciones-pago', [CondicionPagoController::class, 'index']);
+    Route::put('/empleado/condiciones-pago/lote', [CondicionPagoController::class, 'guardarLote']);
+    Route::delete('/empleado/condiciones-pago/{id}', [CondicionPagoController::class, 'eliminar'])->whereNumber('id');
+});
+
+// «Elaborar orden» (Bloque E2): Logística genera las órdenes con los
+// productos que el proveedor atendió, las corrige, las manda a aprobar y
+// las anula.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefix('empleado/ordenes')->group(function () {
+    Route::get('/opciones', [OrdenController::class, 'opciones']);
+    Route::get('/por-generar', [OrdenController::class, 'porGenerar']);
+    Route::get('/preparar/{envio}', [OrdenController::class, 'preparar'])->whereNumber('envio');
+    Route::get('/', [OrdenController::class, 'index']);
+    Route::post('/', [OrdenController::class, 'store']);
+    Route::get('/{orden}', [OrdenController::class, 'show'])->whereNumber('orden');
+    Route::put('/{orden}', [OrdenController::class, 'update'])->whereNumber('orden');
+    Route::post('/{orden}/enviar-aprobacion', [OrdenController::class, 'enviarAprobacion'])->whereNumber('orden');
+    Route::post('/{orden}/anular', [OrdenController::class, 'anular'])->whereNumber('orden');
+    Route::get('/{orden}/pdf', [OrdenController::class, 'pdf'])->whereNumber('orden');
+    Route::post('/{orden}/enviar-proveedor', [OrdenController::class, 'enviarProveedor'])->whereNumber('orden');
+    Route::post('/{orden}/correo', [OrdenController::class, 'correo'])->whereNumber('orden');
+    Route::post('/{orden}/whatsapp', [OrdenController::class, 'whatsapp'])->whereNumber('orden');
+});
+
+// Aprobación de órdenes (Bloque E2): el gerente (permiso ordenes.aprobar) y
+// el administrador de obra o corporativo (el controlador revisa quién es).
+foreach ([
+    ['staff/ordenes', ['auth:sanctum', 'actor:staff', 'permission:ordenes.aprobar']],
+    ['empleado/aprobacion-ordenes', ['auth:sanctum', 'actor:empleado']],
+] as [$prefijo, $middleware]) {
+    Route::middleware($middleware)->prefix($prefijo)->group(function () {
+        Route::get('/resumen', [AprobacionOrdenController::class, 'resumen']);
+        Route::get('/', [AprobacionOrdenController::class, 'index']);
+        Route::get('/{orden}', [AprobacionOrdenController::class, 'show'])->whereNumber('orden');
+        Route::get('/{orden}/requerimiento-pdf', [AprobacionOrdenController::class, 'requerimientoPdf'])->whereNumber('orden');
+        Route::get('/{orden}/pdf', [AprobacionOrdenController::class, 'pdf'])->whereNumber('orden');
+        Route::post('/{orden}/aprobar', [AprobacionOrdenController::class, 'aprobar'])->whereNumber('orden');
+        Route::post('/{orden}/rechazar', [AprobacionOrdenController::class, 'rechazar'])->whereNumber('orden');
     });
 }

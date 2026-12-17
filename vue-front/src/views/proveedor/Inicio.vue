@@ -1,7 +1,8 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { Postcard, CreditCard, CircleCheckFilled, Clock, PriceTag, Tickets } from '@element-plus/icons-vue'
+import { Postcard, CreditCard, CircleCheckFilled, Clock, PriceTag, Tickets, DocumentCopy } from '@element-plus/icons-vue'
 import { listarRequerimientosProveedor } from '@/api/requerimientosProveedor'
+import { listarOrdenesProveedor } from '@/api/ordenes'
 import ProveedorLayout from '@/layouts/ProveedorLayout.vue'
 import { useAuthStore } from '@/stores/AuthStore'
 
@@ -11,12 +12,17 @@ const p = computed(() => authStore.proveedor)
 
 // Cuántos requerimientos tiene por atender (aviso en el acceso).
 const pendientes = ref(0)
+// Cuántas órdenes nuevas (aún sin abrir) tiene.
+const ordenesNuevas = ref(0)
 
 // El estado puede haber cambiado (Logística lo aprobó): se pide al día.
 onMounted(() => {
   authStore.fetchUser().catch(() => {})
   listarRequerimientosProveedor({ estado: 'pendientes', por_pagina: 5 })
     .then((r) => (pendientes.value = r.resumen.pendientes))
+    .catch(() => {})
+  listarOrdenesProveedor({ vista: 'nuevas', por_pagina: 5 })
+    .then((r) => (ordenesNuevas.value = r.resumen.nuevas))
     .catch(() => {})
 })
 </script>
@@ -49,6 +55,14 @@ onMounted(() => {
           <div class="text-sm text-gray-500">Lo que te envió Logística: dale OK a cada producto o comenta si no puedes atenderlo.</div>
         </div>
         <el-tag v-if="pendientes" type="warning" data-pendientes>{{ pendientes }} {{ pendientes === 1 ? 'pendiente' : 'pendientes' }}</el-tag>
+      </router-link>
+      <router-link to="/proveedor/ordenes" class="acceso sm:col-span-2" data-acceso-ordenes>
+        <el-icon :size="26"><DocumentCopy /></el-icon>
+        <div class="flex-1">
+          <div class="font-semibold">Mis órdenes</div>
+          <div class="text-sm text-gray-500">Las órdenes de compra y de servicio que te envió Logística: míralas y descárgalas en PDF.</div>
+        </div>
+        <el-tag v-if="ordenesNuevas" type="danger" data-ordenes-nuevas>{{ ordenesNuevas }} {{ ordenesNuevas === 1 ? 'nueva' : 'nuevas' }}</el-tag>
       </router-link>
       <router-link to="/proveedor/precios-cotizar" class="acceso sm:col-span-2">
         <el-icon :size="26"><PriceTag /></el-icon>
