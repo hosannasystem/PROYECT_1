@@ -1,0 +1,280 @@
+<script setup>
+import { ref, computed, onMounted, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Search, Download, View } from '@element-plus/icons-vue'
+import { useDebounceFn } from '@vueuse/core'
+import VerOrden from '@/components/ordenes/VerOrden.vue'
+import { listarAprobarOrdenes, verAprobarOrden, aprobarOrden, rechazarOrden, pdfRequerimientoDeOrden } from '@/api/ordenes'
+import { abrirPdf } from '@/utils/abrirPdf'
+import { fechaCorta, fechaHora } from '@/utils/requerimiento'
+import { ESTADO_TIPO, ESTADO_TEXTO, dinero } from '@/utils/orden'
+
+/**
+ * Bandeja de órdenes por aprobar, según las hojas «PARTE DE GERENCIA» y
+ * «PARTE DE MÓDULO DE ADMINISTRADOR»: requerimiento (descargar), tipo y
+ * número de orden, fecha de elaboración, ver la orden, APROBAR (OK) y
+ * fecha de aprobación. El gerente separa «Por proyecto» y «Corporativas».
+ *
+ * actor: 'staff' (gerente) | 'empleado' (administrador).
+ */
+const props = defineProps({
+  actor: { type: String, required: true },
+})
+const emit = defineEmits(['cambio'])
+
+const esGerente = computed(() => props.actor === 'staff')
+const vista = ref('pendientes')
+const ambito = ref('')
+const buscar = ref('')
+const filas = ref([])
+const total = ref(0)
+const pendientes = ref(0)
+const pagina = ref(1)
+const porPagina = 20
+const cargando = ref(true)
+
+async function cargar() {
+  cargando.value = true
+  try {
+    const r = await listarAprobarOrdenes(props.actor, {
+      vista: vista.value,
+      ambito: ambito.value || undefined,
+      buscar: buscar.value.trim() || undefined,
+      page: pagina.value,
+      por_pagina: porPagina,
+    })
+    filas.value = r.data
+    total.value = r.total
+    pendientes.value = r.pendientes
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || 'No se pudo cargar.')
+  } finally {
+    cargando.value = false
+  }
+}
+const buscarLuego = useDebounceFn(() => {
+  pagina.value = 1
+  cargar()
+}, 400)
+watch([vista, ambito], () => {
+  pagina.value = 1
+  cargar()
+})
+
+// Ver la orden y decidir.
+const viendo = ref(false)
+const abierta = ref(null)
+const cargandoOrden = ref(false)
+const decidiendo = ref(null)
+
+async function abrir(fila) {
+  viendo.value = true
+  abierta.value = null
+  cargandoOrden.value = true
+  try {
+    abierta.value = (await verAprobarOrden(props.actor, fila.id)).data
+  } catch (e) {
+    viendo.value = false
+    ElMessage.error(e?.response?.data?.message || 'No se pudo abrir la orden.')
+  } finally {
+    cargandoOrden.value = false
+  }
+}
+
+async function descargarRequerimiento(fila) {
+  try {
+    await abrirPdf(() => pdfRequerimientoDeOrden(props.actor, fila.id), `requerimiento-${fila.requerimiento_numero}.pdf`)
+  } catch {
+    ElMessage.error('No se pudo descargar el requerimiento.')
+  }
+}
+
+async function despues(r) {
+  ElMessage.success(r.message)
+  abierta.value = r.data
+  emit('cambio')
+  await cargar()
+}
+
+async function aprobar(orden) {
+  try {
+    await ElMessageBox.confirm(`¿Aprobar la orden ${orden.numero} de ${orden.proveedor?.razon_social}?`, 'Aprobar orden', {
+      confirmButtonText: 'Aprobar (OK)', cancelButtonText: 'Volver', type: 'success',
+    })
+  } catch {
+    return
+  }
+  decidiendo.value = 'aprobar'
+  try {
+    await despues(await aprobarOrden(props.actor, orden.id))
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || 'No se pudo aprobar.')
+    await cargar()
+  } finally {
+    decidiendo.value = null
+  }
+}
+
+async function rechazar(orden) {
+  let motivo
+  try {
+    ;({ value: motivo } = await ElMessageBox.prompt(`¿Rechazar la orden ${orden.numero}? Escribe el motivo: vuelve al logístico para que la corrija.`, 'Rechazar orden', {
+      confirmButtonText: 'Rechazar',
+      cancelButtonText: 'Volver',
+      inputPattern: /\S/,
+      inputErrorMessage: 'Escribe el motivo.',
+      inputPlaceholder: 'Motivo del rechazo',
+      type: 'warning',
+    }))
+  } catch {
+    return
+  }
+  decidiendo.value = 'rechazar'
+  try {
+    await despues(await rechazarOrden(props.actor, orden.id, motivo))
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.errors?.motivo?.[0] || e?.response?.data?.message || 'No se pudo rechazar.')
+    await cargar()
+  } finally {
+    decidiendo.value = null
+  }
+}
+
+const requerimientoDe = (f) => (f.ambito === 'proyecto' ? `PROYECTO ${f.proyecto || ''}`.trim() : 'CORPORATIVO')
+const ESPERA = { administrador: 'Espera al administrador', gerente: 'Espera al gerente' }
+const vacio = computed(() => !cargando.value && !filas.value.length)
+
+onMounted(cargar)
+defineExpose({ cargar })
+</script>
+
+<template>
+  <div>
+    <div class="flex flex-wrap items-center gap-3 mb-3">
+      <el-radio-group v-model="vista" size="small" data-vista>
+        <el-radio-button value="pendientes" data-tab="pendientes">Por aprobar ({{ pendientes }})</el-radio-button>
+        <el-radio-button value="todas" data-tab="todas">Todas</el-radio-button>
+      </el-radio-group>
+      <el-radio-group v-if="esGerente" v-model="ambito" size="small" data-ambito>
+        <el-radio-button value="" data-ambito-tab="todos">Todas</el-radio-button>
+        <el-radio-button value="proyecto" data-ambito-tab="proyecto">Por proyecto</el-radio-button>
+        <el-radio-button value="corporativo" data-ambito-tab="corporativo">Corporativas</el-radio-button>
+      </el-radio-group>
+      <el-input
+        v-model="buscar"
+        :prefix-icon="Search"
+        clearable
+        placeholder="N.º de orden o requerimiento, proveedor o proyecto"
+        class="!w-80"
+        data-buscar
+        @input="buscarLuego"
+        @clear="buscarLuego"
+      />
+    </div>
+
+    <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 overflow-hidden">
+      <el-table v-loading="cargando" :data="filas" class="tabla-excel" size="small" empty-text=" " data-tabla-aprobar>
+        <el-table-column label="ÍTEM" type="index" width="50" align="center" :index="(i) => (pagina - 1) * porPagina + i + 1" />
+        <el-table-column label="N.º DE REQUERIMIENTO" width="130">
+          <template #default="{ row }">
+            <div class="font-mono">{{ row.requerimiento_numero }}</div>
+            <div class="text-xs text-gray-500">{{ fechaCorta(row.requerimiento_fecha) }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="DESCARGAR REQUERIMIENTO" width="110" align="center">
+          <template #default="{ row }">
+            <el-button size="small" :icon="Download" :data-descargar-req="row.numero" @click="descargarRequerimiento(row)">PDF</el-button>
+          </template>
+        </el-table-column>
+        <el-table-column label="REQUERIMIENTO DE" width="120">
+          <template #default="{ row }">{{ requerimientoDe(row) }}</template>
+        </el-table-column>
+        <el-table-column label="TIPO DE ORDEN" width="95">
+          <template #default="{ row }">{{ row.tipo_orden }}</template>
+        </el-table-column>
+        <el-table-column label="N.º DE ORDEN" width="130">
+          <template #default="{ row }">
+            <div class="font-mono whitespace-nowrap">{{ row.tipo_orden_abreviatura }} {{ row.numero }}</div>
+            <div class="text-xs text-gray-500" title="Fecha de elaboración">{{ fechaCorta(row.fecha) }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="PROVEEDOR" min-width="140">
+          <template #default="{ row }">{{ row.proveedor }}</template>
+        </el-table-column>
+        <el-table-column label="TOTAL" width="100" align="right">
+          <template #default="{ row }">{{ row.moneda }} {{ dinero(row.total) }}</template>
+        </el-table-column>
+        <el-table-column label="VER ORDEN" width="85" align="center">
+          <template #default="{ row }">
+            <el-button size="small" type="primary" plain :icon="View" :data-ver="row.numero" @click="abrir(row)">Ver</el-button>
+          </template>
+        </el-table-column>
+        <el-table-column label="APROBAR" width="135" align="center">
+          <template #default="{ row }">
+            <el-button v-if="row.puede_decidir" size="small" type="success" :data-ok="row.numero" @click="abrir(row)">OK</el-button>
+            <el-tag v-else-if="row.mi_decision" size="small" :type="row.mi_decision === 'aprobado' ? 'success' : 'danger'" :data-mi-decision="row.numero">
+              {{ row.mi_decision === 'aprobado' ? 'APROBADO' : 'RECHAZADO' }}
+            </el-tag>
+            <div v-else-if="row.espera_a" class="text-xs text-gray-500 leading-tight">{{ ESPERA[row.espera_a] }}</div>
+            <!-- En «Todas»: el estado de la orden (y el motivo si se rechazó). -->
+            <div v-if="vista === 'todas' && !row.puede_decidir" class="mt-1">
+              <el-tag size="small" effect="plain" :type="ESTADO_TIPO[row.estado]">{{ ESTADO_TEXTO[row.estado] }}</el-tag>
+              <div v-if="row.motivo_rechazo" class="text-xs text-red-500 mt-0.5 leading-tight">{{ row.motivo_rechazo }}</div>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="FECHA DE APROBACIÓN" width="105" align="center">
+          <template #default="{ row }">
+            <template v-if="row.mi_decision_en">
+              <div>{{ fechaHora(row.mi_decision_en).fecha }}</div>
+              <div class="text-xs text-gray-500">{{ fechaHora(row.mi_decision_en).hora }}</div>
+            </template>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <div v-if="vacio" class="p-8 text-center text-sm text-gray-500" data-vacio>
+        <template v-if="vista === 'pendientes'">{{ buscar ? 'Nada con esa búsqueda.' : 'No tienes órdenes por aprobar.' }}</template>
+        <template v-else>No hay órdenes{{ buscar ? ' con esa búsqueda' : '' }}.</template>
+      </div>
+    </section>
+
+    <div v-if="total > porPagina" class="mt-3 flex justify-end">
+      <el-pagination v-model:current-page="pagina" :page-size="porPagina" :total="total" layout="prev, pager, next, total" @current-change="cargar" />
+    </div>
+
+    <el-dialog v-model="viendo" width="1000px" top="4vh" :title="abierta ? `${abierta.titulo} ${abierta.numero}` : 'Orden'" data-dialogo-orden>
+      <div v-loading="cargandoOrden" class="min-h-40">
+        <template v-if="abierta">
+          <el-alert v-if="abierta.puede_decidir" type="warning" :closable="false" show-icon class="mb-3"
+            title="Revisa la orden. Si está bien, apruébala con OK; si no, recházala con el motivo y vuelve al logístico." />
+          <el-alert v-else-if="abierta.estado === 'por_aprobar' && abierta.pendiente_de" type="info" :closable="false" show-icon class="mb-3"
+            :title="ESPERA[abierta.pendiente_de] + '.'" />
+          <VerOrden :orden="abierta" />
+        </template>
+      </div>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <el-button @click="viendo = false">Cerrar</el-button>
+          <template v-if="abierta?.puede_decidir">
+            <el-button type="danger" plain :loading="decidiendo === 'rechazar'" :disabled="!!decidiendo" data-rechazar @click="rechazar(abierta)">Rechazar</el-button>
+            <el-button type="success" :loading="decidiendo === 'aprobar'" :disabled="!!decidiendo" data-aprobar @click="aprobar(abierta)">Aprobar (OK)</el-button>
+          </template>
+        </div>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.tabla-excel :deep(.el-table__header th.el-table__cell) {
+  background-color: #002060 !important;
+  color: #fff;
+  font-weight: 600;
+  font-size: 11px;
+  line-height: 1.2;
+}
+.tabla-excel :deep(.el-table__header th .cell) {
+  word-break: normal;
+}
+</style>

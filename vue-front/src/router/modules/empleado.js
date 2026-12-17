@@ -139,6 +139,13 @@ export default [
     meta: { actor: 'empleado', modulo: 'logistica', menu: '/empleado/ordenes' },
   },
   {
+    path: '/empleado/aprobacion-ordenes',
+    name: 'empleado-aprobacion-ordenes',
+    component: () => import('@/views/empleado/AprobacionOrdenes.vue'),
+    // Administrador de obra o corporativo; el backend revisa de qué órdenes.
+    meta: { actor: 'empleado', modulo: 'administracion' },
+  },
+  {
     path: '/empleado/terminos-orden',
     name: 'empleado-terminos-orden',
     component: () => import('@/views/empleado/TerminosOrden.vue'),

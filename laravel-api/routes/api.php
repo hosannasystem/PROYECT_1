@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccesoEmpleadoController;
 use App\Http\Controllers\AlmacenController;
+use App\Http\Controllers\AprobacionOrdenController;
 use App\Http\Controllers\AprobacionOrdenesController;
 use App\Http\Controllers\AprobacionPreciosController;
 use App\Http\Controllers\AprobacionRequerimientoController;
@@ -493,3 +494,19 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::post('/{orden}/enviar-aprobacion', [OrdenController::class, 'enviarAprobacion'])->whereNumber('orden');
     Route::post('/{orden}/anular', [OrdenController::class, 'anular'])->whereNumber('orden');
 });
+
+// Aprobación de órdenes (Bloque E2): el gerente (permiso ordenes.aprobar) y
+// el administrador de obra o corporativo (el controlador revisa quién es).
+foreach ([
+    ['staff/ordenes', ['auth:sanctum', 'actor:staff', 'permission:ordenes.aprobar']],
+    ['empleado/aprobacion-ordenes', ['auth:sanctum', 'actor:empleado']],
+] as [$prefijo, $middleware]) {
+    Route::middleware($middleware)->prefix($prefijo)->group(function () {
+        Route::get('/resumen', [AprobacionOrdenController::class, 'resumen']);
+        Route::get('/', [AprobacionOrdenController::class, 'index']);
+        Route::get('/{orden}', [AprobacionOrdenController::class, 'show'])->whereNumber('orden');
+        Route::get('/{orden}/requerimiento-pdf', [AprobacionOrdenController::class, 'requerimientoPdf'])->whereNumber('orden');
+        Route::post('/{orden}/aprobar', [AprobacionOrdenController::class, 'aprobar'])->whereNumber('orden');
+        Route::post('/{orden}/rechazar', [AprobacionOrdenController::class, 'rechazar'])->whereNumber('orden');
+    });
+}

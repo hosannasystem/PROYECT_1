@@ -81,3 +81,34 @@ export function enviarOrdenAprobacion(id) {
 export function anularOrden(id, motivo) {
   return request({ url: `/empleado/ordenes/${id}/anular`, method: 'post', data: { motivo } })
 }
+
+// Aprobación de órdenes: el gerente (staff) y el administrador (empleado).
+const BASE_APROBAR = { staff: '/staff/ordenes', empleado: '/empleado/aprobacion-ordenes' }
+
+/** { pendientes } */
+export function resumenAprobarOrdenes(actor) {
+  return request({ url: `${BASE_APROBAR[actor]}/resumen`, method: 'get' })
+}
+
+/** params: vista (pendientes|todas), ambito (proyecto|corporativo), buscar, page, por_pagina → { data, total, pendientes, quien } */
+export function listarAprobarOrdenes(actor, params) {
+  return request({ url: BASE_APROBAR[actor], method: 'get', params })
+}
+
+/** La orden completa + puede_decidir. */
+export function verAprobarOrden(actor, id) {
+  return request({ url: `${BASE_APROBAR[actor]}/${id}`, method: 'get' })
+}
+
+export function aprobarOrden(actor, id) {
+  return request({ url: `${BASE_APROBAR[actor]}/${id}/aprobar`, method: 'post' })
+}
+
+export function rechazarOrden(actor, id, motivo) {
+  return request({ url: `${BASE_APROBAR[actor]}/${id}/rechazar`, method: 'post', data: { motivo } })
+}
+
+/** El requerimiento de la orden en PDF (Blob). */
+export function pdfRequerimientoDeOrden(actor, id) {
+  return request({ url: `${BASE_APROBAR[actor]}/${id}/requerimiento-pdf`, method: 'get', responseType: 'blob', timeout: 60000 })
+}
