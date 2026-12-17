@@ -25,7 +25,7 @@ use Illuminate\Validation\ValidationException;
 class EnvioRequerimientoController extends Controller
 {
     /** Estados en los que se puede enviar (atendido = ya no queda nada por enviar). */
-    private const ENVIABLES = [Requerimiento::APROBADO, Requerimiento::ENVIADO, Requerimiento::OBSERVADO];
+    private const ENVIABLES = [Requerimiento::APROBADO, Requerimiento::ENVIADO, Requerimiento::OBSERVADO, Requerimiento::PARCIAL];
 
     /** Proveedores aprobados de la empresa, para elegir (buscar por RUC, nombre o código). */
     public function proveedores(Request $request)

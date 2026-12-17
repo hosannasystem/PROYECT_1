@@ -12,7 +12,8 @@ use App\Models\RequerimientoItemAsignacion;
  *  1. algún producto sin proveedor vigente → aprobado (pendiente por enviar)
  *  2. algún producto observado por el proveedor → observado
  *  3. todos los productos con OK del proveedor → atendido
- *  4. si no → enviado
+ *  4. algunos con OK y otros sin respuesta → parcial (atendido parcialmente)
+ *  5. ninguno con OK → enviado
  *
  * Llamarlo dentro de la misma transacción que cambia las asignaciones.
  */
@@ -33,6 +34,7 @@ class SeguimientoRequerimiento
             $estados->isEmpty() || $estados->contains(null) => Requerimiento::APROBADO,
             $estados->contains(RequerimientoItemAsignacion::OBSERVADO) => Requerimiento::OBSERVADO,
             $estados->every(fn ($e) => $e === RequerimientoItemAsignacion::ATENDIDO) => Requerimiento::ATENDIDO,
+            $estados->contains(RequerimientoItemAsignacion::ATENDIDO) => Requerimiento::PARCIAL,
             default => Requerimiento::ENVIADO,
         };
 

@@ -82,6 +82,7 @@ class MisRequerimientosController extends Controller
             ->when($request->query('estado'), fn ($q, $estado) => $q->where('estado', $estado))
             ->with(['tipoRequerimiento:id,nombre', 'proyecto:id,codigo,nombre'])
             ->withCount('items')
+            ->conAvance()
             ->orderByDesc('created_at')->orderByDesc('id')
             ->paginate((int) $request->query('por_pagina', 20));
 
@@ -93,7 +94,9 @@ class MisRequerimientosController extends Controller
         $cuenta = $this->cuenta($request);
         $this->verificarPropio($cuenta, $requerimiento);
 
-        return response()->json(['data' => $requerimiento->paraFormato()]);
+        return response()->json(['data' => $requerimiento->paraFormato() + [
+            'seguimiento_proveedores' => $requerimiento->seguimientoProveedores(),
+        ]]);
     }
 
     public function pdf(Request $request, Requerimiento $requerimiento, RequerimientoPdf $pdf)

@@ -3,15 +3,18 @@
 namespace App\Models;
 
 use App\Models\Concerns\PerteneceAEmpresa;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Requerimiento de un área corporativa (proyecto_id null) o de proyecto.
  * Número: correlativo por área y año - código del área - año
  * (ej. 0001-0007-2026). Estados: pendiente (de aprobación) → aprobado
- * (pendiente por enviar a proveedor) → enviado → observado → atendido;
+ * (pendiente por enviar a proveedor) → enviado → observado → parcial
+ * (atendido parcialmente) → atendido;
  * además rechazado y anulado. Desde «aprobado» el estado lo calcula
  * SeguimientoRequerimiento según los productos enviados a proveedores.
  */
@@ -30,6 +33,9 @@ class Requerimiento extends Model
 
     public const OBSERVADO = 'observado';
 
+    /** Algunos proveedores dieron OK y otros todavía no. */
+    public const PARCIAL = 'parcial';
+
     public const ATENDIDO = 'atendido';
 
     public const RECHAZADO = 'rechazado';
@@ -41,13 +47,14 @@ class Requerimiento extends Model
         self::APROBADO => 'Aprobado',
         self::ENVIADO => 'Enviado a proveedor',
         self::OBSERVADO => 'Observado por proveedor',
+        self::PARCIAL => 'Atendido parcialmente',
         self::ATENDIDO => 'Atendido',
         self::RECHAZADO => 'Rechazado',
         self::ANULADO => 'Anulado',
     ];
 
     /** Estados en los que el seguimiento depende de los envíos a proveedores. */
-    public const ESTADOS_LOGISTICA = [self::APROBADO, self::ENVIADO, self::OBSERVADO, self::ATENDIDO];
+    public const ESTADOS_LOGISTICA = [self::APROBADO, self::ENVIADO, self::OBSERVADO, self::PARCIAL, self::ATENDIDO];
 
     /**
      * Seguimiento, como lo muestran las hojas del usuario. «Solicitado» =
@@ -59,6 +66,7 @@ class Requerimiento extends Model
         'por_enviar' => 'Pendiente por enviar a proveedor',
         'enviado' => 'Enviado a proveedor',
         'observado' => 'Observado por proveedor',
+        'parcial' => 'Atendido parcialmente',
         'atendido' => 'Atendido',
         'rechazado' => 'Rechazado',
         'anulado' => 'Anulado',
@@ -152,6 +160,68 @@ class Requerimiento extends Model
     public function getSeguimientoTextoAttribute(): string
     {
         return self::SEGUIMIENTO[$this->seguimiento] ?? $this->estado;
+    }
+
+    /**
+     * Agrega items_atendidos: productos con OK vigente de su proveedor
+     * (con items_count muestra «1 de 2 atendidos»).
+     */
+    public function scopeConAvance(Builder $query): Builder
+    {
+        return $query->addSelect(['items_atendidos' => DB::table('requerimiento_item_asignaciones as av')
+            ->join('requerimiento_items as iv', 'iv.id', '=', 'av.requerimiento_item_id')
+            ->whereColumn('iv.requerimiento_id', 'requerimientos.id')
+            ->where('av.estado', RequerimientoItemAsignacion::ATENDIDO)
+            ->selectRaw('count(*)'),
+        ]);
+    }
+
+    /**
+     * Seguimiento por proveedor: a quién se envió cada producto y qué
+     * respondió. Estado de cada proveedor: atendido (OK a todos sus
+     * productos), parcial (OK a algunos), observado o pendiente.
+     */
+    public function seguimientoProveedores(): array
+    {
+        $envios = $this->envios()->with([
+            'proveedor:id,razon_social,ruc',
+            'asignacionesVigentes' => fn ($q) => $q->orderBy('id'),
+            'asignacionesVigentes.item:id,item,descripcion',
+        ])->get();
+
+        return $envios->filter(fn ($e) => $e->asignacionesVigentes->isNotEmpty())->map(function ($e) {
+            $asig = $e->asignacionesVigentes->sortBy(fn ($a) => $a->item?->item)->values();
+            $total = $asig->count();
+            $atendidos = $asig->where('estado', RequerimientoItemAsignacion::ATENDIDO)->count();
+            $observados = $asig->where('estado', RequerimientoItemAsignacion::OBSERVADO);
+
+            [$estado, $texto, $fecha] = match (true) {
+                $observados->isNotEmpty() => ['observado', 'Observado', $observados->max('observado_en')],
+                $atendidos === $total => ['atendido', 'Atendido', $asig->max('atendido_en')],
+                $atendidos > 0 => ['parcial', "Atendido {$atendidos} de {$total}", $asig->max('atendido_en')],
+                default => ['pendiente', 'Pendiente', null],
+            };
+
+            return [
+                'envio_id' => $e->id,
+                'proveedor' => $e->proveedor?->razon_social,
+                'ruc' => $e->proveedor?->ruc,
+                'estado' => $estado,
+                'estado_texto' => $texto,
+                'atendidos' => $atendidos,
+                'total' => $total,
+                'fecha' => $fecha,
+                'enviado_en' => $e->reenviado_en ?? $e->enviado_en,
+                'comentario' => $observados->pluck('comentario')->filter()->unique()->implode(' / ') ?: null,
+                'productos' => $asig->map(fn ($a) => [
+                    'item' => $a->item?->item,
+                    'descripcion' => $a->item?->descripcion,
+                    'estado' => $a->estado,
+                    'estado_texto' => RequerimientoItemAsignacion::ESTADOS[$a->estado] ?? $a->estado,
+                    'reingreso' => $a->reingreso,
+                ])->all(),
+            ];
+        })->values()->all();
     }
 
     /** Cabecera + detalle + aprobaciones + datos de la empresa, como lo muestra el formato. */

@@ -65,6 +65,7 @@ class RequerimientoController extends Controller
             ->when($request->query('estado'), fn ($q, $e) => $q->where('estado', $e))
             ->with(['tipoRequerimiento:id,nombre', 'proyecto:id,codigo,nombre'])
             ->withCount(['items', 'comentarios'])
+            ->conAvance()
             // Lo que observaron los proveedores (productos vigentes observados).
             ->addSelect(['comentario_proveedor' => DB::table('requerimiento_item_asignaciones as a')
                 ->join('requerimiento_items as i', 'i.id', '=', 'a.requerimiento_item_id')
@@ -88,6 +89,7 @@ class RequerimientoController extends Controller
             'puede_gestionar' => $this->puedeGestionar($request),
             'puede_comentar' => $this->autorComentario($request) !== null,
             'comentarios' => $this->comentarios($requerimiento),
+            'seguimiento_proveedores' => $requerimiento->seguimientoProveedores(),
         ]]);
     }
 

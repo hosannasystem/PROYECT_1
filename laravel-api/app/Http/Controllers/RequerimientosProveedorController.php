@@ -26,7 +26,7 @@ use Illuminate\Validation\ValidationException;
 class RequerimientosProveedorController extends Controller
 {
     /** El requerimiento sigue abierto a respuestas (atendido = ya no queda nada). */
-    private const ABIERTOS = [Requerimiento::APROBADO, Requerimiento::ENVIADO, Requerimiento::OBSERVADO];
+    private const ABIERTOS = [Requerimiento::APROBADO, Requerimiento::ENVIADO, Requerimiento::OBSERVADO, Requerimiento::PARCIAL];
 
     public function index(Request $request)
     {
