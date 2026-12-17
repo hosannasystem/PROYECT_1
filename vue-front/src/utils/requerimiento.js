@@ -34,5 +34,19 @@ export const ESTADO_TEXTO = {
   anulado: 'Anulado',
 }
 
+/** Nombre corto de las pestañas, como el seguimiento de las hojas del usuario. */
+export const PESTANA_SEGUIMIENTO = {
+  pendiente: 'Por aprobar',
+  aprobado: 'Por enviar a proveedor',
+  enviado: 'Enviado a proveedor',
+  observado: 'Observado por proveedor',
+  atendido: 'Atendido',
+  rechazado: 'Rechazado',
+  anulado: 'Anulado',
+}
+
+/** Respuesta del proveedor por producto. */
+export const RESPUESTA_TIPO = { enviado: 'primary', atendido: 'success', observado: 'danger', retirado: 'info' }
+
 /** Cantidad sin ceros de más: 2.000 → 2; 1.500 → 1.5 */
 export const cantidad = (c) => (c === null || c === undefined ? '' : String(Number(c)))

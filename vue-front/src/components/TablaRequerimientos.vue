@@ -1,17 +1,21 @@
 <script setup>
 import { ref, reactive, watch, onMounted } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { View, Search, Document, CircleCheck } from '@element-plus/icons-vue'
+import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { View, Search, Document, Promotion, ChatDotRound } from '@element-plus/icons-vue'
 import VerRequerimiento from '@/components/VerRequerimiento.vue'
-import { opcionesRequerimientos, listarRequerimientos, verRequerimiento, marcarAtendido, pdfRequerimiento } from '@/api/requerimientos'
+import { opcionesRequerimientos, listarRequerimientos, verRequerimiento, pdfRequerimiento } from '@/api/requerimientos'
 import { abrirPdf } from '@/utils/abrirPdf'
-import { fechaCorta, ESTADO_TIPO, ESTADO_TEXTO } from '@/utils/requerimiento'
+import { fechaCorta, ESTADO_TIPO, ESTADO_TEXTO, PESTANA_SEGUIMIENTO } from '@/utils/requerimiento'
 
 /**
- * Todos los requerimientos de la empresa, con filtros y pestañas por
- * estado. Logística (puede_gestionar) los pasa a «En proceso» y
- * «Atendido»; el gerente y Administración solo ven y descargan el PDF.
+ * Todos los requerimientos de la empresa con su seguimiento, filtros y
+ * pestañas. Logística (puede_gestionar) presiona OK para enviarlos a
+ * proveedores; el gerente y Administración solo ven y descargan el PDF.
  */
+const router = useRouter()
+const ENVIABLES = ['aprobado', 'enviado', 'observado']
+const irAEnviar = (id) => router.push({ name: 'empleado-enviar-requerimiento', params: { id } })
 const props = defineProps({ actor: { type: String, required: true }, estadoInicial: { type: String, default: '' } })
 
 const op = ref({ tipos: [], proyectos: [], areas: [], puede_gestionar: false })
@@ -24,7 +28,6 @@ const porPagina = ref(20)
 const cargando = ref(false)
 const abierto = ref(null)
 const viendo = ref(false)
-const cambiando = ref(false)
 const PESTANAS = ['', 'pendiente', 'aprobado', 'enviado', 'observado', 'atendido', 'rechazado', 'anulado']
 
 async function cargar() {
@@ -74,29 +77,6 @@ async function ver(id) {
   }
 }
 
-async function cambiar(accion) {
-  const textos = {
-    atendido: ['Marcar atendido', `¿El requerimiento ${abierto.value.numero} ya está atendido? Quedará «Atendido».`, marcarAtendido],
-  }
-  const [titulo, mensaje, llamar] = textos[accion]
-  try {
-    await ElMessageBox.confirm(mensaje, titulo, { confirmButtonText: 'Sí', cancelButtonText: 'Volver', type: 'info' })
-  } catch {
-    return
-  }
-  cambiando.value = true
-  try {
-    abierto.value = (await llamar(abierto.value.id)).data
-    ElMessage.success(`Requerimiento ${abierto.value.numero}: ${ESTADO_TEXTO[abierto.value.estado]}.`)
-    cargar()
-  } catch (e) {
-    ElMessage.error(e?.response?.data?.message || 'No se pudo cambiar el estado.')
-    cargar()
-  } finally {
-    cambiando.value = false
-  }
-}
-
 async function pdf() {
   try {
     await abrirPdf(() => pdfRequerimiento(props.actor, abierto.value.id), `requerimiento-${abierto.value.numero}.pdf`)
@@ -121,7 +101,7 @@ defineExpose({ cargar })
     <el-tabs v-model="filtros.estado" class="mb-1">
       <el-tab-pane v-for="e in PESTANAS" :key="e" :name="e">
         <template #label>
-          {{ e ? ESTADO_TEXTO[e] : 'Todos' }}
+          {{ e ? PESTANA_SEGUIMIENTO[e] : 'Todos' }}
           <span class="ml-1 text-xs text-gray-400">({{ e ? conteo[e] || 0 : totalTodos() }})</span>
         </template>
       </el-tab-pane>
@@ -158,14 +138,28 @@ defineExpose({ cargar })
         </el-table-column>
         <el-table-column label="Tipo" width="120"><template #default="{ row }">{{ row.tipo_requerimiento?.nombre }}</template></el-table-column>
         <el-table-column label="Ítems" prop="items_count" width="70" align="center" />
-        <el-table-column label="Estado" width="200">
+        <el-table-column label="Seguimiento" width="205">
           <template #default="{ row }">
-            <el-tag :type="ESTADO_TIPO[row.estado]" size="small">{{ ESTADO_TEXTO[row.estado] }}</el-tag>
+            <el-tag :type="ESTADO_TIPO[row.estado]" size="small" class="seguimiento">{{ row.seguimiento_texto || ESTADO_TEXTO[row.estado] }}</el-tag>
             <span v-if="row.estado === 'pendiente'" class="text-xs text-gray-500 ml-1">nivel {{ row.nivel_actual }}</span>
           </template>
         </el-table-column>
-        <el-table-column width="60" align="center">
+        <el-table-column label="Comentario de proveedor" min-width="170">
           <template #default="{ row }">
+            <span v-if="row.comentario_proveedor" class="text-xs text-red-600 dark:text-red-400">{{ row.comentario_proveedor }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="op.puede_gestionar" label="Enviar" width="80" align="center" fixed="right">
+          <template #default="{ row }">
+            <el-button v-if="ENVIABLES.includes(row.estado)" type="primary" size="small" :data-enviar="row.id" @click="irAEnviar(row.id)">OK</el-button>
+            <el-button v-else-if="row.estado === 'atendido' && row.enviado_en" size="small" link type="primary" @click="irAEnviar(row.id)">Ver</el-button>
+          </template>
+        </el-table-column>
+        <el-table-column width="75" align="center" fixed="right">
+          <template #default="{ row }">
+            <el-tooltip v-if="row.comentarios_count" :content="`${row.comentarios_count} comentario(s) del gerente o administrador`" placement="left">
+              <el-badge :value="row.comentarios_count" class="mr-2" type="warning"><el-icon class="text-amber-500"><ChatDotRound /></el-icon></el-badge>
+            </el-tooltip>
             <el-tooltip content="Ver" placement="left"><el-button :icon="View" circle size="small" @click="ver(row.id)" /></el-tooltip>
           </template>
         </el-table-column>
@@ -181,7 +175,7 @@ defineExpose({ cargar })
       <template #footer>
         <el-button :icon="Document" @click="pdf">PDF</el-button>
         <template v-if="abierto?.puede_gestionar">
-          <el-button v-if="abierto.estado === 'aprobado'" type="success" :icon="CircleCheck" :loading="cambiando" @click="cambiar('atendido')">Marcar atendido</el-button>
+          <el-button v-if="ENVIABLES.includes(abierto.estado)" type="primary" :icon="Promotion" @click="irAEnviar(abierto.id)">Enviar a proveedor</el-button>
         </template>
         <el-button @click="viendo = false">Cerrar</el-button>
       </template>

@@ -16,8 +16,23 @@ export function verRequerimiento(actor, id) {
   return request({ url: `${base(actor)}/${id}`, method: 'get' })
 }
 
-export function marcarAtendido(id) {
-  return request({ url: `/empleado/requerimientos/${id}/atendido`, method: 'post' })
+// Envío a proveedores (Bloque E1, solo Logística).
+export function proveedoresParaEnviar(buscar) {
+  return request({ url: '/empleado/requerimientos/proveedores', method: 'get', params: { buscar: buscar || undefined } })
+}
+
+export function verEnvioRequerimiento(id) {
+  return request({ url: `/empleado/requerimientos/${id}/envio`, method: 'get' })
+}
+
+/** asignaciones = [{ item_id, proveedor_id }] */
+export function enviarRequerimiento(id, asignaciones) {
+  return request({ url: `/empleado/requerimientos/${id}/enviar`, method: 'post', data: { asignaciones } })
+}
+
+/** Devuelve { url } de WhatsApp con el mensaje ya escrito. */
+export function whatsappEnvio(id, envioId) {
+  return request({ url: `/empleado/requerimientos/${id}/envios/${envioId}/whatsapp`, method: 'post' })
 }
 
 /**

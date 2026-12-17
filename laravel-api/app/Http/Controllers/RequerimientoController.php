@@ -17,7 +17,8 @@ use Illuminate\Validation\Rule;
 /**
  * Todos los requerimientos de la empresa (corporativos y de proyecto):
  * - el gerente (permiso requerimientos.ver) y Administración: ven y descargan;
- * - Logística: además los gestiona: Aprobado → En proceso → Atendido.
+ * - Logística: además los envía a proveedores (EnvioRequerimientoController);
+ *   el seguimiento lo calcula el sistema (SeguimientoRequerimiento).
  */
 class RequerimientoController extends Controller
 {
@@ -57,7 +58,12 @@ class RequerimientoController extends Controller
         $pagina = $base
             ->when($request->query('estado'), fn ($q, $e) => $q->where('estado', $e))
             ->with(['tipoRequerimiento:id,nombre', 'proyecto:id,codigo,nombre'])
-            ->withCount('items')
+            ->withCount(['items', 'comentarios'])
+            // Lo que observaron los proveedores (productos vigentes observados).
+            ->addSelect(['comentario_proveedor' => DB::table('requerimiento_item_asignaciones as a')
+                ->join('requerimiento_items as i', 'i.id', '=', 'a.requerimiento_item_id')
+                ->whereColumn('i.requerimiento_id', 'requerimientos.id')->where('a.estado', 'observado')
+                ->selectRaw("string_agg(DISTINCT a.comentario, ' / ')")])
             ->orderByDesc('created_at')->orderByDesc('id')
             ->paginate((int) $request->query('por_pagina', 20));
 
@@ -76,33 +82,6 @@ class RequerimientoController extends Controller
         $this->verificarEmpresa($request, $requerimiento);
 
         return $pdf->generar($requerimiento);
-    }
-
-    /**
-     * Logística lo da por atendido a mano. Solo desde Aprobado.
-     * (Provisional: en la fase 2 del Bloque E1 lo reemplaza el seguimiento automático.)
-     */
-    public function atendido(Request $request, Requerimiento $requerimiento)
-    {
-        return $this->cambiar($request, $requerimiento, [Requerimiento::APROBADO], Requerimiento::ATENDIDO, 'atendido_en', 'atendido_por');
-    }
-
-    private function cambiar(Request $request, Requerimiento $req, array $desde, string $hacia, string $columnaFecha, string $columnaQuien)
-    {
-        $this->verificarEmpresa($request, $req);
-        abort_unless($this->puedeGestionar($request), 403, 'Solo Logística cambia el estado de los requerimientos.');
-        $empleado = $this->empleadoLogistica($request->user());
-
-        $cambiados = Requerimiento::whereKey($req->id)->whereIn('estado', $desde)->update([
-            'estado' => $hacia,
-            $columnaFecha => now(),
-            $columnaQuien => $empleado->id,
-            'updated_at' => now(),
-        ]);
-        abort_if($cambiados === 0, 409, 'No se puede pasar a «'.Requerimiento::ESTADOS[$hacia].'» un requerimiento '
-            .mb_strtolower(Requerimiento::ESTADOS[$req->fresh()->estado]).'.');
-
-        return response()->json(['data' => $req->fresh()->paraFormato() + ['puede_gestionar' => true]]);
     }
 
     private function filtrar(Builder $q, Request $request): Builder
@@ -130,13 +109,6 @@ class RequerimientoController extends Controller
         $actor = $request->user();
 
         return $actor instanceof CuentaEmpleado && $actor->usaModulo('logistica');
-    }
-
-    /** El registro (lugar) de Logística con el que actúa. */
-    private function empleadoLogistica(CuentaEmpleado $cuenta)
-    {
-        return $cuenta->empleadosActivos()->whereHas('area', fn ($q) => $q->whereJsonContains('modulos', 'logistica'))
-            ->orderBy('id')->firstOrFail();
     }
 
     private function verificarEmpresa(Request $request, Requerimiento $req): void

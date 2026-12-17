@@ -71,7 +71,7 @@ class Requerimiento extends Model
     /** Todo lo fija el sistema al crear. */
     protected $fillable = [];
 
-    protected $appends = ['numero'];
+    protected $appends = ['numero', 'seguimiento', 'seguimiento_texto'];
 
     protected function casts(): array
     {
@@ -169,8 +169,6 @@ class Requerimiento extends Model
 
         return $this->toArray() + [
             'estado_texto' => self::ESTADOS[$this->estado] ?? $this->estado,
-            'seguimiento' => $this->seguimiento,
-            'seguimiento_texto' => $this->seguimiento_texto,
         ];
     }
 

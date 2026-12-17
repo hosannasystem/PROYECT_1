@@ -21,6 +21,7 @@ use App\Http\Controllers\MaterialController;
 use App\Http\Controllers\MaterialExcelController;
 use App\Http\Controllers\MisAlmacenesController;
 use App\Http\Controllers\MisDatosProveedorController;
+use App\Http\Controllers\EnvioRequerimientoController;
 use App\Http\Controllers\MisRequerimientosController;
 use App\Http\Controllers\MonedaController;
 use App\Http\Controllers\PermissionController;
@@ -398,7 +399,11 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,administr
     Route::get('/{requerimiento}/pdf', [RequerimientoController::class, 'pdf'])->whereNumber('requerimiento');
 });
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefix('empleado/requerimientos')->group(function () {
-    Route::post('/{requerimiento}/atendido', [RequerimientoController::class, 'atendido'])->whereNumber('requerimiento');
+    // Bloque E1: enviar a proveedores (el seguimiento lo calcula el sistema).
+    Route::get('/proveedores', [EnvioRequerimientoController::class, 'proveedores']);
+    Route::get('/{requerimiento}/envio', [EnvioRequerimientoController::class, 'show'])->whereNumber('requerimiento');
+    Route::post('/{requerimiento}/enviar', [EnvioRequerimientoController::class, 'enviar'])->whereNumber('requerimiento');
+    Route::post('/{requerimiento}/envios/{envio}/whatsapp', [EnvioRequerimientoController::class, 'whatsapp'])->whereNumber(['requerimiento', 'envio']);
 });
 
 // Listas para cotizar (Bloque D): Logística arma la lista, la guarda y la

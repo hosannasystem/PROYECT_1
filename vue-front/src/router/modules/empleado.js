@@ -14,6 +14,13 @@ export default [
     meta: { actor: 'empleado', modulo: ['logistica', 'administracion'] },
   },
   {
+    path: '/empleado/requerimientos/:id(\\d+)/enviar',
+    name: 'empleado-enviar-requerimiento',
+    component: () => import('@/views/empleado/EnviarRequerimiento.vue'),
+    // Enviar a proveedores: solo Logística.
+    meta: { actor: 'empleado', modulo: 'logistica', menu: '/empleado/requerimientos' },
+  },
+  {
     path: '/empleado/por-aprobar',
     name: 'empleado-por-aprobar',
     component: () => import('@/views/empleado/PorAprobar.vue'),

@@ -36,8 +36,8 @@ return new class extends Migration
             $table->text('correo_envio_clave')->nullable(); // cifrada con la APP_KEY
             $table->timestamp('correo_envio_probado_en')->nullable();
         });
-        DB::statement("ALTER TABLE empresas ADD CONSTRAINT empresas_correo_envio_completo
-            CHECK ((correo_envio IS NULL) = (correo_envio_clave IS NULL))");
+        DB::statement('ALTER TABLE empresas ADD CONSTRAINT empresas_correo_envio_completo
+            CHECK ((correo_envio IS NULL) = (correo_envio_clave IS NULL))');
 
         // 2) Nuevo seguimiento del requerimiento.
         DB::statement('ALTER TABLE requerimientos DROP CONSTRAINT requerimientos_estado_valido');
