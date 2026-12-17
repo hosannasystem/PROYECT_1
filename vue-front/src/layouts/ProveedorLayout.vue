@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Postcard, CreditCard } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Postcard, CreditCard, PriceTag } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 
 /**
@@ -28,6 +28,7 @@ const iniciales = computed(() => {
 
 const NAV = [
   { to: '/proveedor', label: 'Inicio', icon: House },
+  { to: '/proveedor/precios-cotizar', label: 'Precios a cotizar', icon: PriceTag },
   { to: '/proveedor/datos-generales', label: 'Datos generales', icon: Postcard },
   { to: '/proveedor/cuentas-bancarias', label: 'Cuentas bancarias', icon: CreditCard },
 ]
@@ -57,7 +58,7 @@ async function salir() {
       <div class="flex-1 overflow-y-auto overflow-x-hidden">
         <el-menu
           class="brand-menu border-none py-2"
-          :default-active="route.path"
+          :default-active="route.meta.menu || route.path"
           :collapse="colapsado"
           :collapse-transition="false"
           router

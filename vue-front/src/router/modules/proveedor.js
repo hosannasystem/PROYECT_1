@@ -7,6 +7,18 @@ export default [
     meta: { actor: 'proveedor' },
   },
   {
+    path: '/proveedor/precios-cotizar',
+    name: 'proveedor-precios-cotizar',
+    component: () => import('@/views/proveedor/PreciosCotizar.vue'),
+    meta: { actor: 'proveedor' },
+  },
+  {
+    path: '/proveedor/precios-cotizar/:id(\\d+)',
+    name: 'proveedor-precio-cotizar',
+    component: () => import('@/views/proveedor/PrecioCotizar.vue'),
+    meta: { actor: 'proveedor', menu: '/proveedor/precios-cotizar' },
+  },
+  {
     path: '/proveedor/datos-generales',
     name: 'proveedor-datos-generales',
     component: () => import('@/views/proveedor/DatosGenerales.vue'),

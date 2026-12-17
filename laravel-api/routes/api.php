@@ -33,6 +33,7 @@ use App\Http\Controllers\MaterialExcelController;
 use App\Http\Controllers\TipoRequerimientoController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\PermissionController;
+use App\Http\Controllers\PreciosCotizarController;
 use App\Http\Controllers\ProveedorController;
 use App\Http\Controllers\ProyectoController;
 use App\Http\Controllers\RegistroProveedorController;
@@ -82,6 +83,12 @@ Route::middleware(['auth:sanctum', 'actor:proveedor'])->prefix('proveedor')->gro
     Route::get('/mis-datos', [MisDatosProveedorController::class, 'ver']);
     Route::put('/mis-datos', [MisDatosProveedorController::class, 'guardarDatos']);
     Route::put('/mis-cuentas', [MisDatosProveedorController::class, 'guardarCuentas']);
+    // «Precios a cotizar» (Bloque D): listas que Logística le envió.
+    Route::get('/cotizaciones', [PreciosCotizarController::class, 'index']);
+    Route::get('/cotizaciones/{cotizacion}', [PreciosCotizarController::class, 'show'])->whereNumber('cotizacion');
+    Route::put('/cotizaciones/{cotizacion}/precios', [PreciosCotizarController::class, 'guardar'])->whereNumber('cotizacion');
+    Route::get('/cotizaciones/{cotizacion}/excel', [PreciosCotizarController::class, 'excel'])->whereNumber('cotizacion');
+    Route::post('/cotizaciones/{cotizacion}/importar', [PreciosCotizarController::class, 'importar'])->whereNumber('cotizacion');
 });
 
 // A partir de acá: el dominio real del sistema va bajo /empleado (actor

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted } from 'vue'
-import { Postcard, CreditCard, CircleCheckFilled, Clock } from '@element-plus/icons-vue'
+import { Postcard, CreditCard, CircleCheckFilled, Clock, PriceTag } from '@element-plus/icons-vue'
 import ProveedorLayout from '@/layouts/ProveedorLayout.vue'
 import { useAuthStore } from '@/stores/AuthStore'
 
@@ -33,6 +33,13 @@ onMounted(() => authStore.fetchUser().catch(() => {}))
     </div>
 
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-5 max-w-3xl">
+      <router-link to="/proveedor/precios-cotizar" class="acceso sm:col-span-2">
+        <el-icon :size="26"><PriceTag /></el-icon>
+        <div>
+          <div class="font-semibold">Precios a cotizar</div>
+          <div class="text-sm text-gray-500">Las listas de materiales que te envió Logística: pon tus precios.</div>
+        </div>
+      </router-link>
       <router-link to="/proveedor/datos-generales" class="acceso">
         <el-icon :size="26"><Postcard /></el-icon>
         <div>

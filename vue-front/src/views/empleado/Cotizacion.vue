@@ -17,7 +17,7 @@ import {
   importarExcelCotizacion,
 } from '@/api/cotizaciones'
 import { descargarArchivo } from '@/utils/descargarArchivo'
-import { fechaCorta } from '@/utils/requerimiento'
+import { fechaCorta, fechaHora as fechaHoraPeru } from '@/utils/requerimiento'
 
 /**
  * «Crear materiales para cotización a proveedor» (hoja del usuario), 5 pasos:
@@ -313,7 +313,7 @@ onMounted(() => {
 onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
 
 const TIPO_ESTADO = { borrador: 'info', enviada: 'success', anulada: 'danger' }
-const fechaHora = (v) => (v ? new Date(v).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' }) : '')
+const fechaHora = (v) => (v ? fechaHoraPeru(v).texto : '')
 </script>
 
 <template>
