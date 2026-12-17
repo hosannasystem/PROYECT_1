@@ -32,6 +32,7 @@ use App\Http\Controllers\ProyectoController;
 use App\Http\Controllers\ReemplazoAprobacionController;
 use App\Http\Controllers\RegistroProveedorController;
 use App\Http\Controllers\RequerimientoController;
+use App\Http\Controllers\RequerimientosProveedorController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\TipoCambioController;
 use App\Http\Controllers\TipoCompraController;
@@ -91,6 +92,12 @@ Route::middleware(['auth:sanctum', 'actor:proveedor'])->prefix('proveedor')->gro
     Route::put('/cotizaciones/{cotizacion}/precios', [PreciosCotizarController::class, 'guardar'])->whereNumber('cotizacion');
     Route::get('/cotizaciones/{cotizacion}/excel', [PreciosCotizarController::class, 'excel'])->whereNumber('cotizacion');
     Route::post('/cotizaciones/{cotizacion}/importar', [PreciosCotizarController::class, 'importar'])->whereNumber('cotizacion');
+    // «Requerimientos pendientes por atender» (Bloque E1): solo sus productos.
+    Route::get('/requerimientos', [RequerimientosProveedorController::class, 'index']);
+    Route::get('/requerimientos/{requerimiento}', [RequerimientosProveedorController::class, 'show'])->whereNumber('requerimiento');
+    Route::post('/requerimientos/{requerimiento}/atender', [RequerimientosProveedorController::class, 'atender'])->whereNumber('requerimiento');
+    Route::post('/requerimientos/{requerimiento}/observar', [RequerimientosProveedorController::class, 'observar'])->whereNumber('requerimiento');
+    Route::get('/requerimientos/{requerimiento}/pdf', [RequerimientosProveedorController::class, 'pdf'])->whereNumber('requerimiento');
 });
 
 // A partir de acá: el dominio real del sistema va bajo /empleado (actor

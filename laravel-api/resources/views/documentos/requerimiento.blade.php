@@ -62,7 +62,11 @@
                 <h1>REQUERIMIENTO</h1>
                 <div class="numero">{{ $partes[0] }}<span>{{ $partes[1] }}</span><span>{{ $partes[2] }}</span></div>
                 <div class="fecha">FECHA &nbsp; {{ $req->fecha->format('d/m/Y') }}</div>
-                <div class="estado">Estado: {{ $estado }}</div>
+                @if ($proveedor)
+                    <div class="estado">Proveedor: {{ $proveedor->razon_social }} · RUC {{ $proveedor->ruc }}</div>
+                @else
+                    <div class="estado">Estado: {{ $estado }}</div>
+                @endif
             </td>
         </tr>
     </table>
@@ -94,12 +98,15 @@
         <thead>
             <tr>
                 <th style="width: 6%;" class="cen">ÍTEM</th>
-                <th style="width: 33%;">DESCRIPCIÓN</th>
+                <th style="width: {{ $atender === null ? 33 : 26 }}%;">DESCRIPCIÓN</th>
                 <th style="width: 12%;">UNIDAD DE MEDIDA</th>
                 <th style="width: 10%;" class="der">CANTIDAD</th>
                 <th style="width: 11%;">CENTRO DE COSTO</th>
                 <th style="width: 21%;">OBSERVACIONES</th>
                 <th style="width: 7%;" class="cen">FASE</th>
+                @if ($atender !== null)
+                    <th style="width: 7%; background: #00b0f0; color: #000;" class="cen">ATENDER</th>
+                @endif
             </tr>
         </thead>
         <tbody>
@@ -112,6 +119,9 @@
                     <td>{{ $item->centro_costo }}</td>
                     <td>{{ $item->observaciones }}</td>
                     <td class="cen">{{ $item->fase?->codigo }}</td>
+                    @if ($atender !== null)
+                        <td class="cen" style="font-weight: bold;">{{ ($atender[$item->id] ?? null) === 'atendido' ? 'OK' : '' }}</td>
+                    @endif
                 </tr>
             @endforeach
         </tbody>

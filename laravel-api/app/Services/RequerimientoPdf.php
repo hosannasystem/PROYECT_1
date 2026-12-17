@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\Proveedor;
 use App\Models\Requerimiento;
+use App\Models\RequerimientoItemAsignacion;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -10,12 +12,23 @@ use Symfony\Component\HttpFoundation\Response;
  * PDF de un requerimiento con el formato del modelo de la empresa (A4
  * vertical): logo y datos de la empresa, número correlativo - código de
  * área - año, datos del solicitante, detalle y firmas.
+ *
+ * Para un proveedor (Bloque E1) lleva solo sus productos vigentes y la
+ * columna ATENDER con OK en los que ya atendió.
  */
 class RequerimientoPdf
 {
-    public function generar(Requerimiento $req): Response
+    public function generar(Requerimiento $req, ?Proveedor $proveedor = null): Response
     {
         $req->loadMissing(['empresa', 'tipoRequerimiento', 'proyecto', 'items.unidadMedida', 'items.fase', 'aprobaciones.area']);
+        $atender = null; // item_id → estado de la respuesta del proveedor
+        if ($proveedor) {
+            $atender = RequerimientoItemAsignacion::whereIn('requerimiento_item_id', $req->items->pluck('id'))
+                ->where('estado', '<>', RequerimientoItemAsignacion::RETIRADO)
+                ->whereHas('envio', fn ($q) => $q->where('proveedor_id', $proveedor->id))
+                ->pluck('estado', 'requerimiento_item_id')->all();
+            $req->setRelation('items', $req->items->filter(fn ($i) => isset($atender[$i->id]))->values());
+        }
         $hora = fn ($t) => $t ? $t->copy()->setTimezone(Requerimiento::ZONA) : null;
 
         $pdf = Pdf::loadView('documentos.requerimiento', [
@@ -26,6 +39,8 @@ class RequerimientoPdf
             'solicitado' => $hora($req->created_at),
             'firmas' => $req->aprobaciones->map(fn ($a) => ['a' => $a, 'cuando' => $hora($a->decidido_en)]),
             'estado' => Requerimiento::ESTADOS[$req->estado] ?? $req->estado,
+            'proveedor' => $proveedor,
+            'atender' => $atender,
             'impreso' => now(Requerimiento::ZONA)->format('d/m/Y H:i'),
         ])->setPaper('a4', 'portrait')->setOption('isFontSubsettingEnabled', true);
 
