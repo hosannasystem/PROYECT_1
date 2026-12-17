@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccesoEmpleadoController;
 use App\Http\Controllers\AlmacenController;
+use App\Http\Controllers\AprobacionOrdenesController;
 use App\Http\Controllers\AprobacionPreciosController;
 use App\Http\Controllers\AprobacionRequerimientoController;
 use App\Http\Controllers\AreaController;
@@ -10,6 +11,7 @@ use App\Http\Controllers\Auth\ProveedorAuthController;
 use App\Http\Controllers\Auth\StaffAuthController;
 use App\Http\Controllers\CorreoEnvioController;
 use App\Http\Controllers\CorreoRecepcionController;
+use App\Http\Controllers\CondicionPagoController;
 use App\Http\Controllers\CotizacionController;
 use App\Http\Controllers\CotizacionExcelController;
 use App\Http\Controllers\EmpleadoController;
@@ -35,6 +37,7 @@ use App\Http\Controllers\RegistroProveedorController;
 use App\Http\Controllers\RequerimientoController;
 use App\Http\Controllers\RequerimientosProveedorController;
 use App\Http\Controllers\RoleController;
+use App\Http\Controllers\TerminoOrdenController;
 use App\Http\Controllers\TipoCambioController;
 use App\Http\Controllers\TipoCompraController;
 use App\Http\Controllers\TipoComprobanteController;
@@ -361,6 +364,9 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:aprobaciones.admin
     // Precios de proveedores (Bloque D): quién los aprueba.
     Route::get('/staff/aprobacion-precios', [AprobacionPreciosController::class, 'index']);
     Route::put('/staff/aprobacion-precios', [AprobacionPreciosController::class, 'guardar']);
+    // Órdenes de compra y servicio (Bloque E2): quién las aprueba.
+    Route::get('/staff/aprobacion-ordenes', [AprobacionOrdenesController::class, 'index']);
+    Route::put('/staff/aprobacion-ordenes', [AprobacionOrdenesController::class, 'guardar']);
     Route::get('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'index']);
     Route::post('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'store']);
     Route::put('/staff/reemplazos-aprobacion/{reemplazo}', [ReemplazoAprobacionController::class, 'update']);
@@ -461,3 +467,13 @@ foreach ([
         Route::post('/decidir', [PreciosProveedorController::class, 'decidir']);
     });
 }
+
+// Órdenes de compra y servicio (Bloque E2): Logística escribe los términos y
+// condiciones de cada tipo de orden y la lista de condiciones de pago.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group(function () {
+    Route::get('/empleado/terminos-orden', [TerminoOrdenController::class, 'index']);
+    Route::put('/empleado/terminos-orden/{tipoOrden}', [TerminoOrdenController::class, 'guardar'])->whereNumber('tipoOrden');
+    Route::get('/empleado/condiciones-pago', [CondicionPagoController::class, 'index']);
+    Route::put('/empleado/condiciones-pago/lote', [CondicionPagoController::class, 'guardarLote']);
+    Route::delete('/empleado/condiciones-pago/{id}', [CondicionPagoController::class, 'eliminar'])->whereNumber('id');
+});

@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Goods, Suitcase, Stamp, Switch, Checked, PriceTag, Files, Sell, Fold, Expand, Menu, Promotion } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Goods, Suitcase, Stamp, Switch, Checked, PriceTag, Files, Sell, Fold, Expand, Menu, Promotion, DocumentChecked } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 import PerfilDialog from '@/components/PerfilDialog.vue'
@@ -58,6 +58,7 @@ const NAV = [
   { to: '/staff/flujo-aprobacion', label: 'Flujo de aprobación', icon: Stamp, permission: 'aprobaciones.administrar' },
   { to: '/staff/reemplazos-aprobacion', label: 'Reemplazos por ausencia', icon: Switch, permission: 'aprobaciones.administrar' },
   { to: '/staff/aprobacion-precios', label: 'Aprobación de precios', icon: PriceTag, permission: 'aprobaciones.administrar' },
+  { to: '/staff/aprobacion-ordenes', label: 'Aprobación de órdenes', icon: DocumentChecked, permission: 'aprobaciones.administrar' },
   { to: '/staff/roles', label: 'Roles y permisos', icon: Lock, permission: 'roles.administrar' },
 ]
 

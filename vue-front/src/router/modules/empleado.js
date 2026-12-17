@@ -121,6 +121,13 @@ export default [
     meta: { actor: 'empleado', modulo: 'administracion' },
   },
   {
+    path: '/empleado/terminos-orden',
+    name: 'empleado-terminos-orden',
+    component: () => import('@/views/empleado/TerminosOrden.vue'),
+    // Solo si alguna de sus áreas tiene el módulo Logística.
+    meta: { actor: 'empleado', modulo: 'logistica' },
+  },
+  {
     path: '/empleado/unidades-medida',
     name: 'empleado-unidades-medida',
     component: () => import('@/views/empleado/UnidadesMedida.vue'),
