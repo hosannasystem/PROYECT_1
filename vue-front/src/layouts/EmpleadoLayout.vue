@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 
@@ -38,6 +38,7 @@ const MODULOS_MENU = {
   almacen: [{ to: '/empleado/almacenes', label: 'Mis almacenes', icon: Box }],
   logistica: [
     REQUERIMIENTOS,
+    { to: '/empleado/cotizaciones', label: 'Cotizaciones', icon: PriceTag },
     { to: '/empleado/tipos-orden', label: 'Tipos de orden', icon: Tickets },
     { to: '/empleado/correos-recepcion', label: 'Correos de recepción', icon: Message },
     TIPO_CAMBIO,
@@ -82,7 +83,7 @@ const NAV = computed(() => {
       <div class="flex-1 overflow-y-auto overflow-x-hidden">
         <el-menu
           class="brand-menu border-none py-2"
-          :default-active="route.path"
+          :default-active="route.meta.menu || route.path"
           :collapse="colapsado"
           :collapse-transition="false"
           router

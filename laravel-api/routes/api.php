@@ -9,6 +9,8 @@ use App\Http\Controllers\Auth\EmpleadoAuthController;
 use App\Http\Controllers\Auth\ProveedorAuthController;
 use App\Http\Controllers\Auth\StaffAuthController;
 use App\Http\Controllers\CorreoRecepcionController;
+use App\Http\Controllers\CotizacionController;
+use App\Http\Controllers\CotizacionExcelController;
 use App\Http\Controllers\EmpleadoController;
 use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\EnlaceProveedorController;
@@ -390,4 +392,20 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,administr
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefix('empleado/requerimientos')->group(function () {
     Route::post('/{requerimiento}/en-proceso', [RequerimientoController::class, 'enProceso'])->whereNumber('requerimiento');
     Route::post('/{requerimiento}/atendido', [RequerimientoController::class, 'atendido'])->whereNumber('requerimiento');
+});
+
+// Listas para cotizar (Bloque D): Logística arma la lista, la guarda y la
+// envía a proveedores aprobados.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefix('empleado/cotizaciones')->group(function () {
+    Route::get('/opciones', [CotizacionController::class, 'opciones']);
+    Route::get('/materiales', [CotizacionController::class, 'materiales']);
+    Route::get('/plantilla', [CotizacionExcelController::class, 'plantilla']);
+    Route::post('/importar', [CotizacionExcelController::class, 'importar']);
+    Route::get('/', [CotizacionController::class, 'index']);
+    Route::post('/', [CotizacionController::class, 'store']);
+    Route::get('/{cotizacion}', [CotizacionController::class, 'show'])->whereNumber('cotizacion');
+    Route::put('/{cotizacion}', [CotizacionController::class, 'update'])->whereNumber('cotizacion');
+    Route::delete('/{cotizacion}', [CotizacionController::class, 'destroy'])->whereNumber('cotizacion');
+    Route::post('/{cotizacion}/enviar', [CotizacionController::class, 'enviar'])->whereNumber('cotizacion');
+    Route::post('/{cotizacion}/anular', [CotizacionController::class, 'anular'])->whereNumber('cotizacion');
 });

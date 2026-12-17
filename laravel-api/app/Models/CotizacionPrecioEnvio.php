@@ -45,6 +45,8 @@ class CotizacionPrecioEnvio extends Model
 
     protected $fillable = [];
 
+    protected $attributes = ['estado' => self::ENVIADO];
+
     protected function casts(): array
     {
         return [

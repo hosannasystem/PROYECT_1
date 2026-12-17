@@ -11,6 +11,7 @@ use App\Models\Requerimiento;
 use App\Models\RequerimientoAprobacion;
 use App\Models\TipoRequerimiento;
 use App\Models\UnidadMedida;
+use App\Services\BuscadorMateriales;
 use App\Services\RequerimientoPdf;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
@@ -67,29 +68,8 @@ class MisRequerimientosController extends Controller
     public function materiales(Request $request)
     {
         $cuenta = $this->cuenta($request);
-        $buscar = trim((string) $request->query('buscar', ''));
 
-        $materiales = Material::where('empresa_id', $cuenta->empresa_id)->where('activo', true)
-            ->when($buscar !== '', function ($q) use ($buscar) {
-                foreach (preg_split('/\s+/u', mb_strtoupper($buscar)) as $palabra) {
-                    $like = '%'.str_replace(['%', '_'], ['\%', '\_'], $palabra).'%';
-                    $q->where(fn ($w) => $w->where('codigo', 'like', $like)->orWhere('descripcion', 'like', $like)
-                        ->orWhere('descripcion_especifica', 'like', $like)->orWhere('marca', 'like', $like)
-                        ->orWhere('subcodigo', 'like', $like));
-                }
-            })
-            ->with('unidadMedida:id,nombre,abreviatura')
-            ->orderBy('descripcion')->orderBy('codigo')
-            ->limit(30)
-            ->get(['id', 'codigo', 'subcodigo', 'descripcion', 'descripcion_especifica', 'marca', 'unidad_medida_id']);
-
-        return response()->json(['data' => $materiales->map(fn (Material $m) => [
-            'id' => $m->id,
-            'codigo' => $m->subcodigo ?: $m->codigo,
-            'descripcion' => self::descripcionDe($m),
-            'unidad_medida_id' => $m->unidad_medida_id,
-            'unidad' => $m->unidadMedida?->abreviatura,
-        ])]);
+        return response()->json(['data' => BuscadorMateriales::buscar($cuenta->empresa_id, (string) $request->query('buscar', ''))]);
     }
 
     public function index(Request $request)
@@ -249,6 +229,8 @@ class MisRequerimientosController extends Controller
      */
     private function validarItems(int $empresaId, string $clase, array $items): array
     {
+        // Lo validado por Laravel puede venir con las filas en otro orden (ej. catálogo y a mano mezclados): se ordena por su número.
+        ksort($items);
         $materiales = Material::where('empresa_id', $empresaId)
             ->whereIn('id', collect($items)->pluck('material_id')->filter()->all())->get()->keyBy('id');
         $unidades = UnidadMedida::where('empresa_id', $empresaId)->get()->keyBy('id');
@@ -309,12 +291,9 @@ class MisRequerimientosController extends Controller
         return $limpios;
     }
 
-    /** «CEMENTO - CEMENTO SOL TIPO I» (descripción + descripción específica), hasta 300 letras. */
     public static function descripcionDe(Material $m): string
     {
-        $texto = $m->descripcion_especifica ? "{$m->descripcion} - {$m->descripcion_especifica}" : $m->descripcion;
-
-        return mb_substr($texto, 0, 300);
+        return BuscadorMateriales::descripcionDe($m);
     }
 
     /** MAYÚSCULAS sin espacios de más; vacío → null. */
