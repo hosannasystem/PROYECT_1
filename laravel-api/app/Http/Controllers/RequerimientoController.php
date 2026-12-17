@@ -5,9 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\Area;
 use App\Models\CuentaEmpleado;
 use App\Models\Proyecto;
+use App\Models\Empleado;
 use App\Models\Requerimiento;
+use App\Models\RequerimientoComentario;
 use App\Models\TipoRequerimiento;
 use App\Models\User;
+use App\Services\AprobacionPrecios;
 use App\Services\RequerimientoPdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -17,6 +20,8 @@ use Illuminate\Validation\Rule;
 /**
  * Todos los requerimientos de la empresa (corporativos y de proyecto):
  * - el gerente (permiso requerimientos.ver) y Administración: ven y descargan;
+ * - el gerente y el administrador corporativo además comentan («Ver estado
+ *   de requerimientos», Bloque E1): el logístico ve los comentarios;
  * - Logística: además los envía a proveedores (EnvioRequerimientoController);
  *   el seguimiento lo calcula el sistema (SeguimientoRequerimiento).
  */
@@ -32,6 +37,7 @@ class RequerimientoController extends Controller
             'proyectos' => Proyecto::where('empresa_id', $empresaId)->orderBy('codigo')->get(['id', 'codigo', 'nombre']),
             'areas' => Area::where('empresa_id', $empresaId)->where('del_sistema', false)->orderBy('codigo')->get(['id', 'nombre', 'codigo', 'tipo']),
             'puede_gestionar' => $this->puedeGestionar($request),
+            'puede_comentar' => $this->autorComentario($request) !== null,
         ]);
     }
 
@@ -63,7 +69,11 @@ class RequerimientoController extends Controller
             ->addSelect(['comentario_proveedor' => DB::table('requerimiento_item_asignaciones as a')
                 ->join('requerimiento_items as i', 'i.id', '=', 'a.requerimiento_item_id')
                 ->whereColumn('i.requerimiento_id', 'requerimientos.id')->where('a.estado', 'observado')
-                ->selectRaw("string_agg(DISTINCT a.comentario, ' / ')")])
+                ->selectRaw("string_agg(DISTINCT a.comentario, ' / ')"),
+                // El último comentario del gerente o del administrador corporativo.
+                'ultimo_comentario' => RequerimientoComentario::whereColumn('requerimiento_id', 'requerimientos.id')
+                    ->orderByDesc('id')->limit(1)->selectRaw("cargo || ': ' || texto"),
+            ])
             ->orderByDesc('created_at')->orderByDesc('id')
             ->paginate((int) $request->query('por_pagina', 20));
 
@@ -74,7 +84,65 @@ class RequerimientoController extends Controller
     {
         $this->verificarEmpresa($request, $requerimiento);
 
-        return response()->json(['data' => $requerimiento->paraFormato() + ['puede_gestionar' => $this->puedeGestionar($request)]]);
+        return response()->json(['data' => $requerimiento->paraFormato() + [
+            'puede_gestionar' => $this->puedeGestionar($request),
+            'puede_comentar' => $this->autorComentario($request) !== null,
+            'comentarios' => $this->comentarios($requerimiento),
+        ]]);
+    }
+
+    /** Comentario del gerente o del administrador corporativo (pueden ser varios). */
+    public function comentar(Request $request, Requerimiento $requerimiento)
+    {
+        $this->verificarEmpresa($request, $requerimiento);
+        $autor = $this->autorComentario($request);
+        abort_if($autor === null, 403, 'Solo el gerente y el administrador corporativo comentan los requerimientos.');
+        abort_if($requerimiento->estado === Requerimiento::ANULADO, 409, 'El requerimiento está anulado: ya no se comenta.');
+        $request->merge(['texto' => mb_strtoupper(trim(preg_replace('/\s+/u', ' ', (string) $request->input('texto'))))]);
+        $data = $request->validate(['texto' => ['required', 'string', 'max:500']], [
+            'texto.required' => 'Escribe el comentario.',
+            'texto.max' => 'El comentario puede tener hasta 500 letras.',
+        ]);
+
+        $c = new RequerimientoComentario;
+        $c->forceFill($autor + ['requerimiento_id' => $requerimiento->id, 'texto' => $data['texto']])->save();
+
+        return response()->json([
+            'message' => 'Comentario guardado. Logística lo verá en el requerimiento.',
+            'comentarios' => $this->comentarios($requerimiento),
+        ], 201);
+    }
+
+    private function comentarios(Requerimiento $req): array
+    {
+        return RequerimientoComentario::where('requerimiento_id', $req->id)->orderBy('id')
+            ->get(['id', 'nombre', 'cargo', 'texto', 'created_at'])->toArray();
+    }
+
+    /**
+     * Quién comenta: el gerente (usuario staff) o un empleado de un área
+     * corporativa con el módulo Administración (administrador corporativo;
+     * el administrador de obra no). Null si no puede.
+     */
+    private function autorComentario(Request $request): ?array
+    {
+        $actor = $request->user();
+        if ($actor instanceof User) {
+            return $actor->esGerente() && $actor->empresa_id
+                ? ['user_id' => $actor->id, 'nombre' => mb_strtoupper($actor->name), 'cargo' => 'GERENTE GENERAL']
+                : null;
+        }
+        if ($actor instanceof CuentaEmpleado) {
+            // La misma regla que la aprobación de precios.
+            $emp = AprobacionPrecios::administradoresCorporativos($actor->empresa_id)
+                ->where('cuenta_empleado_id', $actor->id)->with('area:id,nombre')->orderBy('id')->first();
+
+            return $emp instanceof Empleado
+                ? ['empleado_id' => $emp->id, 'nombre' => mb_strtoupper($emp->nombre_completo), 'cargo' => mb_strtoupper($emp->area->nombre)]
+                : null;
+        }
+
+        return null;
     }
 
     public function pdf(Request $request, Requerimiento $requerimiento, RequerimientoPdf $pdf)

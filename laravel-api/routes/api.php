@@ -391,19 +391,23 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/por-apro
 });
 
 // Todos los requerimientos de la empresa (Bloque C): el gerente
-// (requerimientos.ver) y Administración ven; Logística además los pasa a
-// «En proceso» y «Atendido».
+// (requerimientos.ver) y Administración ven; el gerente y el administrador
+// corporativo comentan; Logística además los envía a proveedores.
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:requerimientos.ver'])->prefix('staff/requerimientos')->group(function () {
     Route::get('/opciones', [RequerimientoController::class, 'opciones']);
     Route::get('/', [RequerimientoController::class, 'index']);
     Route::get('/{requerimiento}', [RequerimientoController::class, 'show'])->whereNumber('requerimiento');
     Route::get('/{requerimiento}/pdf', [RequerimientoController::class, 'pdf'])->whereNumber('requerimiento');
+    // Bloque E1: comentario del gerente o del administrador corporativo.
+    Route::post('/{requerimiento}/comentarios', [RequerimientoController::class, 'comentar'])->whereNumber('requerimiento');
 });
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,administracion'])->prefix('empleado/requerimientos')->group(function () {
     Route::get('/opciones', [RequerimientoController::class, 'opciones']);
     Route::get('/', [RequerimientoController::class, 'index']);
     Route::get('/{requerimiento}', [RequerimientoController::class, 'show'])->whereNumber('requerimiento');
     Route::get('/{requerimiento}/pdf', [RequerimientoController::class, 'pdf'])->whereNumber('requerimiento');
+    // Bloque E1: comentario del gerente o del administrador corporativo.
+    Route::post('/{requerimiento}/comentarios', [RequerimientoController::class, 'comentar'])->whereNumber('requerimiento');
 });
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefix('empleado/requerimientos')->group(function () {
     // Bloque E1: enviar a proveedores (el seguimiento lo calcula el sistema).

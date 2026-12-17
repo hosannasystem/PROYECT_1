@@ -16,6 +16,11 @@ export function verRequerimiento(actor, id) {
   return request({ url: `${base(actor)}/${id}`, method: 'get' })
 }
 
+/** Comentario del gerente o del administrador corporativo. Devuelve { comentarios }. */
+export function comentarRequerimiento(actor, id, texto) {
+  return request({ url: `${base(actor)}/${id}/comentarios`, method: 'post', data: { texto } })
+}
+
 // Envío a proveedores (Bloque E1, solo Logística).
 export function proveedoresParaEnviar(buscar) {
   return request({ url: '/empleado/requerimientos/proveedores', method: 'get', params: { buscar: buscar || undefined } })
