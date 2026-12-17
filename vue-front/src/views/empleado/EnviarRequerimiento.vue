@@ -6,7 +6,7 @@ import { Back, Document, Promotion, Search, Close, ChatDotRound, Message, User }
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
 import { verEnvioRequerimiento, proveedoresParaEnviar, enviarRequerimiento, whatsappEnvio, correoEnvio, pdfRequerimiento } from '@/api/requerimientos'
 import { abrirPdf } from '@/utils/abrirPdf'
-import { fechaCorta, fechaHora, cantidad, ESTADO_TIPO, RESPUESTA_TIPO } from '@/utils/requerimiento'
+import { fechaCorta, fechaHora, cantidad, ESTADO_TIPO, ESTADO_CLASE, RESPUESTA_TIPO } from '@/utils/requerimiento'
 
 /**
  * «Proceso para el envío de requerimiento a proveedor» (hoja del usuario):
@@ -219,7 +219,7 @@ onMounted(cargar)
           <h2 class="text-lg font-semibold text-brand-primary dark:text-white">
             Enviar requerimiento <span class="font-mono">{{ d.numero }}</span> a proveedor
           </h2>
-          <el-tag :type="ESTADO_TIPO[d.estado]" data-seguimiento>{{ d.seguimiento_texto }}</el-tag>
+          <el-tag :type="ESTADO_TIPO[d.estado]" :class="ESTADO_CLASE[d.estado]" data-seguimiento>{{ d.seguimiento_texto }}</el-tag>
           <div class="flex-1" />
           <el-button :icon="Document" @click="pdf">PDF</el-button>
         </div>

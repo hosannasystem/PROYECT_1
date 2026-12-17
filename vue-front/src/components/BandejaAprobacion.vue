@@ -7,7 +7,7 @@ import { listarPorAprobar, verPorAprobar, aprobarRequerimiento, rechazarRequerim
 import { usePorAprobar } from '@/composables/usePorAprobar'
 import { pdfRequerimiento } from '@/api/requerimientos'
 import { abrirPdf } from '@/utils/abrirPdf'
-import { fechaCorta, fechaHora, ESTADO_TIPO, ESTADO_TEXTO } from '@/utils/requerimiento'
+import { fechaCorta, fechaHora, ESTADO_TIPO, ESTADO_TEXTO, ESTADO_CLASE } from '@/utils/requerimiento'
 
 /**
  * Bandeja «Por aprobar» (gerente o empleado). Pestaña «Pendientes»: los
@@ -157,7 +157,7 @@ onMounted(() => {
         <el-table-column :label="vista === 'pendientes' ? 'Te toca' : 'Estado'" min-width="200">
           <template #default="{ row }">
             <span v-if="vista === 'pendientes'" class="text-sm">{{ nivelTexto(row) }}</span>
-            <el-tag v-else :type="ESTADO_TIPO[row.estado]" size="small">{{ ESTADO_TEXTO[row.estado] }}</el-tag>
+            <el-tag v-else :type="ESTADO_TIPO[row.estado]" :class="ESTADO_CLASE[row.estado]" size="small">{{ ESTADO_TEXTO[row.estado] }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="Enviado" width="195">

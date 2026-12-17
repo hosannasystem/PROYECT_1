@@ -19,6 +19,7 @@ export const ESTADO_TIPO = {
   aprobado: 'success',
   enviado: 'primary',
   observado: 'danger',
+  parcial: 'primary', // con la clase tag-parcial (celeste)
   atendido: 'success',
   rechazado: 'danger',
   anulado: 'info',
@@ -29,9 +30,23 @@ export const ESTADO_TEXTO = {
   aprobado: 'Aprobado',
   enviado: 'Enviado a proveedor',
   observado: 'Observado por proveedor',
+  parcial: 'Atendido parcialmente',
   atendido: 'Atendido',
   rechazado: 'Rechazado',
   anulado: 'Anulado',
+}
+
+/** Clase extra del estado (color propio, en style.css). */
+export const ESTADO_CLASE = { parcial: 'tag-parcial' }
+
+/**
+ * «1 de 3 atendidos»: productos con OK del proveedor sobre el total.
+ * Vacío si el requerimiento aún no se envía a ningún proveedor.
+ */
+export function avance(r) {
+  if (r?.items_atendidos === undefined || r.items_atendidos === null || !r.items_count) return ''
+  if (!['enviado', 'observado', 'parcial', 'atendido'].includes(r.estado) && !r.items_atendidos) return ''
+  return `${r.items_atendidos} de ${r.items_count} atendidos`
 }
 
 /** Nombre corto de las pestañas, como el seguimiento de las hojas del usuario. */
@@ -40,6 +55,7 @@ export const PESTANA_SEGUIMIENTO = {
   aprobado: 'Por enviar a proveedor',
   enviado: 'Enviado a proveedor',
   observado: 'Observado por proveedor',
+  parcial: 'Atendido parcialmente',
   atendido: 'Atendido',
   rechazado: 'Rechazado',
   anulado: 'Anulado',

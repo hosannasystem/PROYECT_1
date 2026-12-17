@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
-import { fechaCorta, fechaHora, ESTADO_TIPO, ESTADO_TEXTO, cantidad } from '@/utils/requerimiento'
+import { fechaCorta, fechaHora, ESTADO_TIPO, ESTADO_TEXTO, ESTADO_CLASE, cantidad } from '@/utils/requerimiento'
+import SeguimientoProveedores from '@/components/SeguimientoProveedores.vue'
 
 /**
  * Muestra un requerimiento con el formato del modelo de la empresa:
@@ -34,7 +35,7 @@ const formato = (n) => String(n ?? '').padStart(4, '0')
           {{ partes[0] }} &nbsp; {{ partes[1] }} &nbsp; {{ partes[2] }}
         </div>
         <div class="mt-1"><span class="font-semibold">FECHA</span> {{ fechaCorta(req.fecha) }}</div>
-        <el-tag class="mt-2" :type="ESTADO_TIPO[req.estado]">{{ ESTADO_TEXTO[req.estado] }}</el-tag>
+        <el-tag :class="['mt-2', ESTADO_CLASE[req.estado]]" :type="ESTADO_TIPO[req.estado]" data-estado-formato>{{ ESTADO_TEXTO[req.estado] }}</el-tag>
       </div>
     </div>
 
@@ -112,6 +113,8 @@ const formato = (n) => String(n ?? '').padStart(4, '0')
         </div>
       </div>
     </div>
+
+    <SeguimientoProveedores v-if="req.seguimiento_proveedores?.length" :filas="req.seguimiento_proveedores" />
 
     <div v-if="req.atendido_en" class="mt-3 text-sm text-gray-500 space-y-0.5">
       <div>Atendido el {{ fechaHora(req.atendido_en).texto }}<span v-if="req.gestor_atendido"> ({{ req.gestor_atendido.nombre_completo }})</span>.</div>
