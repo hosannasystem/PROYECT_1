@@ -6,7 +6,7 @@ import { View, Search, Document, Promotion, ChatDotRound, ChatLineSquare } from 
 import VerRequerimiento from '@/components/VerRequerimiento.vue'
 import { opcionesRequerimientos, listarRequerimientos, verRequerimiento, pdfRequerimiento, comentarRequerimiento } from '@/api/requerimientos'
 import { abrirPdf } from '@/utils/abrirPdf'
-import { fechaCorta, fechaHora, ESTADO_TIPO, ESTADO_TEXTO, PESTANA_SEGUIMIENTO } from '@/utils/requerimiento'
+import { fechaCorta, fechaHora, ESTADO_TIPO, ESTADO_TEXTO, ESTADO_CLASE, PESTANA_SEGUIMIENTO, avance } from '@/utils/requerimiento'
 
 /**
  * Todos los requerimientos de la empresa con su seguimiento, filtros y
@@ -16,7 +16,7 @@ import { fechaCorta, fechaHora, ESTADO_TIPO, ESTADO_TEXTO, PESTANA_SEGUIMIENTO }
  * logístico ve («Ver estado de requerimientos» de las hojas del usuario).
  */
 const router = useRouter()
-const ENVIABLES = ['aprobado', 'enviado', 'observado']
+const ENVIABLES = ['aprobado', 'enviado', 'observado', 'parcial']
 const irAEnviar = (id) => router.push({ name: 'empleado-enviar-requerimiento', params: { id } })
 const props = defineProps({ actor: { type: String, required: true }, estadoInicial: { type: String, default: '' } })
 
@@ -30,7 +30,7 @@ const porPagina = ref(20)
 const cargando = ref(false)
 const abierto = ref(null)
 const viendo = ref(false)
-const PESTANAS = ['', 'pendiente', 'aprobado', 'enviado', 'observado', 'atendido', 'rechazado', 'anulado']
+const PESTANAS = ['', 'pendiente', 'aprobado', 'enviado', 'observado', 'parcial', 'atendido', 'rechazado', 'anulado']
 
 async function cargar() {
   cargando.value = true
@@ -182,8 +182,9 @@ defineExpose({ cargar })
         <el-table-column label="Ítems" prop="items_count" width="68" align="center" />
         <el-table-column label="Seguimiento" width="215">
           <template #default="{ row }">
-            <el-tag :type="ESTADO_TIPO[row.estado]" size="small" class="seguimiento">{{ row.seguimiento_texto || ESTADO_TEXTO[row.estado] }}</el-tag>
+            <el-tag :type="ESTADO_TIPO[row.estado]" size="small" :class="['seguimiento', ESTADO_CLASE[row.estado]]">{{ row.seguimiento_texto || ESTADO_TEXTO[row.estado] }}</el-tag>
             <span v-if="row.estado === 'pendiente'" class="text-xs text-gray-500 ml-1">nivel {{ row.nivel_actual }}</span>
+            <div v-if="avance(row)" class="text-xs text-gray-500 dark:text-gray-400 mt-0.5" :data-avance="row.numero">{{ avance(row) }}</div>
           </template>
         </el-table-column>
         <el-table-column label="Comentarios" min-width="190">

@@ -52,3 +52,15 @@ body {
 html.dark body {
   background-color: #030712;
 }
+
+/* Requerimiento «Atendido parcialmente»: celeste. */
+.el-tag.el-tag--primary.tag-parcial {
+  --el-tag-bg-color: #ecfeff;
+  --el-tag-border-color: #a5f3fc;
+  --el-tag-text-color: #0e7490;
+}
+html.dark .el-tag.el-tag--primary.tag-parcial {
+  --el-tag-bg-color: rgba(8, 145, 178, 0.18);
+  --el-tag-border-color: #155e75;
+  --el-tag-text-color: #67e8f9;
+}
