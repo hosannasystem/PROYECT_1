@@ -20,6 +20,32 @@ export default [
     meta: { actor: 'empleado' },
   },
   {
+    path: '/empleado/cotizaciones',
+    name: 'empleado-cotizaciones',
+    component: () => import('@/views/empleado/Cotizaciones.vue'),
+    // Listas para cotizar: solo Logística.
+    meta: { actor: 'empleado', modulo: 'logistica' },
+  },
+  {
+    path: '/empleado/precios-proveedor',
+    name: 'empleado-precios-proveedor',
+    component: () => import('@/views/empleado/PreciosProveedor.vue'),
+    // Administrador corporativo (aprueba) y Logística (mira); el backend revisa quién es.
+    meta: { actor: 'empleado', modulo: ['logistica', 'administracion'] },
+  },
+  {
+    path: '/empleado/cotizaciones/nueva',
+    name: 'empleado-cotizacion-nueva',
+    component: () => import('@/views/empleado/Cotizacion.vue'),
+    meta: { actor: 'empleado', modulo: 'logistica', menu: '/empleado/cotizaciones' },
+  },
+  {
+    path: '/empleado/cotizaciones/:id(\\d+)',
+    name: 'empleado-cotizacion',
+    component: () => import('@/views/empleado/Cotizacion.vue'),
+    meta: { actor: 'empleado', modulo: 'logistica', menu: '/empleado/cotizaciones' },
+  },
+  {
     path: '/empleado/mis-requerimientos/nuevo',
     name: 'empleado-nuevo-requerimiento',
     component: () => import('@/views/empleado/NuevoRequerimiento.vue'),

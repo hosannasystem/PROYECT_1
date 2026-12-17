@@ -2,38 +2,43 @@
 
 use App\Http\Controllers\AccesoEmpleadoController;
 use App\Http\Controllers\AlmacenController;
+use App\Http\Controllers\AprobacionPreciosController;
 use App\Http\Controllers\AprobacionRequerimientoController;
 use App\Http\Controllers\AreaController;
 use App\Http\Controllers\Auth\EmpleadoAuthController;
 use App\Http\Controllers\Auth\ProveedorAuthController;
 use App\Http\Controllers\Auth\StaffAuthController;
 use App\Http\Controllers\CorreoRecepcionController;
+use App\Http\Controllers\CotizacionController;
+use App\Http\Controllers\CotizacionExcelController;
 use App\Http\Controllers\EmpleadoController;
 use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\FlujoAprobacionController;
-use App\Http\Controllers\MisRequerimientosController;
-use App\Http\Controllers\ReemplazoAprobacionController;
-use App\Http\Controllers\RequerimientoController;
-use App\Http\Controllers\MisAlmacenesController;
-use App\Http\Controllers\MisDatosProveedorController;
-use App\Http\Controllers\MonedaController;
-use App\Http\Controllers\TipoCambioController;
-use App\Http\Controllers\TipoComprobanteController;
-use App\Http\Controllers\TipoOrdenController;
-use App\Http\Controllers\TipoCompraController;
-use App\Http\Controllers\UnidadMedidaController;
 use App\Http\Controllers\GrupoMaterialController;
 use App\Http\Controllers\MaterialController;
 use App\Http\Controllers\MaterialExcelController;
-use App\Http\Controllers\TipoRequerimientoController;
-use App\Http\Controllers\UbigeoController;
+use App\Http\Controllers\MisAlmacenesController;
+use App\Http\Controllers\MisDatosProveedorController;
+use App\Http\Controllers\MisRequerimientosController;
+use App\Http\Controllers\MonedaController;
 use App\Http\Controllers\PermissionController;
+use App\Http\Controllers\PreciosCotizarController;
+use App\Http\Controllers\PreciosProveedorController;
 use App\Http\Controllers\ProveedorController;
 use App\Http\Controllers\ProyectoController;
+use App\Http\Controllers\ReemplazoAprobacionController;
 use App\Http\Controllers\RegistroProveedorController;
+use App\Http\Controllers\RequerimientoController;
 use App\Http\Controllers\RoleController;
+use App\Http\Controllers\TipoCambioController;
+use App\Http\Controllers\TipoCompraController;
+use App\Http\Controllers\TipoComprobanteController;
+use App\Http\Controllers\TipoOrdenController;
+use App\Http\Controllers\TipoRequerimientoController;
+use App\Http\Controllers\UbigeoController;
+use App\Http\Controllers\UnidadMedidaController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -79,6 +84,12 @@ Route::middleware(['auth:sanctum', 'actor:proveedor'])->prefix('proveedor')->gro
     Route::get('/mis-datos', [MisDatosProveedorController::class, 'ver']);
     Route::put('/mis-datos', [MisDatosProveedorController::class, 'guardarDatos']);
     Route::put('/mis-cuentas', [MisDatosProveedorController::class, 'guardarCuentas']);
+    // «Precios a cotizar» (Bloque D): listas que Logística le envió.
+    Route::get('/cotizaciones', [PreciosCotizarController::class, 'index']);
+    Route::get('/cotizaciones/{cotizacion}', [PreciosCotizarController::class, 'show'])->whereNumber('cotizacion');
+    Route::put('/cotizaciones/{cotizacion}/precios', [PreciosCotizarController::class, 'guardar'])->whereNumber('cotizacion');
+    Route::get('/cotizaciones/{cotizacion}/excel', [PreciosCotizarController::class, 'excel'])->whereNumber('cotizacion');
+    Route::post('/cotizaciones/{cotizacion}/importar', [PreciosCotizarController::class, 'importar'])->whereNumber('cotizacion');
 });
 
 // A partir de acá: el dominio real del sistema va bajo /empleado (actor
@@ -329,6 +340,9 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:aprobaciones.admin
     Route::get('/staff/flujos-aprobacion', [FlujoAprobacionController::class, 'index']);
     Route::put('/staff/flujos-aprobacion', [FlujoAprobacionController::class, 'guardar']);
     Route::delete('/staff/flujos-aprobacion/{flujo}', [FlujoAprobacionController::class, 'eliminar']);
+    // Precios de proveedores (Bloque D): quién los aprueba.
+    Route::get('/staff/aprobacion-precios', [AprobacionPreciosController::class, 'index']);
+    Route::put('/staff/aprobacion-precios', [AprobacionPreciosController::class, 'guardar']);
     Route::get('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'index']);
     Route::post('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'store']);
     Route::put('/staff/reemplazos-aprobacion/{reemplazo}', [ReemplazoAprobacionController::class, 'update']);
@@ -387,3 +401,37 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::post('/{requerimiento}/en-proceso', [RequerimientoController::class, 'enProceso'])->whereNumber('requerimiento');
     Route::post('/{requerimiento}/atendido', [RequerimientoController::class, 'atendido'])->whereNumber('requerimiento');
 });
+
+// Listas para cotizar (Bloque D): Logística arma la lista, la guarda y la
+// envía a proveedores aprobados.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefix('empleado/cotizaciones')->group(function () {
+    Route::get('/opciones', [CotizacionController::class, 'opciones']);
+    Route::get('/materiales', [CotizacionController::class, 'materiales']);
+    Route::get('/plantilla', [CotizacionExcelController::class, 'plantilla']);
+    Route::post('/importar', [CotizacionExcelController::class, 'importar']);
+    Route::get('/', [CotizacionController::class, 'index']);
+    Route::post('/', [CotizacionController::class, 'store']);
+    Route::get('/{cotizacion}', [CotizacionController::class, 'show'])->whereNumber('cotizacion');
+    Route::put('/{cotizacion}', [CotizacionController::class, 'update'])->whereNumber('cotizacion');
+    Route::delete('/{cotizacion}', [CotizacionController::class, 'destroy'])->whereNumber('cotizacion');
+    Route::post('/{cotizacion}/enviar', [CotizacionController::class, 'enviar'])->whereNumber('cotizacion');
+    Route::post('/{cotizacion}/anular', [CotizacionController::class, 'anular'])->whereNumber('cotizacion');
+});
+
+// «Precios de proveedor»: el gerente (permiso precios.aprobar), el
+// administrador corporativo y Logística (el controlador revisa quién es).
+foreach ([
+    ['staff/precios-proveedor', ['auth:sanctum', 'actor:staff', 'permission:precios.aprobar']],
+    ['empleado/precios-proveedor', ['auth:sanctum', 'actor:empleado']],
+] as [$prefijo, $middleware]) {
+    Route::middleware($middleware)->prefix($prefijo)->group(function () {
+        Route::get('/resumen', [PreciosProveedorController::class, 'resumen']);
+        Route::get('/proveedores', [PreciosProveedorController::class, 'proveedores']);
+        Route::get('/proveedores/{proveedor}/listas', [PreciosProveedorController::class, 'listasDeProveedor'])->whereNumber('proveedor');
+        Route::get('/listas', [PreciosProveedorController::class, 'listas']);
+        Route::get('/listas/{cotizacion}/proveedores/{proveedor}', [PreciosProveedorController::class, 'detalle'])->whereNumber(['cotizacion', 'proveedor']);
+        Route::get('/listas/{cotizacion}/comparativo', [PreciosProveedorController::class, 'comparativo'])->whereNumber('cotizacion');
+        Route::get('/historial', [PreciosProveedorController::class, 'historial']);
+        Route::post('/decidir', [PreciosProveedorController::class, 'decidir']);
+    });
+}

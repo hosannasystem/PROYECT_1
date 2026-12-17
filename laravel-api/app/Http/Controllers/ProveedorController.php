@@ -29,7 +29,7 @@ class ProveedorController extends Controller
 
     /**
      * Lista por páginas, ordenada por razón social, con sus cuentas bancarias.
-     * Filtros: `buscar` (RUC, razón social, correo, celular, actividad),
+     * Filtros: `buscar` (código PRO001, RUC, razón social, correo, celular, actividad),
      * `estado` (pendiente | aprobado | inactivo | todos).
      * Trae también cuántos hay pendientes de aprobación.
      */
@@ -101,11 +101,11 @@ class ProveedorController extends Controller
         $hojaC->setTitle('Cuentas bancarias');
 
         $this->encabezado($hojaP, [
-            'ITEM', 'RUC', 'RAZÓN SOCIAL', 'DIRECCIÓN', 'DISTRITO', 'PROVINCIA', 'DEPARTAMENTO', 'CELULAR', 'CORREO',
+            'ITEM', 'CÓDIGO', 'RUC', 'RAZÓN SOCIAL', 'DIRECCIÓN', 'DISTRITO', 'PROVINCIA', 'DEPARTAMENTO', 'CELULAR', 'CORREO',
             'FECHA DE INICIO DE ACTIVIDAD', 'ACTIVIDAD 1', 'CIIU 1', 'ACTIVIDAD 2', 'CIIU 2', 'ACTIVIDAD 3', 'CIIU 3',
             'COMENTARIO', 'ESTADO', 'FECHA DE CREACIÓN',
         ]);
-        $this->encabezado($hojaC, ['ITEM', 'RUC', 'RAZÓN SOCIAL', 'BANCO', 'NOMENCLATURA', 'NÚMERO DE CUENTA', 'CCI', 'MONEDA']);
+        $this->encabezado($hojaC, ['ITEM', 'CÓDIGO', 'RUC', 'RAZÓN SOCIAL', 'BANCO', 'NOMENCLATURA', 'NÚMERO DE CUENTA', 'CCI', 'MONEDA']);
 
         $filaP = 2;
         $filaC = 2;
@@ -114,13 +114,13 @@ class ProveedorController extends Controller
             ->chunk(300, function ($proveedores) use ($hojaP, $hojaC, &$filaP, &$filaC) {
                 foreach ($proveedores as $p) {
                     $hojaP->fromArray([
-                        $filaP - 1, null, $p->razon_social, $p->direccion, $p->distrito, $p->provincia, $p->departamento,
+                        $filaP - 1, $p->codigo_texto, null, $p->razon_social, $p->direccion, $p->distrito, $p->provincia, $p->departamento,
                         null, $p->correo, $p->fecha_inicio_actividad?->format('d/m/Y'),
                         $p->actividad_1, null, $p->actividad_2, null, $p->actividad_3, null,
                         $p->comentario, mb_strtoupper(Proveedor::ESTADOS[$p->estado]), $p->created_at?->format('d/m/Y'),
                     ], null, "A{$filaP}");
                     // Números como texto: el RUC, el celular y el CIIU no deben perder ceros.
-                    foreach (['B' => $p->ruc, 'H' => $p->celular, 'L' => $p->ciiu_1, 'N' => $p->ciiu_2, 'P' => $p->ciiu_3] as $col => $valor) {
+                    foreach (['C' => $p->ruc, 'I' => $p->celular, 'M' => $p->ciiu_1, 'O' => $p->ciiu_2, 'Q' => $p->ciiu_3] as $col => $valor) {
                         if ($valor !== null) {
                             $hojaP->getCell("{$col}{$filaP}")->setValueExplicit($valor, DataType::TYPE_STRING);
                         }
@@ -128,8 +128,8 @@ class ProveedorController extends Controller
                     $filaP++;
 
                     foreach ($p->cuentasBancarias as $c) {
-                        $hojaC->fromArray([$filaC - 1, null, $p->razon_social, $c->banco, $c->nomenclatura, null, null, $c->moneda?->codigo], null, "A{$filaC}");
-                        foreach (['B' => $p->ruc, 'F' => $c->numero_cuenta, 'G' => $c->cci] as $col => $valor) {
+                        $hojaC->fromArray([$filaC - 1, $p->codigo_texto, null, $p->razon_social, $c->banco, $c->nomenclatura, null, null, $c->moneda?->codigo], null, "A{$filaC}");
+                        foreach (['C' => $p->ruc, 'G' => $c->numero_cuenta, 'H' => $c->cci] as $col => $valor) {
                             if ($valor !== null) {
                                 $hojaC->getCell("{$col}{$filaC}")->setValueExplicit($valor, DataType::TYPE_STRING);
                             }
@@ -139,8 +139,8 @@ class ProveedorController extends Controller
                 }
             });
 
-        $this->terminar($hojaP, 'S', $filaP);
-        $this->terminar($hojaC, 'H', $filaC);
+        $this->terminar($hojaP, 'T', $filaP);
+        $this->terminar($hojaC, 'I', $filaC);
         $libro->setActiveSheetIndex(0);
 
         return response()->streamDownload(function () use ($libro) {
@@ -173,7 +173,10 @@ class ProveedorController extends Controller
             foreach (preg_split('/\s+/u', $texto) as $palabra) {
                 $mayus = '%'.addcslashes(mb_strtoupper($palabra), '%_\\').'%';
                 $minus = '%'.addcslashes(mb_strtolower($palabra), '%_\\').'%';
+                // «PRO001», «pro1» o «001»: también busca por código.
+                $codigo = preg_match('/^(?:PRO)?0*(\d{1,9})$/i', $palabra, $m) ? (int) $m[1] : null;
                 $consulta->where(fn ($q) => $q->where('ruc', 'like', $mayus)
+                    ->when($codigo !== null, fn ($q) => $q->orWhere('codigo', $codigo))
                     ->orWhere('razon_social', 'like', $mayus)
                     ->orWhere('celular', 'like', $mayus)
                     ->orWhere('correo', 'like', $minus)
@@ -194,6 +197,7 @@ class ProveedorController extends Controller
     {
         return [
             'id' => $p->id,
+            'codigo' => $p->codigo_texto,
             'ruc' => $p->ruc,
             'razon_social' => $p->razon_social,
             'direccion' => $p->direccion,

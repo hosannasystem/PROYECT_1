@@ -50,10 +50,42 @@ class Proveedor extends Authenticatable
 
     protected $hidden = ['password', 'remember_token'];
 
+    protected $appends = ['codigo_texto'];
+
+    /** Si un proveedor nuevo no trae código, toma el siguiente de su empresa (PRO001, PRO002...). */
+    protected static function booted(): void
+    {
+        static::creating(function (Proveedor $proveedor) {
+            if ($proveedor->codigo === null) {
+                $proveedor->codigo = static::siguienteCodigo($proveedor->empresa_id);
+            }
+        });
+    }
+
+    /** Dentro de una transacción bloquea la empresa, para que dos registros a la vez no tomen el mismo código. */
+    public static function siguienteCodigo(int $empresaId): int
+    {
+        Empresa::whereKey($empresaId)->lockForUpdate()->first();
+
+        return ((int) static::where('empresa_id', $empresaId)->max('codigo')) + 1;
+    }
+
+    /** «PRO001» (3 cifras como mínimo). */
+    public static function formatoCodigo(int $codigo): string
+    {
+        return 'PRO'.str_pad((string) $codigo, 3, '0', STR_PAD_LEFT);
+    }
+
+    public function getCodigoTextoAttribute(): ?string
+    {
+        return $this->codigo === null ? null : self::formatoCodigo($this->codigo);
+    }
+
     protected function casts(): array
     {
         return [
             'password' => 'hashed',
+            'codigo' => 'integer',
             'fecha_inicio_actividad' => 'date:Y-m-d',
             'aprobado_en' => 'datetime',
             'cuentas_cambiadas_en' => 'datetime',

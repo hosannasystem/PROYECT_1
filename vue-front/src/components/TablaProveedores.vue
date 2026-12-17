@@ -171,7 +171,7 @@ onMounted(cargar)
         v-model="filtros.buscar"
         :prefix-icon="Search"
         clearable
-        placeholder="Buscar por RUC, razón social, correo, celular o actividad"
+        placeholder="Buscar por código, RUC, razón social, correo, celular o actividad"
         class="buscador"
       />
       <el-select v-model="filtros.estado" class="filtro-estado">
@@ -270,6 +270,7 @@ onMounted(cargar)
         <el-table-column label="Ítem" width="64" align="center">
           <template #default="{ $index }">{{ numeroItem($index) }}</template>
         </el-table-column>
+        <el-table-column label="Código" prop="codigo" width="84" />
         <el-table-column label="RUC" prop="ruc" width="115" />
         <el-table-column label="Razón social" prop="razon_social" min-width="210" />
         <el-table-column label="Celular" prop="celular" width="105" />

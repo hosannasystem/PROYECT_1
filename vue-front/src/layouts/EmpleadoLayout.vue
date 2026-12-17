@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 
@@ -34,10 +34,13 @@ const TIPOS_REQUERIMIENTO = { to: '/empleado/tipos-requerimiento', label: 'Tipos
 const MATERIALES = { to: '/empleado/materiales', label: 'Catálogo de materiales', icon: Goods }
 const PROVEEDORES = { to: '/empleado/proveedores', label: 'Relación de proveedores', icon: Suitcase }
 const REQUERIMIENTOS = { to: '/empleado/requerimientos', label: 'Requerimientos', icon: Files }
+const PRECIOS_PROVEEDOR = { to: '/empleado/precios-proveedor', label: 'Precios de proveedor', icon: Sell }
 const MODULOS_MENU = {
   almacen: [{ to: '/empleado/almacenes', label: 'Mis almacenes', icon: Box }],
   logistica: [
     REQUERIMIENTOS,
+    { to: '/empleado/cotizaciones', label: 'Cotizaciones', icon: PriceTag },
+    PRECIOS_PROVEEDOR,
     { to: '/empleado/tipos-orden', label: 'Tipos de orden', icon: Tickets },
     { to: '/empleado/correos-recepcion', label: 'Correos de recepción', icon: Message },
     TIPO_CAMBIO,
@@ -55,6 +58,8 @@ const { porAprobar, refrescar: refrescarPorAprobar } = usePorAprobar()
 onMounted(() => refrescarPorAprobar('empleado'))
 const NAV = computed(() => {
   const opciones = (authStore.empleado?.modulos || []).flatMap((m) => MODULOS_MENU[m.valor] || [])
+  // El administrador corporativo aprueba los precios de proveedores.
+  if (authStore.empleado?.aprueba_precios) opciones.unshift(PRECIOS_PROVEEDOR)
   // «Mis requerimientos» lo tienen todos los empleados.
   // «Por aprobar» solo para quien aprueba (su área está en un flujo o reemplaza a alguien).
   const aprobar = porAprobar.esAprobador ? [{ to: '/empleado/por-aprobar', label: 'Por aprobar', icon: Checked, badge: true }] : []
@@ -82,7 +87,7 @@ const NAV = computed(() => {
       <div class="flex-1 overflow-y-auto overflow-x-hidden">
         <el-menu
           class="brand-menu border-none py-2"
-          :default-active="route.path"
+          :default-active="route.meta.menu || route.path"
           :collapse="colapsado"
           :collapse-transition="false"
           router

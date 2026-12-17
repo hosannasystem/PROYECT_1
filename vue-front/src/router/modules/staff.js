@@ -141,6 +141,12 @@ export default [
     meta: { actor: 'staff', permission: 'requerimientos.aprobar' },
   },
   {
+    path: '/staff/precios-proveedor',
+    name: 'staff-precios-proveedor',
+    component: () => import('@/views/staff/PreciosProveedor.vue'),
+    meta: { actor: 'staff', permission: 'precios.aprobar' },
+  },
+  {
     path: '/staff/flujo-aprobacion',
     name: 'staff-flujo-aprobacion',
     component: () => import('@/views/staff/FlujoAprobacion.vue'),
@@ -150,6 +156,12 @@ export default [
     path: '/staff/reemplazos-aprobacion',
     name: 'staff-reemplazos-aprobacion',
     component: () => import('@/views/staff/ReemplazosAprobacion.vue'),
+    meta: { actor: 'staff', permission: 'aprobaciones.administrar' },
+  },
+  {
+    path: '/staff/aprobacion-precios',
+    name: 'staff-aprobacion-precios',
+    component: () => import('@/views/staff/AprobacionPrecios.vue'),
     meta: { actor: 'staff', permission: 'aprobaciones.administrar' },
   },
   {
