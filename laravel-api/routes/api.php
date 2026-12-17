@@ -8,6 +8,7 @@ use App\Http\Controllers\AreaController;
 use App\Http\Controllers\Auth\EmpleadoAuthController;
 use App\Http\Controllers\Auth\ProveedorAuthController;
 use App\Http\Controllers\Auth\StaffAuthController;
+use App\Http\Controllers\CorreoEnvioController;
 use App\Http\Controllers\CorreoRecepcionController;
 use App\Http\Controllers\CotizacionController;
 use App\Http\Controllers\CotizacionExcelController;
@@ -21,6 +22,7 @@ use App\Http\Controllers\MaterialController;
 use App\Http\Controllers\MaterialExcelController;
 use App\Http\Controllers\MisAlmacenesController;
 use App\Http\Controllers\MisDatosProveedorController;
+use App\Http\Controllers\EnvioRequerimientoController;
 use App\Http\Controllers\MisRequerimientosController;
 use App\Http\Controllers\MonedaController;
 use App\Http\Controllers\PermissionController;
@@ -31,6 +33,7 @@ use App\Http\Controllers\ProyectoController;
 use App\Http\Controllers\ReemplazoAprobacionController;
 use App\Http\Controllers\RegistroProveedorController;
 use App\Http\Controllers\RequerimientoController;
+use App\Http\Controllers\RequerimientosProveedorController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\TipoCambioController;
 use App\Http\Controllers\TipoCompraController;
@@ -90,6 +93,12 @@ Route::middleware(['auth:sanctum', 'actor:proveedor'])->prefix('proveedor')->gro
     Route::put('/cotizaciones/{cotizacion}/precios', [PreciosCotizarController::class, 'guardar'])->whereNumber('cotizacion');
     Route::get('/cotizaciones/{cotizacion}/excel', [PreciosCotizarController::class, 'excel'])->whereNumber('cotizacion');
     Route::post('/cotizaciones/{cotizacion}/importar', [PreciosCotizarController::class, 'importar'])->whereNumber('cotizacion');
+    // «Requerimientos pendientes por atender» (Bloque E1): solo sus productos.
+    Route::get('/requerimientos', [RequerimientosProveedorController::class, 'index']);
+    Route::get('/requerimientos/{requerimiento}', [RequerimientosProveedorController::class, 'show'])->whereNumber('requerimiento');
+    Route::post('/requerimientos/{requerimiento}/atender', [RequerimientosProveedorController::class, 'atender'])->whereNumber('requerimiento');
+    Route::post('/requerimientos/{requerimiento}/observar', [RequerimientosProveedorController::class, 'observar'])->whereNumber('requerimiento');
+    Route::get('/requerimientos/{requerimiento}/pdf', [RequerimientosProveedorController::class, 'pdf'])->whereNumber('requerimiento');
 });
 
 // A partir de acá: el dominio real del sistema va bajo /empleado (actor
@@ -226,6 +235,15 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:correos_recepcion.
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group(function () {
     Route::get('/empleado/correos-recepcion', [CorreoRecepcionController::class, 'index']);
     Route::put('/empleado/correos-recepcion/lote', [CorreoRecepcionController::class, 'guardarLote']);
+});
+
+// «Correo de envío» (Bloque E1): la cuenta Gmail de la empresa con la que
+// el sistema envía los requerimientos a los proveedores. Solo el gerente.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:correo_envio.administrar'])->prefix('staff/correo-envio')->group(function () {
+    Route::get('/', [CorreoEnvioController::class, 'show']);
+    Route::put('/', [CorreoEnvioController::class, 'guardar']);
+    Route::delete('/', [CorreoEnvioController::class, 'quitar']);
+    Route::post('/probar', [CorreoEnvioController::class, 'probar'])->middleware('throttle:5,1');
 });
 
 // Fases de proyecto de la empresa (ESTUDIO, EJECUCIÓN, LIQUIDACIÓN...).
@@ -383,23 +401,31 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/por-apro
 });
 
 // Todos los requerimientos de la empresa (Bloque C): el gerente
-// (requerimientos.ver) y Administración ven; Logística además los pasa a
-// «En proceso» y «Atendido».
+// (requerimientos.ver) y Administración ven; el gerente y el administrador
+// corporativo comentan; Logística además los envía a proveedores.
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:requerimientos.ver'])->prefix('staff/requerimientos')->group(function () {
     Route::get('/opciones', [RequerimientoController::class, 'opciones']);
     Route::get('/', [RequerimientoController::class, 'index']);
     Route::get('/{requerimiento}', [RequerimientoController::class, 'show'])->whereNumber('requerimiento');
     Route::get('/{requerimiento}/pdf', [RequerimientoController::class, 'pdf'])->whereNumber('requerimiento');
+    // Bloque E1: comentario del gerente o del administrador corporativo.
+    Route::post('/{requerimiento}/comentarios', [RequerimientoController::class, 'comentar'])->whereNumber('requerimiento');
 });
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,administracion'])->prefix('empleado/requerimientos')->group(function () {
     Route::get('/opciones', [RequerimientoController::class, 'opciones']);
     Route::get('/', [RequerimientoController::class, 'index']);
     Route::get('/{requerimiento}', [RequerimientoController::class, 'show'])->whereNumber('requerimiento');
     Route::get('/{requerimiento}/pdf', [RequerimientoController::class, 'pdf'])->whereNumber('requerimiento');
+    // Bloque E1: comentario del gerente o del administrador corporativo.
+    Route::post('/{requerimiento}/comentarios', [RequerimientoController::class, 'comentar'])->whereNumber('requerimiento');
 });
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefix('empleado/requerimientos')->group(function () {
-    Route::post('/{requerimiento}/en-proceso', [RequerimientoController::class, 'enProceso'])->whereNumber('requerimiento');
-    Route::post('/{requerimiento}/atendido', [RequerimientoController::class, 'atendido'])->whereNumber('requerimiento');
+    // Bloque E1: enviar a proveedores (el seguimiento lo calcula el sistema).
+    Route::get('/proveedores', [EnvioRequerimientoController::class, 'proveedores']);
+    Route::get('/{requerimiento}/envio', [EnvioRequerimientoController::class, 'show'])->whereNumber('requerimiento');
+    Route::post('/{requerimiento}/enviar', [EnvioRequerimientoController::class, 'enviar'])->whereNumber('requerimiento');
+    Route::post('/{requerimiento}/envios/{envio}/whatsapp', [EnvioRequerimientoController::class, 'whatsapp'])->whereNumber(['requerimiento', 'envio']);
+    Route::post('/{requerimiento}/envios/{envio}/correo', [EnvioRequerimientoController::class, 'correo'])->whereNumber(['requerimiento', 'envio']);
 });
 
 // Listas para cotizar (Bloque D): Logística arma la lista, la guarda y la

@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * Fila del detalle de un requerimiento. Si viene del catálogo guarda el
@@ -48,5 +50,17 @@ class RequerimientoItem extends Model
     public function fase(): BelongsTo
     {
         return $this->belongsTo(FaseProyecto::class, 'fase_proyecto_id');
+    }
+
+    /** Todas las asignaciones a proveedores, también las retiradas. */
+    public function asignaciones(): HasMany
+    {
+        return $this->hasMany(RequerimientoItemAsignacion::class)->orderBy('id');
+    }
+
+    /** El proveedor que hoy atiende este producto (null = aún no se envía). */
+    public function asignacionVigente(): HasOne
+    {
+        return $this->hasOne(RequerimientoItemAsignacion::class)->where('estado', '<>', RequerimientoItemAsignacion::RETIRADO);
     }
 }

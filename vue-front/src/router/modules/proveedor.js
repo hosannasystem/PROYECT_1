@@ -19,6 +19,18 @@ export default [
     meta: { actor: 'proveedor', menu: '/proveedor/precios-cotizar' },
   },
   {
+    path: '/proveedor/requerimientos',
+    name: 'proveedor-requerimientos-atender',
+    component: () => import('@/views/proveedor/RequerimientosAtender.vue'),
+    meta: { actor: 'proveedor' },
+  },
+  {
+    path: '/proveedor/requerimientos/:id(\\d+)',
+    name: 'proveedor-requerimiento-atender',
+    component: () => import('@/views/proveedor/RequerimientoAtender.vue'),
+    meta: { actor: 'proveedor', menu: '/proveedor/requerimientos' },
+  },
+  {
     path: '/proveedor/datos-generales',
     name: 'proveedor-datos-generales',
     component: () => import('@/views/proveedor/DatosGenerales.vue'),

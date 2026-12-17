@@ -1,6 +1,7 @@
 <script setup>
-import { computed, onMounted } from 'vue'
-import { Postcard, CreditCard, CircleCheckFilled, Clock, PriceTag } from '@element-plus/icons-vue'
+import { ref, computed, onMounted } from 'vue'
+import { Postcard, CreditCard, CircleCheckFilled, Clock, PriceTag, Tickets } from '@element-plus/icons-vue'
+import { listarRequerimientosProveedor } from '@/api/requerimientosProveedor'
 import ProveedorLayout from '@/layouts/ProveedorLayout.vue'
 import { useAuthStore } from '@/stores/AuthStore'
 
@@ -8,8 +9,16 @@ import { useAuthStore } from '@/stores/AuthStore'
 const authStore = useAuthStore()
 const p = computed(() => authStore.proveedor)
 
+// Cuántos requerimientos tiene por atender (aviso en el acceso).
+const pendientes = ref(0)
+
 // El estado puede haber cambiado (Logística lo aprobó): se pide al día.
-onMounted(() => authStore.fetchUser().catch(() => {}))
+onMounted(() => {
+  authStore.fetchUser().catch(() => {})
+  listarRequerimientosProveedor({ estado: 'pendientes', por_pagina: 5 })
+    .then((r) => (pendientes.value = r.resumen.pendientes))
+    .catch(() => {})
+})
 </script>
 
 <template>
@@ -33,6 +42,14 @@ onMounted(() => authStore.fetchUser().catch(() => {}))
     </div>
 
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-5 max-w-3xl">
+      <router-link to="/proveedor/requerimientos" class="acceso sm:col-span-2" data-acceso-requerimientos>
+        <el-icon :size="26"><Tickets /></el-icon>
+        <div class="flex-1">
+          <div class="font-semibold">Requerimientos por atender</div>
+          <div class="text-sm text-gray-500">Lo que te envió Logística: dale OK a cada producto o comenta si no puedes atenderlo.</div>
+        </div>
+        <el-tag v-if="pendientes" type="warning" data-pendientes>{{ pendientes }} {{ pendientes === 1 ? 'pendiente' : 'pendientes' }}</el-tag>
+      </router-link>
       <router-link to="/proveedor/precios-cotizar" class="acceso sm:col-span-2">
         <el-icon :size="26"><PriceTag /></el-icon>
         <div>

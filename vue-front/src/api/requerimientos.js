@@ -16,12 +16,34 @@ export function verRequerimiento(actor, id) {
   return request({ url: `${base(actor)}/${id}`, method: 'get' })
 }
 
-export function pasarEnProceso(id) {
-  return request({ url: `/empleado/requerimientos/${id}/en-proceso`, method: 'post' })
+/** Comentario del gerente o del administrador corporativo. Devuelve { comentarios }. */
+export function comentarRequerimiento(actor, id, texto) {
+  return request({ url: `${base(actor)}/${id}/comentarios`, method: 'post', data: { texto } })
 }
 
-export function marcarAtendido(id) {
-  return request({ url: `/empleado/requerimientos/${id}/atendido`, method: 'post' })
+// Envío a proveedores (Bloque E1, solo Logística).
+export function proveedoresParaEnviar(buscar) {
+  return request({ url: '/empleado/requerimientos/proveedores', method: 'get', params: { buscar: buscar || undefined } })
+}
+
+export function verEnvioRequerimiento(id) {
+  return request({ url: `/empleado/requerimientos/${id}/envio`, method: 'get' })
+}
+
+/** asignaciones = [{ item_id, proveedor_id }] */
+export function enviarRequerimiento(id, asignaciones) {
+  // Puede tardar: envía un correo a cada proveedor.
+  return request({ url: `/empleado/requerimientos/${id}/enviar`, method: 'post', data: { asignaciones }, timeout: 120000 })
+}
+
+/** Envía (otra vez) el correo con el PDF al proveedor de ese envío. */
+export function correoEnvio(id, envioId) {
+  return request({ url: `/empleado/requerimientos/${id}/envios/${envioId}/correo`, method: 'post', timeout: 60000 })
+}
+
+/** Devuelve { url } de WhatsApp con el mensaje ya escrito. */
+export function whatsappEnvio(id, envioId) {
+  return request({ url: `/empleado/requerimientos/${id}/envios/${envioId}/whatsapp`, method: 'post' })
 }
 
 /**
