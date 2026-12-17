@@ -93,6 +93,12 @@ export default [
     meta: { actor: 'staff', permission: 'correos_recepcion.administrar' },
   },
   {
+    path: '/staff/correo-envio',
+    name: 'staff-correo-envio',
+    component: () => import('@/views/staff/CorreoEnvio.vue'),
+    meta: { actor: 'staff', permission: 'correo_envio.administrar' },
+  },
+  {
     path: '/staff/fases-proyecto',
     name: 'staff-fases-proyecto',
     component: () => import('@/views/staff/FasesProyecto.vue'),

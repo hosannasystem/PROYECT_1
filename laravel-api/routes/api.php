@@ -8,6 +8,7 @@ use App\Http\Controllers\AreaController;
 use App\Http\Controllers\Auth\EmpleadoAuthController;
 use App\Http\Controllers\Auth\ProveedorAuthController;
 use App\Http\Controllers\Auth\StaffAuthController;
+use App\Http\Controllers\CorreoEnvioController;
 use App\Http\Controllers\CorreoRecepcionController;
 use App\Http\Controllers\CotizacionController;
 use App\Http\Controllers\CotizacionExcelController;
@@ -236,6 +237,15 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group
     Route::put('/empleado/correos-recepcion/lote', [CorreoRecepcionController::class, 'guardarLote']);
 });
 
+// «Correo de envío» (Bloque E1): la cuenta Gmail de la empresa con la que
+// el sistema envía los requerimientos a los proveedores. Solo el gerente.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:correo_envio.administrar'])->prefix('staff/correo-envio')->group(function () {
+    Route::get('/', [CorreoEnvioController::class, 'show']);
+    Route::put('/', [CorreoEnvioController::class, 'guardar']);
+    Route::delete('/', [CorreoEnvioController::class, 'quitar']);
+    Route::post('/probar', [CorreoEnvioController::class, 'probar'])->middleware('throttle:5,1');
+});
+
 // Fases de proyecto de la empresa (ESTUDIO, EJECUCIÓN, LIQUIDACIÓN...).
 // Por ahora solo el gerente; más adelante también Residencia y
 // Administración. Se guardan por lote. No hay DELETE a propósito: se
@@ -415,6 +425,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::get('/{requerimiento}/envio', [EnvioRequerimientoController::class, 'show'])->whereNumber('requerimiento');
     Route::post('/{requerimiento}/enviar', [EnvioRequerimientoController::class, 'enviar'])->whereNumber('requerimiento');
     Route::post('/{requerimiento}/envios/{envio}/whatsapp', [EnvioRequerimientoController::class, 'whatsapp'])->whereNumber(['requerimiento', 'envio']);
+    Route::post('/{requerimiento}/envios/{envio}/correo', [EnvioRequerimientoController::class, 'correo'])->whereNumber(['requerimiento', 'envio']);
 });
 
 // Listas para cotizar (Bloque D): Logística arma la lista, la guarda y la

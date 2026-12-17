@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Goods, Suitcase, Stamp, Switch, Checked, PriceTag, Files, Sell, Fold, Expand, Menu } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Goods, Suitcase, Stamp, Switch, Checked, PriceTag, Files, Sell, Fold, Expand, Menu, Promotion } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 import PerfilDialog from '@/components/PerfilDialog.vue'
@@ -45,6 +45,7 @@ const NAV = [
   { to: '/staff/tipos-comprobante', label: 'Tipos de comprobante', icon: Document, permission: 'tipos_comprobante.administrar' },
   { to: '/staff/monedas', label: 'Monedas', icon: Coin, permission: 'monedas.administrar' },
   { to: '/staff/correos-recepcion', label: 'Correos de recepción', icon: Message, permission: 'correos_recepcion.administrar' },
+  { to: '/staff/correo-envio', label: 'Correo de envío', icon: Promotion, permission: 'correo_envio.administrar' },
   { to: '/staff/fases-proyecto', label: 'Fases de proyecto', icon: Flag, permission: 'fases_proyecto.administrar' },
   { to: '/staff/tipos-cambio', label: 'Tipo de cambio', icon: Money, permission: 'tipos_cambio.administrar' },
   { to: '/staff/tipos-requerimiento', label: 'Tipos de requerimiento', icon: Memo, permission: 'tipos_requerimiento.administrar' },

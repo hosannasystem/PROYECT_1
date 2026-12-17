@@ -4,7 +4,7 @@ import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Back, Document, Promotion, Search, Close, ChatDotRound, Message, User } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
-import { verEnvioRequerimiento, proveedoresParaEnviar, enviarRequerimiento, whatsappEnvio, pdfRequerimiento } from '@/api/requerimientos'
+import { verEnvioRequerimiento, proveedoresParaEnviar, enviarRequerimiento, whatsappEnvio, correoEnvio, pdfRequerimiento } from '@/api/requerimientos'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { fechaCorta, fechaHora, cantidad, ESTADO_TIPO, RESPUESTA_TIPO } from '@/utils/requerimiento'
 
@@ -12,7 +12,9 @@ import { fechaCorta, fechaHora, cantidad, ESTADO_TIPO, RESPUESTA_TIPO } from '@/
  * «Proceso para el envío de requerimiento a proveedor» (hoja del usuario):
  * 2) ver los productos; 3-4) «Seleccionar proveedor» de cada producto (o de
  * varios marcados), buscando por RUC; la columna ATENDER muestra OK en los
- * productos designados; 5) enviar y avisar por WhatsApp (correo: fase 5).
+ * productos designados; 5) enviar: sale un correo a cada proveedor con el
+ * PDF de sus productos (si el gerente configuró el «Correo de envío») y se
+ * avisa por WhatsApp.
  * Un producto observado o sin respuesta se puede enviar a otro proveedor.
  */
 const route = useRoute()
@@ -36,6 +38,8 @@ const buscando = ref(false)
 const dlgAviso = ref(false)
 const recienEnviados = ref([])
 const abriendoWa = ref(null)
+const enviandoCorreo = ref(null)
+const avisoCorreo = ref(null) // { configurado, enviados, errores } del último envío
 
 const pendientes = computed(() => Object.keys(elegidos.value).length)
 const porProveedor = computed(() => {
@@ -133,6 +137,7 @@ async function enviar() {
     d.value = r.data
     elegidos.value = {}
     ElMessage.success(r.message)
+    avisoCorreo.value = r.correo || null
     recienEnviados.value = d.value.envios.filter((e) => r.envios.includes(e.id))
     dlgAviso.value = recienEnviados.value.length > 0
   } catch (e) {
@@ -141,6 +146,22 @@ async function enviar() {
     if (e?.response?.status === 409) cargar()
   } finally {
     enviando.value = false
+  }
+}
+
+async function reenviarCorreo(envio) {
+  enviandoCorreo.value = envio.id
+  try {
+    const r = await correoEnvio(id.value, envio.id)
+    d.value = r.data
+    recienEnviados.value = recienEnviados.value.map((e) => d.value.envios.find((x) => x.id === e.id) || e)
+    ElMessage.success(r.message)
+  } catch (e) {
+    const errs = e?.response?.data?.errors
+    ElMessage.error(errs ? Object.values(errs)[0][0] : e?.response?.data?.message || 'No se pudo enviar el correo.')
+    if (e?.response?.status === 422) cargar()
+  } finally {
+    enviandoCorreo.value = null
   }
 }
 
@@ -305,9 +326,15 @@ onMounted(cargar)
             </div>
             <div class="mt-2 flex flex-wrap items-center gap-2">
               <el-button size="small" class="btn-wa" :loading="abriendoWa === e.id" :disabled="!e.whatsapp_valido" @click="avisarWhatsapp(e)">WhatsApp</el-button>
-              <el-tooltip content="El envío por correo se activa en la fase 5" placement="top"><span><el-button size="small" :icon="Message" disabled>Correo</el-button></span></el-tooltip>
+              <el-tooltip :disabled="d.correo_configurado" content="El gerente aún no configuró el «Correo de envío»" placement="top">
+                <span><el-button size="small" :icon="Message" :disabled="!d.correo_configurado" :loading="enviandoCorreo === e.id" :data-correo-envio="e.proveedor.ruc" @click="reenviarCorreo(e)">{{ e.correo_enviado_en ? 'Reenviar correo' : 'Correo' }}</el-button></span>
+              </el-tooltip>
               <span v-if="!e.whatsapp_valido" class="text-xs text-red-500">Celular no válido: {{ e.proveedor.celular }}</span>
               <span v-else-if="e.whatsapp_en" class="text-xs text-gray-400">WhatsApp abierto el {{ fechaHora(e.whatsapp_en).texto }}</span>
+            </div>
+            <div class="mt-1 text-xs" :data-estado-correo="e.proveedor.ruc">
+              <span v-if="e.correo_error" class="text-red-600 dark:text-red-400">Correo no enviado: {{ e.correo_error }}</span>
+              <span v-else-if="e.correo_enviado_en" class="text-green-700 dark:text-green-400">Correo enviado a {{ e.proveedor.correo }} el {{ fechaHora(e.correo_enviado_en).texto }}</span>
             </div>
           </div>
         </div>
@@ -332,16 +359,24 @@ onMounted(cargar)
     <!-- Paso 5: avisar a los proveedores -->
     <el-dialog v-model="dlgAviso" width="560px" title="Avisar a los proveedores">
       <p class="mb-3 text-sm text-gray-600 dark:text-gray-300">El requerimiento ya está en el portal de cada proveedor. Avísales por WhatsApp: se abre con el mensaje ya escrito y solo presionas «Enviar».</p>
+      <el-alert v-if="avisoCorreo && avisoCorreo.configurado && !avisoCorreo.errores.length" type="success" :closable="false" show-icon class="mb-3" data-aviso-correo
+        :title="avisoCorreo.enviados === 1 ? 'Se envió 1 correo con el PDF.' : `Se enviaron ${avisoCorreo.enviados} correos con el PDF.`" />
+      <el-alert v-else-if="avisoCorreo && avisoCorreo.configurado" type="error" :closable="false" show-icon class="mb-3" data-aviso-correo title="Algún correo no salió (puedes reintentar con «Reenviar correo»):">
+        <div v-for="(m, i) in avisoCorreo.errores" :key="i" class="text-xs">{{ m }}</div>
+      </el-alert>
+      <el-alert v-else-if="avisoCorreo" type="warning" :closable="false" show-icon class="mb-3" data-aviso-correo
+        title="No salió ningún correo: el gerente aún no configuró el «Correo de envío». Avisa por WhatsApp." />
       <div v-for="e in recienEnviados" :key="e.id" class="mb-2 flex items-center gap-2 rounded-lg ring-1 ring-gray-200 dark:ring-gray-700 p-2 text-sm">
         <div class="flex-1">
           <div class="font-medium">{{ e.proveedor.razon_social }}</div>
           <div class="text-xs text-gray-400">Celular {{ e.proveedor.celular }} · {{ e.proveedor.correo }}</div>
+          <div v-if="e.correo_error" class="text-xs text-red-600">Correo no enviado</div>
+          <div v-else-if="e.correo_enviado_en" class="text-xs text-green-700">Correo enviado</div>
         </div>
         <el-button size="small" class="btn-wa" :loading="abriendoWa === e.id" :disabled="!e.whatsapp_valido" :data-wa="e.proveedor.ruc" @click="avisarWhatsapp(e)">
           {{ e.whatsapp_en ? 'Abrir otra vez' : 'WhatsApp' }}
         </el-button>
       </div>
-      <p class="mt-2 text-xs text-gray-400">El envío por correo se activará cuando el gerente configure el «Correo de envío».</p>
       <template #footer><el-button type="primary" @click="dlgAviso = false">Listo</el-button></template>
     </el-dialog>
   </EmpleadoLayout>

@@ -9,6 +9,7 @@ use App\Models\Requerimiento;
 use App\Models\RequerimientoEnvio;
 use App\Models\RequerimientoItem;
 use App\Models\RequerimientoItemAsignacion as Asignacion;
+use App\Services\CorreoEmpresa;
 use App\Services\SeguimientoRequerimiento;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,7 +19,7 @@ use Illuminate\Validation\ValidationException;
  * Logística envía un requerimiento aprobado a proveedores (Bloque E1), según
  * la hoja del usuario: 1) OK en la lista, 2) ver los productos, 3-4) elegir
  * el proveedor de cada producto (buscar por RUC), 5) enviar y avisar por
- * WhatsApp (y por correo, fase 5). Un producto observado o sin respuesta se
+ * WhatsApp y por correo (con la cuenta del «Correo de envío» del gerente). Un producto observado o sin respuesta se
  * puede enviar a otro proveedor (el anterior queda «retirado»).
  */
 class EnvioRequerimientoController extends Controller
@@ -61,7 +62,7 @@ class EnvioRequerimientoController extends Controller
      * Producto sin proveedor → se asigna; con proveedor que no respondió u
      * observó → se cambia de proveedor; atendido → no se puede.
      */
-    public function enviar(Request $request, Requerimiento $requerimiento, SeguimientoRequerimiento $seguimiento)
+    public function enviar(Request $request, Requerimiento $requerimiento, SeguimientoRequerimiento $seguimiento, CorreoEmpresa $correo)
     {
         $this->verificarEmpresa($request, $requerimiento);
         $data = $request->validate([
@@ -144,13 +145,58 @@ class EnvioRequerimientoController extends Controller
 
         $n = count($data['asignaciones']);
         $p = count($resultado['envios']);
+        $avisoCorreo = $this->enviarCorreos($requerimiento, $resultado['envios'], $correo);
 
         return response()->json([
             'message' => ($n === 1 ? '1 producto enviado' : "$n productos enviados").($p === 1 ? ' a 1 proveedor.' : " a $p proveedores.")
                 .($resultado['cambiados'] ? ' ('.$resultado['cambiados'].' con cambio de proveedor)' : ''),
+            'correo' => $avisoCorreo,
             'envios' => $resultado['envios'],
             'data' => $this->detalle($requerimiento->fresh()),
         ]);
+    }
+
+    /** «Correo» de la tarjeta del proveedor: lo envía (otra vez) con el PDF de sus productos. */
+    public function correo(Request $request, Requerimiento $requerimiento, RequerimientoEnvio $envio, CorreoEmpresa $correo)
+    {
+        $this->verificarEmpresa($request, $requerimiento);
+        abort_unless($envio->requerimiento_id === $requerimiento->id, 404);
+        abort_unless($envio->asignacionesVigentes()->exists(), 409, 'Ese proveedor ya no tiene productos de este requerimiento.');
+        abort_unless($requerimiento->empresa->tieneCorreoEnvio(), 409, 'El gerente aún no configuró el «Correo de envío» de la empresa: avisa al proveedor por WhatsApp.');
+
+        $error = $correo->enviarRequerimiento($envio);
+        if ($error !== null) {
+            throw ValidationException::withMessages(['correo' => [$error]]);
+        }
+
+        return response()->json([
+            'message' => "Correo enviado a {$envio->proveedor->correo}.",
+            'data' => $this->detalle($requerimiento->fresh()),
+        ]);
+    }
+
+    /**
+     * Después de enviar: un correo a cada proveedor con el PDF de sus
+     * productos. Si falla, el envío ya quedó hecho (se avisa y se puede
+     * reintentar con el botón «Correo»).
+     */
+    private function enviarCorreos(Requerimiento $req, array $envioIds, CorreoEmpresa $correo): array
+    {
+        if (! $req->empresa->tieneCorreoEnvio()) {
+            return ['configurado' => false, 'enviados' => 0, 'errores' => []];
+        }
+        $enviados = 0;
+        $errores = [];
+        foreach (RequerimientoEnvio::whereIn('id', $envioIds)->with('proveedor')->get() as $envio) {
+            $error = $correo->enviarRequerimiento($envio);
+            if ($error === null) {
+                $enviados++;
+            } else {
+                $errores[] = $envio->proveedor->razon_social.': '.$error;
+            }
+        }
+
+        return ['configurado' => true, 'enviados' => $enviados, 'errores' => $errores];
     }
 
     /** Abre WhatsApp con el mensaje ya escrito al celular del proveedor (y lo registra). */
@@ -247,6 +293,7 @@ class EnvioRequerimientoController extends Controller
 
         $formato['comentarios'] = $req->comentarios->map->only(['id', 'nombre', 'cargo', 'texto', 'created_at'])->values()->all();
         $formato['se_puede_enviar'] = in_array($req->estado, self::ENVIABLES, true);
+        $formato['correo_configurado'] = $req->empresa()->first()?->tieneCorreoEnvio() ?? false;
 
         return $formato;
     }

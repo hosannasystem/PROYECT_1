@@ -20,6 +20,18 @@ class RequerimientoPdf
 {
     public function generar(Requerimiento $req, ?Proveedor $proveedor = null): Response
     {
+        return response($this->contenido($req, $proveedor), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="requerimiento-'.$req->numero.'.pdf"',
+        ]);
+    }
+
+    /** Los bytes del PDF (también para adjuntarlo al correo del proveedor). */
+    public function contenido(Requerimiento $req, ?Proveedor $proveedor = null): string
+    {
+        if ($proveedor) {
+            $req = clone $req; // no recortar los productos del objeto de quien llama
+        }
         $req->loadMissing(['empresa', 'tipoRequerimiento', 'proyecto', 'items.unidadMedida', 'items.fase', 'aprobaciones.area']);
         $atender = null; // item_id → estado de la respuesta del proveedor
         if ($proveedor) {
@@ -50,9 +62,6 @@ class RequerimientoPdf
         $fuente = $dompdf->getFontMetrics()->getFont('DejaVu Sans');
         $canvas->page_text($canvas->get_width() - 100, $canvas->get_height() - 22, 'Página {PAGE_NUM} de {PAGE_COUNT}', $fuente, 7, [0.4, 0.4, 0.4]);
 
-        return response($dompdf->output(), 200, [
-            'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'inline; filename="requerimiento-'.$req->numero.'.pdf"',
-        ]);
+        return $dompdf->output();
     }
 }

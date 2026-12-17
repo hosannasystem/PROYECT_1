@@ -28,6 +28,14 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    // Correo de envío de cada empresa (Bloque E1): su Gmail + contraseña de
+    // aplicación. El servidor se cambia solo para pruebas.
+    'correo_envio' => [
+        'host' => env('CORREO_ENVIO_HOST', 'smtp.gmail.com'),
+        'port' => (int) env('CORREO_ENVIO_PORT', 587),
+        'timeout' => (int) env('CORREO_ENVIO_TIMEOUT', 20),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),
