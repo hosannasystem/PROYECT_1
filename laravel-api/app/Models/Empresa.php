@@ -48,6 +48,12 @@ class Empresa extends Model
         return $this->aprobacion_precios ?? CotizacionPrecioEnvio::MODO_GERENTE;
     }
 
+    /** Quién aprueba las órdenes de compra y servicio (lo elige el gerente). */
+    public function modoAprobacionOrdenes(): string
+    {
+        return $this->aprobacion_ordenes ?? Orden::MODO_GERENTE;
+    }
+
     /**
      * ¿El gerente ya configuró el correo desde el que el sistema envía los
      * requerimientos a los proveedores? (correo_envio, correo_envio_nombre y
