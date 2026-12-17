@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Http\Controllers\EnvioRequerimientoController;
 use App\Models\Orden;
 use App\Models\Requerimiento;
 use App\Support\NumeroLetras;
@@ -98,6 +99,12 @@ class OrdenFormato
             'aprobada_en' => $o->aprobada_en?->toIso8601String(),
             'enviada_aprobacion_en' => $o->enviada_aprobacion_en?->toIso8601String(),
             'enviada_proveedor_en' => $o->enviada_proveedor_en?->toIso8601String(),
+            // Envío al proveedor: correo con el PDF, WhatsApp y cuándo la vio en su portal.
+            'correo_enviado_en' => $o->correo_enviado_en?->toIso8601String(),
+            'correo_error' => $o->correo_error,
+            'whatsapp_en' => $o->whatsapp_en?->toIso8601String(),
+            'whatsapp_valido' => EnvioRequerimientoController::numeroWhatsapp($o->proveedor?->celular) !== null,
+            'vista_proveedor_en' => $o->vista_proveedor_en?->toIso8601String(),
             'motivo_anulacion' => $o->motivo_anulacion,
             'anulada_en' => $o->anulada_en?->toIso8601String(),
             'historial' => $o->aprobaciones->map(fn ($a) => [

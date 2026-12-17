@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\AprobacionOrdenes;
 use App\Services\AprobacionPrecios;
 use App\Services\OrdenFormato;
+use App\Services\OrdenPdf;
 use App\Services\RequerimientoPdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -104,6 +105,14 @@ class AprobacionOrdenController extends Controller
         $this->verificar($orden, $this->quien($request));
 
         return $pdf->generar($orden->requerimiento);
+    }
+
+    /** La orden en PDF (para «Descargar orden»). */
+    public function pdf(Request $request, Orden $orden, OrdenPdf $pdf)
+    {
+        $this->verificar($orden, $this->quien($request));
+
+        return $pdf->generar($orden);
     }
 
     // ------------------------------------------------------------------

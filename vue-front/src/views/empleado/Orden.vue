@@ -2,12 +2,14 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, Edit, Promotion, CircleClose, Check } from '@element-plus/icons-vue'
+import { ArrowLeft, Edit, Promotion, CircleClose, Check, Download, Message } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
 import VerOrden from '@/components/ordenes/VerOrden.vue'
 import {
   opcionesOrdenes, prepararOrden, generarOrden, verOrden, guardarOrden, enviarOrdenAprobacion, anularOrden,
+  pdfOrden, enviarOrdenProveedor, reenviarCorreoOrden, whatsappOrden,
 } from '@/api/ordenes'
+import { abrirPdf } from '@/utils/abrirPdf'
 import { fechaCorta, fechaHora, cantidad } from '@/utils/requerimiento'
 import { calcularTotales, dinero, precio as fmtPrecio } from '@/utils/orden'
 
@@ -18,7 +20,9 @@ import { calcularTotales, dinero, precio as fmtPrecio } from '@/utils/orden'
  *   moneda, condición de pago e IGV, y genera (el número y la fecha salen
  *   solos).
  * - /empleado/ordenes/:id → ver la orden con el modelo; si está en borrador
- *   o rechazada, corregirla y enviarla a aprobación; anularla.
+ *   o rechazada, corregirla y enviarla a aprobación; anularla. Aprobada:
+ *   «Enviar a proveedor» (la ve en su portal + correo con el PDF) y
+ *   avisarle por WhatsApp. PDF de la orden en cualquier momento.
  */
 const route = useRoute()
 const router = useRouter()
@@ -261,6 +265,76 @@ async function anular() {
   }
 }
 
+async function descargarPdf() {
+  try {
+    await abrirPdf(() => pdfOrden('logistica', orden.value.id), `orden-${orden.value.tipo_orden?.abreviatura || ''}-${orden.value.numero}.pdf`)
+  } catch {
+    ElMessage.error('No se pudo descargar el PDF.')
+  }
+}
+
+// Enviar al proveedor: queda en su portal + correo con el PDF; luego WhatsApp (lo abre el navegador).
+const enviada = ref(null) // { correo } del último envío, para la ventana «Orden enviada»
+const abriendoWa = ref(false)
+const reenviando = ref(false)
+
+async function enviarProveedor() {
+  const p = orden.value.proveedor
+  try {
+    await ElMessageBox.confirm(
+      `¿Enviar la orden ${orden.value.numero} a ${p?.razon_social}? La verá en su portal de proveedor${orden.value.correo_configurado ? ` y le llegará un correo con el PDF a ${p?.correo}` : ''}.`,
+      'Enviar a proveedor',
+      { confirmButtonText: 'Enviar', cancelButtonText: 'Cancelar', type: 'info' },
+    )
+  } catch {
+    return
+  }
+  guardando.value = true
+  try {
+    const r = await enviarOrdenProveedor(orden.value.id)
+    orden.value = r.data
+    ElMessage.success(r.message)
+    enviada.value = { correo: r.correo }
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || 'No se pudo enviar.')
+  } finally {
+    guardando.value = false
+  }
+}
+
+async function reenviarCorreo() {
+  reenviando.value = true
+  try {
+    const r = await reenviarCorreoOrden(orden.value.id)
+    orden.value = r.data
+    ElMessage.success(r.message)
+  } catch (e) {
+    const errs = e?.response?.data?.errors
+    ElMessage.error(errs ? Object.values(errs)[0][0] : e?.response?.data?.message || 'No se pudo enviar el correo.')
+    if (errs) cargar()
+  } finally {
+    reenviando.value = false
+  }
+}
+
+async function avisarWhatsapp() {
+  // Se abre la pestaña antes de esperar al servidor (si no, el navegador la bloquea).
+  const ventana = window.open('', '_blank')
+  abriendoWa.value = true
+  try {
+    const r = await whatsappOrden(orden.value.id)
+    if (ventana) ventana.location.href = r.url
+    else window.location.href = r.url
+    orden.value = r.data
+  } catch (e) {
+    ventana?.close()
+    const errs = e?.response?.data?.errors
+    ElMessage.error(errs ? Object.values(errs)[0][0] : e?.response?.data?.message || 'No se pudo abrir WhatsApp.')
+  } finally {
+    abriendoWa.value = false
+  }
+}
+
 function cancelarEdicion() {
   editando.value = false
   errores.value = {}
@@ -307,6 +381,8 @@ onMounted(cargar)
 
       <!-- Acciones de una orden guardada -->
       <div v-if="orden && !esNueva && !editando" class="flex flex-wrap gap-2">
+        <el-button :icon="Download" data-pdf-orden @click="descargarPdf">PDF</el-button>
+        <el-button v-if="orden.estado === 'aprobada'" type="primary" :icon="Promotion" :loading="guardando" data-enviar-proveedor @click="enviarProveedor">Enviar a proveedor</el-button>
         <template v-if="orden.editable">
           <el-button type="success" :icon="Edit" data-editar-orden @click="empezarEdicion">Corregir</el-button>
           <el-button type="warning" :icon="Promotion" :loading="guardando" data-enviar-aprobacion @click="enviarAprobacion">Enviar a aprobación</el-button>
@@ -323,8 +399,38 @@ onMounted(cargar)
           description="Corrígela y envíala otra vez a aprobación." />
         <el-alert v-else-if="orden.estado === 'por_aprobar'" type="warning" :closable="false" show-icon class="mb-3"
           :title="`Esperando la aprobación del ${orden.pendiente_de === 'gerente' ? 'gerente' : orden.ambito === 'proyecto' ? 'administrador de obra' : 'administrador corporativo'}.`" />
-        <el-alert v-else-if="orden.estado === 'aprobada'" type="success" :closable="false" show-icon class="mb-3"
-          title="Aprobada. El envío al proveedor llega en la siguiente fase." />
+        <el-alert v-else-if="orden.estado === 'aprobada'" type="success" :closable="false" show-icon class="mb-3" data-aviso-aprobada
+          title="Aprobada. Ya puedes enviarla al proveedor con «Enviar a proveedor»." />
+        <!-- Enviada: cómo le llegó al proveedor -->
+        <section v-else-if="orden.estado === 'enviada'" class="mb-3 rounded-lg border border-blue-200 dark:border-blue-900 bg-blue-50 dark:bg-blue-950/40 p-3 text-sm" data-panel-envio>
+          <div class="font-semibold text-brand-primary dark:text-blue-300 mb-1">Enviada al proveedor el {{ fechaHora(orden.enviada_proveedor_en).texto }}</div>
+          <ul class="space-y-1">
+            <li data-estado-portal>
+              <span class="font-medium">Portal del proveedor:</span>
+              <span v-if="orden.vista_proveedor_en" class="text-green-700 dark:text-green-400"> la vio el {{ fechaHora(orden.vista_proveedor_en).texto }}</span>
+              <span v-else class="text-gray-500"> aún no la abre</span>
+            </li>
+            <li class="flex flex-wrap items-center gap-2" data-estado-correo>
+              <span class="font-medium">Correo:</span>
+              <span v-if="!orden.correo_configurado" class="text-gray-500">no sale porque el gerente aún no configuró el «Correo de envío»</span>
+              <span v-else-if="orden.correo_error" class="text-red-600">no se pudo enviar: {{ orden.correo_error }}</span>
+              <span v-else-if="orden.correo_enviado_en" class="text-green-700 dark:text-green-400">enviado con el PDF el {{ fechaHora(orden.correo_enviado_en).texto }} a {{ orden.proveedor?.correo }}</span>
+              <span v-else class="text-gray-500">sin enviar</span>
+              <el-button v-if="orden.correo_configurado" size="small" :icon="Message" :loading="reenviando" data-reenviar-correo @click="reenviarCorreo">
+                {{ orden.correo_enviado_en || orden.correo_error ? 'Reenviar correo' : 'Enviar correo' }}
+              </el-button>
+            </li>
+            <li class="flex flex-wrap items-center gap-2" data-estado-whatsapp>
+              <span class="font-medium">WhatsApp:</span>
+              <span v-if="!orden.whatsapp_valido" class="text-red-600">el celular del proveedor no es válido ({{ orden.proveedor?.celular }})</span>
+              <span v-else-if="orden.whatsapp_en" class="text-gray-500">abierto el {{ fechaHora(orden.whatsapp_en).texto }}</span>
+              <span v-else class="text-gray-500">aún no le avisas</span>
+              <el-button v-if="orden.whatsapp_valido" size="small" class="btn-wa" :loading="abriendoWa" data-whatsapp @click="avisarWhatsapp">
+                {{ orden.whatsapp_en ? 'Abrir otra vez' : 'WhatsApp' }}
+              </el-button>
+            </li>
+          </ul>
+        </section>
       </template>
 
       <!-- Formulario: nueva o corrigiendo -->
@@ -433,5 +539,36 @@ onMounted(cargar)
         </ul>
       </section>
     </div>
+
+    <!-- Después de «Enviar a proveedor» -->
+    <el-dialog :model-value="!!enviada" width="520px" title="Orden enviada" data-dialogo-enviada @close="enviada = null">
+      <p class="mb-3 text-sm text-gray-600 dark:text-gray-300">
+        La orden {{ orden?.numero }} ya está en el portal de {{ orden?.proveedor?.razon_social }}.
+      </p>
+      <el-alert v-if="enviada?.correo?.enviado" type="success" :closable="false" show-icon class="mb-3" :title="`Le llegó el correo con el PDF a ${orden?.proveedor?.correo}.`" />
+      <el-alert v-else-if="enviada?.correo?.configurado" type="error" :closable="false" show-icon class="mb-3"
+        :title="`El correo no salió: ${enviada.correo.error}`" description="Puedes reintentar con «Reenviar correo»." />
+      <el-alert v-else type="warning" :closable="false" show-icon class="mb-3"
+        title="No salió correo: el gerente aún no configuró el «Correo de envío». Avísale por WhatsApp." />
+      <p class="text-sm text-gray-600 dark:text-gray-300">Avísale por WhatsApp: se abre con el mensaje ya escrito y solo presionas «Enviar».</p>
+      <template #footer>
+        <el-button @click="enviada = null">Cerrar</el-button>
+        <el-button v-if="orden?.whatsapp_valido" class="btn-wa" :loading="abriendoWa" data-whatsapp-dialogo @click="avisarWhatsapp">WhatsApp</el-button>
+        <span v-else class="text-xs text-red-500">Celular no válido: {{ orden?.proveedor?.celular }}</span>
+      </template>
+    </el-dialog>
   </EmpleadoLayout>
 </template>
+
+<style scoped>
+.btn-wa {
+  background-color: #25d366;
+  border-color: #25d366;
+  color: #fff;
+}
+.btn-wa:hover {
+  background-color: #1ebe5b;
+  border-color: #1ebe5b;
+  color: #fff;
+}
+</style>

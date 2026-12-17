@@ -112,3 +112,36 @@ export function rechazarOrden(actor, id, motivo) {
 export function pdfRequerimientoDeOrden(actor, id) {
   return request({ url: `${BASE_APROBAR[actor]}/${id}/requerimiento-pdf`, method: 'get', responseType: 'blob', timeout: 60000 })
 }
+
+/** La orden en PDF (Blob). actor: 'logistica' | 'staff' | 'empleado' (aprobador) | 'proveedor'. */
+export function pdfOrden(actor, id) {
+  const base = { logistica: '/empleado/ordenes', staff: '/staff/ordenes', empleado: '/empleado/aprobacion-ordenes', proveedor: '/proveedor/ordenes' }
+  return request({ url: `${base[actor]}/${id}/pdf`, method: 'get', responseType: 'blob', timeout: 60000 })
+}
+
+// Enviar al proveedor (Logística).
+
+/** { message, correo: { configurado, enviado, error }, data } */
+export function enviarOrdenProveedor(id) {
+  return request({ url: `/empleado/ordenes/${id}/enviar-proveedor`, method: 'post', timeout: 60000 })
+}
+
+export function reenviarCorreoOrden(id) {
+  return request({ url: `/empleado/ordenes/${id}/correo`, method: 'post', timeout: 60000 })
+}
+
+/** { url (wa.me con el mensaje), data } */
+export function whatsappOrden(id) {
+  return request({ url: `/empleado/ordenes/${id}/whatsapp`, method: 'post' })
+}
+
+// «Mis órdenes» del proveedor.
+
+/** params: vista (nuevas|todas), buscar, page → { data, total, resumen: { nuevas, todas } } */
+export function listarOrdenesProveedor(params) {
+  return request({ url: '/proveedor/ordenes', method: 'get', params })
+}
+
+export function verOrdenProveedor(id) {
+  return request({ url: `/proveedor/ordenes/${id}`, method: 'get' })
+}

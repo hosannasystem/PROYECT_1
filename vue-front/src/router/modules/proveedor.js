@@ -31,6 +31,12 @@ export default [
     meta: { actor: 'proveedor', menu: '/proveedor/requerimientos' },
   },
   {
+    path: '/proveedor/ordenes',
+    name: 'proveedor-ordenes',
+    component: () => import('@/views/proveedor/Ordenes.vue'),
+    meta: { actor: 'proveedor' },
+  },
+  {
     path: '/proveedor/datos-generales',
     name: 'proveedor-datos-generales',
     component: () => import('@/views/proveedor/DatosGenerales.vue'),

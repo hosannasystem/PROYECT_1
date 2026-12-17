@@ -4,7 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Download, View } from '@element-plus/icons-vue'
 import { useDebounceFn } from '@vueuse/core'
 import VerOrden from '@/components/ordenes/VerOrden.vue'
-import { listarAprobarOrdenes, verAprobarOrden, aprobarOrden, rechazarOrden, pdfRequerimientoDeOrden } from '@/api/ordenes'
+import { listarAprobarOrdenes, verAprobarOrden, aprobarOrden, rechazarOrden, pdfRequerimientoDeOrden, pdfOrden } from '@/api/ordenes'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { fechaCorta, fechaHora } from '@/utils/requerimiento'
 import { ESTADO_TIPO, ESTADO_TEXTO, dinero } from '@/utils/orden'
@@ -86,6 +86,14 @@ async function descargarRequerimiento(fila) {
     await abrirPdf(() => pdfRequerimientoDeOrden(props.actor, fila.id), `requerimiento-${fila.requerimiento_numero}.pdf`)
   } catch {
     ElMessage.error('No se pudo descargar el requerimiento.')
+  }
+}
+
+async function descargarOrden(fila) {
+  try {
+    await abrirPdf(() => pdfOrden(props.actor, fila.id), `orden-${fila.tipo_orden_abreviatura || fila.tipo_orden?.abreviatura || ''}-${fila.numero}.pdf`)
+  } catch {
+    ElMessage.error('No se pudo descargar la orden.')
   }
 }
 
@@ -204,9 +212,10 @@ defineExpose({ cargar })
         <el-table-column label="TOTAL" width="100" align="right">
           <template #default="{ row }">{{ row.moneda }} {{ dinero(row.total) }}</template>
         </el-table-column>
-        <el-table-column label="VER ORDEN" width="85" align="center">
+        <el-table-column label="VER / DESCARGAR ORDEN" width="125" align="center">
           <template #default="{ row }">
             <el-button size="small" type="primary" plain :icon="View" :data-ver="row.numero" @click="abrir(row)">Ver</el-button>
+            <el-button size="small" :icon="Download" title="Descargar la orden en PDF" :data-descargar-orden="row.numero" @click="descargarOrden(row)" />
           </template>
         </el-table-column>
         <el-table-column label="APROBAR" width="135" align="center">
@@ -256,6 +265,7 @@ defineExpose({ cargar })
       <template #footer>
         <div class="flex flex-wrap justify-end gap-2">
           <el-button @click="viendo = false">Cerrar</el-button>
+          <el-button v-if="abierta" :icon="Download" data-pdf-dialogo @click="descargarOrden(abierta)">PDF</el-button>
           <template v-if="abierta?.puede_decidir">
             <el-button type="danger" plain :loading="decidiendo === 'rechazar'" :disabled="!!decidiendo" data-rechazar @click="rechazar(abierta)">Rechazar</el-button>
             <el-button type="success" :loading="decidiendo === 'aprobar'" :disabled="!!decidiendo" data-aprobar @click="aprobar(abierta)">Aprobar (OK)</el-button>

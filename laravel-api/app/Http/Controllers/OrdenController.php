@@ -12,7 +12,10 @@ use App\Models\Requerimiento;
 use App\Models\RequerimientoEnvio;
 use App\Models\RequerimientoItemAsignacion as Asignacion;
 use App\Models\TerminoOrden;
+use App\Mail\OrdenProveedorMail;
 use App\Services\AprobacionOrdenes;
+use App\Services\CorreoEmpresa;
+use App\Services\OrdenPdf;
 use App\Services\OrdenFormato;
 use App\Services\PreciosSugeridos;
 use Illuminate\Database\Eloquent\Builder;
@@ -210,6 +213,8 @@ class OrdenController extends Controller
             ])->values()->all();
         }
 
+        $detalle['correo_configurado'] = $orden->empresa->tieneCorreoEnvio();
+
         return response()->json(['data' => $detalle]);
     }
 
@@ -285,6 +290,88 @@ class OrdenController extends Controller
         });
 
         return response()->json(['message' => 'Orden anulada.', 'data' => OrdenFormato::detalle($orden->fresh())]);
+    }
+
+    /** El PDF de la orden (con el modelo del usuario). */
+    public function pdf(Request $request, Orden $orden, OrdenPdf $pdf)
+    {
+        $this->verificarEmpresa($request, $orden);
+
+        return $pdf->generar($orden);
+    }
+
+    /**
+     * «Enviar a proveedor»: la orden aprobada pasa a «enviada» y el proveedor
+     * ya la ve en su portal. Además se le manda el correo con el PDF (si el
+     * gerente configuró el «Correo de envío»); si el correo falla, la orden
+     * igual queda enviada y se puede reintentar con «Reenviar correo».
+     * WhatsApp se abre aparte (botón), porque lo abre el navegador.
+     */
+    public function enviarProveedor(Request $request, Orden $orden, CorreoEmpresa $correo)
+    {
+        $this->verificarEmpresa($request, $orden);
+        DB::transaction(function () use ($orden) {
+            $o = Orden::whereKey($orden->id)->lockForUpdate()->first();
+            abort_if($o->estado === Orden::ENVIADA, 409, 'Esta orden ya se envió al proveedor. Puedes reenviar el correo o avisarle por WhatsApp.');
+            abort_unless($o->estado === Orden::APROBADA, 409, 'Solo se envía al proveedor una orden aprobada (esta está '.mb_strtolower(Orden::ESTADOS[$o->estado]).').');
+            $o->marcarEnviada();
+            $o->save();
+        });
+        $orden->refresh();
+        $resultado = ['configurado' => $orden->empresa->tieneCorreoEnvio(), 'enviado' => false, 'error' => null];
+        if ($resultado['configurado']) {
+            $resultado['error'] = $correo->enviarOrden($orden);
+            $resultado['enviado'] = $resultado['error'] === null;
+        }
+        $orden->refresh();
+        $texto = 'Orden '.$orden->numero.' enviada: '.$orden->proveedor->razon_social.' ya la ve en su portal'
+            .($resultado['enviado'] ? ' y le llegó el correo con el PDF.' : '.');
+
+        return response()->json(['message' => $texto, 'correo' => $resultado, 'data' => $this->detalleEnvio($orden)]);
+    }
+
+    /** «Reenviar correo»: otra vez el correo con el PDF a una orden ya enviada. */
+    public function correo(Request $request, Orden $orden, CorreoEmpresa $correo)
+    {
+        $this->verificarEmpresa($request, $orden);
+        abort_unless($orden->estado === Orden::ENVIADA, 409, 'Primero envía la orden al proveedor.');
+        abort_unless($orden->empresa->tieneCorreoEnvio(), 409, 'El gerente aún no configuró el «Correo de envío» de la empresa: avisa al proveedor por WhatsApp.');
+        $error = $correo->enviarOrden($orden);
+        if ($error !== null) {
+            throw ValidationException::withMessages(['correo' => [$error]]);
+        }
+
+        return response()->json(['message' => "Correo enviado a {$orden->proveedor->correo}.", 'data' => $this->detalleEnvio($orden->fresh())]);
+    }
+
+    /** Abre WhatsApp con el mensaje ya escrito al celular del proveedor (y lo registra). */
+    public function whatsapp(Request $request, Orden $orden)
+    {
+        $this->verificarEmpresa($request, $orden);
+        abort_unless($orden->estado === Orden::ENVIADA, 409, 'Primero envía la orden al proveedor.');
+        $proveedor = $orden->proveedor;
+        $numero = EnvioRequerimientoController::numeroWhatsapp($proveedor->celular);
+        if ($numero === null) {
+            throw ValidationException::withMessages(['celular' => ["El celular de {$proveedor->razon_social} no es válido ({$proveedor->celular}). Pídele que lo corrija en sus datos generales."]]);
+        }
+        $orden->forceFill(['whatsapp_en' => now()])->save();
+
+        return response()->json([
+            'url' => 'https://wa.me/'.$numero.'?text='.rawurlencode(self::mensajeWhatsapp($orden)),
+            'data' => $this->detalleEnvio($orden->fresh()),
+        ]);
+    }
+
+    /** «Hola PEPITO SAC, te hemos enviado la Orden de Compra N° 00001-2026, para tu atención. …» */
+    public static function mensajeWhatsapp(Orden $orden): string
+    {
+        return "Hola {$orden->proveedor->razon_social}, te hemos enviado la ".OrdenProveedorMail::nombreOrden($orden)." N° {$orden->numero}, para tu atención."
+            .' Ingresa a tu portal de proveedor para verla: '.rtrim(config('app.frontend_url'), '/').'/login?actor=proveedor';
+    }
+
+    private function detalleEnvio(Orden $orden): array
+    {
+        return OrdenFormato::detalle($orden) + ['correo_configurado' => $orden->empresa->tieneCorreoEnvio()];
     }
 
     // ------------------------------------------------------------------
@@ -475,6 +562,7 @@ class OrdenController extends Controller
             'aprobacion' => OrdenFormato::estadoAprobacion($o),
             'motivo_rechazo' => $o->estado === Orden::RECHAZADA ? $o->motivo_rechazo : null,
             'enviada_proveedor_en' => $o->enviada_proveedor_en?->toIso8601String(),
+            'vista_proveedor_en' => $o->vista_proveedor_en?->toIso8601String(),
             'conformidad_almacen' => null,
             'comentario_almacen' => null,
         ];

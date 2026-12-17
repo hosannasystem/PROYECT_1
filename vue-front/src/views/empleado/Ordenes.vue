@@ -223,6 +223,10 @@ onMounted(cargar)
           <template #default="{ row }">
             <el-tag size="small" :type="ESTADO_TIPO[row.estado]" :data-estado-fila="row.numero">{{ ESTADO_TEXTO[row.estado] }}</el-tag>
             <div v-if="row.motivo_rechazo" class="text-xs text-red-500 mt-0.5 leading-tight">{{ row.motivo_rechazo }}</div>
+            <el-link v-if="row.estado === 'aprobada'" type="primary" class="!text-xs" :data-ir-enviar="row.numero" @click="abrir(row)">Enviar a proveedor</el-link>
+            <div v-if="row.estado === 'enviada'" class="text-xs mt-0.5" :class="row.vista_proveedor_en ? 'text-green-600' : 'text-gray-400'" :data-vista-fila="row.numero">
+              {{ row.vista_proveedor_en ? 'La vio el proveedor' : 'Aún no la abre' }}
+            </div>
           </template>
         </el-table-column>
       </el-table>

@@ -37,6 +37,7 @@ use App\Http\Controllers\ProyectoController;
 use App\Http\Controllers\ReemplazoAprobacionController;
 use App\Http\Controllers\RegistroProveedorController;
 use App\Http\Controllers\RequerimientoController;
+use App\Http\Controllers\OrdenesProveedorController;
 use App\Http\Controllers\RequerimientosProveedorController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\TerminoOrdenController;
@@ -104,6 +105,10 @@ Route::middleware(['auth:sanctum', 'actor:proveedor'])->prefix('proveedor')->gro
     Route::post('/requerimientos/{requerimiento}/atender', [RequerimientosProveedorController::class, 'atender'])->whereNumber('requerimiento');
     Route::post('/requerimientos/{requerimiento}/observar', [RequerimientosProveedorController::class, 'observar'])->whereNumber('requerimiento');
     Route::get('/requerimientos/{requerimiento}/pdf', [RequerimientosProveedorController::class, 'pdf'])->whereNumber('requerimiento');
+    // «Mis órdenes» (Bloque E2): las órdenes que Logística le envió.
+    Route::get('/ordenes', [OrdenesProveedorController::class, 'index']);
+    Route::get('/ordenes/{orden}', [OrdenesProveedorController::class, 'show'])->whereNumber('orden');
+    Route::get('/ordenes/{orden}/pdf', [OrdenesProveedorController::class, 'pdf'])->whereNumber('orden');
 });
 
 // A partir de acá: el dominio real del sistema va bajo /empleado (actor
@@ -493,6 +498,10 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::put('/{orden}', [OrdenController::class, 'update'])->whereNumber('orden');
     Route::post('/{orden}/enviar-aprobacion', [OrdenController::class, 'enviarAprobacion'])->whereNumber('orden');
     Route::post('/{orden}/anular', [OrdenController::class, 'anular'])->whereNumber('orden');
+    Route::get('/{orden}/pdf', [OrdenController::class, 'pdf'])->whereNumber('orden');
+    Route::post('/{orden}/enviar-proveedor', [OrdenController::class, 'enviarProveedor'])->whereNumber('orden');
+    Route::post('/{orden}/correo', [OrdenController::class, 'correo'])->whereNumber('orden');
+    Route::post('/{orden}/whatsapp', [OrdenController::class, 'whatsapp'])->whereNumber('orden');
 });
 
 // Aprobación de órdenes (Bloque E2): el gerente (permiso ordenes.aprobar) y
@@ -506,6 +515,7 @@ foreach ([
         Route::get('/', [AprobacionOrdenController::class, 'index']);
         Route::get('/{orden}', [AprobacionOrdenController::class, 'show'])->whereNumber('orden');
         Route::get('/{orden}/requerimiento-pdf', [AprobacionOrdenController::class, 'requerimientoPdf'])->whereNumber('orden');
+        Route::get('/{orden}/pdf', [AprobacionOrdenController::class, 'pdf'])->whereNumber('orden');
         Route::post('/{orden}/aprobar', [AprobacionOrdenController::class, 'aprobar'])->whereNumber('orden');
         Route::post('/{orden}/rechazar', [AprobacionOrdenController::class, 'rechazar'])->whereNumber('orden');
     });

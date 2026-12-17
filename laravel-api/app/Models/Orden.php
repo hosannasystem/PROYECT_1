@@ -104,6 +104,7 @@ class Orden extends Model
             'enviada_proveedor_en' => 'datetime',
             'correo_enviado_en' => 'datetime',
             'whatsapp_en' => 'datetime',
+            'vista_proveedor_en' => 'datetime',
             'anulada_en' => 'datetime',
         ];
     }

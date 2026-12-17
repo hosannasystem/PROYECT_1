@@ -2,9 +2,11 @@
 
 namespace App\Services;
 
+use App\Mail\OrdenProveedorMail;
 use App\Mail\PruebaCorreoEnvioMail;
 use App\Mail\RequerimientoProveedorMail;
 use App\Models\Empresa;
+use App\Models\Orden;
 use App\Models\RequerimientoEnvio;
 use Illuminate\Contracts\Mail\Mailer;
 use Illuminate\Support\Facades\Log;
@@ -18,7 +20,7 @@ use Throwable;
  */
 class CorreoEmpresa
 {
-    public function __construct(private RequerimientoPdf $pdf) {}
+    public function __construct(private RequerimientoPdf $pdf, private OrdenPdf $ordenPdf) {}
 
     /** Mailer SMTP con la cuenta de esa empresa. */
     public function mailer(Empresa $empresa): Mailer
@@ -80,6 +82,39 @@ class CorreoEmpresa
         } catch (Throwable $e) {
             $motivo = $this->motivo($e, $empresa);
             $envio->forceFill(['correo_error' => mb_substr($motivo, 0, 300)])->save();
+
+            return $motivo;
+        }
+    }
+
+    /**
+     * Le envía al proveedor la orden (con su PDF) y lo anota en la orden:
+     * correo_enviado_en o correo_error. Devuelve null si salió o el motivo si no.
+     */
+    public function enviarOrden(Orden $orden): ?string
+    {
+        $orden->loadMissing(['empresa', 'proveedor']);
+        $empresa = $orden->empresa;
+        if (! $empresa->tieneCorreoEnvio()) {
+            return 'El gerente aún no configuró el «Correo de envío» de la empresa.';
+        }
+        if (! filter_var($orden->proveedor->correo, FILTER_VALIDATE_EMAIL)) {
+            $motivo = "El correo del proveedor no es válido ({$orden->proveedor->correo}).";
+            $orden->forceFill(['correo_error' => $motivo])->save();
+
+            return $motivo;
+        }
+
+        try {
+            $pdf = $this->ordenPdf->contenido($orden);
+            $this->mailer($empresa)->to($orden->proveedor->correo, $orden->proveedor->razon_social)
+                ->send(new OrdenProveedorMail($orden, $pdf));
+            $orden->forceFill(['correo_enviado_en' => now(), 'correo_error' => null])->save();
+
+            return null;
+        } catch (Throwable $e) {
+            $motivo = $this->motivo($e, $empresa);
+            $orden->forceFill(['correo_error' => mb_substr($motivo, 0, 300)])->save();
 
             return $motivo;
         }
