@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\PerteneceAEmpresa;
+use App\Services\AprobacionPrecios;
 use DomainException;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -126,6 +127,9 @@ class CuentaEmpleado extends Authenticatable
             ] : null,
             'lugares' => $lugares,
             'modulos' => $modulos,
+            // Administrador corporativo: aprueba precios de proveedores (si así lo configuró el gerente).
+            'aprueba_precios' => AprobacionPrecios::administradoresCorporativos($this->empresa_id)
+                ->where('cuenta_empleado_id', $this->id)->exists(),
         ];
     }
 

@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Delete, Check, Back, Upload, Download, Promotion, CircleClose, UploadFilled } from '@element-plus/icons-vue'
+import { Plus, Delete, Check, Back, Upload, Download, Promotion, CircleClose, UploadFilled, DataAnalysis } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
 import {
   opcionesCotizacion,
@@ -332,6 +332,7 @@ const fechaHora = (v) => (v ? fechaHoraPeru(v).texto : '')
       <div class="flex gap-2">
         <el-button :icon="Back" @click="router.push({ name: 'empleado-cotizaciones' })">Cotizaciones</el-button>
         <el-button v-if="cot?.estado === 'borrador'" :icon="Delete" type="danger" plain @click="borrar">Borrar</el-button>
+        <el-button v-if="cot && cot.estado !== 'borrador'" :icon="DataAnalysis" type="primary" plain @click="router.push({ name: 'empleado-precios-proveedor', query: { tab: 'comparativo', lista: cot.id } })">Cuadro comparativo</el-button>
         <el-button v-if="cot?.estado === 'enviada'" :icon="CircleClose" type="danger" plain @click="anular">Anular</el-button>
       </div>
     </div>

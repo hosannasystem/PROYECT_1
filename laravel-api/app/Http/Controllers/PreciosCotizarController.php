@@ -3,8 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\Cotizacion;
-use App\Models\CotizacionPrecio;
-use App\Models\CotizacionPrecioEnvio;
 use App\Models\CotizacionProveedor;
 use App\Models\Proveedor;
 use App\Services\PreciosProveedor;
@@ -41,7 +39,7 @@ class PreciosCotizarController extends Controller
             ->orderByDesc('enviado_en')->orderByDesc('id')
             ->paginate((int) ($filtros['por_pagina'] ?? 20));
 
-        $avance = $this->avance($pagina->getCollection()->pluck('id')->all());
+        $avance = PreciosProveedor::avance($pagina->getCollection()->pluck('id')->all());
         $pagina->getCollection()->transform(fn (CotizacionProveedor $cp) => [
             'id' => $cp->cotizacion_id,
             'numero' => $cp->cotizacion->numero,
@@ -50,7 +48,7 @@ class PreciosCotizarController extends Controller
             'moneda' => $cp->cotizacion->moneda,
             'items' => $cp->cotizacion->items_count,
             'recibida_en' => $cp->enviado_en,
-            'avance' => $avance[$cp->id] ?? ['cotizados' => 0, 'por_aprobar' => 0, 'aprobados' => 0, 'no_aceptados' => 0],
+            'avance' => $avance[$cp->id] ?? PreciosProveedor::avanceVacio(),
         ]);
 
         return response()->json($pagina);
@@ -272,26 +270,6 @@ class PreciosCotizarController extends Controller
     }
 
     /** Por proveedor de la lista: cuántos ítems cotizó y cómo está el último envío de cada uno. */
-    private function avance(array $cpIds): array
-    {
-        $r = [];
-        CotizacionPrecio::whereIn('cotizacion_proveedor_id', $cpIds)->with('ultimoEnvio')->get()
-            ->each(function (CotizacionPrecio $p) use (&$r) {
-                if (! $p->ultimoEnvio) {
-                    return;
-                }
-                $r[$p->cotizacion_proveedor_id] ??= ['cotizados' => 0, 'por_aprobar' => 0, 'aprobados' => 0, 'no_aceptados' => 0];
-                $r[$p->cotizacion_proveedor_id]['cotizados']++;
-                $r[$p->cotizacion_proveedor_id][match ($p->ultimoEnvio->estado) {
-                    CotizacionPrecioEnvio::APROBADO => 'aprobados',
-                    CotizacionPrecioEnvio::NO_ACEPTADO => 'no_aceptados',
-                    default => 'por_aprobar',
-                }]++;
-            });
-
-        return $r;
-    }
-
     /** La lista debe habérsele enviado a este proveedor; si no, 404. */
     private function suya(Request $request, Cotizacion $cotizacion): CotizacionProveedor
     {

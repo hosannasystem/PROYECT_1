@@ -27,6 +27,13 @@ export default [
     meta: { actor: 'empleado', modulo: 'logistica' },
   },
   {
+    path: '/empleado/precios-proveedor',
+    name: 'empleado-precios-proveedor',
+    component: () => import('@/views/empleado/PreciosProveedor.vue'),
+    // Administrador corporativo (aprueba) y Logística (mira); el backend revisa quién es.
+    meta: { actor: 'empleado', modulo: ['logistica', 'administracion'] },
+  },
+  {
     path: '/empleado/cotizaciones/nueva',
     name: 'empleado-cotizacion-nueva',
     component: () => import('@/views/empleado/Cotizacion.vue'),

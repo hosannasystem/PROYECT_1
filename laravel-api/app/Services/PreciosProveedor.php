@@ -172,8 +172,12 @@ class PreciosProveedor
         });
     }
 
-    /** Lo que ve el proveedor: cabecera + cada ítem con su precio, estados e historial. */
-    public static function detalle(CotizacionProveedor $cp): array
+    /**
+     * Cabecera + cada ítem con su precio, estados e historial. Lo ve el
+     * proveedor; con $interno (gerente, administrador, Logística) cada envío
+     * trae además su id y quién lo decidió o a quién le toca.
+     */
+    public static function detalle(CotizacionProveedor $cp, bool $interno = false): array
     {
         $cp->load(['cotizacion.moneda:id,codigo,nombre,simbolo', 'cotizacion.empresa:id,razon_social', 'cotizacion.items.unidadMedida:id,nombre,abreviatura']);
         $c = $cp->cotizacion;
@@ -183,7 +187,7 @@ class PreciosProveedor
             ->groupBy(fn ($e) => $e->cotizacionPrecio->cotizacion_item_id);
 
         $resumen = ['items' => $c->items->count(), 'cotizados' => 0, 'por_aprobar' => 0, 'aprobados' => 0, 'no_aceptados' => 0];
-        $items = $c->items->map(function (CotizacionItem $i) use ($envios, &$resumen) {
+        $items = $c->items->map(function (CotizacionItem $i) use ($envios, &$resumen, $interno) {
             $lista = $envios->get($i->id, collect())->values();
             $ultimo = $lista->last();
             $primero = $lista->first();
@@ -205,10 +209,10 @@ class PreciosProveedor
                 'cantidad' => $i->cantidad,
                 'comentario' => $i->comentario,
                 'accion' => self::accion($ultimo),
-                'primero' => $primero ? self::envio($primero) : null,
-                'ultimo' => $ultimo ? self::envio($ultimo) : null,
-                'vigente' => $vigente ? self::envio($vigente) : null,
-                'historial' => $lista->map(fn ($e) => self::envio($e))->values(),
+                'primero' => $primero ? self::envio($primero, $interno) : null,
+                'ultimo' => $ultimo ? self::envio($ultimo, $interno) : null,
+                'vigente' => $vigente ? self::envio($vigente, $interno) : null,
+                'historial' => $lista->map(fn ($e) => self::envio($e, $interno))->values(),
             ];
         })->values();
 
@@ -228,9 +232,53 @@ class PreciosProveedor
         ];
     }
 
-    private static function envio(CotizacionPrecioEnvio $e): array
+    /**
+     * Por proveedor de la lista (cotizacion_proveedor_id): cuántos ítems
+     * cotizó y cómo está el último envío de cada uno.
+     */
+    public static function avance(array $cpIds): array
     {
-        return [
+        $r = [];
+        if (! $cpIds) {
+            return $r;
+        }
+        CotizacionPrecio::whereIn('cotizacion_proveedor_id', $cpIds)->with('ultimoEnvio')->get()
+            ->each(function (CotizacionPrecio $p) use (&$r) {
+                if (! $p->ultimoEnvio) {
+                    return;
+                }
+                $r[$p->cotizacion_proveedor_id] ??= self::avanceVacio();
+                $r[$p->cotizacion_proveedor_id]['cotizados']++;
+                $r[$p->cotizacion_proveedor_id][match ($p->ultimoEnvio->estado) {
+                    CotizacionPrecioEnvio::APROBADO => 'aprobados',
+                    CotizacionPrecioEnvio::NO_ACEPTADO => 'no_aceptados',
+                    default => 'por_aprobar',
+                }]++;
+            });
+
+        return $r;
+    }
+
+    public static function avanceVacio(): array
+    {
+        return ['cotizados' => 0, 'por_aprobar' => 0, 'aprobados' => 0, 'no_aceptados' => 0];
+    }
+
+    private static function envio(CotizacionPrecioEnvio $e, bool $interno = false): array
+    {
+        $interna = $interno ? [
+            'id' => $e->id,
+            'modo_aprobacion' => $e->modo_aprobacion,
+            'pendiente_de' => $e->pendienteDe(),
+            'admin_estado' => $e->admin_estado,
+            'admin_nombre' => $e->admin_nombre,
+            'admin_en' => $e->admin_en,
+            'gerente_estado' => $e->gerente_estado,
+            'gerente_nombre' => $e->gerente_nombre,
+            'gerente_en' => $e->gerente_en,
+        ] : [];
+
+        return $interna + [
             'envio' => $e->envio,
             'precio' => $e->precio,
             'incluye_igv' => $e->incluye_igv,

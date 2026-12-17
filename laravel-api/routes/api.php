@@ -16,28 +16,29 @@ use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\FlujoAprobacionController;
-use App\Http\Controllers\MisRequerimientosController;
-use App\Http\Controllers\ReemplazoAprobacionController;
-use App\Http\Controllers\RequerimientoController;
-use App\Http\Controllers\MisAlmacenesController;
-use App\Http\Controllers\MisDatosProveedorController;
-use App\Http\Controllers\MonedaController;
-use App\Http\Controllers\TipoCambioController;
-use App\Http\Controllers\TipoComprobanteController;
-use App\Http\Controllers\TipoOrdenController;
-use App\Http\Controllers\TipoCompraController;
-use App\Http\Controllers\UnidadMedidaController;
 use App\Http\Controllers\GrupoMaterialController;
 use App\Http\Controllers\MaterialController;
 use App\Http\Controllers\MaterialExcelController;
-use App\Http\Controllers\TipoRequerimientoController;
-use App\Http\Controllers\UbigeoController;
+use App\Http\Controllers\MisAlmacenesController;
+use App\Http\Controllers\MisDatosProveedorController;
+use App\Http\Controllers\MisRequerimientosController;
+use App\Http\Controllers\MonedaController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\PreciosCotizarController;
+use App\Http\Controllers\PreciosProveedorController;
 use App\Http\Controllers\ProveedorController;
 use App\Http\Controllers\ProyectoController;
+use App\Http\Controllers\ReemplazoAprobacionController;
 use App\Http\Controllers\RegistroProveedorController;
+use App\Http\Controllers\RequerimientoController;
 use App\Http\Controllers\RoleController;
+use App\Http\Controllers\TipoCambioController;
+use App\Http\Controllers\TipoCompraController;
+use App\Http\Controllers\TipoComprobanteController;
+use App\Http\Controllers\TipoOrdenController;
+use App\Http\Controllers\TipoRequerimientoController;
+use App\Http\Controllers\UbigeoController;
+use App\Http\Controllers\UnidadMedidaController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -416,3 +417,21 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::post('/{cotizacion}/enviar', [CotizacionController::class, 'enviar'])->whereNumber('cotizacion');
     Route::post('/{cotizacion}/anular', [CotizacionController::class, 'anular'])->whereNumber('cotizacion');
 });
+
+// «Precios de proveedor»: el gerente (permiso precios.aprobar), el
+// administrador corporativo y Logística (el controlador revisa quién es).
+foreach ([
+    ['staff/precios-proveedor', ['auth:sanctum', 'actor:staff', 'permission:precios.aprobar']],
+    ['empleado/precios-proveedor', ['auth:sanctum', 'actor:empleado']],
+] as [$prefijo, $middleware]) {
+    Route::middleware($middleware)->prefix($prefijo)->group(function () {
+        Route::get('/resumen', [PreciosProveedorController::class, 'resumen']);
+        Route::get('/proveedores', [PreciosProveedorController::class, 'proveedores']);
+        Route::get('/proveedores/{proveedor}/listas', [PreciosProveedorController::class, 'listasDeProveedor'])->whereNumber('proveedor');
+        Route::get('/listas', [PreciosProveedorController::class, 'listas']);
+        Route::get('/listas/{cotizacion}/proveedores/{proveedor}', [PreciosProveedorController::class, 'detalle'])->whereNumber(['cotizacion', 'proveedor']);
+        Route::get('/listas/{cotizacion}/comparativo', [PreciosProveedorController::class, 'comparativo'])->whereNumber('cotizacion');
+        Route::get('/historial', [PreciosProveedorController::class, 'historial']);
+        Route::post('/decidir', [PreciosProveedorController::class, 'decidir']);
+    });
+}
