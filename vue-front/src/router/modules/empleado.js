@@ -121,6 +121,24 @@ export default [
     meta: { actor: 'empleado', modulo: 'administracion' },
   },
   {
+    path: '/empleado/ordenes',
+    name: 'empleado-ordenes',
+    component: () => import('@/views/empleado/Ordenes.vue'),
+    meta: { actor: 'empleado', modulo: 'logistica' },
+  },
+  {
+    path: '/empleado/ordenes/nueva/:envio(\\d+)',
+    name: 'empleado-orden-nueva',
+    component: () => import('@/views/empleado/Orden.vue'),
+    meta: { actor: 'empleado', modulo: 'logistica', menu: '/empleado/ordenes' },
+  },
+  {
+    path: '/empleado/ordenes/:id(\\d+)',
+    name: 'empleado-orden',
+    component: () => import('@/views/empleado/Orden.vue'),
+    meta: { actor: 'empleado', modulo: 'logistica', menu: '/empleado/ordenes' },
+  },
+  {
     path: '/empleado/terminos-orden',
     name: 'empleado-terminos-orden',
     component: () => import('@/views/empleado/TerminosOrden.vue'),

@@ -40,3 +40,44 @@ export function verAprobacionOrdenes() {
 export function guardarAprobacionOrdenes(modo) {
   return request({ url: '/staff/aprobacion-ordenes', method: 'put', data: { modo } })
 }
+
+// «Elaborar orden» (Logística).
+
+export function opcionesOrdenes() {
+  return request({ url: '/empleado/ordenes/opciones', method: 'get' })
+}
+
+/** Por requerimiento y proveedor: productos atendidos que aún no están en una orden. */
+export function porGenerarOrdenes(params) {
+  return request({ url: '/empleado/ordenes/por-generar', method: 'get', params })
+}
+
+/** { data, total, conteo, por_generar } */
+export function listarOrdenes(params) {
+  return request({ url: '/empleado/ordenes', method: 'get', params })
+}
+
+export function prepararOrden(envioId) {
+  return request({ url: `/empleado/ordenes/preparar/${envioId}`, method: 'get' })
+}
+
+/** datos: { requerimiento_envio_id, moneda_id, condicion_pago_id, incluye_igv, items: [{ asignacion_id, precio, cotizacion_precio_envio_id }] } */
+export function generarOrden(datos) {
+  return request({ url: '/empleado/ordenes', method: 'post', data: datos })
+}
+
+export function verOrden(id) {
+  return request({ url: `/empleado/ordenes/${id}`, method: 'get' })
+}
+
+export function guardarOrden(id, datos) {
+  return request({ url: `/empleado/ordenes/${id}`, method: 'put', data: datos })
+}
+
+export function enviarOrdenAprobacion(id) {
+  return request({ url: `/empleado/ordenes/${id}/enviar-aprobacion`, method: 'post' })
+}
+
+export function anularOrden(id, motivo) {
+  return request({ url: `/empleado/ordenes/${id}/anular`, method: 'post', data: { motivo } })
+}

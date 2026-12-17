@@ -27,6 +27,7 @@ use App\Http\Controllers\MisDatosProveedorController;
 use App\Http\Controllers\EnvioRequerimientoController;
 use App\Http\Controllers\MisRequerimientosController;
 use App\Http\Controllers\MonedaController;
+use App\Http\Controllers\OrdenController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\PreciosCotizarController;
 use App\Http\Controllers\PreciosProveedorController;
@@ -476,4 +477,19 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group
     Route::get('/empleado/condiciones-pago', [CondicionPagoController::class, 'index']);
     Route::put('/empleado/condiciones-pago/lote', [CondicionPagoController::class, 'guardarLote']);
     Route::delete('/empleado/condiciones-pago/{id}', [CondicionPagoController::class, 'eliminar'])->whereNumber('id');
+});
+
+// «Elaborar orden» (Bloque E2): Logística genera las órdenes con los
+// productos que el proveedor atendió, las corrige, las manda a aprobar y
+// las anula.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefix('empleado/ordenes')->group(function () {
+    Route::get('/opciones', [OrdenController::class, 'opciones']);
+    Route::get('/por-generar', [OrdenController::class, 'porGenerar']);
+    Route::get('/preparar/{envio}', [OrdenController::class, 'preparar'])->whereNumber('envio');
+    Route::get('/', [OrdenController::class, 'index']);
+    Route::post('/', [OrdenController::class, 'store']);
+    Route::get('/{orden}', [OrdenController::class, 'show'])->whereNumber('orden');
+    Route::put('/{orden}', [OrdenController::class, 'update'])->whereNumber('orden');
+    Route::post('/{orden}/enviar-aprobacion', [OrdenController::class, 'enviarAprobacion'])->whereNumber('orden');
+    Route::post('/{orden}/anular', [OrdenController::class, 'anular'])->whereNumber('orden');
 });
