@@ -398,7 +398,6 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,administr
     Route::get('/{requerimiento}/pdf', [RequerimientoController::class, 'pdf'])->whereNumber('requerimiento');
 });
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefix('empleado/requerimientos')->group(function () {
-    Route::post('/{requerimiento}/en-proceso', [RequerimientoController::class, 'enProceso'])->whereNumber('requerimiento');
     Route::post('/{requerimiento}/atendido', [RequerimientoController::class, 'atendido'])->whereNumber('requerimiento');
 });
 

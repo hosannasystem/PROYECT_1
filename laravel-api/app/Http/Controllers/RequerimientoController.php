@@ -78,16 +78,13 @@ class RequerimientoController extends Controller
         return $pdf->generar($requerimiento);
     }
 
-    /** Logística empieza a atenderlo (cotizar, comprar...). Solo desde Aprobado. */
-    public function enProceso(Request $request, Requerimiento $requerimiento)
-    {
-        return $this->cambiar($request, $requerimiento, [Requerimiento::APROBADO], Requerimiento::EN_PROCESO, 'en_proceso_en', 'en_proceso_por');
-    }
-
-    /** Logística lo da por atendido. Desde Aprobado o En proceso. */
+    /**
+     * Logística lo da por atendido a mano. Solo desde Aprobado.
+     * (Provisional: en la fase 2 del Bloque E1 lo reemplaza el seguimiento automático.)
+     */
     public function atendido(Request $request, Requerimiento $requerimiento)
     {
-        return $this->cambiar($request, $requerimiento, [Requerimiento::APROBADO, Requerimiento::EN_PROCESO], Requerimiento::ATENDIDO, 'atendido_en', 'atendido_por');
+        return $this->cambiar($request, $requerimiento, [Requerimiento::APROBADO], Requerimiento::ATENDIDO, 'atendido_en', 'atendido_por');
     }
 
     private function cambiar(Request $request, Requerimiento $req, array $desde, string $hacia, string $columnaFecha, string $columnaQuien)

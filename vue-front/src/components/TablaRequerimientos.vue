@@ -1,9 +1,9 @@
 <script setup>
 import { ref, reactive, watch, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { View, Search, Document, VideoPlay, CircleCheck } from '@element-plus/icons-vue'
+import { View, Search, Document, CircleCheck } from '@element-plus/icons-vue'
 import VerRequerimiento from '@/components/VerRequerimiento.vue'
-import { opcionesRequerimientos, listarRequerimientos, verRequerimiento, pasarEnProceso, marcarAtendido, pdfRequerimiento } from '@/api/requerimientos'
+import { opcionesRequerimientos, listarRequerimientos, verRequerimiento, marcarAtendido, pdfRequerimiento } from '@/api/requerimientos'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { fechaCorta, ESTADO_TIPO, ESTADO_TEXTO } from '@/utils/requerimiento'
 
@@ -25,7 +25,7 @@ const cargando = ref(false)
 const abierto = ref(null)
 const viendo = ref(false)
 const cambiando = ref(false)
-const PESTANAS = ['', 'pendiente', 'aprobado', 'en_proceso', 'atendido', 'rechazado', 'anulado']
+const PESTANAS = ['', 'pendiente', 'aprobado', 'enviado', 'observado', 'atendido', 'rechazado', 'anulado']
 
 async function cargar() {
   cargando.value = true
@@ -76,7 +76,6 @@ async function ver(id) {
 
 async function cambiar(accion) {
   const textos = {
-    proceso: ['Pasar a «En proceso»', `¿Empiezas a atender el requerimiento ${abierto.value.numero}? Quedará «En proceso».`, pasarEnProceso],
     atendido: ['Marcar atendido', `¿El requerimiento ${abierto.value.numero} ya está atendido? Quedará «Atendido».`, marcarAtendido],
   }
   const [titulo, mensaje, llamar] = textos[accion]
@@ -182,8 +181,7 @@ defineExpose({ cargar })
       <template #footer>
         <el-button :icon="Document" @click="pdf">PDF</el-button>
         <template v-if="abierto?.puede_gestionar">
-          <el-button v-if="abierto.estado === 'aprobado'" type="primary" :icon="VideoPlay" :loading="cambiando" @click="cambiar('proceso')">Pasar a «En proceso»</el-button>
-          <el-button v-if="['aprobado', 'en_proceso'].includes(abierto.estado)" type="success" :icon="CircleCheck" :loading="cambiando" @click="cambiar('atendido')">Marcar atendido</el-button>
+          <el-button v-if="abierto.estado === 'aprobado'" type="success" :icon="CircleCheck" :loading="cambiando" @click="cambiar('atendido')">Marcar atendido</el-button>
         </template>
         <el-button @click="viendo = false">Cerrar</el-button>
       </template>

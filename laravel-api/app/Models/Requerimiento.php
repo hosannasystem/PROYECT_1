@@ -10,8 +10,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * Requerimiento de un área corporativa (proyecto_id null) o de proyecto.
  * Número: correlativo por área y año - código del área - año
- * (ej. 0001-0007-2026). Estados: pendiente (de aprobación) → aprobado →
- * en_proceso (Logística) → atendido; además rechazado y anulado.
+ * (ej. 0001-0007-2026). Estados: pendiente (de aprobación) → aprobado
+ * (pendiente por enviar a proveedor) → enviado → observado → atendido;
+ * además rechazado y anulado. Desde «aprobado» el estado lo calcula
+ * SeguimientoRequerimiento según los productos enviados a proveedores.
  */
 class Requerimiento extends Model
 {
@@ -24,7 +26,9 @@ class Requerimiento extends Model
 
     public const APROBADO = 'aprobado';
 
-    public const EN_PROCESO = 'en_proceso';
+    public const ENVIADO = 'enviado';
+
+    public const OBSERVADO = 'observado';
 
     public const ATENDIDO = 'atendido';
 
@@ -35,10 +39,29 @@ class Requerimiento extends Model
     public const ESTADOS = [
         self::PENDIENTE => 'Pendiente de aprobación',
         self::APROBADO => 'Aprobado',
-        self::EN_PROCESO => 'En proceso',
+        self::ENVIADO => 'Enviado a proveedor',
+        self::OBSERVADO => 'Observado por proveedor',
         self::ATENDIDO => 'Atendido',
         self::RECHAZADO => 'Rechazado',
         self::ANULADO => 'Anulado',
+    ];
+
+    /** Estados en los que el seguimiento depende de los envíos a proveedores. */
+    public const ESTADOS_LOGISTICA = [self::APROBADO, self::ENVIADO, self::OBSERVADO, self::ATENDIDO];
+
+    /**
+     * Seguimiento, como lo muestran las hojas del usuario. «Solicitado» =
+     * nadie lo aprobó aún; «por aprobar» = ya aprobó un nivel y falta otro.
+     */
+    public const SEGUIMIENTO = [
+        'solicitado' => 'Solicitado por área',
+        'por_aprobar' => 'Pendiente por aprobar de área',
+        'por_enviar' => 'Pendiente por enviar a proveedor',
+        'enviado' => 'Enviado a proveedor',
+        'observado' => 'Observado por proveedor',
+        'atendido' => 'Atendido',
+        'rechazado' => 'Rechazado',
+        'anulado' => 'Anulado',
     ];
 
     public const CLASE_MATERIAL = 'material';
@@ -64,9 +87,8 @@ class Requerimiento extends Model
             'fecha' => 'date:Y-m-d',
             'anulado_en' => 'datetime',
             'aprobado_en' => 'datetime',
-            'en_proceso_en' => 'datetime',
+            'enviado_en' => 'datetime',
             'atendido_en' => 'datetime',
-            'en_proceso_por' => 'integer',
             'atendido_por' => 'integer',
         ];
     }
@@ -91,13 +113,7 @@ class Requerimiento extends Model
         return $this->belongsTo(Empleado::class, 'empleado_id');
     }
 
-    /** Quién de Logística lo pasó a «En proceso». */
-    public function gestorEnProceso(): BelongsTo
-    {
-        return $this->belongsTo(Empleado::class, 'en_proceso_por');
-    }
-
-    /** Quién de Logística lo marcó «Atendido». */
+    /** Quién de Logística lo marcó «Atendido» a mano (solo requerimientos antiguos). */
     public function gestorAtendido(): BelongsTo
     {
         return $this->belongsTo(Empleado::class, 'atendido_por');
@@ -113,6 +129,31 @@ class Requerimiento extends Model
         return $this->hasMany(RequerimientoAprobacion::class)->orderBy('nivel');
     }
 
+    public function envios(): HasMany
+    {
+        return $this->hasMany(RequerimientoEnvio::class)->orderBy('enviado_en')->orderBy('id');
+    }
+
+    public function comentarios(): HasMany
+    {
+        return $this->hasMany(RequerimientoComentario::class)->orderBy('created_at')->orderBy('id');
+    }
+
+    /** Clave de SEGUIMIENTO (solicitado, por_aprobar, por_enviar...). */
+    public function getSeguimientoAttribute(): string
+    {
+        return match ($this->estado) {
+            self::PENDIENTE => ((int) $this->nivel_actual) > 1 ? 'por_aprobar' : 'solicitado',
+            self::APROBADO => 'por_enviar',
+            default => $this->estado,
+        };
+    }
+
+    public function getSeguimientoTextoAttribute(): string
+    {
+        return self::SEGUIMIENTO[$this->seguimiento] ?? $this->estado;
+    }
+
     /** Cabecera + detalle + aprobaciones + datos de la empresa, como lo muestra el formato. */
     public function paraFormato(): array
     {
@@ -123,11 +164,14 @@ class Requerimiento extends Model
             'items.fase:id,nombre,codigo',
             'aprobaciones.area:id,nombre',
             'empresa:id,razon_social,ruc,direccion,correo,telefono',
-            'gestorEnProceso:id,nombre_completo',
             'gestorAtendido:id,nombre_completo',
         ]);
 
-        return $this->toArray() + ['estado_texto' => self::ESTADOS[$this->estado] ?? $this->estado];
+        return $this->toArray() + [
+            'estado_texto' => self::ESTADOS[$this->estado] ?? $this->estado,
+            'seguimiento' => $this->seguimiento,
+            'seguimiento_texto' => $this->seguimiento_texto,
+        ];
     }
 
     public function esCorporativo(): bool

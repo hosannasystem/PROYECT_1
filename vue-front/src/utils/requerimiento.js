@@ -17,7 +17,8 @@ export function fechaHora(iso) {
 export const ESTADO_TIPO = {
   pendiente: 'warning',
   aprobado: 'success',
-  en_proceso: 'primary',
+  enviado: 'primary',
+  observado: 'danger',
   atendido: 'success',
   rechazado: 'danger',
   anulado: 'info',
@@ -26,7 +27,8 @@ export const ESTADO_TIPO = {
 export const ESTADO_TEXTO = {
   pendiente: 'Pendiente de aprobación',
   aprobado: 'Aprobado',
-  en_proceso: 'En proceso',
+  enviado: 'Enviado a proveedor',
+  observado: 'Observado por proveedor',
   atendido: 'Atendido',
   rechazado: 'Rechazado',
   anulado: 'Anulado',

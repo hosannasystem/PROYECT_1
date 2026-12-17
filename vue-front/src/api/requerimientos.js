@@ -16,10 +16,6 @@ export function verRequerimiento(actor, id) {
   return request({ url: `${base(actor)}/${id}`, method: 'get' })
 }
 
-export function pasarEnProceso(id) {
-  return request({ url: `/empleado/requerimientos/${id}/en-proceso`, method: 'post' })
-}
-
 export function marcarAtendido(id) {
   return request({ url: `/empleado/requerimientos/${id}/atendido`, method: 'post' })
 }

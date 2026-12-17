@@ -121,6 +121,12 @@ class Proveedor extends Authenticatable
         return $this->hasMany(CuentaBancariaProveedor::class)->orderBy('id');
     }
 
+    /** Requerimientos que Logística le envió para atender. */
+    public function requerimientoEnvios(): HasMany
+    {
+        return $this->hasMany(RequerimientoEnvio::class);
+    }
+
     public function estaAprobado(): bool
     {
         return $this->estado === self::ESTADO_APROBADO;

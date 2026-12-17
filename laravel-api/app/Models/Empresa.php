@@ -30,12 +30,15 @@ class Empresa extends Model
 
     protected $appends = ['logo_url'];
 
-    protected $hidden = ['logo_path'];
+    /** La contraseña del correo de envío nunca sale en las respuestas. */
+    protected $hidden = ['logo_path', 'correo_envio_clave'];
 
     protected function casts(): array
     {
         return [
             'activo' => 'boolean',
+            'correo_envio_clave' => 'encrypted',
+            'correo_envio_probado_en' => 'datetime',
         ];
     }
 
@@ -43,6 +46,16 @@ class Empresa extends Model
     public function modoAprobacionPrecios(): string
     {
         return $this->aprobacion_precios ?? CotizacionPrecioEnvio::MODO_GERENTE;
+    }
+
+    /**
+     * ¿El gerente ya configuró el correo desde el que el sistema envía los
+     * requerimientos a los proveedores? (correo_envio, correo_envio_nombre y
+     * correo_envio_clave no son fillable: los guarda solo esa pantalla).
+     */
+    public function tieneCorreoEnvio(): bool
+    {
+        return filled($this->correo_envio) && filled($this->getRawOriginal('correo_envio_clave'));
     }
 
     /** Para mostrar provincia y departamento: Empresa::with('distrito.provincia.departamento'). */
