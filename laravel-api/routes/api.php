@@ -37,6 +37,7 @@ use App\Http\Controllers\ProyectoController;
 use App\Http\Controllers\ReemplazoAprobacionController;
 use App\Http\Controllers\RegistroProveedorController;
 use App\Http\Controllers\RequerimientoController;
+use App\Http\Controllers\ComprobantesProveedorController;
 use App\Http\Controllers\OrdenesProveedorController;
 use App\Http\Controllers\RequerimientosProveedorController;
 use App\Http\Controllers\RoleController;
@@ -109,6 +110,16 @@ Route::middleware(['auth:sanctum', 'actor:proveedor'])->prefix('proveedor')->gro
     Route::get('/ordenes', [OrdenesProveedorController::class, 'index']);
     Route::get('/ordenes/{orden}', [OrdenesProveedorController::class, 'show'])->whereNumber('orden');
     Route::get('/ordenes/{orden}/pdf', [OrdenesProveedorController::class, 'pdf'])->whereNumber('orden');
+    // «Mis comprobantes» (Bloque E3): registrar, corregir, enviar (correo con PDF/XML a Correos de recepción) y anular.
+    Route::get('/comprobantes/opciones', [ComprobantesProveedorController::class, 'opciones']);
+    Route::get('/comprobantes/ordenes', [ComprobantesProveedorController::class, 'ordenes']);
+    Route::get('/comprobantes', [ComprobantesProveedorController::class, 'index']);
+    Route::post('/comprobantes', [ComprobantesProveedorController::class, 'store']);
+    Route::get('/comprobantes/{comprobante}', [ComprobantesProveedorController::class, 'show'])->whereNumber('comprobante');
+    Route::put('/comprobantes/{comprobante}', [ComprobantesProveedorController::class, 'update'])->whereNumber('comprobante');
+    Route::delete('/comprobantes/{comprobante}', [ComprobantesProveedorController::class, 'destroy'])->whereNumber('comprobante');
+    Route::post('/comprobantes/{comprobante}/enviar', [ComprobantesProveedorController::class, 'enviar'])->whereNumber('comprobante');
+    Route::post('/comprobantes/{comprobante}/anular', [ComprobantesProveedorController::class, 'anular'])->whereNumber('comprobante');
 });
 
 // A partir de acá: el dominio real del sistema va bajo /empleado (actor

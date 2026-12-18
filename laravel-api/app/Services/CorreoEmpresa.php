@@ -2,9 +2,12 @@
 
 namespace App\Services;
 
+use App\Mail\ComprobanteProveedorMail;
 use App\Mail\OrdenProveedorMail;
 use App\Mail\PruebaCorreoEnvioMail;
 use App\Mail\RequerimientoProveedorMail;
+use App\Models\Comprobante;
+use App\Models\CorreoRecepcion;
 use App\Models\Empresa;
 use App\Models\Orden;
 use App\Models\RequerimientoEnvio;
@@ -118,6 +121,65 @@ class CorreoEmpresa
 
             return $motivo;
         }
+    }
+
+    /**
+     * Manda el comprobante del proveedor a los «Correos de recepción» de la
+     * empresa: a cada uno, los archivos que recibe según «Recibe» (facturas:
+     * los del comprobante; guías: los de la guía; ambos: todos). Un correo
+     * que no tiene nada que recibir (solo guías y no hay guía) se salta.
+     * Los archivos no se guardan: solo viajan en el correo.
+     *
+     * @param  array<string, array{nombre: string, contenido: string, mime: string}>  $archivos  factura_pdf, factura_xml, guia_pdf, guia_xml
+     * @return array{enviados: array<int, string>, errores: array<string, string>}
+     */
+    public function enviarComprobante(Comprobante $c, array $archivos): array
+    {
+        $c->loadMissing(['orden.empresa', 'proveedor', 'moneda']);
+        $empresa = $c->orden->empresa;
+        $resultado = ['enviados' => [], 'errores' => []];
+        $deFactura = array_values(array_intersect_key($archivos, array_flip(['factura_pdf', 'factura_xml'])));
+        $deGuia = array_values(array_intersect_key($archivos, array_flip(['guia_pdf', 'guia_xml'])));
+        foreach (CorreoRecepcion::where('empresa_id', $empresa->id)->where('activo', true)->orderBy('id')->get() as $destino) {
+            $adjuntos = match ($destino->recibe) {
+                'facturas' => $deFactura,
+                'guias' => $deGuia,
+                default => array_merge($deFactura, $deGuia),
+            };
+            if (! $adjuntos) {
+                continue;
+            }
+            try {
+                $this->mailer($empresa)->to($destino->correo)->send(new ComprobanteProveedorMail($c, $adjuntos));
+                $resultado['enviados'][] = $destino->correo;
+            } catch (Throwable $e) {
+                $resultado['errores'][$destino->correo] = $this->motivo($e, $empresa);
+            }
+        }
+
+        return $resultado;
+    }
+
+    /**
+     * Aviso de que el proveedor anuló un comprobante, a los correos que lo
+     * recibieron. Devuelve null si salió a todos o el motivo del primer error.
+     */
+    public function avisarAnulacion(Comprobante $c): ?string
+    {
+        $c->loadMissing(['orden.empresa', 'proveedor', 'moneda']);
+        $empresa = $c->orden->empresa;
+        if (! $empresa->tieneCorreoEnvio()) {
+            return 'El gerente aún no configuró el «Correo de envío» de la empresa.';
+        }
+        foreach ($c->correo_destinos ?? [] as $correo) {
+            try {
+                $this->mailer($empresa)->to($correo)->send(new ComprobanteProveedorMail($c, [], true));
+            } catch (Throwable $e) {
+                return $this->motivo($e, $empresa);
+            }
+        }
+
+        return null;
     }
 
     /** Qué pasó, en palabras simples (y en el log, el detalle técnico). */

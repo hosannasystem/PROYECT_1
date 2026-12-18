@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { Postcard, CreditCard, CircleCheckFilled, Clock, PriceTag, Tickets, DocumentCopy } from '@element-plus/icons-vue'
+import { Postcard, CreditCard, CircleCheckFilled, Clock, PriceTag, Tickets, DocumentCopy, Ticket } from '@element-plus/icons-vue'
 import { listarRequerimientosProveedor } from '@/api/requerimientosProveedor'
 import { listarOrdenesProveedor } from '@/api/ordenes'
 import ProveedorLayout from '@/layouts/ProveedorLayout.vue'
@@ -63,6 +63,13 @@ onMounted(() => {
           <div class="text-sm text-gray-500">Las órdenes de compra y de servicio que te envió Logística: míralas y descárgalas en PDF.</div>
         </div>
         <el-tag v-if="ordenesNuevas" type="danger" data-ordenes-nuevas>{{ ordenesNuevas }} {{ ordenesNuevas === 1 ? 'nueva' : 'nuevas' }}</el-tag>
+      </router-link>
+      <router-link to="/proveedor/comprobantes" class="acceso sm:col-span-2" data-acceso-comprobantes>
+        <el-icon :size="26"><Ticket /></el-icon>
+        <div>
+          <div class="font-semibold">Mis comprobantes</div>
+          <div class="text-sm text-gray-500">Registra la factura de cada orden (con detracción y guía) y envíala con su PDF y XML.</div>
+        </div>
       </router-link>
       <router-link to="/proveedor/precios-cotizar" class="acceso sm:col-span-2">
         <el-icon :size="26"><PriceTag /></el-icon>
