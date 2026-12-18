@@ -22,6 +22,7 @@ use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\EnvioAlmacenController;
 use App\Http\Controllers\RecepcionAlmacenController;
+use App\Http\Controllers\RequerimientoAlmacenController;
 use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\FlujoAprobacionController;
 use App\Http\Controllers\GrupoMaterialController;
@@ -462,6 +463,16 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,administr
     Route::get('/{requerimiento}/pdf', [RequerimientoController::class, 'pdf'])->whereNumber('requerimiento');
     // Bloque E1: comentario del gerente o del administrador corporativo.
     Route::post('/{requerimiento}/comentarios', [RequerimientoController::class, 'comentar'])->whereNumber('requerimiento');
+});
+// «Requerimientos del proyecto» del almacenero (Almacén, paso 1.2): ve los
+// de las áreas del proyecto de su almacén de obra, los corporativos si tiene
+// el de sede central y los que le mandaron a sus almacenes; ve y comenta.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix('empleado/requerimientos-almacen')->group(function () {
+    Route::get('/opciones', [RequerimientoAlmacenController::class, 'opciones']);
+    Route::get('/', [RequerimientoAlmacenController::class, 'index']);
+    Route::get('/{requerimiento}', [RequerimientoAlmacenController::class, 'show'])->whereNumber('requerimiento');
+    Route::get('/{requerimiento}/pdf', [RequerimientoAlmacenController::class, 'pdf'])->whereNumber('requerimiento');
+    Route::post('/{requerimiento}/comentarios', [RequerimientoAlmacenController::class, 'comentar'])->whereNumber('requerimiento');
 });
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefix('empleado/requerimientos')->group(function () {
     // Bloque E1: enviar a proveedores (el seguimiento lo calcula el sistema).

@@ -34,7 +34,7 @@ class RequerimientoController extends Controller
         return response()->json([
             'estados' => collect(Requerimiento::ESTADOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             'tipos' => TipoRequerimiento::where('empresa_id', $empresaId)->orderBy('codigo')->get(['id', 'nombre']),
-            'proyectos' => Proyecto::where('empresa_id', $empresaId)->orderBy('codigo')->get(['id', 'codigo', 'nombre']),
+            'proyectos' => $this->proyectos($empresaId, $request),
             'areas' => Area::where('empresa_id', $empresaId)->where('del_sistema', false)->orderBy('codigo')->get(['id', 'nombre', 'codigo', 'tipo']),
             'puede_gestionar' => $this->puedeGestionar($request),
             'puede_comentar' => $this->autorComentario($request) !== null,
@@ -56,7 +56,7 @@ class RequerimientoController extends Controller
             'por_pagina' => ['nullable', 'integer', 'min:5', 'max:100'],
         ]);
 
-        $base = $this->filtrar(Requerimiento::where('empresa_id', $actor->empresa_id), $request);
+        $base = $this->filtrar($this->alcance(Requerimiento::where('empresa_id', $actor->empresa_id), $request), $request);
 
         // Cuántos hay en cada estado con los demás filtros (para las pestañas).
         $conteo = (clone $base)->select('estado', DB::raw('count(*) as total'))->groupBy('estado')->pluck('total', 'estado');
@@ -98,7 +98,7 @@ class RequerimientoController extends Controller
     {
         $this->verificarEmpresa($request, $requerimiento);
         $autor = $this->autorComentario($request);
-        abort_if($autor === null, 403, 'Solo el gerente y el administrador corporativo comentan los requerimientos.');
+        abort_if($autor === null, 403, $this->sinPermisoComentar());
         abort_if($requerimiento->estado === Requerimiento::ANULADO, 409, 'El requerimiento está anulado: ya no se comenta.');
         $request->merge(['texto' => mb_strtoupper(trim(preg_replace('/\s+/u', ' ', (string) $request->input('texto'))))]);
         $data = $request->validate(['texto' => ['required', 'string', 'max:500']], [
@@ -126,7 +126,7 @@ class RequerimientoController extends Controller
      * corporativa con el módulo Administración (administrador corporativo;
      * el administrador de obra no). Null si no puede.
      */
-    private function autorComentario(Request $request): ?array
+    protected function autorComentario(Request $request): ?array
     {
         $actor = $request->user();
         if ($actor instanceof User) {
@@ -174,19 +174,38 @@ class RequerimientoController extends Controller
     }
 
     /** Solo empleados cuya área tiene el módulo Logística. */
-    private function puedeGestionar(Request $request): bool
+    protected function puedeGestionar(Request $request): bool
     {
         $actor = $request->user();
 
         return $actor instanceof CuentaEmpleado && $actor->usaModulo('logistica');
     }
 
-    private function verificarEmpresa(Request $request, Requerimiento $req): void
+    /** De mi empresa y dentro de lo que me toca ver; si no, 404. */
+    protected function verificarEmpresa(Request $request, Requerimiento $req): void
     {
         abort_unless($req->empresa_id === $this->actor($request)->empresa_id, 404);
+        abort_unless($this->alcance(Requerimiento::whereKey($req->id), $request)->exists(), 404);
     }
 
-    private function actor(Request $request): CuentaEmpleado|User
+    /** Proyectos para el filtro: aquí, todos los de la empresa. */
+    protected function proyectos(int $empresaId, Request $request)
+    {
+        return Proyecto::where('empresa_id', $empresaId)->orderBy('codigo')->get(['id', 'codigo', 'nombre']);
+    }
+
+    /** Qué requerimientos de la empresa ve el actor: aquí, todos. */
+    protected function alcance(Builder $q, Request $request): Builder
+    {
+        return $q;
+    }
+
+    protected function sinPermisoComentar(): string
+    {
+        return 'Solo el gerente y el administrador corporativo comentan los requerimientos.';
+    }
+
+    protected function actor(Request $request): CuentaEmpleado|User
     {
         $actor = $request->user();
         abort_unless(($actor instanceof CuentaEmpleado || $actor instanceof User) && $actor->empresa_id !== null, 403);

@@ -12,6 +12,7 @@ use App\Models\MovimientoAlmacen;
 use App\Models\ReingresoAlmacen;
 use App\Models\Requerimiento;
 use App\Models\UnidadMedida;
+use App\Services\AlmacenesACargo;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -360,8 +361,7 @@ class RecepcionAlmacenController extends Controller
     {
         $cuenta = $request->user();
         abort_unless($cuenta instanceof CuentaEmpleado, 403);
-        $empleados = $cuenta->empleadosActivos()->with('area:id,nombre,modulos')->get()
-            ->filter(fn (Empleado $e) => $e->area?->usaModulo('almacen'))->keyBy('id');
+        $empleados = AlmacenesACargo::empleados($cuenta);
         abort_if($empleados->isEmpty(), 403, 'Tu área no tiene el módulo Almacén.');
 
         return $empleados;
@@ -372,11 +372,7 @@ class RecepcionAlmacenController extends Controller
     {
         $empleados = $this->misEmpleados($request);
 
-        return Almacen::where('empresa_id', $request->user()->empresa_id)
-            ->whereIn('responsable_id', $empleados->keys())->where('estado', '!=', 'cerrado')
-            ->with(['proyecto:id,codigo,nombre', 'responsable:id,nombre_completo'])
-            ->orderByRaw("CASE tipo WHEN 'proyecto' THEN 1 WHEN 'sede_central' THEN 2 ELSE 3 END")->orderBy('codigo')
-            ->get()->keyBy('id');
+        return AlmacenesACargo::almacenes($request->user(), $empleados);
     }
 
     /** El envío va a un almacén a mi cargo; devuelve mi registro de empleado responsable de ese almacén. */
