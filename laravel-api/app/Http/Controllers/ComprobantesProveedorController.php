@@ -1,0 +1,352 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Comprobante;
+use App\Models\CorreoRecepcion;
+use App\Models\Orden;
+use App\Models\Proveedor;
+use App\Models\Requerimiento;
+use App\Models\TipoComprobante;
+use App\Services\CorreoEmpresa;
+use App\Services\ReglasComprobante;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * «5. Mis comprobantes» del proveedor (Bloque E3): registra el comprobante
+ * de cada orden que Logística le envió (factura, detracción y guía), lo
+ * corrige mientras está en borrador y lo ENVÍA con el PDF y el XML: van por
+ * correo a los «Correos de recepción» de la empresa y no se guardan en el
+ * servidor. Un comprobante enviado no se edita: se anula con motivo (aviso
+ * por correo) y se registra otro.
+ */
+class ComprobantesProveedorController extends Controller
+{
+    /** Tamaño máximo de cada archivo (KB). */
+    public const MAX_KB = 2048;
+
+    public function opciones(Request $request)
+    {
+        $p = $this->proveedor($request);
+
+        return response()->json([
+            'tipos_comprobante' => TipoComprobante::where('empresa_id', $p->empresa_id)->where('activo', true)->orderBy('id')->get(['id', 'nombre']),
+            'puede_enviar' => $this->motivoNoEnvia($p) === null,
+            'motivo_no_envia' => $this->motivoNoEnvia($p),
+            'max_mb' => self::MAX_KB / 1024,
+        ]);
+    }
+
+    /** Sus órdenes enviadas con lo facturado y lo que falta facturar. */
+    public function ordenes(Request $request)
+    {
+        $p = $this->proveedor($request);
+        $buscar = trim((string) ($request->validate(['buscar' => ['nullable', 'string', 'max:50']])['buscar'] ?? ''));
+        $ordenes = Orden::where('empresa_id', $p->empresa_id)->where('proveedor_id', $p->id)->where('estado', Orden::ENVIADA)
+            ->when($buscar !== '', fn ($q) => $this->porNumeroOrden($q, $buscar))
+            ->with(['tipoOrden:id,nombre,abreviatura', 'moneda:id,codigo,simbolo', 'requerimiento:id,correlativo,codigo_area,anio', 'proyecto:id,nombre'])
+            ->withSum(['comprobantes as facturado' => fn ($q) => $q->where('estado', '<>', Comprobante::ANULADO)], 'monto')
+            ->withCount(['comprobantes as comprobantes_vigentes' => fn ($q) => $q->where('estado', '<>', Comprobante::ANULADO)])
+            ->orderByDesc('enviada_proveedor_en')->orderByDesc('id')->limit(200)->get();
+
+        return response()->json(['data' => $ordenes->map(fn (Orden $o) => [
+            'id' => $o->id,
+            'numero' => $o->numero,
+            'fecha' => $o->fecha?->format('Y-m-d'),
+            'tipo_orden' => $o->tipoOrden?->nombre,
+            'tipo_orden_abreviatura' => $o->tipoOrden?->abreviatura,
+            'requerimiento_numero' => $o->requerimiento?->numero,
+            'proyecto' => $o->proyecto?->nombre,
+            'moneda' => $o->moneda?->simbolo,
+            'total' => (float) $o->total,
+            'facturado' => round((float) $o->facturado, 2),
+            'pendiente' => max(0.0, round((float) $o->total - (float) $o->facturado, 2)),
+            'comprobantes' => (int) $o->comprobantes_vigentes,
+        ])->values()]);
+    }
+
+    /** Sus comprobantes registrados. */
+    public function index(Request $request)
+    {
+        $p = $this->proveedor($request);
+        $f = $request->validate([
+            'estado' => ['nullable', Rule::in(array_keys(Comprobante::ESTADOS))],
+            'buscar' => ['nullable', 'string', 'max:50'],
+            'orden_id' => ['nullable', 'integer'],
+            'por_pagina' => ['nullable', 'integer', 'min:5', 'max:100'],
+        ]);
+        $base = Comprobante::where('empresa_id', $p->empresa_id)->where('proveedor_id', $p->id);
+        $conteo = (clone $base)->selectRaw('estado, count(*) as n')->groupBy('estado')->pluck('n', 'estado');
+        $buscar = trim((string) ($f['buscar'] ?? ''));
+        $pagina = $base
+            ->when($f['estado'] ?? null, fn ($q, $e) => $q->where('estado', $e))
+            ->when($f['orden_id'] ?? null, fn ($q, $id) => $q->where('orden_id', $id))
+            ->when($buscar !== '', function ($q) use ($buscar) {
+                $txt = mb_strtoupper(preg_replace('/\s+/u', '', $buscar));
+                // «E001-56» encuentra «E001-0056» (sin contar los ceros de la izquierda).
+                if (preg_match('/^([A-Z0-9]+)-0*(\d+)$/', $txt, $m)) {
+                    $q->where('serie', $m[1])->whereRaw("LTRIM(numero, '0') = ?", [$m[2]]);
+                } else {
+                    $q->where(fn ($w) => $w->whereRaw("serie || '-' || numero LIKE ?", ['%'.str_replace(['%', '_'], ['\%', '\_'], $txt).'%'])
+                        ->orWhereHas('orden', fn ($o) => $this->porNumeroOrden($o, $buscar)));
+                }
+            })
+            ->with(['orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio']), 'moneda:id,codigo,simbolo'])
+            ->orderByDesc('id')
+            ->paginate((int) ($f['por_pagina'] ?? 20));
+
+        return response()->json([
+            'data' => collect($pagina->items())->map(fn (Comprobante $c) => self::fila($c))->values(),
+            'total' => $pagina->total(),
+            'pagina' => $pagina->currentPage(),
+            'por_pagina' => $pagina->perPage(),
+            'conteo' => $conteo,
+        ]);
+    }
+
+    public function show(Request $request, Comprobante $comprobante)
+    {
+        $this->verificar($this->proveedor($request), $comprobante);
+
+        return response()->json(['data' => self::fila($comprobante) + [
+            'pendiente_orden' => Comprobante::pendienteDe($comprobante->orden, $comprobante->id),
+        ]]);
+    }
+
+    /** Registrar comprobante (queda en borrador). */
+    public function store(Request $request)
+    {
+        $p = $this->proveedor($request);
+        $ordenId = (int) $request->validate(['orden_id' => ['required', 'integer']], ['orden_id.required' => 'Elige la orden.'])['orden_id'];
+        $c = DB::transaction(function () use ($request, $p, $ordenId) {
+            $orden = Orden::where('empresa_id', $p->empresa_id)->where('proveedor_id', $p->id)->whereKey($ordenId)->lockForUpdate()->first();
+            if (! $orden) {
+                throw ValidationException::withMessages(['orden_id' => ['Esa orden no es tuya.']]);
+            }
+            abort_unless($orden->estado === Orden::ENVIADA, 409, 'Solo se registran comprobantes de órdenes enviadas (esta está '.mb_strtolower(Orden::ESTADOS[$orden->estado]).').');
+            $datos = ReglasComprobante::validar($request->all(), $orden);
+            $anio = (int) now(Requerimiento::ZONA)->format('Y');
+            $c = new Comprobante($datos);
+            $c->forceFill([
+                'empresa_id' => $p->empresa_id, 'correlativo' => Comprobante::siguienteCorrelativo($p->empresa_id, $anio), 'anio' => $anio,
+                'orden_id' => $orden->id, 'proveedor_id' => $p->id, 'moneda_id' => $orden->moneda_id,
+                'tipo_comprobante' => TipoComprobante::find($datos['tipo_comprobante_id'])->nombre,
+            ])->save();
+
+            return $c;
+        });
+
+        return response()->json(['message' => 'Comprobante '.$c->serie_numero.' registrado. Revisa los datos y envíalo con sus archivos.', 'data' => self::fila($c->fresh())], 201);
+    }
+
+    /** Corregir un borrador. */
+    public function update(Request $request, Comprobante $comprobante)
+    {
+        $this->verificar($this->proveedor($request), $comprobante);
+        $c = DB::transaction(function () use ($request, $comprobante) {
+            $orden = Orden::whereKey($comprobante->orden_id)->lockForUpdate()->first();
+            $c = Comprobante::whereKey($comprobante->id)->lockForUpdate()->first();
+            abort_unless($c->editable(), 409, 'Este comprobante ya se envió: no se puede corregir. Si está mal, anúlalo y registra otro.');
+            $datos = ReglasComprobante::validar($request->all(), $orden, $c);
+            $c->fill($datos);
+            $c->tipo_comprobante = TipoComprobante::find($datos['tipo_comprobante_id'])->nombre;
+            $c->save();
+
+            return $c;
+        });
+
+        return response()->json(['message' => 'Comprobante corregido.', 'data' => self::fila($c->fresh())]);
+    }
+
+    /** Borrar un borrador (aún no se envió a nadie). */
+    public function destroy(Request $request, Comprobante $comprobante)
+    {
+        $this->verificar($this->proveedor($request), $comprobante);
+        abort_unless($comprobante->editable(), 409, 'Este comprobante ya se envió: no se puede borrar. Si está mal, anúlalo.');
+        $comprobante->delete();
+
+        return response()->json(['message' => 'Comprobante borrado.']);
+    }
+
+    /**
+     * ENVIAR: con el PDF y el XML del comprobante (y de la guía, si la
+     * tiene) manda el correo a los «Correos de recepción». Los archivos no
+     * se guardan. Si no llegó a ningún correo, sigue en borrador.
+     */
+    public function enviar(Request $request, Comprobante $comprobante, CorreoEmpresa $correo)
+    {
+        $p = $this->proveedor($request);
+        $this->verificar($p, $comprobante);
+        abort_unless($comprobante->editable(), 409, 'Este comprobante ya se envió.');
+        if ($motivo = $this->motivoNoEnvia($p)) {
+            abort(409, $motivo);
+        }
+        $conGuia = $comprobante->guia_serie !== null;
+        $pdf = ['required', 'file', 'extensions:pdf', 'mimes:pdf', 'max:'.self::MAX_KB];
+        $xml = ['file', 'extensions:xml', 'mimetypes:text/xml,application/xml,text/plain', 'max:'.self::MAX_KB];
+        $request->validate([
+            'factura_pdf' => $pdf,
+            'factura_xml' => ['required', ...$xml],
+            'guia_pdf' => $conGuia ? $pdf : ['prohibited'],
+            'guia_xml' => $conGuia ? ['nullable', ...$xml] : ['prohibited'],
+        ], [
+            'factura_pdf.required' => 'Adjunta el PDF del comprobante.',
+            'factura_xml.required' => 'Adjunta el XML del comprobante.',
+            'guia_pdf.required' => 'Adjunta el PDF de la guía.',
+            '*.extensions' => 'El archivo no es del tipo pedido.',
+            'factura_pdf.mimes' => 'El PDF del comprobante no es un PDF válido.',
+            'guia_pdf.mimes' => 'El PDF de la guía no es un PDF válido.',
+            '*.mimetypes' => 'El XML no es un archivo XML válido.',
+            '*.max' => 'Cada archivo puede pesar hasta '.(self::MAX_KB / 1024).' MB.',
+            '*.prohibited' => 'Este comprobante no tiene guía: registra sus datos primero.',
+        ]);
+        // Los datos siguen valiendo (otro comprobante pudo usar lo pendiente).
+        ReglasComprobante::validar($comprobante->only(['tipo_comprobante_id', 'serie', 'numero', 'monto', 'detraccion_tasa', 'detraccion', 'corriente', 'detraccion_cuenta', 'guia_serie', 'guia_numero'])
+            + ['fecha_emision' => $comprobante->fecha_emision->toDateString(), 'guia_fecha' => $comprobante->guia_fecha?->toDateString()],
+            $comprobante->orden, $comprobante);
+
+        $base = $comprobante->tipo_comprobante.'-'.$comprobante->serie_numero;
+        $archivos = [];
+        foreach (['factura_pdf' => [$base, 'pdf'], 'factura_xml' => [$base, 'xml'],
+            'guia_pdf' => ['GUIA-'.$comprobante->guia_serie.'-'.$comprobante->guia_numero, 'pdf'],
+            'guia_xml' => ['GUIA-'.$comprobante->guia_serie.'-'.$comprobante->guia_numero, 'xml']] as $campo => [$nombre, $ext]) {
+            $f = $request->file($campo);
+            if ($f instanceof UploadedFile) {
+                $archivos[$campo] = ['nombre' => str_replace(' ', '_', $nombre).'.'.$ext, 'contenido' => $f->get(),
+                    'mime' => $ext === 'pdf' ? 'application/pdf' : 'application/xml'];
+            }
+        }
+
+        $resultado = $correo->enviarComprobante($comprobante, $archivos);
+        if (! $resultado['enviados']) {
+            throw ValidationException::withMessages(['correo' => ['No se pudo enviar el correo: '.(reset($resultado['errores']) ?: 'no hay correos de recepción.').' Inténtalo otra vez.']]);
+        }
+        $c = DB::transaction(function () use ($comprobante, $archivos, $resultado) {
+            $c = Comprobante::whereKey($comprobante->id)->lockForUpdate()->first();
+            abort_unless($c->editable(), 409, 'Este comprobante ya se envió.');
+            $c->marcarEnviado(array_map(fn ($a) => $a['nombre'], $archivos));
+            $c->correo_destinos = $resultado['enviados'];
+            $c->correo_enviado_en = now();
+            $c->correo_error = $resultado['errores'] ? mb_substr(collect($resultado['errores'])->map(fn ($m, $correo) => "$correo: $m")->implode(' | '), 0, 300) : null;
+            $c->save();
+
+            return $c;
+        });
+        $n = count($resultado['enviados']);
+
+        return response()->json([
+            'message' => "Comprobante {$c->serie_numero} enviado a ".($n === 1 ? '1 correo' : "$n correos").' de recepción de '.$p->empresa->razon_social.'.',
+            'aviso' => $resultado['errores'] ? 'No llegó a: '.implode(', ', array_keys($resultado['errores'])).'.' : null,
+            'data' => self::fila($c->fresh()),
+        ]);
+    }
+
+    /** Anular un comprobante enviado (con motivo; aviso por correo a quienes lo recibieron). */
+    public function anular(Request $request, Comprobante $comprobante, CorreoEmpresa $correo)
+    {
+        $this->verificar($this->proveedor($request), $comprobante);
+        $data = $request->validate(['motivo' => ['required', 'string', 'max:300']], ['motivo.required' => 'Escribe por qué anulas el comprobante.']);
+        $motivo = mb_strtoupper(preg_replace('/\s+/u', ' ', trim($data['motivo'])));
+        if ($motivo === '') {
+            throw ValidationException::withMessages(['motivo' => ['Escribe por qué anulas el comprobante.']]);
+        }
+        DB::transaction(function () use ($comprobante, $motivo) {
+            $c = Comprobante::whereKey($comprobante->id)->lockForUpdate()->first();
+            abort_if($c->estado === Comprobante::ANULADO, 409, 'El comprobante ya está anulado.');
+            abort_unless($c->estado === Comprobante::ENVIADO, 409, 'Un borrador no se anula: bórralo.');
+            $c->anular($motivo);
+        });
+        $c = $comprobante->fresh();
+        $error = $correo->avisarAnulacion($c);
+
+        return response()->json([
+            'message' => "Comprobante {$c->serie_numero} anulado. Ya puedes registrar otro.",
+            'aviso' => $error ? 'No se pudo avisar por correo: '.$error : null,
+            'data' => self::fila($c),
+        ]);
+    }
+
+    // ------------------------------------------------------------------
+
+    /** Una fila (también la usa la pantalla interna de comprobantes recibidos). */
+    public static function fila(Comprobante $c): array
+    {
+        $c->loadMissing(['orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio']), 'moneda:id,codigo,simbolo']);
+
+        return [
+            'id' => $c->id,
+            'numero_registro' => $c->numero_registro,
+            'estado' => $c->estado,
+            'editable' => $c->editable(),
+            'orden_id' => $c->orden_id,
+            'orden_numero' => $c->orden?->numero,
+            'orden_total' => (float) $c->orden?->total,
+            'tipo_orden' => $c->orden?->tipoOrden?->nombre,
+            'tipo_orden_abreviatura' => $c->orden?->tipoOrden?->abreviatura,
+            'requerimiento_numero' => $c->orden?->requerimiento?->numero,
+            'tipo_comprobante_id' => $c->tipo_comprobante_id,
+            'tipo_comprobante' => $c->tipo_comprobante,
+            'serie' => $c->serie,
+            'numero' => $c->numero,
+            'serie_numero' => $c->serie_numero,
+            'fecha_emision' => $c->fecha_emision?->format('Y-m-d'),
+            'moneda' => $c->moneda?->simbolo,
+            'monto' => (float) $c->monto,
+            'detraccion_tasa' => $c->detraccion_tasa === null ? null : (float) $c->detraccion_tasa,
+            'detraccion' => $c->detraccion === null ? null : (float) $c->detraccion,
+            'corriente' => $c->corriente === null ? null : (float) $c->corriente,
+            'detraccion_cuenta' => $c->detraccion_cuenta,
+            'guia_serie' => $c->guia_serie,
+            'guia_numero' => $c->guia_numero,
+            'guia_fecha' => $c->guia_fecha?->format('Y-m-d'),
+            'enviado_en' => $c->enviado_en?->toIso8601String(),
+            'archivos' => array_values($c->archivos ?? []),
+            'correos_enviados' => count($c->correo_destinos ?? []),
+            'correo_error' => $c->correo_error,
+            'motivo_anulacion' => $c->motivo_anulacion,
+            'anulado_en' => $c->anulado_en?->toIso8601String(),
+        ];
+    }
+
+    /** Por qué todavía no se pueden enviar comprobantes (o null si sí). */
+    private function motivoNoEnvia(Proveedor $p): ?string
+    {
+        $empresa = $p->empresa;
+        if (! $empresa->tieneCorreoEnvio()) {
+            return 'La empresa aún no configuró su correo de envío. Avisa a Logística.';
+        }
+        if (! CorreoRecepcion::where('empresa_id', $empresa->id)->queRecibe('facturas')->exists()) {
+            return 'La empresa aún no registró los correos que reciben los comprobantes. Avisa a Logística.';
+        }
+
+        return null;
+    }
+
+    /** «00001-2026», «00001» o «1». */
+    private function porNumeroOrden(Builder $q, string $texto): Builder
+    {
+        if (preg_match('/^0*(\d{1,5})(?:-(\d{4}))?$/', trim($texto), $m)) {
+            return $q->where('correlativo', (int) $m[1])->when(isset($m[2]), fn ($w) => $w->where('anio', (int) $m[2]));
+        }
+
+        return $q->whereRaw('1 = 0');
+    }
+
+    private function verificar(Proveedor $p, Comprobante $c): void
+    {
+        abort_unless($c->empresa_id === $p->empresa_id && $c->proveedor_id === $p->id, 404);
+    }
+
+    private function proveedor(Request $request): Proveedor
+    {
+        $p = $request->user();
+        abort_unless($p instanceof Proveedor, 403);
+
+        return $p;
+    }
+}

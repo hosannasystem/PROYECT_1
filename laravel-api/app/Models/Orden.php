@@ -150,6 +150,12 @@ class Orden extends Model
         return $this->belongsTo(Empleado::class, 'empleado_id');
     }
 
+    /** Comprobantes del proveedor (Bloque E3). */
+    public function comprobantes(): HasMany
+    {
+        return $this->hasMany(Comprobante::class);
+    }
+
     public function items(): HasMany
     {
         return $this->hasMany(OrdenItem::class)->orderBy('item');
