@@ -19,6 +19,8 @@ const router = useRouter()
 const ENVIABLES = ['aprobado', 'enviado', 'observado', 'parcial']
 const irAEnviar = (id) => router.push({ name: 'empleado-enviar-requerimiento', params: { id } })
 const props = defineProps({ actor: { type: String, required: true }, estadoInicial: { type: String, default: '' } })
+// Avisa a la pantalla las opciones cargadas (el almacenero muestra sus almacenes).
+const emit = defineEmits(['opciones'])
 
 const op = ref({ tipos: [], proyectos: [], areas: [], puede_gestionar: false, puede_comentar: false })
 const filtros = reactive({ estado: props.estadoInicial, ambito: '', proyecto_id: null, area_id: null, tipo_requerimiento_id: null, fechas: null, buscar: '' })
@@ -130,6 +132,7 @@ async function pdf() {
 onMounted(async () => {
   try {
     op.value = await opcionesRequerimientos(props.actor)
+    emit('opciones', op.value)
   } catch {
     /* la lista avisa si falla */
   }
@@ -140,7 +143,8 @@ defineExpose({ cargar })
 
 <template>
   <div>
-    <el-radio-group v-model="filtros.ambito" class="mb-2" data-ambito>
+    <!-- El almacenero solo ve corporativos si tiene el almacén de sede central. -->
+    <el-radio-group v-if="actor !== 'almacen' || op.almacenes?.some((a) => a.tipo === 'sede_central')" v-model="filtros.ambito" class="mb-2" data-ambito>
       <el-radio-button value="">Todos</el-radio-button>
       <el-radio-button value="corporativo">Corporativos</el-radio-button>
       <el-radio-button value="proyecto">De proyecto</el-radio-button>
@@ -222,7 +226,7 @@ defineExpose({ cargar })
     <el-dialog v-model="viendo" width="1000px" top="4vh" :title="abierto ? `Requerimiento ${abierto.numero}` : ''">
       <VerRequerimiento v-if="abierto" :req="abierto" />
 
-      <!-- Comentarios del gerente y del administrador corporativo -->
+      <!-- Comentarios del gerente, del administrador corporativo y del almacenero -->
       <div v-if="abierto && (abierto.comentarios?.length || abierto.puede_comentar)" class="mt-4 rounded-xl bg-amber-50 dark:bg-amber-900/20 ring-1 ring-amber-200 dark:ring-amber-800 p-3" data-comentarios>
         <div class="mb-1 flex items-center gap-1 text-sm font-semibold text-amber-800 dark:text-amber-300"><el-icon><ChatDotRound /></el-icon> Comentarios</div>
         <div v-for="c in abierto.comentarios" :key="c.id" class="text-sm" data-comentario>
@@ -231,7 +235,7 @@ defineExpose({ cargar })
         <div v-if="!abierto.comentarios?.length" class="text-sm text-gray-500">Aún no hay comentarios.</div>
         <div v-if="abierto.puede_comentar && abierto.estado !== 'anulado'" class="mt-2 flex items-start gap-2">
           <el-input ref="cajaComentario" v-model="nuevoComentario" type="textarea" :rows="2" maxlength="500" show-word-limit
-            placeholder="Ej.: CAMBIAR DE PROVEEDOR POR LA DEMORA" class="comentario-mayus" data-nuevo-comentario />
+            :placeholder="actor === 'almacen' ? 'Ej.: FALTA LLEGAR EL CEMENTO' : 'Ej.: CAMBIAR DE PROVEEDOR POR LA DEMORA'" class="comentario-mayus" data-nuevo-comentario />
           <el-button type="warning" :loading="comentando" data-guardar-comentario @click="guardarComentario">Comentar</el-button>
         </div>
       </div>

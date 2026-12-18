@@ -37,6 +37,7 @@ const REQUERIMIENTOS = { to: '/empleado/requerimientos', label: 'Requerimientos'
 const PRECIOS_PROVEEDOR = { to: '/empleado/precios-proveedor', label: 'Precios de proveedor', icon: Sell }
 const MODULOS_MENU = {
   almacen: [
+    { to: '/empleado/requerimientos-almacen', label: 'Requerimientos del proyecto', icon: Files },
     { to: '/empleado/almacenes', label: 'Mis almacenes', icon: Box },
     { to: '/empleado/recepcion-almacen', label: 'Ingreso a almacén', icon: Download },
     { to: '/empleado/stock-almacen', label: 'Stock de materiales', icon: Histogram },

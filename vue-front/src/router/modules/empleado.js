@@ -72,6 +72,13 @@ export default [
     meta: { actor: 'empleado', modulo: 'almacen' },
   },
   {
+    // «Requerimientos del proyecto» (Almacén, paso 1.2): los de sus almacenes; ve y comenta.
+    path: '/empleado/requerimientos-almacen',
+    name: 'empleado-requerimientos-almacen',
+    component: () => import('@/views/empleado/RequerimientosAlmacen.vue'),
+    meta: { actor: 'empleado', modulo: 'almacen' },
+  },
+  {
     path: '/empleado/recepcion-almacen',
     name: 'empleado-recepcion-almacen',
     component: () => import('@/views/empleado/RecepcionAlmacen.vue'),

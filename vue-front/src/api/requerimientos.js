@@ -1,8 +1,10 @@
 import request from '@/utils/request'
 
-// Todos los requerimientos de la empresa: actor 'staff' (gerente) o 'empleado' (Logística / Administración).
+// Requerimientos: actor 'staff' (gerente) o 'empleado' (Logística / Administración) ven todos;
+// 'almacen' (almacenero) ve los de sus almacenes («Requerimientos del proyecto»).
 
-const base = (actor) => (actor === 'staff' ? '/staff/requerimientos' : '/empleado/requerimientos')
+const BASES = { staff: '/staff/requerimientos', empleado: '/empleado/requerimientos', almacen: '/empleado/requerimientos-almacen' }
+const base = (actor) => BASES[actor] || BASES.empleado
 
 export function opcionesRequerimientos(actor) {
   return request({ url: `${base(actor)}/opciones`, method: 'get' })
@@ -16,7 +18,7 @@ export function verRequerimiento(actor, id) {
   return request({ url: `${base(actor)}/${id}`, method: 'get' })
 }
 
-/** Comentario del gerente o del administrador corporativo. Devuelve { comentarios }. */
+/** Comentario del gerente, del administrador corporativo o del almacenero. Devuelve { comentarios }. */
 export function comentarRequerimiento(actor, id, texto) {
   return request({ url: `${base(actor)}/${id}/comentarios`, method: 'post', data: { texto } })
 }
@@ -49,12 +51,13 @@ export function whatsappEnvio(id, envioId) {
 /**
  * PDF de un requerimiento con el formato de la empresa. `desde` dice por
  * qué pantalla se pide (cada una revisa si el usuario puede verlo):
- * 'staff' | 'empleado' (todos) · 'mis' (solicitante) · 'aprobar-staff' | 'aprobar-empleado'.
+ * 'staff' | 'empleado' (todos) · 'almacen' (almacenero) · 'mis' (solicitante) · 'aprobar-staff' | 'aprobar-empleado'.
  */
 export function pdfRequerimiento(desde, id) {
   const rutas = {
     staff: '/staff/requerimientos',
     empleado: '/empleado/requerimientos',
+    almacen: '/empleado/requerimientos-almacen',
     mis: '/empleado/mis-requerimientos',
     'aprobar-staff': '/staff/por-aprobar',
     'aprobar-empleado': '/empleado/por-aprobar',
