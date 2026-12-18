@@ -37,6 +37,12 @@ export default [
     meta: { actor: 'proveedor' },
   },
   {
+    path: '/proveedor/conformidad',
+    name: 'proveedor-conformidad',
+    component: () => import('@/views/proveedor/Conformidad.vue'),
+    meta: { actor: 'proveedor' },
+  },
+  {
     path: '/proveedor/comprobantes',
     name: 'proveedor-comprobantes',
     component: () => import('@/views/proveedor/Comprobantes.vue'),

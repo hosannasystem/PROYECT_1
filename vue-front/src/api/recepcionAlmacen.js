@@ -26,3 +26,8 @@ export function registrarIngreso(id, items) {
 export function stockAlmacen(params) {
   return request({ url: `${R}/stock`, method: 'get', params })
 }
+
+/** Recibe el reingreso de un producto. datos: { cantidad_recibida, fecha_reingreso, estado_material, ubicacion, comentario, resultado } */
+export function recibirReingreso(envioId, reingresoId, datos) {
+  return request({ url: `${R}/${envioId}/reingresos/${reingresoId}/recibir`, method: 'post', data: datos })
+}

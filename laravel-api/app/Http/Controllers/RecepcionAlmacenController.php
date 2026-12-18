@@ -9,6 +9,7 @@ use App\Models\EnvioAlmacen;
 use App\Models\EnvioAlmacenItem;
 use App\Models\Material;
 use App\Models\MovimientoAlmacen;
+use App\Models\ReingresoAlmacen;
 use App\Models\Requerimiento;
 use App\Models\UnidadMedida;
 use Illuminate\Http\Request;
@@ -30,13 +31,16 @@ use Illuminate\Validation\ValidationException;
  */
 class RecepcionAlmacenController extends Controller
 {
+    /** Productos que esperan al almacén: la primera llegada o un reingreso del proveedor. */
+    private const POR_RECIBIR = [EnvioAlmacenItem::EN_RUTA, EnvioAlmacenItem::REINGRESO_EN_RUTA];
+
     /** Mis almacenes (de los que soy responsable), con lo que tienen por recibir. */
     public function almacenes(Request $request)
     {
         $almacenes = $this->misAlmacenes($request);
         $enRuta = EnvioAlmacenItem::query()
             ->join('envios_almacen as e', 'e.id', '=', 'envio_almacen_items.envio_almacen_id')
-            ->whereIn('e.almacen_id', $almacenes->keys())->where('envio_almacen_items.estado', EnvioAlmacenItem::EN_RUTA)
+            ->whereIn('e.almacen_id', $almacenes->keys())->whereIn('envio_almacen_items.estado', self::POR_RECIBIR)
             ->selectRaw('e.almacen_id, count(*) as n')->groupBy('e.almacen_id')->pluck('n', 'almacen_id');
 
         return response()->json([
@@ -68,7 +72,7 @@ class RecepcionAlmacenController extends Controller
             $ids = collect([(int) $request->query('almacen_id')]);
         }
         $buscar = trim((string) $request->query('buscar'));
-        $enRuta = fn ($q) => $q->whereHas('items', fn ($i) => $i->where('estado', EnvioAlmacenItem::EN_RUTA));
+        $enRuta = fn ($q) => $q->whereHas('items', fn ($i) => $i->whereIn('estado', self::POR_RECIBIR));
         $base = EnvioAlmacen::whereIn('almacen_id', $ids)->where('estado', EnvioAlmacen::EN_RUTA)
             ->when($buscar !== '', function ($q) use ($buscar) {
                 $like = '%'.str_replace(['%', '_'], ['\%', '\_'], mb_strtoupper($buscar)).'%';
@@ -188,6 +192,70 @@ class RecepcionAlmacenController extends Controller
         ]);
     }
 
+    /**
+     * Recibe el reingreso de un producto observado: lo que llegó se suma al
+     * stock y el producto queda conforme (OK) u observado otra vez (FALTANTE).
+     */
+    public function recibirReingreso(Request $request, EnvioAlmacen $envio, ReingresoAlmacen $reingreso)
+    {
+        $empleado = $this->verificar($request, $envio);
+        abort_unless($reingreso->item && $reingreso->item->envio_almacen_id === $envio->id, 404);
+        $hoy = now()->setTimezone(Requerimiento::ZONA)->toDateString();
+        $data = $request->validate([
+            'cantidad_recibida' => ['required', 'numeric', 'min:0', 'max:99999999999', 'decimal:0,3'],
+            'fecha_reingreso' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.$hoy],
+            'estado_material' => ['required', Rule::in(array_keys(EnvioAlmacenItem::ESTADOS_MATERIAL))],
+            'ubicacion' => ['nullable', 'string', 'max:50'],
+            'comentario' => ['nullable', 'string', 'max:300'],
+            'resultado' => ['required', Rule::in(array_keys(EnvioAlmacenItem::RESULTADOS))],
+        ], [
+            'cantidad_recibida.required' => 'Escribe la cantidad que llegó.',
+            'fecha_reingreso.required' => 'Elige la fecha de reingreso.',
+            'fecha_reingreso.before_or_equal' => 'La fecha de reingreso no puede ser futura.',
+            'estado_material.required' => 'Elige el estado del material.',
+            'resultado.required' => 'Elige OK o FALTANTE.',
+        ], ['cantidad_recibida' => 'cantidad recibida', 'fecha_reingreso' => 'fecha de reingreso', 'estado_material' => 'estado del material']);
+
+        DB::transaction(function () use ($reingreso, $data, $empleado) {
+            $r = ReingresoAlmacen::whereKey($reingreso->id)->lockForUpdate()->first();
+            abort_unless($r->estado === ReingresoAlmacen::EN_RUTA, 409, 'Este reingreso ya se registró.');
+            $item = $r->item;
+            $recibida = round((float) $data['cantidad_recibida'], 3);
+            $errores = [];
+            if ($recibida > (float) $r->cantidad + 0.0005) {
+                $errores['cantidad_recibida'] = ['No puede ser más de lo que reenvió el proveedor ('.self::numero((float) $r->cantidad).').'];
+            }
+            if ($data['resultado'] === EnvioAlmacenItem::OK && $item->cantidadTotalRecibida() + $recibida + 0.0005 < (float) $item->cantidad) {
+                $errores['resultado'] = ['Todavía falta material para completar lo enviado: marca FALTANTE.'];
+            }
+            $comentario = self::mayusculas($data['comentario'] ?? null);
+            if ($data['resultado'] === EnvioAlmacenItem::FALTANTE && $comentario === null) {
+                $errores['comentario'] = ['Escribe un comentario para el logístico y el proveedor (qué falta o qué pasó).'];
+            }
+            if ($errores) {
+                throw ValidationException::withMessages($errores);
+            }
+            $r->registrarRecepcion([
+                'cantidad_recibida' => $recibida,
+                'fecha_reingreso' => $data['fecha_reingreso'],
+                'estado_material' => $data['estado_material'],
+                'ubicacion' => self::mayusculas($data['ubicacion'] ?? null),
+                'comentario' => $comentario,
+                'resultado' => $data['resultado'],
+            ], $empleado);
+            // Si el almacén comenta este reingreso, ese pasa a ser el comentario del producto (lo ven logístico y proveedor).
+            if ($comentario !== null) {
+                $item->refresh();
+                $item->forceFill(['comentario' => $comentario])->save();
+            }
+        });
+
+        return response()->json([
+            'message' => $data['resultado'] === EnvioAlmacenItem::OK ? 'Reingreso registrado: el producto quedó conforme.' : 'Reingreso registrado con FALTANTE: el proveedor deberá volver a enviar.',
+            'data' => $this->detalle($envio->fresh()),
+        ]);
+    }
+
     /** Stock de uno de mis almacenes (solo para ver). */
     public function stock(Request $request)
     {
@@ -233,6 +301,7 @@ class RecepcionAlmacenController extends Controller
             'productos' => $e->items->count(),
             'estado_almacen' => EnvioAlmacenController::resumenEstados($e->items),
             'en_ruta' => $e->items->where('estado', EnvioAlmacenItem::EN_RUTA)->count(),
+            'reingresos_en_ruta' => $e->items->where('estado', EnvioAlmacenItem::REINGRESO_EN_RUTA)->count(),
         ];
     }
 
@@ -240,7 +309,7 @@ class RecepcionAlmacenController extends Controller
     {
         $e->loadMissing(['almacen.proyecto:id,codigo,nombre', 'almacen.responsable:id,nombre_completo', 'proveedor:id,ruc,razon_social',
             'requerimiento.proyecto:id,codigo', 'orden.tipoOrden:id,abreviatura', 'logistico:id,nombre_completo',
-            'items.unidadMedida:id,abreviatura', 'items.recibidoPor:id,nombre_completo', 'items.requerimientoItem:id,centro_costo,observaciones']);
+            'items.unidadMedida:id,abreviatura', 'items.recibidoPor:id,nombre_completo', 'items.requerimientoItem:id,centro_costo,observaciones', 'items.reingresos']);
 
         return $this->fila($e) + [
             'almacen' => EnvioAlmacenController::almacen($e->almacen),
@@ -264,6 +333,10 @@ class RecepcionAlmacenController extends Controller
                 'resultado' => $i->resultado,
                 'recibido_por' => $i->recibidoPor?->nombre_completo,
                 'recibido_en' => $i->recibido_en?->toIso8601String(),
+                'total_recibido' => $i->recibido_en ? $i->cantidadTotalRecibida() : null,
+                // Reingreso del proveedor que llegó (en ruta) y los ya recibidos.
+                'reingreso' => ($r = $i->reingresos->firstWhere('estado', ReingresoAlmacen::EN_RUTA)) ? ConformidadProveedorController::reingreso($r) : null,
+                'reingresos' => $i->reingresos->where('estado', ReingresoAlmacen::RECIBIDO)->map(fn ($r) => ConformidadProveedorController::reingreso($r))->values()->all(),
             ])->values()->all(),
         ];
     }

@@ -13,6 +13,7 @@ use App\Http\Controllers\Auth\StaffAuthController;
 use App\Http\Controllers\CorreoEnvioController;
 use App\Http\Controllers\CorreoRecepcionController;
 use App\Http\Controllers\CondicionPagoController;
+use App\Http\Controllers\ConformidadProveedorController;
 use App\Http\Controllers\CotizacionController;
 use App\Http\Controllers\CotizacionExcelController;
 use App\Http\Controllers\EmpleadoController;
@@ -123,6 +124,12 @@ Route::middleware(['auth:sanctum', 'actor:proveedor'])->prefix('proveedor')->gro
     Route::delete('/comprobantes/{comprobante}', [ComprobantesProveedorController::class, 'destroy'])->whereNumber('comprobante');
     Route::post('/comprobantes/{comprobante}/enviar', [ComprobantesProveedorController::class, 'enviar'])->whereNumber('comprobante');
     Route::post('/comprobantes/{comprobante}/anular', [ComprobantesProveedorController::class, 'anular'])->whereNumber('comprobante');
+    // «Conformidad de material recepcionado en almacén» (Bloque F): lo que vio el almacén y los reingresos.
+    Route::get('/conformidad/opciones', [ConformidadProveedorController::class, 'opciones']);
+    Route::get('/conformidad', [ConformidadProveedorController::class, 'index']);
+    Route::put('/conformidad/{item}/reingreso', [ConformidadProveedorController::class, 'guardar'])->whereNumber('item');
+    Route::delete('/conformidad/{item}/reingreso', [ConformidadProveedorController::class, 'borrar'])->whereNumber('item');
+    Route::post('/conformidad/{item}/reingreso/enviar', [ConformidadProveedorController::class, 'enviar'])->whereNumber('item');
 });
 
 // A partir de acá: el dominio real del sistema va bajo /empleado (actor
@@ -541,6 +548,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix(
     Route::get('/', [RecepcionAlmacenController::class, 'index']);
     Route::get('/{envio}', [RecepcionAlmacenController::class, 'show'])->whereNumber('envio');
     Route::post('/{envio}/recibir', [RecepcionAlmacenController::class, 'recibir'])->whereNumber('envio');
+    Route::post('/{envio}/reingresos/{reingreso}/recibir', [RecepcionAlmacenController::class, 'recibirReingreso'])->whereNumber(['envio', 'reingreso']);
 });
 
 // Aprobación de órdenes (Bloque E2): el gerente (permiso ordenes.aprobar) y

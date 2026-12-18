@@ -123,9 +123,10 @@ onMounted(cargar)
           <el-table-column label="STATUS" width="170">
             <template #default="{ row }">
               <el-button v-if="row.en_ruta" type="warning" size="small" :data-ruta="row.guia" @click="abrir(row)">RUTA ({{ row.en_ruta }})</el-button>
+              <el-button v-else-if="row.reingresos_en_ruta" type="primary" size="small" :data-reingreso="row.guia" @click="abrir(row)">REINGRESO ({{ row.reingresos_en_ruta }})</el-button>
               <el-link v-else type="primary" :data-abrir="row.guia" @click="abrir(row)">Ver</el-link>
               <div class="mt-0.5">
-                <el-tag v-for="(n, estado) in row.estado_almacen" v-show="estado !== 'en_ruta'" :key="estado" size="small" :type="ITEM_TIPO[estado]" class="mr-1">
+                <el-tag v-for="(n, estado) in row.estado_almacen" v-show="!['en_ruta', 'reingreso_en_ruta'].includes(estado)" :key="estado" size="small" :type="ITEM_TIPO[estado]" class="mr-1">
                   {{ n }} {{ ITEM_TEXTO[estado]?.toLowerCase() }}
                 </el-tag>
               </div>

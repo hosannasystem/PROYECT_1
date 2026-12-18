@@ -4,12 +4,14 @@ namespace App\Services;
 
 use App\Mail\ComprobanteProveedorMail;
 use App\Mail\GuiaAlmacenMail;
+use App\Mail\ReingresoProveedorMail;
 use App\Mail\OrdenProveedorMail;
 use App\Mail\PruebaCorreoEnvioMail;
 use App\Mail\RequerimientoProveedorMail;
 use App\Models\Comprobante;
 use App\Models\CorreoRecepcion;
 use App\Models\EnvioAlmacen;
+use App\Models\ReingresoAlmacen;
 use App\Models\Empresa;
 use App\Models\Orden;
 use App\Models\RequerimientoEnvio;
@@ -207,6 +209,30 @@ class CorreoEmpresa
         } catch (Throwable $e) {
             return $this->motivo($e, $empresa);
         }
+    }
+
+    /**
+     * Manda la guía de un reingreso del proveedor (Bloque F) a los «Correos
+     * de recepción» que reciben guías (guías o ambos). El PDF no se guarda.
+     *
+     * @param  array{nombre: string, contenido: string}  $pdf
+     * @return array{enviados: array<int, string>, errores: array<string, string>}
+     */
+    public function enviarReingreso(ReingresoAlmacen $r, array $pdf): array
+    {
+        $r->loadMissing(['proveedor', 'item.unidadMedida', 'item.envio.orden.empresa', 'item.envio.orden.tipoOrden', 'item.envio.requerimiento', 'item.envio.almacen']);
+        $empresa = $r->item->envio->orden->empresa;
+        $resultado = ['enviados' => [], 'errores' => []];
+        foreach (CorreoRecepcion::where('empresa_id', $empresa->id)->queRecibe('guias')->orderBy('id')->get() as $destino) {
+            try {
+                $this->mailer($empresa)->to($destino->correo)->send(new ReingresoProveedorMail($r, $pdf));
+                $resultado['enviados'][] = $destino->correo;
+            } catch (Throwable $e) {
+                $resultado['errores'][$destino->correo] = $this->motivo($e, $empresa);
+            }
+        }
+
+        return $resultado;
     }
 
     /** Qué pasó, en palabras simples (y en el log, el detalle técnico). */
