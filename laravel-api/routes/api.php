@@ -19,6 +19,7 @@ use App\Http\Controllers\EmpleadoController;
 use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\EnvioAlmacenController;
+use App\Http\Controllers\RecepcionAlmacenController;
 use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\FlujoAprobacionController;
 use App\Http\Controllers\GrupoMaterialController;
@@ -529,6 +530,17 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::delete('/{envio}', [EnvioAlmacenController::class, 'destroy'])->whereNumber('envio');
     Route::post('/{envio}/enviar', [EnvioAlmacenController::class, 'enviar'])->whereNumber('envio');
     Route::post('/{envio}/anular', [EnvioAlmacenController::class, 'anular'])->whereNumber('envio');
+});
+
+// «Agregar requerimiento a almacén» (Bloque F): el responsable del almacén
+// recibe lo que mandó el logístico (cantidad, estado, ubicación, OK/FALTANTE)
+// y ve el stock. El controlador limita a los almacenes a su cargo.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix('empleado/recepcion-almacen')->group(function () {
+    Route::get('/almacenes', [RecepcionAlmacenController::class, 'almacenes']);
+    Route::get('/stock', [RecepcionAlmacenController::class, 'stock']);
+    Route::get('/', [RecepcionAlmacenController::class, 'index']);
+    Route::get('/{envio}', [RecepcionAlmacenController::class, 'show'])->whereNumber('envio');
+    Route::post('/{envio}/recibir', [RecepcionAlmacenController::class, 'recibir'])->whereNumber('envio');
 });
 
 // Aprobación de órdenes (Bloque E2): el gerente (permiso ordenes.aprobar) y

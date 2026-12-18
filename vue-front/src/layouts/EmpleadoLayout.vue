@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 
@@ -36,7 +36,11 @@ const PROVEEDORES = { to: '/empleado/proveedores', label: 'Relación de proveedo
 const REQUERIMIENTOS = { to: '/empleado/requerimientos', label: 'Requerimientos', icon: Files }
 const PRECIOS_PROVEEDOR = { to: '/empleado/precios-proveedor', label: 'Precios de proveedor', icon: Sell }
 const MODULOS_MENU = {
-  almacen: [{ to: '/empleado/almacenes', label: 'Mis almacenes', icon: Box }],
+  almacen: [
+    { to: '/empleado/almacenes', label: 'Mis almacenes', icon: Box },
+    { to: '/empleado/recepcion-almacen', label: 'Ingreso a almacén', icon: Download },
+    { to: '/empleado/stock-almacen', label: 'Stock de materiales', icon: Histogram },
+  ],
   logistica: [
     REQUERIMIENTOS,
     { to: '/empleado/cotizaciones', label: 'Cotizaciones', icon: PriceTag },

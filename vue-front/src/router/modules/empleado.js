@@ -72,6 +72,24 @@ export default [
     meta: { actor: 'empleado', modulo: 'almacen' },
   },
   {
+    path: '/empleado/recepcion-almacen',
+    name: 'empleado-recepcion-almacen',
+    component: () => import('@/views/empleado/RecepcionAlmacen.vue'),
+    meta: { actor: 'empleado', modulo: 'almacen' },
+  },
+  {
+    path: '/empleado/recepcion-almacen/:id(\\d+)',
+    name: 'empleado-recepcion',
+    component: () => import('@/views/empleado/RecepcionEnvio.vue'),
+    meta: { actor: 'empleado', modulo: 'almacen', menu: '/empleado/recepcion-almacen' },
+  },
+  {
+    path: '/empleado/stock-almacen',
+    name: 'empleado-stock-almacen',
+    component: () => import('@/views/empleado/StockAlmacen.vue'),
+    meta: { actor: 'empleado', modulo: 'almacen' },
+  },
+  {
     path: '/empleado/tipos-orden',
     name: 'empleado-tipos-orden',
     component: () => import('@/views/empleado/TiposOrden.vue'),
