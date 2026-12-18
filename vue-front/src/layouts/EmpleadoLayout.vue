@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 
@@ -59,7 +59,7 @@ const MODULOS_MENU = {
     PROVEEDORES,
   ],
   contabilidad: [TIPO_CAMBIO],
-  administracion: [REQUERIMIENTOS, TIPOS_REQUERIMIENTO, { to: '/empleado/tipos-compra', label: 'Tipos de compra', icon: ShoppingCart }, MATERIALES, PROVEEDORES],
+  administracion: [REQUERIMIENTOS, { to: '/empleado/conformidad-almacen', label: 'Conformidad de almacén', icon: Finished }, TIPOS_REQUERIMIENTO, { to: '/empleado/tipos-compra', label: 'Tipos de compra', icon: ShoppingCart }, MATERIALES, PROVEEDORES],
 }
 const { porAprobar, refrescar: refrescarPorAprobar } = usePorAprobar()
 onMounted(() => refrescarPorAprobar('empleado'))

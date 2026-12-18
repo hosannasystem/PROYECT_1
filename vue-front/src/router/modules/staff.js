@@ -87,6 +87,12 @@ export default [
     meta: { actor: 'staff', permission: 'monedas.administrar' },
   },
   {
+    path: '/staff/conformidad-almacen',
+    name: 'staff-conformidad-almacen',
+    component: () => import('@/views/staff/ConformidadAlmacen.vue'),
+    meta: { actor: 'staff', permission: 'almacenes.administrar' },
+  },
+  {
     path: '/staff/correos-recepcion',
     name: 'staff-correos-recepcion',
     component: () => import('@/views/staff/CorreosRecepcion.vue'),

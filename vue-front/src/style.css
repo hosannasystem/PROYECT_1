@@ -54,6 +54,16 @@ html.dark body {
 }
 
 /* Requerimiento «Atendido parcialmente»: celeste. */
+.el-tag.el-tag--primary.tag-almacen {
+  --el-tag-bg-color: #f5edf8;
+  --el-tag-border-color: #d9b3e6;
+  --el-tag-text-color: #9c27b0;
+}
+html.dark .el-tag.el-tag--primary.tag-almacen {
+  --el-tag-bg-color: rgba(156, 39, 176, 0.2);
+  --el-tag-border-color: #6a1b7a;
+  --el-tag-text-color: #e1a6f0;
+}
 .el-tag.el-tag--primary.tag-parcial {
   --el-tag-bg-color: #ecfeff;
   --el-tag-border-color: #a5f3fc;

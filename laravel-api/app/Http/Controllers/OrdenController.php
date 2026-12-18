@@ -537,9 +537,6 @@ class OrdenController extends Controller
             'tipo_orden_abreviatura' => $f->tipo_orden_abreviatura,
             'productos' => (int) $f->productos,
             'atendido_en' => $f->atendido_en,
-            // Columnas de la hoja que llegarán con el Bloque F (almacén).
-            'conformidad_almacen' => null,
-            'comentario_almacen' => null,
         ])->values()->all();
     }
 
@@ -566,8 +563,6 @@ class OrdenController extends Controller
             'motivo_rechazo' => $o->estado === Orden::RECHAZADA ? $o->motivo_rechazo : null,
             'enviada_proveedor_en' => $o->enviada_proveedor_en?->toIso8601String(),
             'vista_proveedor_en' => $o->vista_proveedor_en?->toIso8601String(),
-            'conformidad_almacen' => null,
-            'comentario_almacen' => null,
         ];
     }
 

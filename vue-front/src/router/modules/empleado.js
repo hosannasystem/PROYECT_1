@@ -97,6 +97,12 @@ export default [
     meta: { actor: 'empleado', modulo: 'logistica' },
   },
   {
+    path: '/empleado/conformidad-almacen',
+    name: 'empleado-conformidad-almacen',
+    component: () => import('@/views/empleado/ConformidadAlmacen.vue'),
+    meta: { actor: 'empleado', modulo: 'administracion' },
+  },
+  {
     path: '/empleado/correos-recepcion',
     name: 'empleado-correos-recepcion',
     component: () => import('@/views/empleado/CorreosRecepcion.vue'),

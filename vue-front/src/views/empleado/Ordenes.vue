@@ -149,9 +149,6 @@ onMounted(cargar)
         <el-table-column label="REQUERIMIENTO DE" width="140">
           <template #default="{ row }">{{ ambito(row) }}</template>
         </el-table-column>
-        <el-table-column label="CONFORMIDAD DE ALMACÉN" width="125" align="center">
-          <template #default="{ row }"><span class="text-gray-400" :title="'Llegará con el módulo de almacén'">{{ row.conformidad_almacen || '—' }}</span></template>
-        </el-table-column>
         <el-table-column label="TIPO DE ORDEN" width="110">
           <template #default="{ row }">{{ row.tipo_orden }}</template>
         </el-table-column>

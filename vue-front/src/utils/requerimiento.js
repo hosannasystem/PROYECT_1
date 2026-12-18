@@ -21,6 +21,7 @@ export const ESTADO_TIPO = {
   observado: 'danger',
   parcial: 'primary', // con la clase tag-parcial (celeste)
   atendido: 'success',
+  almacen: 'primary', // con la clase tag-almacen (morado)
   rechazado: 'danger',
   anulado: 'info',
 }
@@ -32,12 +33,19 @@ export const ESTADO_TEXTO = {
   observado: 'Observado por proveedor',
   parcial: 'Atendido parcialmente',
   atendido: 'Atendido',
+  almacen: 'Ingresado a almacén',
   rechazado: 'Rechazado',
   anulado: 'Anulado',
 }
 
 /** Clase extra del estado (color propio, en style.css). */
-export const ESTADO_CLASE = { parcial: 'tag-parcial' }
+export const ESTADO_CLASE = { parcial: 'tag-parcial', almacen: 'tag-almacen' }
+
+/**
+ * Estado a mostrar: el del requerimiento, o «almacen» si ya está atendido
+ * y todo ingresó conforme al almacén (lo calcula el backend en `seguimiento`).
+ */
+export const estadoVer = (r) => (r?.seguimiento === 'almacen' ? 'almacen' : r?.estado)
 
 /**
  * «1 de 3 atendidos»: productos con OK del proveedor sobre el total.

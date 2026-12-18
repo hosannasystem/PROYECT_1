@@ -82,7 +82,7 @@ class MisRequerimientosController extends Controller
             ->when($request->query('estado'), fn ($q, $estado) => $q->where('estado', $estado))
             ->with(['tipoRequerimiento:id,nombre', 'proyecto:id,codigo,nombre'])
             ->withCount('items')
-            ->conAvance()
+            ->conAvance()->conAlmacen()
             ->orderByDesc('created_at')->orderByDesc('id')
             ->paginate((int) $request->query('por_pagina', 20));
 

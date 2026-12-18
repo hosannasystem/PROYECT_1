@@ -68,9 +68,13 @@ class Requerimiento extends Model
         'observado' => 'Observado por proveedor',
         'parcial' => 'Atendido parcialmente',
         'atendido' => 'Atendido',
+        'almacen' => 'Ingresado a almacén',
         'rechazado' => 'Rechazado',
         'anulado' => 'Anulado',
     ];
+
+    /** Seguimiento «ALMACÉN» (Bloque F): se calcula, no se guarda. */
+    public const EN_ALMACEN = 'almacen';
 
     public const CLASE_MATERIAL = 'material';
 
@@ -153,8 +157,50 @@ class Requerimiento extends Model
         return match ($this->estado) {
             self::PENDIENTE => ((int) $this->nivel_actual) > 1 ? 'por_aprobar' : 'solicitado',
             self::APROBADO => 'por_enviar',
+            self::ATENDIDO => $this->enAlmacen() ? self::EN_ALMACEN : self::ATENDIDO,
             default => $this->estado,
         };
+    }
+
+    /**
+     * «ALMACÉN»: atendido y con TODOS sus productos ingresados conformes al
+     * almacén (lo conforme suma al menos lo pedido y no queda nada por
+     * enviar, en ruta ni observado). Usa la columna en_almacen si la trajo
+     * el scope conAlmacen(); si no, la consulta.
+     */
+    private ?bool $enAlmacenCache = null;
+
+    public function enAlmacen(): bool
+    {
+        if ($this->estado !== self::ATENDIDO || ! $this->exists) {
+            return false;
+        }
+        if (array_key_exists('en_almacen', $this->attributes)) {
+            return (bool) $this->attributes['en_almacen'];
+        }
+
+        return $this->enAlmacenCache ??= (bool) DB::table('requerimientos')->where('id', $this->id)
+            ->selectRaw(self::sqlEnAlmacen().' as v')->value('v');
+    }
+
+    /** Agrega en_almacen (true/false) a una consulta de requerimientos. */
+    public function scopeConAlmacen(Builder $query): Builder
+    {
+        if ($query->getQuery()->columns === null) {
+            $query->select('requerimientos.*');
+        }
+
+        return $query->selectRaw(self::sqlEnAlmacen().' as en_almacen');
+    }
+
+    /** Expresión SQL de «en almacén» para la fila de requerimientos actual. */
+    public static function sqlEnAlmacen(): string
+    {
+        return "(requerimientos.estado = '".self::ATENDIDO."'
+            AND EXISTS (SELECT 1 FROM requerimiento_items ri WHERE ri.requerimiento_id = requerimientos.id)
+            AND NOT EXISTS (SELECT 1 FROM requerimiento_items ri WHERE ri.requerimiento_id = requerimientos.id AND (
+                COALESCE((SELECT SUM(ea.cantidad) FROM envio_almacen_items ea WHERE ea.requerimiento_item_id = ri.id AND ea.estado = 'conforme'), 0) < ri.cantidad
+                OR EXISTS (SELECT 1 FROM envio_almacen_items eb WHERE eb.requerimiento_item_id = ri.id AND eb.estado NOT IN ('conforme', 'anulado')))))";
     }
 
     public function getSeguimientoTextoAttribute(): string

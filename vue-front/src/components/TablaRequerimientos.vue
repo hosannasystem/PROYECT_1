@@ -6,7 +6,7 @@ import { View, Search, Document, Promotion, ChatDotRound, ChatLineSquare } from 
 import VerRequerimiento from '@/components/VerRequerimiento.vue'
 import { opcionesRequerimientos, listarRequerimientos, verRequerimiento, pdfRequerimiento, comentarRequerimiento } from '@/api/requerimientos'
 import { abrirPdf } from '@/utils/abrirPdf'
-import { fechaCorta, fechaHora, ESTADO_TIPO, ESTADO_TEXTO, ESTADO_CLASE, PESTANA_SEGUIMIENTO, avance } from '@/utils/requerimiento'
+import { fechaCorta, fechaHora, ESTADO_TIPO, ESTADO_TEXTO, ESTADO_CLASE, estadoVer, PESTANA_SEGUIMIENTO, avance } from '@/utils/requerimiento'
 
 /**
  * Todos los requerimientos de la empresa con su seguimiento, filtros y
@@ -182,7 +182,7 @@ defineExpose({ cargar })
         <el-table-column label="Ítems" prop="items_count" width="68" align="center" />
         <el-table-column label="Seguimiento" width="215">
           <template #default="{ row }">
-            <el-tag :type="ESTADO_TIPO[row.estado]" size="small" :class="['seguimiento', ESTADO_CLASE[row.estado]]">{{ row.seguimiento_texto || ESTADO_TEXTO[row.estado] }}</el-tag>
+            <el-tag :type="ESTADO_TIPO[estadoVer(row)]" size="small" :class="['seguimiento', ESTADO_CLASE[estadoVer(row)]]">{{ row.seguimiento_texto || ESTADO_TEXTO[row.estado] }}</el-tag>
             <span v-if="row.estado === 'pendiente'" class="text-xs text-gray-500 ml-1">nivel {{ row.nivel_actual }}</span>
             <div v-if="avance(row)" class="text-xs text-gray-500 dark:text-gray-400 mt-0.5" :data-avance="row.numero">{{ avance(row) }}</div>
           </template>

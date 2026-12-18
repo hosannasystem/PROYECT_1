@@ -13,6 +13,7 @@ use App\Http\Controllers\Auth\StaffAuthController;
 use App\Http\Controllers\CorreoEnvioController;
 use App\Http\Controllers\CorreoRecepcionController;
 use App\Http\Controllers\CondicionPagoController;
+use App\Http\Controllers\ConformidadAlmacenController;
 use App\Http\Controllers\ConformidadProveedorController;
 use App\Http\Controllers\CotizacionController;
 use App\Http\Controllers\CotizacionExcelController;
@@ -266,6 +267,15 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:correos_recepcion.
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group(function () {
     Route::get('/empleado/correos-recepcion', [CorreoRecepcionController::class, 'index']);
     Route::put('/empleado/correos-recepcion/lote', [CorreoRecepcionController::class, 'guardarLote']);
+});
+
+// «Conformidad de almacén» de solo lectura (Bloque F): el gerente y los
+// empleados con el módulo Administración ven cómo llegó cada producto.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:almacenes.administrar'])->group(function () {
+    Route::get('/staff/conformidad-almacen', [ConformidadAlmacenController::class, 'index']);
+});
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:administracion'])->group(function () {
+    Route::get('/empleado/conformidad-almacen', [ConformidadAlmacenController::class, 'index']);
 });
 
 // «Correo de envío» (Bloque E1): la cuenta Gmail de la empresa con la que

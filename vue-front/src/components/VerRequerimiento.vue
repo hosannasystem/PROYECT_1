@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue'
-import { fechaCorta, fechaHora, ESTADO_TIPO, ESTADO_TEXTO, ESTADO_CLASE, cantidad } from '@/utils/requerimiento'
+import { fechaCorta, fechaHora, ESTADO_TIPO, ESTADO_TEXTO, ESTADO_CLASE, estadoVer, cantidad } from '@/utils/requerimiento'
 import SeguimientoProveedores from '@/components/SeguimientoProveedores.vue'
 
 /**
@@ -35,7 +35,7 @@ const formato = (n) => String(n ?? '').padStart(4, '0')
           {{ partes[0] }} &nbsp; {{ partes[1] }} &nbsp; {{ partes[2] }}
         </div>
         <div class="mt-1"><span class="font-semibold">FECHA</span> {{ fechaCorta(req.fecha) }}</div>
-        <el-tag :class="['mt-2', ESTADO_CLASE[req.estado]]" :type="ESTADO_TIPO[req.estado]" data-estado-formato>{{ ESTADO_TEXTO[req.estado] }}</el-tag>
+        <el-tag :class="['mt-2', ESTADO_CLASE[estadoVer(req)]]" :type="ESTADO_TIPO[estadoVer(req)]" data-estado-formato>{{ ESTADO_TEXTO[estadoVer(req)] }}</el-tag>
       </div>
     </div>
 

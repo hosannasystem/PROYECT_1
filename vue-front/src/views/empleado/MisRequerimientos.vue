@@ -6,7 +6,7 @@ import { Plus, View, CircleClose, Document } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
 import VerRequerimiento from '@/components/VerRequerimiento.vue'
 import { listarMisRequerimientos, verMiRequerimiento, anularRequerimiento } from '@/api/misRequerimientos'
-import { fechaCorta, ESTADO_TIPO, ESTADO_TEXTO, ESTADO_CLASE, avance } from '@/utils/requerimiento'
+import { fechaCorta, ESTADO_TIPO, ESTADO_TEXTO, ESTADO_CLASE, estadoVer, avance } from '@/utils/requerimiento'
 import { pdfRequerimiento } from '@/api/requerimientos'
 import { abrirPdf } from '@/utils/abrirPdf'
 
@@ -118,7 +118,7 @@ onMounted(async () => {
         <el-table-column label="Ítems" prop="items_count" width="70" align="center" />
         <el-table-column label="Estado" width="190">
           <template #default="{ row }">
-            <el-tag :type="ESTADO_TIPO[row.estado]" :class="ESTADO_CLASE[row.estado]" size="small" :data-estado="row.numero">{{ ESTADO_TEXTO[row.estado] }}</el-tag>
+            <el-tag :type="ESTADO_TIPO[estadoVer(row)]" :class="ESTADO_CLASE[estadoVer(row)]" size="small" :data-estado="row.numero">{{ ESTADO_TEXTO[estadoVer(row)] }}</el-tag>
             <span v-if="row.estado === 'pendiente'" class="text-xs text-gray-500 ml-1">nivel {{ row.nivel_actual }}</span>
             <div v-if="avance(row)" class="text-xs text-gray-500 dark:text-gray-400 mt-0.5" :data-avance="row.numero">{{ avance(row) }}</div>
           </template>
