@@ -1,0 +1,175 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use LogicException;
+
+/**
+ * Producto de un envío a almacén y su recepción (conformidad por ítem).
+ *
+ * Estados: por_enviar → en_ruta → conforme (OK) | observado (FALTANTE)
+ * → reingreso_en_ruta (el proveedor reenvía) → conforme | observado …
+ */
+class EnvioAlmacenItem extends Model
+{
+    public const POR_ENVIAR = 'por_enviar';
+
+    public const EN_RUTA = 'en_ruta';
+
+    public const CONFORME = 'conforme';
+
+    public const OBSERVADO = 'observado';
+
+    public const REINGRESO_EN_RUTA = 'reingreso_en_ruta';
+
+    public const ANULADO = 'anulado';
+
+    public const ESTADOS = [
+        self::POR_ENVIAR => 'Por enviar',
+        self::EN_RUTA => 'En ruta',
+        self::CONFORME => 'Conforme',
+        self::OBSERVADO => 'Observado',
+        self::REINGRESO_EN_RUTA => 'Reingreso en ruta',
+        self::ANULADO => 'Anulado',
+    ];
+
+    /** Estado del material al llegar. */
+    public const ESTADOS_MATERIAL = [
+        'nuevo' => 'Nuevo',
+        'vencido' => 'Vencido',
+        'malogrado' => 'Malogrado',
+    ];
+
+    public const OK = 'ok';
+
+    public const FALTANTE = 'faltante';
+
+    public const RESULTADOS = [
+        self::OK => 'OK',
+        self::FALTANTE => 'Faltante',
+    ];
+
+    protected $table = 'envio_almacen_items';
+
+    /** Todo lo fija el sistema. */
+    protected $fillable = [];
+
+    protected $attributes = ['estado' => self::POR_ENVIAR];
+
+    protected function casts(): array
+    {
+        return [
+            'item' => 'integer',
+            'cantidad' => 'decimal:3',
+            'cantidad_recibida' => 'decimal:3',
+            'fecha_ingreso' => 'date:Y-m-d',
+            'recibido_en' => 'datetime',
+        ];
+    }
+
+    public function envio(): BelongsTo
+    {
+        return $this->belongsTo(EnvioAlmacen::class, 'envio_almacen_id');
+    }
+
+    public function ordenItem(): BelongsTo
+    {
+        return $this->belongsTo(OrdenItem::class);
+    }
+
+    public function requerimientoItem(): BelongsTo
+    {
+        return $this->belongsTo(RequerimientoItem::class);
+    }
+
+    public function material(): BelongsTo
+    {
+        return $this->belongsTo(Material::class);
+    }
+
+    public function unidadMedida(): BelongsTo
+    {
+        return $this->belongsTo(UnidadMedida::class);
+    }
+
+    public function recibidoPor(): BelongsTo
+    {
+        return $this->belongsTo(Empleado::class, 'recibido_por');
+    }
+
+    public function reingresos(): HasMany
+    {
+        return $this->hasMany(ReingresoAlmacen::class)->orderBy('numero');
+    }
+
+    /** El reingreso todavía no recibido (a lo más uno). */
+    public function reingresoAbierto(): HasOne
+    {
+        return $this->hasOne(ReingresoAlmacen::class)->where('estado', '<>', ReingresoAlmacen::RECIBIDO);
+    }
+
+    /** Entrada al stock de la primera recepción. */
+    public function movimiento(): HasOne
+    {
+        return $this->hasOne(MovimientoAlmacen::class);
+    }
+
+    /** Recibido en total: primera recepción + reingresos recibidos. */
+    public function cantidadTotalRecibida(): float
+    {
+        return round((float) $this->cantidad_recibida
+            + (float) $this->reingresos()->where('estado', ReingresoAlmacen::RECIBIDO)->sum('cantidad_recibida'), 3);
+    }
+
+    /**
+     * Registra lo que llegó al almacén y, si llegó algo, lo suma al stock.
+     * $datos: cantidad_recibida, fecha_ingreso, estado_material, ubicacion,
+     * comentario, resultado (ya validados y normalizados). Guarda. Llamar
+     * dentro de una transacción.
+     */
+    public function registrarRecepcion(array $datos, Empleado $empleado): void
+    {
+        if ($this->estado !== self::EN_RUTA) {
+            throw new LogicException('Solo se recibe un producto en ruta.');
+        }
+        $this->forceFill([
+            'cantidad_recibida' => $datos['cantidad_recibida'],
+            'fecha_ingreso' => $datos['fecha_ingreso'],
+            'estado_material' => $datos['estado_material'],
+            'ubicacion' => $datos['ubicacion'] ?? null,
+            'comentario' => $datos['comentario'] ?? null,
+            'resultado' => $datos['resultado'],
+            'recibido_en' => now(),
+            'recibido_por' => $empleado->id,
+            'estado' => $datos['resultado'] === self::OK ? self::CONFORME : self::OBSERVADO,
+        ])->save();
+
+        if ((float) $this->cantidad_recibida > 0) {
+            MovimientoAlmacen::entrada($this, $this->envio->almacen_id, MovimientoAlmacen::ORIGEN_RECEPCION, $this, (float) $this->cantidad_recibida,
+                $this->fecha_ingreso->toDateString(), $this->estado_material, $this->ubicacion, $empleado);
+        }
+    }
+
+    /** Abre un reingreso (borrador del proveedor) para un producto observado. Guarda. */
+    public function abrirReingreso(): ReingresoAlmacen
+    {
+        if ($this->estado !== self::OBSERVADO) {
+            throw new LogicException('Solo se reingresa un producto observado.');
+        }
+        if ($this->reingresoAbierto()->exists()) {
+            throw new LogicException('El producto ya tiene un reingreso abierto.');
+        }
+        $r = new ReingresoAlmacen;
+        $r->forceFill([
+            'envio_almacen_item_id' => $this->id,
+            'numero' => ((int) $this->reingresos()->max('numero')) + 1,
+            'proveedor_id' => $this->envio->proveedor_id,
+        ])->save();
+
+        return $r;
+    }
+}

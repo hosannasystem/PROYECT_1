@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Producto de una orden: sale de un producto del requerimiento que el
@@ -65,5 +66,11 @@ class OrdenItem extends Model
     public function precioLista(): BelongsTo
     {
         return $this->belongsTo(CotizacionPrecioEnvio::class, 'cotizacion_precio_envio_id');
+    }
+
+    /** Envíos de este producto al almacén (Bloque F). */
+    public function enviosAlmacen(): HasMany
+    {
+        return $this->hasMany(EnvioAlmacenItem::class);
     }
 }

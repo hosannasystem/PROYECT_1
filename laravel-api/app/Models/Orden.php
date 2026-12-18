@@ -167,6 +167,12 @@ class Orden extends Model
         return $this->hasMany(OrdenAprobacion::class)->orderBy('ronda')->orderBy('decidido_en');
     }
 
+    /** Envíos de sus productos al almacén (Bloque F). */
+    public function enviosAlmacen(): HasMany
+    {
+        return $this->hasMany(EnvioAlmacen::class)->orderBy('id');
+    }
+
     public function esCorporativa(): bool
     {
         return $this->proyecto_id === null;
