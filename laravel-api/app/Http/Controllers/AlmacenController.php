@@ -131,6 +131,10 @@ class AlmacenController extends Controller
                 if (array_key_exists('responsable_id', $fila)) {
                     $almacen->responsable_id = $fila['responsable_id'];
                 }
+                // Correo al que el logístico manda las guías (Bloque F); sin la clave, se conserva.
+                if (array_key_exists('correo_guias', $fila)) {
+                    $almacen->correo_guias = $fila['correo_guias'];
+                }
                 $almacen->save();
             }
         });
@@ -189,6 +193,7 @@ class AlmacenController extends Controller
             'filas.*.id' => ['nullable', 'integer'],
             'filas.*.proyecto_id' => $proyecto,
             'filas.*.responsable_id' => ['nullable', 'integer'],
+            'filas.*.correo_guias' => ['nullable', 'string', 'max:150', 'email'],
             'filas.*.nombre' => ['required', 'string', 'max:200'],
             'filas.*.codigo' => ['required', 'string', 'max:30', 'regex:/^[A-Za-z0-9._\/-]+$/', 'distinct:ignore_case'],
             'filas.*.direccion' => ['nullable', 'string', 'max:200'],
@@ -207,6 +212,7 @@ class AlmacenController extends Controller
         ], [
             'filas.*.proyecto_id' => 'proyecto',
             'filas.*.responsable_id' => 'responsable',
+            'filas.*.correo_guias' => 'correo de guías',
             'filas.*.nombre' => 'nombre del almacén',
             'filas.*.codigo' => 'código de almacén',
             'filas.*.direccion' => 'ubicación',
@@ -230,6 +236,10 @@ class AlmacenController extends Controller
         $fila['proyecto_id'] = $tipo === 'proyecto' ? (int) $fila['proyecto_id'] : null;
         if (array_key_exists('responsable_id', $fila)) {
             $fila['responsable_id'] = empty($fila['responsable_id']) ? null : (int) $fila['responsable_id'];
+        }
+        if (array_key_exists('correo_guias', $fila)) {
+            $correo = mb_strtolower(trim((string) $fila['correo_guias']));
+            $fila['correo_guias'] = $correo === '' ? null : $correo;
         }
         if (empty($fila['estado'])) {
             unset($fila['estado']);

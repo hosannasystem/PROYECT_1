@@ -18,6 +18,7 @@ use App\Http\Controllers\CotizacionExcelController;
 use App\Http\Controllers\EmpleadoController;
 use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\EnlaceProveedorController;
+use App\Http\Controllers\EnvioAlmacenController;
 use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\FlujoAprobacionController;
 use App\Http\Controllers\GrupoMaterialController;
@@ -514,6 +515,20 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::post('/{orden}/enviar-proveedor', [OrdenController::class, 'enviarProveedor'])->whereNumber('orden');
     Route::post('/{orden}/correo', [OrdenController::class, 'correo'])->whereNumber('orden');
     Route::post('/{orden}/whatsapp', [OrdenController::class, 'whatsapp'])->whereNumber('orden');
+});
+
+// «Envío a almacén» (Bloque F): Logística manda al almacén el material de
+// una orden enviada al proveedor, con la guía (PDF por correo, no se guarda).
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefix('empleado/envios-almacen')->group(function () {
+    Route::get('/opciones', [EnvioAlmacenController::class, 'opciones']);
+    Route::get('/ordenes', [EnvioAlmacenController::class, 'ordenes']);
+    Route::get('/preparar/{orden}', [EnvioAlmacenController::class, 'preparar'])->whereNumber('orden');
+    Route::post('/', [EnvioAlmacenController::class, 'store']);
+    Route::get('/{envio}', [EnvioAlmacenController::class, 'show'])->whereNumber('envio');
+    Route::put('/{envio}', [EnvioAlmacenController::class, 'update'])->whereNumber('envio');
+    Route::delete('/{envio}', [EnvioAlmacenController::class, 'destroy'])->whereNumber('envio');
+    Route::post('/{envio}/enviar', [EnvioAlmacenController::class, 'enviar'])->whereNumber('envio');
+    Route::post('/{envio}/anular', [EnvioAlmacenController::class, 'anular'])->whereNumber('envio');
 });
 
 // Aprobación de órdenes (Bloque E2): el gerente (permiso ordenes.aprobar) y

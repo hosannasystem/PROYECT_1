@@ -3,11 +3,13 @@
 namespace App\Services;
 
 use App\Mail\ComprobanteProveedorMail;
+use App\Mail\GuiaAlmacenMail;
 use App\Mail\OrdenProveedorMail;
 use App\Mail\PruebaCorreoEnvioMail;
 use App\Mail\RequerimientoProveedorMail;
 use App\Models\Comprobante;
 use App\Models\CorreoRecepcion;
+use App\Models\EnvioAlmacen;
 use App\Models\Empresa;
 use App\Models\Orden;
 use App\Models\RequerimientoEnvio;
@@ -180,6 +182,31 @@ class CorreoEmpresa
         }
 
         return null;
+    }
+
+    /**
+     * Manda el PDF de la guía al «correo de guías» del almacén (Bloque F).
+     * El PDF no se guarda. Devuelve null si salió o el motivo si no.
+     *
+     * @param  array{nombre: string, contenido: string}  $pdf
+     */
+    public function enviarGuiaAlmacen(EnvioAlmacen $envio, array $pdf): ?string
+    {
+        $envio->loadMissing(['orden.empresa', 'orden.tipoOrden', 'requerimiento', 'almacen', 'proveedor', 'items.unidadMedida']);
+        $empresa = $envio->orden->empresa;
+        if (! $empresa->tieneCorreoEnvio()) {
+            return 'El gerente aún no configuró el «Correo de envío» de la empresa.';
+        }
+        if (! $envio->almacen->correo_guias) {
+            return 'El almacén '.$envio->almacen->nombre.' no tiene «correo de guías»: pídele al gerente que lo escriba en «Almacenes».';
+        }
+        try {
+            $this->mailer($empresa)->to($envio->almacen->correo_guias, $envio->almacen->nombre)->send(new GuiaAlmacenMail($envio, $pdf));
+
+            return null;
+        } catch (Throwable $e) {
+            return $this->motivo($e, $empresa);
+        }
     }
 
     /** Qué pasó, en palabras simples (y en el log, el detalle técnico). */

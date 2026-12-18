@@ -1,0 +1,424 @@
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowLeft, Upload, Delete, WarningFilled } from '@element-plus/icons-vue'
+import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
+import {
+  opcionesEnviosAlmacen, prepararEnvioAlmacen, verEnvioAlmacen, crearEnvioAlmacen, corregirEnvioAlmacen,
+  borrarEnvioAlmacen, enviarGuiaAlmacen, anularEnvioAlmacen,
+} from '@/api/enviosAlmacen'
+import { fechaCorta, fechaHora } from '@/utils/requerimiento'
+import { ENVIO_TIPO, ENVIO_TEXTO, ITEM_TIPO, cantidad, hoyLima } from '@/utils/envioAlmacen'
+
+/**
+ * Un envío a almacén, con los 3 pasos de la hoja del logístico:
+ * 1) Verificar el material: marcar lo que manda el proveedor y elegir el
+ *    almacén. 2) Registrar la guía: serie, número y fecha. 3) Enviar la
+ *    guía al almacén: el PDF va al correo de guías (no se guarda).
+ * Enviado, muestra lo que registra el almacén (solo para ver).
+ */
+const router = useRouter()
+const route = useRoute()
+const MAX_MB = 10
+
+const cargando = ref(true)
+const guardando = ref(false)
+const enviando = ref(false)
+const almacenes = ref([])
+const tipos = ref([])
+const correoEnvio = ref(true)
+const orden = ref(null)
+const envio = ref(null) // detalle guardado (null si es nuevo)
+const productos = ref([]) // [{ orden_item_id, item, descripcion, unidad, cantidad, enviado, pendiente, marcado, manda }]
+const almacenId = ref(null)
+const guia = ref({ serie: '', numero: '', fecha: '' })
+const errores = ref({})
+const pdf = ref(null)
+const cambios = ref(false) // hay algo sin guardar
+
+const esNuevo = computed(() => !envio.value)
+const editable = computed(() => esNuevo.value || envio.value.editable)
+const almacen = computed(() => almacenes.value.find((a) => a.id === almacenId.value) || null)
+const porTipo = computed(() => tipos.value.map((t) => ({ ...t, lista: almacenes.value.filter((a) => a.tipo === t.valor) })).filter((g) => g.lista.length))
+const marcados = computed(() => productos.value.filter((p) => p.marcado))
+const err = (k) => errores.value[k]?.[0]
+
+function deProductos(lista, items = []) {
+  const elegidos = Object.fromEntries(items.map((i) => [i.orden_item_id, i.cantidad]))
+  productos.value = lista.map((p) => ({
+    ...p,
+    marcado: items.length ? p.orden_item_id in elegidos : p.pendiente > 0,
+    manda: elegidos[p.orden_item_id] ?? (p.pendiente > 0 ? p.pendiente : null),
+  }))
+}
+
+function deEnvio(d) {
+  envio.value = d
+  orden.value = d.orden
+  almacenId.value = d.almacen?.id ?? null
+  guia.value = { serie: d.guia_serie || '', numero: d.guia_numero || '', fecha: d.guia_fecha || '' }
+  if (d.editable) deProductos(d.productos || [], d.items)
+  cambios.value = false
+}
+
+async function cargar() {
+  cargando.value = true
+  try {
+    const op = await opcionesEnviosAlmacen()
+    almacenes.value = op.almacenes
+    tipos.value = op.tipos
+    correoEnvio.value = op.correo_envio
+    if (route.params.id) {
+      deEnvio((await verEnvioAlmacen(route.params.id)).data)
+    } else {
+      const p = (await prepararEnvioAlmacen(route.params.orden)).data
+      orden.value = p.orden
+      almacenId.value = p.almacen_sugerido_id
+      guia.value = { serie: '', numero: '', fecha: hoyLima() }
+      deProductos(p.productos)
+    }
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || 'No se pudo cargar.')
+    router.push({ name: 'empleado-envios-almacen' })
+  } finally {
+    cargando.value = false
+  }
+}
+
+function cuerpo() {
+  const g = guia.value
+  const conGuia = g.serie.trim() || g.numero.trim()
+  return {
+    ...(esNuevo.value ? { orden_id: orden.value.id } : {}),
+    almacen_id: almacenId.value,
+    items: marcados.value.map((p) => ({ orden_item_id: p.orden_item_id, cantidad: p.manda })),
+    guia_serie: conGuia ? g.serie.trim().toUpperCase() : null,
+    guia_numero: conGuia ? g.numero.trim() : null,
+    guia_fecha: conGuia ? g.fecha || null : null,
+  }
+}
+
+/** Errores de los productos vienen por posición (items.N): los paso a su orden_item_id. */
+function mostrarErrores(e) {
+  const lista = e?.response?.data?.errors || {}
+  const datos = {}
+  for (const [k, v] of Object.entries(lista)) {
+    const m = k.match(/^items\.(\d+)\.(\w+)$/)
+    if (m && marcados.value[m[1]]) datos[`p${marcados.value[m[1]].orden_item_id}`] = v
+    else datos[k] = v
+  }
+  errores.value = datos
+  const primero = Object.values(datos)[0]?.[0]
+  ElMessage.error(primero || e?.response?.data?.message || 'No se pudo guardar.')
+}
+
+async function guardar({ silencio = false } = {}) {
+  errores.value = {}
+  guardando.value = true
+  try {
+    const r = esNuevo.value ? await crearEnvioAlmacen(cuerpo()) : await corregirEnvioAlmacen(envio.value.id, cuerpo())
+    deEnvio(r.data)
+    if (!silencio) ElMessage.success(r.message)
+    if (!route.params.id) router.replace({ name: 'empleado-envio-almacen', params: { id: r.data.id } })
+    return true
+  } catch (e) {
+    mostrarErrores(e)
+    return false
+  } finally {
+    guardando.value = false
+  }
+}
+
+function elegirPdf(ev) {
+  const f = ev.target.files?.[0] || null
+  ev.target.value = ''
+  if (f && f.size > MAX_MB * 1024 * 1024) {
+    ElMessage.error(`El PDF puede pesar hasta ${MAX_MB} MB.`)
+    return
+  }
+  if (f && !/\.pdf$/i.test(f.name)) {
+    ElMessage.error('La guía debe ser un archivo PDF.')
+    return
+  }
+  pdf.value = f
+  errores.value = { ...errores.value, guia_pdf: undefined }
+}
+
+async function enviar() {
+  if (!pdf.value) {
+    errores.value = { ...errores.value, guia_pdf: ['Adjunta el PDF de la guía.'] }
+    return
+  }
+  if ((esNuevo.value || cambios.value) && !(await guardar({ silencio: true }))) return
+  try {
+    await ElMessageBox.confirm(
+      `Se enviará la guía ${envio.value.guia || ''} a ${almacen.value?.correo_guias || 'el almacén'} y el material quedará «en ruta» al almacén ${almacen.value?.nombre || ''}.`,
+      'Enviar guía a almacén',
+      { confirmButtonText: 'Enviar', cancelButtonText: 'Cancelar', type: 'info' },
+    )
+  } catch {
+    return
+  }
+  enviando.value = true
+  try {
+    const r = await enviarGuiaAlmacen(envio.value.id, pdf.value)
+    deEnvio(r.data)
+    pdf.value = null
+    ElMessage.success({ message: r.message, duration: 6000 })
+  } catch (e) {
+    mostrarErrores(e)
+  } finally {
+    enviando.value = false
+  }
+}
+
+async function borrar() {
+  try {
+    await ElMessageBox.confirm('¿Borrar este envío? Todavía no se mandó al almacén.', 'Borrar envío', {
+      confirmButtonText: 'Borrar', cancelButtonText: 'Cancelar', type: 'warning',
+    })
+  } catch {
+    return
+  }
+  try {
+    await borrarEnvioAlmacen(envio.value.id)
+    ElMessage.success('Envío borrado.')
+    router.push({ name: 'empleado-envios-almacen' })
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || 'No se pudo borrar.')
+  }
+}
+
+async function anular() {
+  let motivo
+  try {
+    ;({ value: motivo } = await ElMessageBox.prompt('Escribe por qué anulas el envío. Sus productos se podrán volver a mandar.', 'Anular envío', {
+      confirmButtonText: 'Anular', cancelButtonText: 'Cancelar', type: 'warning',
+      inputValidator: (v) => (v && v.trim() ? true : 'Escribe el motivo.'),
+    }))
+  } catch {
+    return
+  }
+  try {
+    const r = await anularEnvioAlmacen(envio.value.id, motivo)
+    deEnvio(r.data)
+    ElMessage.success(r.message)
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || 'No se pudo anular.')
+  }
+}
+
+const marcarTodo = (v) => {
+  productos.value.forEach((p) => {
+    if (p.pendiente > 0) {
+      p.marcado = v
+      if (v && !p.manda) p.manda = p.pendiente
+    }
+  })
+  cambios.value = true
+}
+const todos = computed(() => productos.value.some((p) => p.pendiente > 0) && productos.value.filter((p) => p.pendiente > 0).every((p) => p.marcado))
+const ambito = (o) => (o.ambito === 'proyecto' ? `PROYECTO ${o.proyecto || ''}`.trim() : 'CORPORATIVO')
+
+onMounted(cargar)
+</script>
+
+<template>
+  <EmpleadoLayout>
+    <div class="mb-4 flex flex-wrap items-start gap-3">
+      <el-button :icon="ArrowLeft" circle size="small" @click="router.push({ name: 'empleado-envios-almacen' })" />
+      <div class="flex-1 min-w-0">
+        <h2 class="text-lg font-semibold text-brand-primary dark:text-white">
+          Envío a almacén
+          <el-tag v-if="envio" size="small" class="ml-2 align-middle" :type="ENVIO_TIPO[envio.estado]" data-estado-envio>{{ ENVIO_TEXTO[envio.estado] }}</el-tag>
+        </h2>
+        <p v-if="orden" class="text-sm text-gray-500 dark:text-gray-400">
+          {{ orden.tipo_orden_abreviatura }} <span class="font-mono">{{ orden.numero }}</span> · Requerimiento
+          <span class="font-mono">{{ orden.requerimiento_numero }}</span> ({{ orden.area }} · {{ ambito(orden) }}) ·
+          {{ orden.proveedor?.razon_social }}
+        </p>
+      </div>
+    </div>
+
+    <div v-if="cargando" v-loading="true" class="h-40" />
+
+    <!-- Borrador o nuevo: los 3 pasos -->
+    <template v-else-if="editable">
+      <el-alert v-if="!correoEnvio" type="warning" show-icon :closable="false" class="!mb-3"
+        title="El gerente aún no configuró el «Correo de envío» de la empresa: puedes guardar, pero no enviar la guía al almacén." />
+
+      <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-4 mb-4">
+        <h3 class="font-semibold text-brand-primary dark:text-white mb-2 flex items-center gap-2"><span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-brand-primary text-white text-xs">1</span> Verificar el material</h3>
+        <p class="text-sm text-gray-500 mb-3">Marca los productos que manda el proveedor y cuánto. Si manda menos, se marca solo lo que llega: lo demás queda para otro envío.</p>
+
+        <div class="flex flex-wrap items-start gap-3 mb-3">
+          <div>
+            <div class="text-xs text-gray-500 mb-1">Almacén al que va el material</div>
+            <el-select v-model="almacenId" filterable placeholder="Elige el almacén" class="!w-80" data-almacen :class="{ 'con-error': err('almacen_id') }" @change="cambios = true">
+              <el-option-group v-for="g in porTipo" :key="g.valor" :label="g.texto">
+                <el-option v-for="a in g.lista" :key="a.id" :label="`${a.nombre} (${a.codigo})`" :value="a.id">
+                  <div class="flex items-baseline gap-2">
+                    <span class="font-medium">{{ a.nombre }}</span>
+                    <span v-if="a.proyecto" class="text-xs text-gray-500">{{ a.proyecto }}</span>
+                    <span v-if="!a.correo_guias" class="text-xs text-red-500 ml-auto">Sin correo de guías</span>
+                  </div>
+                </el-option>
+              </el-option-group>
+            </el-select>
+            <div v-if="err('almacen_id')" class="msg-error">{{ err('almacen_id') }}</div>
+          </div>
+          <div v-if="almacen" class="text-xs text-gray-500 pt-5 leading-relaxed" data-almacen-info>
+            <div>Responsable: <b>{{ almacen.responsable || 'sin responsable' }}</b></div>
+            <div v-if="almacen.correo_guias">La guía irá a: <b>{{ almacen.correo_guias }}</b></div>
+            <div v-else class="text-red-500 flex items-center gap-1"><el-icon><WarningFilled /></el-icon>Este almacén no tiene correo de guías: pídele al gerente que lo escriba en «Almacenes».</div>
+          </div>
+        </div>
+
+        <el-table :data="productos" size="small" class="tabla-excel" data-tabla-productos>
+          <el-table-column width="45" align="center">
+            <template #header><el-checkbox :model-value="todos" @change="marcarTodo" /></template>
+            <template #default="{ row }">
+              <el-checkbox v-model="row.marcado" :disabled="row.pendiente <= 0" :data-marcar="row.item" @change="(v) => { if (v && !row.manda) row.manda = row.pendiente; cambios = true }" />
+            </template>
+          </el-table-column>
+          <el-table-column label="ÍTEM" prop="item" width="55" align="center" />
+          <el-table-column label="DESCRIPCIÓN" min-width="220" prop="descripcion" />
+          <el-table-column label="U.M." width="70" align="center" prop="unidad" />
+          <el-table-column label="CANTIDAD DE LA ORDEN" width="105" align="right">
+            <template #default="{ row }">{{ cantidad(row.cantidad) }}</template>
+          </el-table-column>
+          <el-table-column label="YA ENVIADO" width="90" align="right">
+            <template #default="{ row }"><span :class="row.enviado ? '' : 'text-gray-400'">{{ cantidad(row.enviado) }}</span></template>
+          </el-table-column>
+          <el-table-column label="CANTIDAD QUE MANDA" width="150">
+            <template #default="{ row }">
+              <el-input-number v-if="row.pendiente > 0" v-model="row.manda" :min="0.001" :max="row.pendiente" :step="1" :controls="false"
+                size="small" class="!w-full" :disabled="!row.marcado" :data-cantidad="row.item" :class="{ 'con-error': err(`p${row.orden_item_id}`) }" @change="cambios = true" />
+              <span v-else class="text-xs text-green-600">Ya se mandó todo</span>
+              <div v-if="err(`p${row.orden_item_id}`)" class="msg-error">{{ err(`p${row.orden_item_id}`) }}</div>
+              <div v-else-if="row.pendiente > 0" class="text-xs text-gray-400">Falta: {{ cantidad(row.pendiente) }}</div>
+            </template>
+          </el-table-column>
+        </el-table>
+        <div v-if="err('items')" class="msg-error mt-1">{{ err('items') }}</div>
+      </section>
+
+      <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-4 mb-4">
+        <h3 class="font-semibold text-brand-primary dark:text-white mb-2 flex items-center gap-2"><span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-brand-primary text-white text-xs">2</span> Registrar guía</h3>
+        <div class="flex flex-wrap gap-3">
+          <div>
+            <div class="text-xs text-gray-500 mb-1">Serie</div>
+            <el-input v-model="guia.serie" maxlength="10" placeholder="Ej.: E001" class="!w-32" data-guia-serie :class="{ 'con-error': err('guia_serie') }" @input="cambios = true" />
+            <div v-if="err('guia_serie')" class="msg-error">{{ err('guia_serie') }}</div>
+          </div>
+          <div>
+            <div class="text-xs text-gray-500 mb-1">Número</div>
+            <el-input v-model="guia.numero" maxlength="20" placeholder="Ej.: 22" class="!w-36" data-guia-numero :class="{ 'con-error': err('guia_numero') }" @input="cambios = true" />
+            <div v-if="err('guia_numero')" class="msg-error">{{ err('guia_numero') }}</div>
+          </div>
+          <div>
+            <div class="text-xs text-gray-500 mb-1">Fecha</div>
+            <el-date-picker v-model="guia.fecha" type="date" value-format="YYYY-MM-DD" format="DD/MM/YYYY" class="!w-40" data-guia-fecha :class="{ 'con-error': err('guia_fecha') }" @change="cambios = true" />
+            <div v-if="err('guia_fecha')" class="msg-error">{{ err('guia_fecha') }}</div>
+          </div>
+        </div>
+        <div class="mt-4 flex flex-wrap gap-2">
+          <el-button type="primary" :loading="guardando" data-guardar @click="guardar()">Guardar</el-button>
+          <el-button v-if="envio" type="danger" plain :icon="Delete" data-borrar @click="borrar">Borrar</el-button>
+          <span v-if="envio && !cambios" class="text-xs text-gray-500 self-center">Guardado. Falta el paso 3.</span>
+          <span v-else-if="envio && cambios" class="text-xs text-amber-600 self-center">Hay cambios sin guardar.</span>
+        </div>
+      </section>
+
+      <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-4 mb-4">
+        <h3 class="font-semibold text-brand-primary dark:text-white mb-2 flex items-center gap-2"><span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-brand-primary text-white text-xs">3</span> Enviar guía a almacén</h3>
+        <p class="text-sm text-gray-500 mb-3">
+          Sube el PDF de la guía: se enviará al correo de guías del almacén con el mensaje «Hola, se envía la guía del requerimiento… para tu registro de
+          ingreso a almacén». El PDF <b>no se guarda</b> en el sistema.
+        </p>
+        <div class="flex flex-wrap items-center gap-3">
+          <label class="el-button el-button--default cursor-pointer">
+            <el-icon class="mr-1"><Upload /></el-icon>{{ pdf ? 'Cambiar PDF' : 'Subir PDF de la guía' }}
+            <input type="file" class="hidden" accept=".pdf,application/pdf" data-guia-pdf @change="elegirPdf" />
+          </label>
+          <span v-if="pdf" class="text-sm" data-pdf-nombre>{{ pdf.name }}</span>
+          <el-button type="success" :loading="enviando" :disabled="!correoEnvio || !almacen?.correo_guias" data-enviar @click="enviar">Enviar</el-button>
+        </div>
+        <div v-if="err('guia_pdf')" class="msg-error mt-1">{{ err('guia_pdf') }}</div>
+        <div v-if="err('correo')" class="msg-error mt-1" data-error-correo>{{ err('correo') }}</div>
+      </section>
+    </template>
+
+    <!-- Enviado o anulado: lo que registra el almacén -->
+    <template v-else>
+      <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-4 mb-4">
+        <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
+          <div><div class="text-xs text-gray-500">Almacén</div><b>{{ envio.almacen?.nombre }}</b> <span class="text-xs text-gray-500">{{ envio.almacen?.tipo_texto }}</span></div>
+          <div><div class="text-xs text-gray-500">Guía</div><span class="font-mono" data-guia>{{ envio.guia }}</span> del {{ fechaCorta(envio.guia_fecha) }}</div>
+          <div><div class="text-xs text-gray-500">Enviada al almacén</div>{{ fechaHora(envio.enviado_en).texto }} · {{ envio.logistico }}</div>
+          <div><div class="text-xs text-gray-500">Correo</div>{{ envio.correo_destino }} <span class="text-xs text-gray-500">({{ envio.archivo }})</span></div>
+        </div>
+        <el-alert v-if="envio.estado === 'anulado'" type="error" show-icon :closable="false" class="!mt-3"
+          :title="`Anulado el ${fechaHora(envio.anulado_en).texto}: ${envio.motivo_anulacion}`" />
+      </section>
+
+      <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-4 mb-4">
+        <el-table :data="envio.items" size="small" class="tabla-excel" data-tabla-recepcion>
+          <el-table-column label="ÍTEM" prop="item" width="55" align="center" />
+          <el-table-column label="DESCRIPCIÓN" min-width="200" prop="descripcion" />
+          <el-table-column label="U.M." width="65" align="center" prop="unidad" />
+          <el-table-column label="CANTIDAD ENVIADA" width="95" align="right">
+            <template #default="{ row }">{{ cantidad(row.cantidad) }}</template>
+          </el-table-column>
+          <el-table-column label="CANTIDAD RECIBIDA" width="95" align="right">
+            <template #default="{ row }">{{ row.total_recibido === null ? '' : cantidad(row.total_recibido) }}</template>
+          </el-table-column>
+          <el-table-column label="FECHA DE INGRESO" width="100" align="center">
+            <template #default="{ row }">{{ fechaCorta(row.fecha_ingreso) }}</template>
+          </el-table-column>
+          <el-table-column label="ESTADO DE MATERIAL" width="100" align="center">
+            <template #default="{ row }">{{ row.estado_material_texto?.toUpperCase() }}</template>
+          </el-table-column>
+          <el-table-column label="UBICACIÓN" width="85" align="center" prop="ubicacion" />
+          <el-table-column label="COMENTARIO DE ALMACÉN" width="150">
+            <template #default="{ row }"><span v-if="row.comentario" class="bg-yellow-100 dark:bg-yellow-900/40 rounded px-1">{{ row.comentario }}</span></template>
+          </el-table-column>
+          <el-table-column label="ESTADO DE ALMACÉN" width="135">
+            <template #default="{ row }">
+              <el-tag size="small" :type="ITEM_TIPO[row.estado]" :data-estado-item="row.item">{{ row.estado_texto }}</el-tag>
+              <div v-if="row.recibido_por" class="text-xs text-gray-500 leading-tight mt-0.5">{{ row.recibido_por }}</div>
+            </template>
+          </el-table-column>
+        </el-table>
+        <div v-if="envio.anulable" class="mt-3">
+          <el-button type="danger" plain data-anular @click="anular">Anular envío</el-button>
+          <span class="text-xs text-gray-500 ml-2">Solo mientras el almacén no reciba nada.</span>
+        </div>
+      </section>
+    </template>
+  </EmpleadoLayout>
+</template>
+
+<style scoped>
+.msg-error {
+  font-size: 12px;
+  line-height: 1.2;
+  color: #ef4444;
+  margin-top: 4px;
+}
+.con-error :deep(.el-input__wrapper),
+.con-error :deep(.el-select__wrapper) {
+  box-shadow: 0 0 0 1px #ef4444 inset;
+}
+.tabla-excel :deep(.el-table__header th.el-table__cell) {
+  background-color: #002060 !important;
+  color: #fff;
+  font-weight: 600;
+  font-size: 11px;
+  line-height: 1.2;
+}
+.tabla-excel :deep(.el-table__header th .cell) {
+  word-break: normal;
+}
+</style>

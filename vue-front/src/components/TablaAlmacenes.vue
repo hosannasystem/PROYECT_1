@@ -77,6 +77,7 @@ function desdeApi(a) {
     proyecto: a.proyecto || null,
     responsable_id: a.responsable_id ?? null,
     responsable: a.responsable || null, // como está guardado (puede estar inactivo)
+    correo_guias: a.correo_guias || '',
     nombre: a.nombre,
     codigo: a.codigo,
     direccion: a.direccion || '',
@@ -105,6 +106,7 @@ function filaNueva() {
     proyecto: null,
     responsable_id: null,
     responsable: null,
+    correo_guias: '',
     nombre: '',
     codigo: '',
     direccion: '',
@@ -126,6 +128,7 @@ function paraApi(f) {
     ...(f.id ? { id: f.id } : {}),
     ...(esDeObra.value ? { proyecto_id: f.proyecto_id || null } : {}),
     responsable_id: f.responsable_id || null,
+    correo_guias: v(f.correo_guias)?.toLowerCase() || null,
     nombre: v(f.nombre),
     codigo: v(f.codigo),
     direccion: v(f.direccion),
@@ -569,6 +572,22 @@ defineExpose({ hayCambios })
               </el-tooltip>
             </template>
             <span v-else class="text-xs text-gray-400">Sin responsable</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="Correo de guías" width="210">
+          <template #header>
+            <el-tooltip content="El logístico manda aquí el PDF de la guía cuando envía material a este almacén." placement="top">
+              <span class="cursor-help">Correo de guías</span>
+            </el-tooltip>
+          </template>
+          <template #default="{ row }">
+            <template v-if="esEditable(row)">
+              <el-input v-model="row.correo_guias" maxlength="150" placeholder="Ej.: guias@gmail.com" :class="{ 'con-error': errorDe(row, 'correo_guias') }" />
+              <div v-if="errorDe(row, 'correo_guias')" class="msg-error">{{ errorDe(row, 'correo_guias') }}</div>
+            </template>
+            <span v-else-if="row.correo_guias" class="text-sm break-all">{{ row.correo_guias }}</span>
+            <span v-else class="text-xs text-gray-400">Sin correo</span>
           </template>
         </el-table-column>
 

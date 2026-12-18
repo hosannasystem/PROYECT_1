@@ -286,6 +286,9 @@ class OrdenController extends Controller
         DB::transaction(function () use ($orden, $motivo) {
             $o = Orden::whereKey($orden->id)->lockForUpdate()->first();
             abort_if($o->estado === Orden::ANULADA, 409, 'La orden ya está anulada.');
+            // Si ya se mandó material al almacén, primero se anulan esos envíos (Bloque F).
+            abort_if($o->enviosAlmacen()->where('estado', '<>', \App\Models\EnvioAlmacen::ANULADO)->exists(), 409,
+                'Esta orden tiene envíos a almacén: anúlalos o bórralos primero en «Envío a almacén».');
             $o->anular($motivo);
         });
 
