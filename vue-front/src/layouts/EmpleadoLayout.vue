@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 
@@ -64,6 +64,11 @@ const NAV = computed(() => {
   if (authStore.empleado?.aprueba_precios) opciones.unshift(PRECIOS_PROVEEDOR)
   // El administrador (de obra o corporativo) aprueba las órdenes.
   if (authStore.empleado?.aprueba_ordenes) opciones.unshift({ to: '/empleado/aprobacion-ordenes', label: 'Aprobar órdenes', icon: DocumentChecked })
+  // «Comprobantes recibidos»: Logística, Contabilidad y administradores; va tras «Órdenes» si la tiene.
+  if (authStore.empleado?.ve_comprobantes) {
+    const i = opciones.findIndex((o) => o.to === '/empleado/ordenes')
+    opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/comprobantes-recibidos', label: 'Comprobantes recibidos', icon: Ticket })
+  }
   // «Mis requerimientos» lo tienen todos los empleados.
   // «Por aprobar» solo para quien aprueba (su área está en un flujo o reemplaza a alguien).
   const aprobar = porAprobar.esAprobador ? [{ to: '/empleado/por-aprobar', label: 'Por aprobar', icon: Checked, badge: true }] : []

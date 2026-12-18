@@ -46,3 +46,20 @@ export function enviarComprobante(id, archivos) {
 export function anularComprobante(id, motivo) {
   return request({ url: `${P}/${id}/anular`, method: 'post', data: { motivo }, timeout: 60000 })
 }
+
+// «Comprobantes recibidos» (Logística, Contabilidad y Administración).
+const R = '/empleado/comprobantes-recibidos'
+
+/** { data, total, conteo, totales: [{ moneda, monto, cantidad }], ve: 'todo' | 'sus_proyectos' } */
+export function listarComprobantesRecibidos(params) {
+  return request({ url: R, method: 'get', params })
+}
+
+export function verComprobanteRecibido(id) {
+  return request({ url: `${R}/${id}`, method: 'get' })
+}
+
+/** PDF de la orden del comprobante (Blob). */
+export function pdfOrdenDeComprobante(id) {
+  return request({ url: `${R}/${id}/orden-pdf`, method: 'get', responseType: 'blob', timeout: 60000 })
+}

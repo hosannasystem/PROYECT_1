@@ -38,6 +38,7 @@ use App\Http\Controllers\ReemplazoAprobacionController;
 use App\Http\Controllers\RegistroProveedorController;
 use App\Http\Controllers\RequerimientoController;
 use App\Http\Controllers\ComprobantesProveedorController;
+use App\Http\Controllers\ComprobantesRecibidosController;
 use App\Http\Controllers\OrdenesProveedorController;
 use App\Http\Controllers\RequerimientosProveedorController;
 use App\Http\Controllers\RoleController;
@@ -531,3 +532,13 @@ foreach ([
         Route::post('/{orden}/rechazar', [AprobacionOrdenController::class, 'rechazar'])->whereNumber('orden');
     });
 }
+
+// Comprobantes recibidos (Bloque E3): los que enviaron los proveedores.
+// Logística, Contabilidad y Administración (el controlador limita al
+// administrador de obra a sus proyectos). El gerente no.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,contabilidad,administracion'])
+    ->prefix('empleado/comprobantes-recibidos')->group(function () {
+        Route::get('/', [ComprobantesRecibidosController::class, 'index']);
+        Route::get('/{comprobante}', [ComprobantesRecibidosController::class, 'show'])->whereNumber('comprobante');
+        Route::get('/{comprobante}/orden-pdf', [ComprobantesRecibidosController::class, 'ordenPdf'])->whereNumber('comprobante');
+    });

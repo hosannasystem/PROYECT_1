@@ -139,6 +139,13 @@ export default [
     meta: { actor: 'empleado', modulo: 'logistica', menu: '/empleado/ordenes' },
   },
   {
+    path: '/empleado/comprobantes-recibidos',
+    name: 'empleado-comprobantes-recibidos',
+    component: () => import('@/views/empleado/ComprobantesRecibidos.vue'),
+    // Logística, Contabilidad o Administración; el backend limita al administrador de obra a sus proyectos.
+    meta: { actor: 'empleado', modulo: ['logistica', 'contabilidad', 'administracion'] },
+  },
+  {
     path: '/empleado/aprobacion-ordenes',
     name: 'empleado-aprobacion-ordenes',
     component: () => import('@/views/empleado/AprobacionOrdenes.vue'),

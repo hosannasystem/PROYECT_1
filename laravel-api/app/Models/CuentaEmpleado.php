@@ -132,8 +132,10 @@ class CuentaEmpleado extends Authenticatable
             'aprueba_precios' => AprobacionPrecios::administradoresCorporativos($this->empresa_id)
                 ->where('cuenta_empleado_id', $this->id)->exists(),
             // Administrador de obra o corporativo: aprueba órdenes (si así lo configuró el gerente).
-            'aprueba_ordenes' => AprobacionOrdenes::administradoresDeObra($this->empresa_id)->where('cuenta_empleado_id', $this->id)->exists()
+            'aprueba_ordenes' => $administrador = AprobacionOrdenes::administradoresDeObra($this->empresa_id)->where('cuenta_empleado_id', $this->id)->exists()
                 || AprobacionPrecios::administradoresCorporativos($this->empresa_id)->where('cuenta_empleado_id', $this->id)->exists(),
+            // «Comprobantes recibidos»: Logística, Contabilidad y los administradores (de obra: solo sus proyectos).
+            've_comprobantes' => $modulos->contains(fn ($m) => in_array($m['valor'], ['logistica', 'contabilidad'], true)) || $administrador,
         ];
     }
 
