@@ -103,6 +103,20 @@ export default [
     meta: { actor: 'empleado', modulo: 'almacen' },
   },
   {
+    path: '/empleado/inventario-final',
+    name: 'empleado-inventario-final',
+    component: () => import('@/views/empleado/InventarioFinal.vue'),
+    meta: { actor: 'empleado', modulo: 'almacen' },
+  },
+  {
+    // El detalle lo abren también quien revisa y quien recibe: el backend decide qué ve cada uno.
+    path: '/empleado/inventario-final/:id(\\d+)',
+    name: 'empleado-inventario-final-ver',
+    component: () => import('@/views/empleado/InventarioFinalVer.vue'),
+    props: true,
+    meta: { actor: 'empleado', menu: '/empleado/inventario-final' },
+  },
+  {
     path: '/empleado/codificacion-almacen',
     name: 'empleado-codificacion-almacen',
     component: () => import('@/views/empleado/CodificacionAlmacen.vue'),
