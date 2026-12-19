@@ -50,6 +50,15 @@ class InventarioFinal extends Model
 
     public const ANULADO = 'anulado';
 
+    public const ESTADOS_TEXTO = [
+        self::BORRADOR => 'EN ELABORACIÓN',
+        self::OBSERVADO => 'DEVUELTO CON OBSERVACIÓN',
+        self::ENVIADO => 'POR REVISAR',
+        self::REVISADO => 'POR RECIBIR',
+        self::RECIBIDO => 'RECIBIDO',
+        self::ANULADO => 'ANULADO',
+    ];
+
     /** Se pueden editar. */
     public const EDITABLES = [self::BORRADOR, self::OBSERVADO];
 

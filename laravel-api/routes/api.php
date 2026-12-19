@@ -25,6 +25,7 @@ use App\Http\Controllers\RecepcionAlmacenController;
 use App\Http\Controllers\RequerimientoAlmacenController;
 use App\Http\Controllers\CodificacionAlmacenController;
 use App\Http\Controllers\InventarioAlmacenController;
+use App\Http\Controllers\InventarioFinalController;
 use App\Http\Controllers\StockMaterialesController;
 use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\FlujoAprobacionController;
@@ -622,6 +623,34 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/codifica
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:almacenes.administrar'])->prefix('staff/codificacion-almacen')->group(function () {
     Route::get('/opciones', [CodificacionAlmacenController::class, 'opciones']);
     Route::get('/', [CodificacionAlmacenController::class, 'index']);
+});
+
+// Inventario final (Almacén, paso 7). Empleados: el responsable del almacén lo elabora;
+// el residente lo revisa; el administrador corporativo (y el nuevo almacenero en la
+// transferencia) lo recibe; todos los que lo ven lo descargan. El controlador revisa quién es.
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/inventario-final')->group(function () {
+    Route::get('/opciones', [InventarioFinalController::class, 'opciones']);
+    Route::get('/', [InventarioFinalController::class, 'index']);
+    Route::post('/', [InventarioFinalController::class, 'store']);
+    Route::get('/{id}', [InventarioFinalController::class, 'show'])->whereNumber('id');
+    Route::get('/{id}/excel', [InventarioFinalController::class, 'excel'])->whereNumber('id');
+    Route::get('/{id}/pdf', [InventarioFinalController::class, 'pdf'])->whereNumber('id');
+    Route::put('/{id}/items', [InventarioFinalController::class, 'guardarItems'])->whereNumber('id');
+    Route::post('/{id}/actualizar-stock', [InventarioFinalController::class, 'actualizarStock'])->whereNumber('id');
+    Route::post('/{id}/enviar', [InventarioFinalController::class, 'enviar'])->whereNumber('id');
+    Route::post('/{id}/anular', [InventarioFinalController::class, 'anular'])->whereNumber('id');
+    Route::post('/{id}/revisar', [InventarioFinalController::class, 'revisar'])->whereNumber('id');
+    Route::post('/{id}/recibir', [InventarioFinalController::class, 'recibir'])->whereNumber('id');
+    Route::post('/{id}/devolver', [InventarioFinalController::class, 'devolver'])->whereNumber('id');
+});
+// Gerente: ve y descarga todos; revisa o devuelve solo si el proyecto no tiene residente.
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:almacenes.administrar'])->prefix('staff/inventario-final')->group(function () {
+    Route::get('/', [InventarioFinalController::class, 'index']);
+    Route::get('/{id}', [InventarioFinalController::class, 'show'])->whereNumber('id');
+    Route::get('/{id}/excel', [InventarioFinalController::class, 'excel'])->whereNumber('id');
+    Route::get('/{id}/pdf', [InventarioFinalController::class, 'pdf'])->whereNumber('id');
+    Route::post('/{id}/revisar', [InventarioFinalController::class, 'revisar'])->whereNumber('id');
+    Route::post('/{id}/devolver', [InventarioFinalController::class, 'devolver'])->whereNumber('id');
 });
 
 // Aprobación de órdenes (Bloque E2): el gerente (permiso ordenes.aprobar) y
