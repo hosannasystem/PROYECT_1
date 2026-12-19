@@ -180,7 +180,7 @@ class StockMaterialesController extends Controller
             $crudas = $crudas->merge(MovimientoAlmacen::stockPorUbicacion($almacenes, $areas));
         }
         // Un mismo filtro puede repetirse (dos lugares de trabajo): una fila por clave.
-        $crudas = $crudas->unique(fn ($f) => implode('|', [$f->almacen_id, $f->material_id, $f->material_id ? '' : $f->descripcion, $f->unidad_medida_id, $f->area_id, $f->ubicacion]));
+        $crudas = $crudas->unique(fn ($f) => implode('|', [$f->almacen_id, $f->material_id, $f->codigo_inventario, $f->material_id ? '' : $f->descripcion, $f->unidad_medida_id, $f->area_id, $f->ubicacion]));
         $unidades = UnidadMedida::whereIn('id', $crudas->pluck('unidad_medida_id')->unique())->pluck('abreviatura', 'id');
         $codigos = Material::whereIn('id', $crudas->pluck('material_id')->filter()->unique())->pluck('codigo', 'id');
         $areas = Area::whereIn('id', $crudas->pluck('area_id')->filter()->unique())->pluck('nombre', 'id');

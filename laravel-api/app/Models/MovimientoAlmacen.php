@@ -9,10 +9,11 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Movimiento de almacén: entradas por recepción de un envío o reingreso, y
- * el par salida/entrada de un cambio de ubicación. Más adelante: salidas
- * con vale, inventario inicial… El stock de un almacén es entradas −
- * salidas; cada fila del stock es material + área que lo pidió + ubicación.
+ * Movimiento de almacén: entradas por recepción de un envío o reingreso,
+ * por inventario inicial (Excel), y el par salida/entrada de un cambio de
+ * ubicación. Más adelante: salidas con vale… El stock de un almacén es
+ * entradas − salidas; cada fila del stock es material + área que lo pidió
+ * + ubicación (+ código de inventario, si vino del inventario inicial).
  */
 class MovimientoAlmacen extends Model
 {
@@ -28,10 +29,13 @@ class MovimientoAlmacen extends Model
 
     public const ORIGEN_UBICACION = 'ubicacion';
 
+    public const ORIGEN_INVENTARIO = 'inventario';
+
     public const ORIGENES = [
         self::ORIGEN_RECEPCION => 'Recepción de material',
         self::ORIGEN_REINGRESO => 'Reingreso de material',
         self::ORIGEN_UBICACION => 'Cambio de ubicación',
+        self::ORIGEN_INVENTARIO => 'Inventario inicial',
     ];
 
     /** Saldo de un grupo de movimientos (entradas − salidas). */
@@ -79,6 +83,11 @@ class MovimientoAlmacen extends Model
     public function cambioUbicacion(): BelongsTo
     {
         return $this->belongsTo(CambioUbicacionAlmacen::class);
+    }
+
+    public function inventarioItem(): BelongsTo
+    {
+        return $this->belongsTo(InventarioAlmacenItem::class, 'inventario_item_id');
     }
 
     /** «R1», « r1 » → «R1»; vacío → null (sin ubicación). */
@@ -144,7 +153,9 @@ class MovimientoAlmacen extends Model
      * materiales»), de uno o varios almacenes. Con $areaIds, solo esas
      * áreas (el área usuaria ve lo suyo). Solo filas con saldo.
      *
-     * @return Collection<int, object{almacen_id: int, material_id: ?int, descripcion: string, unidad_medida_id: int, area_id: ?int, ubicacion: ?string, stock: string, guias: ?string}>
+     * Lo del inventario inicial no tiene área y se separa por su código.
+     *
+     * @return Collection<int, object{almacen_id: int, material_id: ?int, codigo_inventario: ?string, descripcion: string, unidad_medida_id: int, area_id: ?int, ubicacion: ?string, stock: string, guias: ?string}>
      */
     public static function stockPorUbicacion(iterable $almacenIds, ?iterable $areaIds = null): Collection
     {
@@ -157,9 +168,9 @@ class MovimientoAlmacen extends Model
         return DB::table('movimientos_almacen')
             ->whereIn('almacen_id', $almacenIds)
             ->when($areaIds !== null, fn ($q) => $q->whereIn('area_id', collect($areaIds)->values()->all()))
-            ->selectRaw("almacen_id, material_id, MIN(descripcion) AS descripcion, unidad_medida_id, area_id, ubicacion, $saldo AS stock,
+            ->selectRaw("almacen_id, material_id, codigo_inventario, MIN(descripcion) AS descripcion, unidad_medida_id, area_id, ubicacion, $saldo AS stock,
                 string_agg(DISTINCT guia, ', ') FILTER (WHERE tipo = 'entrada' AND guia IS NOT NULL) AS guias")
-            ->groupByRaw('almacen_id, material_id, CASE WHEN material_id IS NULL THEN descripcion END, unidad_medida_id, area_id, ubicacion')
+            ->groupByRaw('almacen_id, material_id, codigo_inventario, CASE WHEN material_id IS NULL THEN descripcion END, unidad_medida_id, area_id, ubicacion')
             ->havingRaw("$saldo > 0")
             ->orderBy('descripcion')->orderByRaw('area_id NULLS FIRST')->orderByRaw('ubicacion NULLS FIRST')
             ->get();
@@ -167,9 +178,10 @@ class MovimientoAlmacen extends Model
 
     /**
      * Movimientos de una fila del stock: mismo almacén, material (o la
-     * misma descripción si se escribió a mano), unidad, área y ubicación.
+     * misma descripción si se escribió a mano), unidad, área, ubicación y
+     * código de inventario (null si no vino del inventario inicial).
      *
-     * @param  array{material_id: ?int, descripcion?: ?string, unidad_medida_id: int, area_id: ?int, ubicacion: ?string}  $clave
+     * @param  array{material_id: ?int, descripcion?: ?string, unidad_medida_id: int, area_id: ?int, ubicacion: ?string, codigo_inventario?: ?string}  $clave
      */
     public static function deFila(\Illuminate\Database\Query\Builder|\Illuminate\Database\Eloquent\Builder $q, int $almacenId, array $clave)
     {
@@ -178,6 +190,7 @@ class MovimientoAlmacen extends Model
             ? $q->whereNull('material_id')->where('descripcion', $clave['descripcion'] ?? '')
             : $q->where('material_id', $clave['material_id']);
         empty($clave['area_id']) ? $q->whereNull('area_id') : $q->where('area_id', $clave['area_id']);
+        empty($clave['codigo_inventario']) ? $q->whereNull('codigo_inventario') : $q->where('codigo_inventario', mb_strtoupper(trim($clave['codigo_inventario'])));
         ($u = self::normalizarUbicacion($clave['ubicacion'] ?? null)) === null ? $q->whereNull('ubicacion') : $q->where('ubicacion', $u);
 
         return $q;
