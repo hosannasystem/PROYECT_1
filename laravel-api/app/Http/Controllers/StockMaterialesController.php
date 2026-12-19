@@ -82,6 +82,7 @@ class StockMaterialesController extends Controller
             'descripcion' => ['nullable', 'string', 'max:300'],
             'unidad_medida_id' => ['nullable', 'integer'],
             'area_id' => ['nullable', 'integer'],
+            'codigo_inventario' => ['nullable', 'string', 'max:50'],
         ]);
         $alcance = $this->alcance($request)->soloAlmacen((int) $data['almacen_id']);
         abort_if($alcance === null, 404, 'No ves ese almacén.');
@@ -93,6 +94,9 @@ class StockMaterialesController extends Controller
             ->when(empty($data['material_id']) && ! empty($data['descripcion']), fn ($q) => $q->whereNull('material_id')->where('descripcion', mb_strtoupper(trim($data['descripcion']))))
             ->when(! empty($data['unidad_medida_id']), fn ($q) => $q->where('unidad_medida_id', $data['unidad_medida_id']))
             ->when($areaId !== null, fn ($q) => $q->where('area_id', $areaId))
+            // Lo del inventario inicial se separa por su código.
+            ->when(! empty($data['codigo_inventario']), fn ($q) => $q->where('codigo_inventario', mb_strtoupper(trim($data['codigo_inventario']))))
+            ->when(empty($data['codigo_inventario']) && (! empty($data['material_id']) || ! empty($data['descripcion'])), fn ($q) => $q->whereNull('codigo_inventario'))
             ->when($alcance->vista === 'area', fn ($q) => $q->whereIn('area_id', array_keys($alcance->areas)))
             ->with(['area:id,nombre'])
             ->orderByDesc('created_at')->orderByDesc('id')->limit(300);
@@ -112,7 +116,8 @@ class StockMaterialesController extends Controller
     /**
      * «Actualizar ubicación de material»: varios cambios juntos, todo o nada.
      * cambios[]: almacen_id, material_id | descripcion, unidad_medida_id,
-     * area_id, ubicacion (la actual), hasta (la nueva) y cantidad.
+     * area_id, codigo_inventario (si vino del inventario inicial), ubicacion
+     * (la actual), hasta (la nueva) y cantidad.
      */
     public function ubicaciones(Request $request)
     {
@@ -125,6 +130,7 @@ class StockMaterialesController extends Controller
             'cambios.*.descripcion' => ['nullable', 'string', 'max:300'],
             'cambios.*.unidad_medida_id' => ['required', 'integer'],
             'cambios.*.area_id' => ['nullable', 'integer'],
+            'cambios.*.codigo_inventario' => ['nullable', 'string', 'max:50'],
             'cambios.*.ubicacion' => ['nullable', 'string', 'max:50'],
             'cambios.*.hasta' => ['nullable', 'string', 'max:60'],
             'cambios.*.cantidad' => ['nullable'],
@@ -149,6 +155,7 @@ class StockMaterialesController extends Controller
                             'descripcion' => isset($c['descripcion']) ? mb_strtoupper(trim($c['descripcion'])) : null,
                             'unidad_medida_id' => (int) $c['unidad_medida_id'],
                             'area_id' => $c['area_id'] ?? null,
+                            'codigo_inventario' => $c['codigo_inventario'] ?? null,
                             'ubicacion' => $c['ubicacion'] ?? null,
                         ], $c['hasta'] ?? null, $c['cantidad'] ?? null, $alcance->responsable);
                         $hechos++;
@@ -189,12 +196,14 @@ class StockMaterialesController extends Controller
             'almacen_id' => (int) $f->almacen_id,
             'almacen' => $alcance->almacenes->get($f->almacen_id)?->codigo,
             'material_id' => $f->material_id ? (int) $f->material_id : null,
-            'codigo' => $f->material_id ? ($codigos[$f->material_id] ?? null) : null,
+            // Código del catálogo o, si vino del inventario inicial, su código de inventario.
+            'codigo' => $f->material_id ? ($codigos[$f->material_id] ?? null) : $f->codigo_inventario,
+            'codigo_inventario' => $f->codigo_inventario,
             'descripcion' => $f->descripcion,
             'unidad_medida_id' => (int) $f->unidad_medida_id,
             'unidad' => $unidades[$f->unidad_medida_id] ?? null,
             'area_id' => $f->area_id ? (int) $f->area_id : null,
-            'area' => $f->area_id ? ($areas[$f->area_id] ?? null) : null,
+            'area' => $f->area_id ? ($areas[$f->area_id] ?? null) : ($f->codigo_inventario ? 'INVENTARIO INICIAL' : null),
             'ubicacion' => $f->ubicacion,
             'stock' => round((float) $f->stock, 3),
             // «A, B» de un cambio de ubicación + «A»: sin repetir.
