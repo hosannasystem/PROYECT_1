@@ -2,14 +2,16 @@
 import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Edit, Check, Close, Delete, WarningFilled } from '@element-plus/icons-vue'
+import { Plus, Edit, Check, Close, Delete, WarningFilled, Clock } from '@element-plus/icons-vue'
 import {
   listarEstadosAlmacen,
   listarProyectosParaAlmacen,
   listarResponsablesAlmacen,
   listarAlmacenes,
   guardarLoteAlmacenes,
+  historialResponsablesAlmacen,
 } from '@/api/almacenes'
+import { fechaCorta } from '@/utils/requerimiento'
 import { listarDepartamentos, listarProvincias, listarDistritos } from '@/api/ubigeo'
 
 /**
@@ -21,6 +23,8 @@ import { listarDepartamentos, listarProvincias, listarDistritos } from '@/api/ub
  * «Responsable» (opcional): en obra, personal de SU proyecto; en sede
  * central y tránsito, personal corporativo. Solo aparecen empleados
  * activos cuya área tiene el módulo Almacén.
+ * Al cambiar o quitar al responsable de un almacén guardado, o al cerrarlo,
+ * se pide el motivo (RENUNCIA…), que queda en su historial de responsables.
  */
 const props = defineProps({
   tipo: { type: String, required: true }, // 'proyecto' | 'sede_central' | 'transito'
@@ -77,6 +81,9 @@ function desdeApi(a) {
     proyecto: a.proyecto || null,
     responsable_id: a.responsable_id ?? null,
     responsable: a.responsable || null, // como está guardado (puede estar inactivo)
+    motivo_responsable: '',
+    _responsable_original: a.responsable_id ?? null,
+    _estado_original: a.estado,
     correo_guias: a.correo_guias || '',
     nombre: a.nombre,
     codigo: a.codigo,
@@ -106,6 +113,9 @@ function filaNueva() {
     proyecto: null,
     responsable_id: null,
     responsable: null,
+    motivo_responsable: '',
+    _responsable_original: null,
+    _estado_original: null,
     correo_guias: '',
     nombre: '',
     codigo: '',
@@ -128,6 +138,7 @@ function paraApi(f) {
     ...(f.id ? { id: f.id } : {}),
     ...(esDeObra.value ? { proyecto_id: f.proyecto_id || null } : {}),
     responsable_id: f.responsable_id || null,
+    ...(pideMotivo(f) ? { motivo_responsable: v(f.motivo_responsable) } : {}),
     correo_guias: v(f.correo_guias)?.toLowerCase() || null,
     nombre: v(f.nombre),
     codigo: v(f.codigo),
@@ -139,6 +150,12 @@ function paraApi(f) {
     actividad_economica: v(f.actividad_economica),
     estado: f.estado || ESTADO_INICIAL,
   }
+}
+
+/** ¿El responsable que tenía deja el almacén? (lo cambian, lo quitan o se cierra): se pide el motivo. */
+function pideMotivo(f) {
+  if (!f.id || !f._responsable_original || f._estado_original === 'cerrado') return false
+  return (f.responsable_id || null) !== f._responsable_original || f.estado === 'cerrado'
 }
 
 const firma = (f) => JSON.stringify(paraApi(f))
@@ -313,6 +330,20 @@ function sinCandidatosTexto(fila) {
   return esDeObra.value
     ? 'Nadie de este proyecto puede ser responsable: registra su personal con un área que tenga el módulo Almacén.'
     : 'Ningún empleado corporativo puede ser responsable: su área debe tener el módulo Almacén.'
+}
+
+// ---------- Historial de responsables ----------
+const historial = reactive({ visible: false, cargando: false, almacen: null, filas: [] })
+
+async function verHistorial(fila) {
+  Object.assign(historial, { visible: true, cargando: true, almacen: fila, filas: [] })
+  try {
+    historial.filas = (await historialResponsablesAlmacen(fila.id)).data
+  } catch {
+    ElMessage.error('No se pudo cargar el historial.')
+  } finally {
+    historial.cargando = false
+  }
 }
 
 // ---------- Avisos antes de salir con cambios sin guardar ----------
@@ -553,6 +584,21 @@ defineExpose({ hayCambios })
                 </el-option>
               </el-select>
               <div v-if="errorDe(row, 'responsable_id')" class="msg-error">{{ errorDe(row, 'responsable_id') }}</div>
+              <template v-if="pideMotivo(row)">
+                <div class="text-xs text-gray-600 dark:text-gray-300 mt-2 leading-tight">
+                  Motivo de salida de {{ row.responsable?.nombre_completo || 'el responsable' }}:
+                </div>
+                <el-input
+                  v-model="row.motivo_responsable"
+                  data-motivo-responsable
+                  maxlength="200"
+                  placeholder="Ej.: RENUNCIA"
+                  class="mt-1"
+                  :class="{ 'con-error': errorDe(row, 'motivo_responsable') }"
+                  @input="row.motivo_responsable = row.motivo_responsable.toUpperCase()"
+                />
+                <div v-if="errorDe(row, 'motivo_responsable')" class="msg-error">{{ errorDe(row, 'motivo_responsable') }}</div>
+              </template>
               <div v-else-if="esDeObra && !row.proyecto_id" class="text-xs text-gray-400 mt-1">Primero elige el proyecto.</div>
               <div v-else-if="responsableDe(row) && !responsableDe(row).activo" class="msg-error">Está inactivo: elige a otra persona.</div>
               <div v-else-if="responsableDe(row) && !responsableDe(row).tiene_acceso" class="text-xs text-amber-600 mt-1 leading-tight">
@@ -572,6 +618,9 @@ defineExpose({ hayCambios })
               </el-tooltip>
             </template>
             <span v-else class="text-xs text-gray-400">Sin responsable</span>
+            <div v-if="row.id && !esEditable(row)">
+              <el-button link type="primary" size="small" :icon="Clock" data-ver-historial class="!mt-1" @click="verHistorial(row)">Historial</el-button>
+            </div>
           </template>
         </el-table-column>
 
@@ -612,6 +661,27 @@ defineExpose({ hayCambios })
         </el-table-column>
       </el-table>
     </div>
+
+    <el-dialog v-model="historial.visible" :title="`Historial de responsables — ${historial.almacen?.codigo || ''}`" width="640px" append-to-body>
+      <el-table :data="historial.filas" v-loading="historial.cargando" border size="small" empty-text="Este almacén todavía no ha tenido responsable." data-historial>
+        <el-table-column label="N.º" width="55" align="center">
+          <template #default="{ $index }">{{ $index + 1 }}</template>
+        </el-table-column>
+        <el-table-column label="Responsable" prop="empleado_nombre" min-width="170" />
+        <el-table-column label="Desde" width="105">
+          <template #default="{ row }">{{ fechaCorta(row.fecha_inicio) }}</template>
+        </el-table-column>
+        <el-table-column label="Hasta" width="105">
+          <template #default="{ row }">
+            <span v-if="row.fecha_fin">{{ fechaCorta(row.fecha_fin) }}</span>
+            <el-tag v-else type="success" size="small">A cargo</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="Motivo" min-width="160">
+          <template #default="{ row }">{{ row.motivo || '' }}</template>
+        </el-table-column>
+      </el-table>
+    </el-dialog>
 
     <!-- Botones, como en la hoja de Excel -->
     <div class="mt-4 flex flex-wrap items-center gap-2">

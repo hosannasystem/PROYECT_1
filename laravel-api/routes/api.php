@@ -227,6 +227,7 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:almacenes.administ
     Route::get('/staff/almacenes/responsables', [AlmacenController::class, 'responsables']);
     Route::get('/staff/almacenes', [AlmacenController::class, 'index']);
     Route::put('/staff/almacenes/lote', [AlmacenController::class, 'guardarLote']);
+    Route::get('/staff/almacenes/{almacen}/historial-responsables', [AlmacenController::class, 'historialResponsables'])->whereNumber('almacen');
 });
 
 // Tipos de orden de la empresa (COMPRA, SERVICIO, MANTENIMIENTO...). Se

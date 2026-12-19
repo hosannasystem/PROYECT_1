@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Almacen;
 use App\Models\Empleado;
+use App\Models\InventarioFinal;
+use App\Models\ResponsableAlmacen;
 use App\Models\Proyecto;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +24,11 @@ use Illuminate\Validation\ValidationException;
  * Responsable (opcional, uno por almacén): un empleado ACTIVO cuya área
  * usa el módulo Almacén, del personal de ese proyecto/adicional (almacén
  * de obra) o corporativo (sede central y tránsito).
+ *
+ * Historial de responsables (inventario final, paso 7 de Almacén): al
+ * cambiar o quitar al responsable, o al cerrar un almacén que tenía uno, el
+ * gerente escribe el motivo (RENUNCIA…). Si el almacén tiene un inventario
+ * final en revisión no se puede cambiar; uno en borrador se anula.
  */
 class AlmacenController extends Controller
 {
@@ -107,6 +114,20 @@ class AlmacenController extends Controller
         return response()->json(['data' => $this->lista($request, $tipo)]);
     }
 
+    /** Historial de responsables de un almacén (del más antiguo al actual). */
+    public function historialResponsables(Request $request, Almacen $almacen)
+    {
+        abort_unless($almacen->esVisiblePara($request->user()), 404);
+
+        return response()->json(['data' => $almacen->responsables()->get()->map(fn (ResponsableAlmacen $r) => [
+            'id' => $r->id,
+            'empleado_nombre' => $r->empleado_nombre,
+            'fecha_inicio' => $r->fecha_inicio?->toDateString(),
+            'fecha_fin' => $r->fecha_fin?->toDateString(),
+            'motivo' => $r->motivo,
+        ])->values()]);
+    }
+
     /**
      * Guarda de una vez las filas nuevas (sin `id`) y las corregidas (con
      * `id`), todas del `tipo` indicado. Devuelve la lista al día.
@@ -120,9 +141,11 @@ class AlmacenController extends Controller
         $filas = collect($data['filas'])->map(fn ($fila) => $this->normalizar($fila, $tipo));
         $this->verificarFilas($request, $empresaId, $tipo, $filas);
 
-        DB::transaction(function () use ($filas, $empresaId, $tipo) {
+        DB::transaction(function () use ($filas, $empresaId, $tipo, $request) {
             foreach ($filas as $fila) {
-                $almacen = isset($fila['id']) ? Almacen::findOrFail($fila['id']) : new Almacen;
+                $almacen = isset($fila['id']) ? Almacen::whereKey($fila['id'])->lockForUpdate()->firstOrFail() : new Almacen;
+                $motivo = $fila['motivo_responsable'] ?? null;
+                unset($fila['motivo_responsable']);
                 $almacen->fill($fila);
                 $almacen->empresa_id = $empresaId;
                 $almacen->tipo = $tipo;
@@ -134,6 +157,10 @@ class AlmacenController extends Controller
                 // Correo al que el logístico manda las guías (Bloque F); sin la clave, se conserva.
                 if (array_key_exists('correo_guias', $fila)) {
                     $almacen->correo_guias = $fila['correo_guias'];
+                }
+                if ($almacen->exists && $this->dejaResponsable($almacen->getOriginal('responsable_id'), $almacen->getOriginal('estado'), $almacen->responsable_id, $almacen->estado)) {
+                    $this->anularInventarioEnBorrador($almacen, $request);
+                    $almacen->motivoResponsable = $motivo;
                 }
                 $almacen->save();
             }
@@ -193,6 +220,7 @@ class AlmacenController extends Controller
             'filas.*.id' => ['nullable', 'integer'],
             'filas.*.proyecto_id' => $proyecto,
             'filas.*.responsable_id' => ['nullable', 'integer'],
+            'filas.*.motivo_responsable' => ['nullable', 'string', 'max:200'],
             'filas.*.correo_guias' => ['nullable', 'string', 'max:150', 'email'],
             'filas.*.nombre' => ['required', 'string', 'max:200'],
             'filas.*.codigo' => ['required', 'string', 'max:30', 'regex:/^[A-Za-z0-9._\/-]+$/', 'distinct:ignore_case'],
@@ -212,6 +240,7 @@ class AlmacenController extends Controller
         ], [
             'filas.*.proyecto_id' => 'proyecto',
             'filas.*.responsable_id' => 'responsable',
+            'filas.*.motivo_responsable' => 'motivo del cambio',
             'filas.*.correo_guias' => 'correo de guías',
             'filas.*.nombre' => 'nombre del almacén',
             'filas.*.codigo' => 'código de almacén',
@@ -244,6 +273,8 @@ class AlmacenController extends Controller
         if (empty($fila['estado'])) {
             unset($fila['estado']);
         }
+        $motivo = mb_strtoupper(trim(preg_replace('/\s+/u', ' ', (string) ($fila['motivo_responsable'] ?? ''))));
+        $fila['motivo_responsable'] = $motivo === '' ? null : $motivo;
 
         return $fila;
     }
@@ -308,6 +339,17 @@ class AlmacenController extends Controller
                 }
             }
 
+            // El responsable que tenía deja el almacén (cambio, quitado o cierre): motivo obligatorio
+            // y no se puede si hay un inventario final en revisión.
+            if ($actual && $this->dejaResponsable($actual->responsable_id, $actual->estado,
+                array_key_exists('responsable_id', $fila) ? $fila['responsable_id'] : $actual->responsable_id, $fila['estado'] ?? $actual->estado)) {
+                if (InventarioFinal::bloquea($actual->id)) {
+                    $errores["filas.$i.responsable_id"] = ['El almacén tiene un inventario final en revisión: espera a que se reciba o se devuelva.'];
+                } elseif ($fila['motivo_responsable'] === null) {
+                    $errores["filas.$i.motivo_responsable"] = ['Escribe el motivo del cambio (por ejemplo, RENUNCIA).'];
+                }
+            }
+
             if (in_array($fila['codigo'], $codigosOcupados, true)) {
                 $errores["filas.$i.codigo"] = ["El código {$fila['codigo']} ya lo usa otro almacén de la empresa."];
             }
@@ -316,6 +358,23 @@ class AlmacenController extends Controller
         if ($errores) {
             throw ValidationException::withMessages($errores);
         }
+    }
+
+    /** ¿El responsable que tenía deja el almacén? (lo cambian, lo quitan o se cierra el almacén). */
+    private function dejaResponsable(?int $antes, ?string $estadoAntes, ?int $despues, ?string $estadoDespues): bool
+    {
+        if ($antes === null || $estadoAntes === 'cerrado') {
+            return false;
+        }
+
+        return $despues !== $antes || $estadoDespues === 'cerrado';
+    }
+
+    /** Un inventario final en borrador u observado ya no sirve si cambia el responsable: se anula. */
+    private function anularInventarioEnBorrador(Almacen $almacen, Request $request): void
+    {
+        $inv = InventarioFinal::where('almacen_id', $almacen->id)->whereIn('estado', InventarioFinal::EDITABLES)->first();
+        $inv?->anularPorGerente($request->user());
     }
 
     /** Empleados que pueden estar a cargo de almacenes de un tipo. */

@@ -445,6 +445,20 @@ class InventarioFinal extends Model
         });
     }
 
+    /**
+     * El gerente cambió al responsable o cerró el almacén: el inventario en
+     * borrador u observado ya no sirve y se anula (se llama dentro de la
+     * transacción que guarda el almacén).
+     */
+    public function anularPorGerente(User $gerente): void
+    {
+        if (! in_array($this->estado, self::EDITABLES, true)) {
+            return;
+        }
+        $this->forceFill(['estado' => self::ANULADO, 'anulado_en' => now()])->save();
+        $this->evento('anulado', self::firmaDe($gerente), 'CAMBIO DE RESPONSABLE O CIERRE DEL ALMACÉN');
+    }
+
     // ─────────────────────── Revisar, recibir, devolver ───────────────────────
 
     /** El residente (o el gerente si no hay residente) marca «Revisado». */

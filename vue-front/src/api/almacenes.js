@@ -34,6 +34,11 @@ export function listarAlmacenes(tipo) {
  * tipo. Todo o nada: si una fila tiene error no se guarda ninguna
  * (errores con claves `filas.N.campo`). Devuelve la lista al día.
  */
+/** Historial de responsables de un almacén: [{ id, empleado_nombre, fecha_inicio, fecha_fin, motivo }]. */
+export function historialResponsablesAlmacen(id) {
+  return request({ url: `/staff/almacenes/${id}/historial-responsables`, method: 'get' })
+}
+
 export function guardarLoteAlmacenes(tipo, filas) {
   return request({ url: '/staff/almacenes/lote', method: 'put', params: { tipo }, data: { filas } })
 }
