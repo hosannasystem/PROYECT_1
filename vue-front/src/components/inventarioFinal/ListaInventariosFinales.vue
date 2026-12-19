@@ -23,6 +23,7 @@ const router = useRouter()
 const cargando = ref(true)
 const lista = ref([])
 const opciones = ref({ almacenes: [], tipos: [] })
+const soloPendientes = ref(false) // solo los que me toca revisar, recibir o corregir
 
 const crear = reactive({ visible: false, guardando: false, almacen: null, tipo: 'final', motivo: 'TÉRMINO DE PROYECTO', nuevo_responsable_id: null, errores: {} })
 
@@ -30,7 +31,7 @@ async function cargar() {
   cargando.value = true
   try {
     const [l, o] = await Promise.all([
-      listarInventariosFinales(props.actor),
+      listarInventariosFinales(props.actor, soloPendientes.value ? { pendientes: 1 } : {}),
       props.elaborar ? opcionesInventarioFinal() : Promise.resolve(null),
     ])
     lista.value = l.data
@@ -118,6 +119,10 @@ defineExpose({ cargar })
       </div>
     </div>
 
+    <div class="flex items-center gap-2 mb-2">
+      <el-switch v-model="soloPendientes" data-solo-pendientes @change="cargar" />
+      <span class="text-sm text-gray-600 dark:text-gray-300">Solo los que me toca atender</span>
+    </div>
     <div class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 overflow-hidden">
       <el-table :data="lista" v-loading="cargando" border class="tabla-inv" :empty-text="vacio" data-lista-inventarios>
         <el-table-column label="N.º" width="60" align="center">

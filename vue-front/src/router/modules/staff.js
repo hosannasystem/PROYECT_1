@@ -99,6 +99,19 @@ export default [
     meta: { actor: 'staff', permission: 'almacenes.administrar' },
   },
   {
+    path: '/staff/inventario-final',
+    name: 'staff-inventario-final',
+    component: () => import('@/views/staff/InventarioFinal.vue'),
+    meta: { actor: 'staff', permission: 'almacenes.administrar' },
+  },
+  {
+    path: '/staff/inventario-final/:id(\\d+)',
+    name: 'staff-inventario-final-ver',
+    component: () => import('@/views/staff/InventarioFinalVer.vue'),
+    props: true,
+    meta: { actor: 'staff', permission: 'almacenes.administrar', menu: '/staff/inventario-final' },
+  },
+  {
     path: '/staff/correos-recepcion',
     name: 'staff-correos-recepcion',
     component: () => import('@/views/staff/CorreosRecepcion.vue'),

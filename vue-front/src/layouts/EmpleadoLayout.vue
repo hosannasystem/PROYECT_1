@@ -84,6 +84,11 @@ const NAV = computed(() => {
     const almacenero = opciones.some((o) => o.to === '/empleado/stock-almacen')
     opciones.push({ to: '/empleado/stock-materiales', label: almacenero ? 'Stock de las obras' : 'Stock de materiales', icon: Histogram })
   }
+  // «Inventario final» para revisar, recibir o ver (residente y administradores). El
+  // almacenero ya tiene el suyo, que muestra lo mismo.
+  if (authStore.empleado?.ve_stock && !opciones.some((o) => o.to === '/empleado/inventario-final')) {
+    opciones.push({ to: '/empleado/inventarios-finales', label: 'Inventario final', icon: Stamp })
+  }
   // «Mis requerimientos» lo tienen todos los empleados.
   // «Por aprobar» solo para quien aprueba (su área está en un flujo o reemplaza a alguien).
   // «Stock de mi área»: cualquier empleado, solo si lo que pidió su área tiene stock.

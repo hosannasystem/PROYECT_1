@@ -117,6 +117,13 @@ export default [
     meta: { actor: 'empleado', menu: '/empleado/inventario-final' },
   },
   {
+    // Revisar, recibir o solo ver: residente, administrador de obra y administrador corporativo.
+    path: '/empleado/inventarios-finales',
+    name: 'empleado-inventarios-finales',
+    component: () => import('@/views/empleado/InventariosFinalesConsulta.vue'),
+    meta: { actor: 'empleado', perfil: 've_stock' },
+  },
+  {
     path: '/empleado/codificacion-almacen',
     name: 'empleado-codificacion-almacen',
     component: () => import('@/views/empleado/CodificacionAlmacen.vue'),

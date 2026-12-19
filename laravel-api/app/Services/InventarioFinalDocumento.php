@@ -63,7 +63,7 @@ class InventarioFinalDocumento
             'titulo' => $titulo, 'nombre' => $en ? $nombre : '', 'cargo' => $en ? $cargo : '', 'fecha' => $en ? self::fechaHora($en) : '',
         ];
         $firmas = [
-            $firma('ELABORADO POR:', $inv->responsable_nombre, $inv->responsable_cargo, $inv->enviado_en),
+            $firma('ELABORADO POR:', $inv->responsable_nombre, $inv->responsable_cargo, in_array($inv->estado, InventarioFinal::EDITABLES, true) ? null : $inv->enviado_en),
             $firma('REVISADO POR:', $inv->revisado_por, $inv->revisado_cargo, $inv->revisado_en),
             $firma('RECIBIDO POR:', $inv->recibido_adm_por, $inv->recibido_adm_cargo, $inv->recibido_adm_en),
         ];

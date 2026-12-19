@@ -308,7 +308,8 @@ class InventarioFinalController extends Controller
             'items_count' => $inv->items_count ?? $inv->items()->count(),
             'creado_en' => $f($inv->created_at),
             'firmas' => [
-                'elaborado' => ['nombre' => $inv->responsable_nombre, 'cargo' => $inv->responsable_cargo, 'fecha' => $f($inv->enviado_en)],
+                // Devuelto o en borrador: falta firmar (enviarlo otra vez).
+                'elaborado' => ['nombre' => $inv->responsable_nombre, 'cargo' => $inv->responsable_cargo, 'fecha' => in_array($inv->estado, InventarioFinal::EDITABLES, true) ? null : $f($inv->enviado_en)],
                 'revisado' => ['nombre' => $inv->revisado_por, 'cargo' => $inv->revisado_cargo, 'fecha' => $f($inv->revisado_en)],
                 'recibido_adm' => ['nombre' => $inv->recibido_adm_por, 'cargo' => $inv->recibido_adm_cargo, 'fecha' => $f($inv->recibido_adm_en)],
                 'recibido_nuevo' => $inv->tipo === InventarioFinal::TRANSFERENCIA
