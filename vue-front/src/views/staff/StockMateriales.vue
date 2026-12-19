@@ -1,8 +1,14 @@
 <script setup>
 import StaffLayout from '@/layouts/StaffLayout.vue'
+import { ref } from 'vue'
 import TablaStock from '@/components/stock/TablaStock.vue'
+import InventarioInicial from '@/components/stock/InventarioInicial.vue'
 
-/** «Stock de materiales» del gerente: todos los almacenes, solo para ver. */
+/**
+ * «Stock de materiales» del gerente: todos los almacenes, solo para ver. En
+ * la pestaña «Inventario inicial», lo que subieron los almaceneros desde Excel.
+ */
+const pestana = ref('stock')
 </script>
 
 <template>
@@ -14,6 +20,13 @@ import TablaStock from '@/components/stock/TablaStock.vue'
         Con el reloj ves el historial de cambios de ubicación.
       </p>
     </div>
-    <TablaStock actor="staff" vista="consulta" sin-almacenes="Todavía no hay almacenes. Créalos en «Almacén de proyecto» o «Almacén sede central»." />
+    <el-tabs v-model="pestana" data-pestanas>
+      <el-tab-pane label="Stock de materiales" name="stock">
+        <TablaStock actor="staff" vista="consulta" sin-almacenes="Todavía no hay almacenes. Créalos en «Almacén de proyecto» o «Almacén sede central»." />
+      </el-tab-pane>
+      <el-tab-pane label="Inventario inicial" name="inventario" lazy>
+        <InventarioInicial actor="staff" vista="consulta" sin-almacenes="Todavía no hay almacenes." />
+      </el-tab-pane>
+    </el-tabs>
   </StaffLayout>
 </template>
