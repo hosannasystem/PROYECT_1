@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Movimiento de almacén: entradas por recepción de un envío o reingreso,
  * por inventario inicial (Excel), y el par salida/entrada de un cambio de
- * ubicación. Más adelante: salidas con vale… El stock de un almacén es
+ * ubicación o de una codificación para inventario. Más adelante: salidas con vale… El stock de un almacén es
  * entradas − salidas; cada fila del stock es material + área que lo pidió
  * + ubicación (+ código de inventario, si vino del inventario inicial).
  */
@@ -31,11 +31,14 @@ class MovimientoAlmacen extends Model
 
     public const ORIGEN_INVENTARIO = 'inventario';
 
+    public const ORIGEN_CODIFICACION = 'codificacion';
+
     public const ORIGENES = [
         self::ORIGEN_RECEPCION => 'Recepción de material',
         self::ORIGEN_REINGRESO => 'Reingreso de material',
         self::ORIGEN_UBICACION => 'Cambio de ubicación',
         self::ORIGEN_INVENTARIO => 'Inventario inicial',
+        self::ORIGEN_CODIFICACION => 'Codificación para inventario',
     ];
 
     /** Saldo de un grupo de movimientos (entradas − salidas). */
@@ -85,6 +88,16 @@ class MovimientoAlmacen extends Model
         return $this->belongsTo(CambioUbicacionAlmacen::class);
     }
 
+    public function codificacion(): BelongsTo
+    {
+        return $this->belongsTo(CodificacionAlmacen::class);
+    }
+
+    public function requerimiento(): BelongsTo
+    {
+        return $this->belongsTo(Requerimiento::class);
+    }
+
     public function inventarioItem(): BelongsTo
     {
         return $this->belongsTo(InventarioAlmacenItem::class, 'inventario_item_id');
@@ -121,6 +134,7 @@ class MovimientoAlmacen extends Model
             'empleado_id' => $empleado->id,
             // Para el stock: área que lo pidió y guía con que llegó.
             'area_id' => $envio?->requerimiento?->area_id,
+            'requerimiento_id' => $envio?->requerimiento_id,
             'guia' => $origen === self::ORIGEN_RECEPCION
                 ? ($envio?->guia_serie ? $envio->guia_serie.'-'.$envio->guia_numero : null)
                 : ($fuente->guia ?? null),

@@ -17,7 +17,7 @@ use Illuminate\Support\Str;
  * - la unidad, por su nombre o abreviatura de «Unidades de medida», sin
  *   importar tildes ni mayúsculas, también en plural (CAJAS → CAJA);
  * - el código de inventario se escribe libremente, pero no se repite en el
- *   archivo ni en el almacén;
+ *   archivo ni en el almacén (tampoco con los de la codificación);
  * - motivo, guía, referencia y ubicación: texto libre, opcionales.
  * Todo se guarda en MAYÚSCULAS.
  */
@@ -136,20 +136,15 @@ class ReglasInventario
     }
 
     /**
-     * De estos códigos, los que ya están en el almacén (filas vigentes).
+     * De estos códigos, los que ya están en el almacén (inventario inicial o
+     * codificación).
      *
      * @param  array<int, string>  $codigos
      * @return array<int, string>
      */
     public static function codigosUsados(int $almacenId, array $codigos): array
     {
-        $codigos = array_values(array_filter($codigos, fn ($c) => $c !== null && $c !== ''));
-        if ($codigos === []) {
-            return [];
-        }
-
-        return InventarioAlmacenItem::where('almacen_id', $almacenId)->where('vigente', true)
-            ->whereIn('codigo_inventario', $codigos)->orderBy('codigo_inventario')->pluck('codigo_inventario')->all();
+        return CodigosInventario::usados($almacenId, $codigos);
     }
 
     /** La unidad por nombre o abreviatura; también en plural («CAJAS» → CAJA, «UNIDADES» → UNIDAD). */

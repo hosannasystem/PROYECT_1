@@ -23,6 +23,7 @@ use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\EnvioAlmacenController;
 use App\Http\Controllers\RecepcionAlmacenController;
 use App\Http\Controllers\RequerimientoAlmacenController;
+use App\Http\Controllers\CodificacionAlmacenController;
 use App\Http\Controllers\InventarioAlmacenController;
 use App\Http\Controllers\StockMaterialesController;
 use App\Http\Controllers\FaseProyectoController;
@@ -604,6 +605,22 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:almacenes.administ
     Route::get('/opciones', [InventarioAlmacenController::class, 'opciones']);
     Route::get('/', [InventarioAlmacenController::class, 'index']);
     Route::get('/{id}', [InventarioAlmacenController::class, 'show'])->whereNumber('id');
+});
+
+// Codificación para inventario (Almacén, paso 4). Empleados: ?vista=almacen (responsable:
+// codifica, corrige y quita) o consulta (solo ver). El gerente: solo ver.
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/codificacion-almacen')->group(function () {
+    Route::get('/opciones', [CodificacionAlmacenController::class, 'opciones']);
+    Route::get('/requerimientos', [CodificacionAlmacenController::class, 'requerimientos']);
+    Route::get('/pendientes', [CodificacionAlmacenController::class, 'pendientes']);
+    Route::post('/', [CodificacionAlmacenController::class, 'codificar']);
+    Route::get('/', [CodificacionAlmacenController::class, 'index']);
+    Route::put('/{id}', [CodificacionAlmacenController::class, 'corregir'])->whereNumber('id');
+    Route::post('/{id}/quitar', [CodificacionAlmacenController::class, 'quitar'])->whereNumber('id');
+});
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:almacenes.administrar'])->prefix('staff/codificacion-almacen')->group(function () {
+    Route::get('/opciones', [CodificacionAlmacenController::class, 'opciones']);
+    Route::get('/', [CodificacionAlmacenController::class, 'index']);
 });
 
 // Aprobación de órdenes (Bloque E2): el gerente (permiso ordenes.aprobar) y

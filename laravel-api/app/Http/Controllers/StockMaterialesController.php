@@ -196,8 +196,8 @@ class StockMaterialesController extends Controller
             'almacen_id' => (int) $f->almacen_id,
             'almacen' => $alcance->almacenes->get($f->almacen_id)?->codigo,
             'material_id' => $f->material_id ? (int) $f->material_id : null,
-            // Código del catálogo o, si vino del inventario inicial, su código de inventario.
-            'codigo' => $f->material_id ? ($codigos[$f->material_id] ?? null) : $f->codigo_inventario,
+            // Su código de inventario (inventario inicial o codificación) o, si no tiene, el del catálogo.
+            'codigo' => $f->codigo_inventario ?: ($f->material_id ? ($codigos[$f->material_id] ?? null) : null),
             'codigo_inventario' => $f->codigo_inventario,
             'descripcion' => $f->descripcion,
             'unidad_medida_id' => (int) $f->unidad_medida_id,

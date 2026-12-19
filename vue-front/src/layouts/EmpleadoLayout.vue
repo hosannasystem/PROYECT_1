@@ -42,6 +42,7 @@ const MODULOS_MENU = {
     { to: '/empleado/recepcion-almacen', label: 'Ingreso a almacén', icon: Download },
     { to: '/empleado/stock-almacen', label: 'Stock de materiales', icon: Histogram },
     { to: '/empleado/inventario-almacen', label: 'Inventario inicial', icon: Upload },
+    { to: '/empleado/codificacion-almacen', label: 'Codificación de inventario', icon: PriceTag },
   ],
   logistica: [
     REQUERIMIENTOS,
