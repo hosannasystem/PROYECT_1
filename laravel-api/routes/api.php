@@ -353,13 +353,13 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group
 });
 
 // Catálogo de materiales. Logística lo administra (guardar por lote y
-// eliminar mientras no se haya usado); el gerente (materiales.ver) y
-// Administración solo lo ven.
+// eliminar mientras no se haya usado); el gerente (materiales.ver),
+// Administración y Almacén (paso 8 «ver catálogo») solo lo ven y lo descargan.
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:materiales.ver'])->group(function () {
     Route::get('/staff/materiales', [MaterialController::class, 'index']);
     Route::get('/staff/materiales/excel', [MaterialController::class, 'excel']);
 });
-Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,administracion'])->group(function () {
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,administracion,almacen'])->group(function () {
     Route::get('/empleado/materiales', [MaterialController::class, 'index']);
     Route::get('/empleado/materiales/excel', [MaterialController::class, 'excel']);
 });
