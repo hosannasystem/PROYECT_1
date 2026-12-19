@@ -46,6 +46,14 @@ class MovimientoAlmacen extends Model
 
     protected $table = 'movimientos_almacen';
 
+    /** Mientras un inventario final está en revisión, el almacén no se mueve. */
+    protected static function booted(): void
+    {
+        foreach (['creating', 'updating', 'deleting'] as $evento) {
+            static::$evento(fn (MovimientoAlmacen $m) => InventarioFinal::exigirMovible($m->almacen_id));
+        }
+    }
+
     /** Todo lo fija el sistema. */
     protected $fillable = [];
 

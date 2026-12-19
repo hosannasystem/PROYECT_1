@@ -149,6 +149,7 @@ class InventarioAlmacen extends Model
     {
         DB::transaction(function () use ($quien) {
             Almacen::whereKey($this->almacen_id)->lockForUpdate()->first();
+            InventarioFinal::exigirMovible($this->almacen_id);
             $this->refresh();
             if ($this->estado !== self::VIGENTE) {
                 throw ValidationException::withMessages(['estado' => 'Esta subida ya está anulada.']);

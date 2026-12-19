@@ -198,6 +198,7 @@ class CodificacionAlmacen extends Model
         $nuevo = mb_strtoupper(trim(preg_replace('/\s+/u', ' ', (string) $nuevo)));
         DB::transaction(function () use ($nuevo) {
             Almacen::whereKey($this->almacen_id)->lockForUpdate()->first();
+            InventarioFinal::exigirMovible($this->almacen_id);
             $this->refresh();
             $this->revisarVigente();
             if ($nuevo === '') {

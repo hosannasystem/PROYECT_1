@@ -300,7 +300,7 @@ class AlmacenController extends Controller
             if ($responsableId !== null) {
                 $sinCambio = $actual && $actual->responsable_id === $responsableId
                     && $actual->proyecto_id === $fila['proyecto_id'];
-                $motivo = $this->motivoResponsableInvalido($responsables->get($responsableId), $tipo, $fila['proyecto_id']);
+                $motivo = Almacen::motivoResponsableInvalido($responsables->get($responsableId), $tipo, $fila['proyecto_id']);
                 // Si ya estaba así guardado (p. ej. luego pasó a Inactivo), se
                 // puede corregir el resto de la fila sin tocar al responsable.
                 if ($motivo && ! $sinCambio) {
@@ -332,19 +332,5 @@ class AlmacenController extends Controller
             ->orderBy('proyecto_id')
             ->orderBy('id')
             ->get();
-    }
-
-    /** Por qué un empleado no puede ser responsable de este almacén (o null si puede). */
-    private function motivoResponsableInvalido(?Empleado $e, string $tipo, ?int $proyectoId): ?string
-    {
-        return match (true) {
-            ! $e => 'El responsable elegido no existe.',
-            ! $e->activo => "{$e->nombre_completo} está inactivo: elige a otra persona.",
-            $e->user_id !== null => 'El gerente no puede ser responsable de un almacén.',
-            ! $e->area?->usaModulo('almacen') => "El área de {$e->nombre_completo} no tiene el módulo Almacén (márcalo en «Áreas»).",
-            $tipo === 'proyecto' && $e->proyecto_id !== $proyectoId => "{$e->nombre_completo} no es personal del proyecto de este almacén.",
-            $tipo !== 'proyecto' && $e->proyecto_id !== null => "{$e->nombre_completo} no es personal corporativo.",
-            default => null,
-        };
     }
 }
