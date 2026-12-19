@@ -6,7 +6,7 @@ import { useAuthStore } from '@/stores/AuthStore'
 
 /**
  * Catálogo de materiales para los empleados. Si su área tiene Logística,
- * lo edita; si solo tiene Administración, lo ve y lo descarga en Excel.
+ * lo edita; si tiene Administración o Almacén, lo ve y lo descarga en Excel.
  */
 const authStore = useAuthStore()
 const esLogistica = computed(() => (authStore.empleado?.modulos || []).some((m) => m.valor === 'logistica'))

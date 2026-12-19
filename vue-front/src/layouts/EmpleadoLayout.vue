@@ -44,6 +44,7 @@ const MODULOS_MENU = {
     { to: '/empleado/inventario-almacen', label: 'Inventario inicial', icon: Upload },
     { to: '/empleado/codificacion-almacen', label: 'Codificación de inventario', icon: PriceTag },
     { to: '/empleado/inventario-final', label: 'Inventario final', icon: Stamp },
+    MATERIALES,
   ],
   logistica: [
     REQUERIMIENTOS,
