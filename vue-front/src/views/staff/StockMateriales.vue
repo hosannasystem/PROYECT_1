@@ -3,6 +3,7 @@ import StaffLayout from '@/layouts/StaffLayout.vue'
 import { ref } from 'vue'
 import TablaStock from '@/components/stock/TablaStock.vue'
 import InventarioInicial from '@/components/stock/InventarioInicial.vue'
+import CodificacionInventario from '@/components/stock/CodificacionInventario.vue'
 
 /**
  * «Stock de materiales» del gerente: todos los almacenes, solo para ver. En
@@ -26,6 +27,9 @@ const pestana = ref('stock')
       </el-tab-pane>
       <el-tab-pane label="Inventario inicial" name="inventario" lazy>
         <InventarioInicial actor="staff" vista="consulta" sin-almacenes="Todavía no hay almacenes." />
+      </el-tab-pane>
+      <el-tab-pane label="Codificación" name="codificacion" lazy>
+        <CodificacionInventario actor="staff" vista="consulta" sin-almacenes="La empresa todavía no tiene almacenes." />
       </el-tab-pane>
     </el-tabs>
   </StaffLayout>
