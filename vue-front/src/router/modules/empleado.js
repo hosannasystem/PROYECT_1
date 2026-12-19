@@ -97,6 +97,12 @@ export default [
     meta: { actor: 'empleado', modulo: 'almacen' },
   },
   {
+    path: '/empleado/inventario-almacen',
+    name: 'empleado-inventario-almacen',
+    component: () => import('@/views/empleado/InventarioAlmacen.vue'),
+    meta: { actor: 'empleado', modulo: 'almacen' },
+  },
+  {
     path: '/empleado/stock-materiales',
     name: 'empleado-stock-materiales',
     component: () => import('@/views/empleado/StockConsulta.vue'),

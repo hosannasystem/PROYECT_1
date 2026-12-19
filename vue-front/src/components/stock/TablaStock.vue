@@ -38,7 +38,8 @@ const errores = reactive({}) // clave de fila → { hasta, cantidad }
 
 const puedeMover = computed(() => !!op.value?.puede_mover)
 const verAlmacen = computed(() => !almacenId.value && (op.value?.almacenes?.length || 0) > 1)
-const clave = (f) => [f.almacen_id, f.material_id || '', f.material_id ? '' : f.descripcion, f.unidad_medida_id, f.area_id || '', f.ubicacion || ''].join('|')
+// Una fila: almacén + material (o descripción) + unidad + área + ubicación + código de inventario.
+const clave = (f) => [f.almacen_id, f.material_id || '', f.material_id ? '' : f.descripcion, f.unidad_medida_id, f.area_id || '', f.ubicacion || '', f.codigo_inventario || ''].join('|')
 const pendientes = computed(() => filas.value.filter((f) => (cambios[clave(f)]?.hasta || '').trim() !== ''))
 
 async function cargar() {
@@ -98,6 +99,7 @@ async function guardar() {
       descripcion: f.descripcion,
       unidad_medida_id: f.unidad_medida_id,
       area_id: f.area_id,
+      codigo_inventario: f.codigo_inventario,
       ubicacion: f.ubicacion,
       hasta: cambios[clave(f)].hasta,
       cantidad: cambios[clave(f)].cantidad,
@@ -132,6 +134,7 @@ async function verHistorial(f) {
       descripcion: f.material_id ? undefined : f.descripcion,
       unidad_medida_id: f.unidad_medida_id,
       area_id: f.area_id || undefined,
+      codigo_inventario: f.codigo_inventario || undefined,
     })).data
   } catch (e) {
     ElMessage.error(e?.response?.data?.message || 'No se pudo cargar el historial.')

@@ -64,7 +64,7 @@ class CambioUbicacionAlmacen extends Model
      * «cantidad». Se ejecuta con el almacén bloqueado, para que dos cambios
      * a la vez no muevan más de lo que hay.
      *
-     * @param  array{material_id: ?int, descripcion?: ?string, unidad_medida_id: int, area_id: ?int, ubicacion: ?string}  $clave
+     * @param  array{material_id: ?int, descripcion?: ?string, unidad_medida_id: int, area_id: ?int, ubicacion: ?string, codigo_inventario?: ?string}  $clave
      */
     public static function mover(Almacen $almacen, array $clave, ?string $hasta, float|string|null $cantidad, Empleado $quien): self
     {
@@ -110,6 +110,7 @@ class CambioUbicacionAlmacen extends Model
                 'descripcion' => $fila->descripcion,
                 'unidad_medida_id' => $clave['unidad_medida_id'],
                 'area_id' => $clave['area_id'] ?: null,
+                'codigo_inventario' => empty($clave['codigo_inventario']) ? null : mb_strtoupper(trim($clave['codigo_inventario'])),
                 'desde' => $desde,
                 'hasta' => $hasta,
                 'cantidad' => $cantidad,
@@ -130,6 +131,7 @@ class CambioUbicacionAlmacen extends Model
                     'descripcion' => $c->descripcion,
                     'unidad_medida_id' => $c->unidad_medida_id,
                     'area_id' => $c->area_id,
+                    'codigo_inventario' => $c->codigo_inventario,
                     'cantidad' => $cantidad,
                     'fecha' => $hoy,
                     'ubicacion' => $ubicacion,

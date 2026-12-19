@@ -23,6 +23,7 @@ use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\EnvioAlmacenController;
 use App\Http\Controllers\RecepcionAlmacenController;
 use App\Http\Controllers\RequerimientoAlmacenController;
+use App\Http\Controllers\InventarioAlmacenController;
 use App\Http\Controllers\StockMaterialesController;
 use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\FlujoAprobacionController;
@@ -587,6 +588,22 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:almacenes.administ
     Route::get('/opciones', [StockMaterialesController::class, 'opciones']);
     Route::get('/', [StockMaterialesController::class, 'index']);
     Route::get('/historial', [StockMaterialesController::class, 'historial']);
+});
+
+// Inventario inicial desde Excel (Almacén, pasos 4-5-6). Empleados: ?vista=almacen
+// (responsable: modelo, importar y anular) o consulta (solo ver). El gerente: solo ver.
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/inventario-almacen')->group(function () {
+    Route::get('/opciones', [InventarioAlmacenController::class, 'opciones']);
+    Route::get('/modelo', [InventarioAlmacenController::class, 'modelo']);
+    Route::post('/importar', [InventarioAlmacenController::class, 'importar']);
+    Route::get('/', [InventarioAlmacenController::class, 'index']);
+    Route::get('/{id}', [InventarioAlmacenController::class, 'show'])->whereNumber('id');
+    Route::post('/{id}/anular', [InventarioAlmacenController::class, 'anular'])->whereNumber('id');
+});
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:almacenes.administrar'])->prefix('staff/inventario-almacen')->group(function () {
+    Route::get('/opciones', [InventarioAlmacenController::class, 'opciones']);
+    Route::get('/', [InventarioAlmacenController::class, 'index']);
+    Route::get('/{id}', [InventarioAlmacenController::class, 'show'])->whereNumber('id');
 });
 
 // Aprobación de órdenes (Bloque E2): el gerente (permiso ordenes.aprobar) y
