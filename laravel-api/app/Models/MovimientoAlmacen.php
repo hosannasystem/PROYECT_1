@@ -9,9 +9,10 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Movimiento de almacén: por ahora solo ENTRADAS (recepción de un envío
- * o reingreso). Más adelante: salidas con vale, inventario inicial… El
- * stock de un almacén es entradas − salidas.
+ * Movimiento de almacén: entradas por recepción de un envío o reingreso, y
+ * el par salida/entrada de un cambio de ubicación. Más adelante: salidas
+ * con vale, inventario inicial… El stock de un almacén es entradas −
+ * salidas; cada fila del stock es material + área que lo pidió + ubicación.
  */
 class MovimientoAlmacen extends Model
 {
@@ -25,10 +26,16 @@ class MovimientoAlmacen extends Model
 
     public const ORIGEN_REINGRESO = 'reingreso';
 
+    public const ORIGEN_UBICACION = 'ubicacion';
+
     public const ORIGENES = [
         self::ORIGEN_RECEPCION => 'Recepción de material',
         self::ORIGEN_REINGRESO => 'Reingreso de material',
+        self::ORIGEN_UBICACION => 'Cambio de ubicación',
     ];
+
+    /** Saldo de un grupo de movimientos (entradas − salidas). */
+    public const SQL_SALDO = "SUM(CASE WHEN tipo = 'entrada' THEN cantidad ELSE -cantidad END)";
 
     protected $table = 'movimientos_almacen';
 
@@ -63,10 +70,30 @@ class MovimientoAlmacen extends Model
         return $this->belongsTo(Empleado::class);
     }
 
+    /** Área que pidió el material (del requerimiento). */
+    public function area(): BelongsTo
+    {
+        return $this->belongsTo(Area::class);
+    }
+
+    public function cambioUbicacion(): BelongsTo
+    {
+        return $this->belongsTo(CambioUbicacionAlmacen::class);
+    }
+
+    /** «R1», « r1 » → «R1»; vacío → null (sin ubicación). */
+    public static function normalizarUbicacion(?string $ubicacion): ?string
+    {
+        $u = mb_strtoupper(trim(preg_replace('/\s+/u', ' ', (string) $ubicacion)));
+
+        return $u === '' ? null : $u;
+    }
+
     /** Crea una entrada al stock del producto de un envío (por su recepción o un reingreso). */
     public static function entrada(EnvioAlmacenItem $item, int $almacenId, string $origen, Model $fuente, float $cantidad,
         string $fecha, ?string $estadoMaterial, ?string $ubicacion, Empleado $empleado): self
     {
+        $envio = $item->envio()->with('requerimiento:id,area_id')->first();
         $m = new self;
         $m->forceFill([
             'empresa_id' => $empleado->empresa_id,
@@ -81,8 +108,13 @@ class MovimientoAlmacen extends Model
             'cantidad' => $cantidad,
             'fecha' => $fecha,
             'estado_material' => $estadoMaterial,
-            'ubicacion' => $ubicacion,
+            'ubicacion' => self::normalizarUbicacion($ubicacion),
             'empleado_id' => $empleado->id,
+            // Para el stock: área que lo pidió y guía con que llegó.
+            'area_id' => $envio?->requerimiento?->area_id,
+            'guia' => $origen === self::ORIGEN_RECEPCION
+                ? ($envio?->guia_serie ? $envio->guia_serie.'-'.$envio->guia_numero : null)
+                : ($fuente->guia ?? null),
         ])->save();
 
         return $m;
@@ -96,7 +128,7 @@ class MovimientoAlmacen extends Model
      */
     public static function stock(int $almacenId): Collection
     {
-        $saldo = "SUM(CASE WHEN tipo = 'entrada' THEN cantidad ELSE -cantidad END)";
+        $saldo = self::SQL_SALDO;
 
         return DB::table('movimientos_almacen')
             ->where('almacen_id', $almacenId)
@@ -105,5 +137,49 @@ class MovimientoAlmacen extends Model
             ->havingRaw("$saldo <> 0")
             ->orderBy('descripcion')
             ->get();
+    }
+
+    /**
+     * Stock por material + área + ubicación (hoja «2.3 Ver stock de
+     * materiales»), de uno o varios almacenes. Con $areaIds, solo esas
+     * áreas (el área usuaria ve lo suyo). Solo filas con saldo.
+     *
+     * @return Collection<int, object{almacen_id: int, material_id: ?int, descripcion: string, unidad_medida_id: int, area_id: ?int, ubicacion: ?string, stock: string, guias: ?string}>
+     */
+    public static function stockPorUbicacion(iterable $almacenIds, ?iterable $areaIds = null): Collection
+    {
+        $saldo = self::SQL_SALDO;
+        $almacenIds = collect($almacenIds)->values()->all();
+        if ($almacenIds === []) {
+            return collect();
+        }
+
+        return DB::table('movimientos_almacen')
+            ->whereIn('almacen_id', $almacenIds)
+            ->when($areaIds !== null, fn ($q) => $q->whereIn('area_id', collect($areaIds)->values()->all()))
+            ->selectRaw("almacen_id, material_id, MIN(descripcion) AS descripcion, unidad_medida_id, area_id, ubicacion, $saldo AS stock,
+                string_agg(DISTINCT guia, ', ') FILTER (WHERE tipo = 'entrada' AND guia IS NOT NULL) AS guias")
+            ->groupByRaw('almacen_id, material_id, CASE WHEN material_id IS NULL THEN descripcion END, unidad_medida_id, area_id, ubicacion')
+            ->havingRaw("$saldo > 0")
+            ->orderBy('descripcion')->orderByRaw('area_id NULLS FIRST')->orderByRaw('ubicacion NULLS FIRST')
+            ->get();
+    }
+
+    /**
+     * Movimientos de una fila del stock: mismo almacén, material (o la
+     * misma descripción si se escribió a mano), unidad, área y ubicación.
+     *
+     * @param  array{material_id: ?int, descripcion?: ?string, unidad_medida_id: int, area_id: ?int, ubicacion: ?string}  $clave
+     */
+    public static function deFila(\Illuminate\Database\Query\Builder|\Illuminate\Database\Eloquent\Builder $q, int $almacenId, array $clave)
+    {
+        $q->where('almacen_id', $almacenId)->where('unidad_medida_id', $clave['unidad_medida_id']);
+        empty($clave['material_id'])
+            ? $q->whereNull('material_id')->where('descripcion', $clave['descripcion'] ?? '')
+            : $q->where('material_id', $clave['material_id']);
+        empty($clave['area_id']) ? $q->whereNull('area_id') : $q->where('area_id', $clave['area_id']);
+        ($u = self::normalizarUbicacion($clave['ubicacion'] ?? null)) === null ? $q->whereNull('ubicacion') : $q->where('ubicacion', $u);
+
+        return $q;
     }
 }

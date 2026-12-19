@@ -23,6 +23,7 @@ use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\EnvioAlmacenController;
 use App\Http\Controllers\RecepcionAlmacenController;
 use App\Http\Controllers\RequerimientoAlmacenController;
+use App\Http\Controllers\StockMaterialesController;
 use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\FlujoAprobacionController;
 use App\Http\Controllers\GrupoMaterialController;
@@ -570,6 +571,22 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix(
     Route::get('/{envio}', [RecepcionAlmacenController::class, 'show'])->whereNumber('envio');
     Route::post('/{envio}/recibir', [RecepcionAlmacenController::class, 'recibir'])->whereNumber('envio');
     Route::post('/{envio}/reingresos/{reingreso}/recibir', [RecepcionAlmacenController::class, 'recibirReingreso'])->whereNumber(['envio', 'reingreso']);
+});
+
+// «Ver stock de materiales» (Almacén, paso 3): material + área + ubicación.
+// Empleados: ?vista=almacen (responsable: además actualiza la ubicación),
+// consulta (residente y administradores) o area («Stock de mi área»); el
+// controlador decide qué ve cada uno. El gerente: todo, solo ver.
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/stock-materiales')->group(function () {
+    Route::get('/opciones', [StockMaterialesController::class, 'opciones']);
+    Route::get('/', [StockMaterialesController::class, 'index']);
+    Route::get('/historial', [StockMaterialesController::class, 'historial']);
+    Route::post('/ubicaciones', [StockMaterialesController::class, 'ubicaciones']);
+});
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:almacenes.administrar'])->prefix('staff/stock-materiales')->group(function () {
+    Route::get('/opciones', [StockMaterialesController::class, 'opciones']);
+    Route::get('/', [StockMaterialesController::class, 'index']);
+    Route::get('/historial', [StockMaterialesController::class, 'historial']);
 });
 
 // Aprobación de órdenes (Bloque E2): el gerente (permiso ordenes.aprobar) y
