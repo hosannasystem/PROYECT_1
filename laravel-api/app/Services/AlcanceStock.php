@@ -146,7 +146,8 @@ class AlcanceStock
             ->filter(fn ($f) => in_array($almacenId, $f[0], true))
             ->map(fn ($f) => [[$almacenId], $f[1]])->values()->all();
 
-        return new self($this->vista, $this->almacenes->only([$almacenId]), $filtros, $this->puedeMover, $this->responsable, $this->areas);
+        // only() de una colección Eloquent no conserva las llaves: se vuelve a indexar por id.
+        return new self($this->vista, $this->almacenes->only([$almacenId])->keyBy('id'), $filtros, $this->puedeMover, $this->responsable, $this->areas);
     }
 
     /** ¿Esa área de ese almacén entra en lo que ve? */
