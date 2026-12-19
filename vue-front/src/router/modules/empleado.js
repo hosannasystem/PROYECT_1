@@ -97,6 +97,20 @@ export default [
     meta: { actor: 'empleado', modulo: 'almacen' },
   },
   {
+    path: '/empleado/stock-materiales',
+    name: 'empleado-stock-materiales',
+    component: () => import('@/views/empleado/StockConsulta.vue'),
+    // Solo ver: residente, administrador de obra y administrador corporativo.
+    meta: { actor: 'empleado', perfil: 've_stock' },
+  },
+  {
+    path: '/empleado/stock-mi-area',
+    name: 'empleado-stock-mi-area',
+    component: () => import('@/views/empleado/StockMiArea.vue'),
+    // Cualquier empleado, si lo que pidió su área tiene stock.
+    meta: { actor: 'empleado', perfil: 'stock_mi_area' },
+  },
+  {
     path: '/empleado/tipos-orden',
     name: 'empleado-tipos-orden',
     component: () => import('@/views/empleado/TiposOrden.vue'),

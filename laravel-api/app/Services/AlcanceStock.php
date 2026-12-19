@@ -6,6 +6,7 @@ use App\Models\Almacen;
 use App\Models\Area;
 use App\Models\CuentaEmpleado;
 use App\Models\Empleado;
+use App\Models\MovimientoAlmacen;
 use App\Models\User;
 use Illuminate\Support\Collection;
 
@@ -148,6 +149,18 @@ class AlcanceStock
 
         // only() de una colección Eloquent no conserva las llaves: se vuelve a indexar por id.
         return new self($this->vista, $this->almacenes->only([$almacenId])->keyBy('id'), $filtros, $this->puedeMover, $this->responsable, $this->areas);
+    }
+
+    /** ¿Hay algo de stock en lo que ve? (para mostrar «Stock de mi área» en el menú). */
+    public function tieneStock(): bool
+    {
+        foreach ($this->filtros as [$almacenes, $areas]) {
+            if (MovimientoAlmacen::stockPorUbicacion($almacenes, $areas)->isNotEmpty()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** ¿Esa área de ese almacén entra en lo que ve? */

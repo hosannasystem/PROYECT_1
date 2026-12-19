@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Goods, Suitcase, Stamp, Switch, Checked, PriceTag, Files, Sell, Fold, Expand, Menu, Promotion, DocumentChecked, DocumentCopy, Finished } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Goods, Suitcase, Stamp, Switch, Checked, PriceTag, Files, Sell, Fold, Expand, Menu, Promotion, DocumentChecked, DocumentCopy, Finished, Histogram } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 import PerfilDialog from '@/components/PerfilDialog.vue'
@@ -42,6 +42,7 @@ const NAV = [
   { to: '/staff/almacenes-sede-central', label: 'Almacén sede central', icon: Shop, permission: 'almacenes.administrar' },
   { to: '/staff/almacenes-transito', label: 'Almacén de tránsito', icon: Van, permission: 'almacenes.administrar' },
   { to: '/staff/conformidad-almacen', label: 'Conformidad de almacén', icon: Finished, permission: 'almacenes.administrar' },
+  { to: '/staff/stock-materiales', label: 'Stock de materiales', icon: Histogram, permission: 'almacenes.administrar' },
   { to: '/staff/tipos-orden', label: 'Tipos de orden', icon: Tickets, permission: 'tipos_orden.administrar' },
   { to: '/staff/tipos-comprobante', label: 'Tipos de comprobante', icon: Document, permission: 'tipos_comprobante.administrar' },
   { to: '/staff/monedas', label: 'Monedas', icon: Coin, permission: 'monedas.administrar' },

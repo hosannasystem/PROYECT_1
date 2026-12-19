@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\PerteneceAEmpresa;
+use App\Services\AlcanceStock;
 use App\Services\AprobacionOrdenes;
 use App\Services\AprobacionPrecios;
 use DomainException;
@@ -136,6 +137,10 @@ class CuentaEmpleado extends Authenticatable
                 || AprobacionPrecios::administradoresCorporativos($this->empresa_id)->where('cuenta_empleado_id', $this->id)->exists(),
             // «Comprobantes recibidos»: Logística, Contabilidad y los administradores (de obra: solo sus proyectos).
             've_comprobantes' => $modulos->contains(fn ($m) => in_array($m['valor'], ['logistica', 'contabilidad'], true)) || $administrador,
+            // «Stock de materiales» (solo ver): residente, administrador de obra y administrador corporativo.
+            've_stock' => AlcanceStock::puedeConsultar($this),
+            // «Stock de mi área»: solo si lo que pidió su área tiene stock en algún almacén.
+            'stock_mi_area' => AlcanceStock::de($this, 'area')?->tieneStock() ?? false,
         ];
     }
 

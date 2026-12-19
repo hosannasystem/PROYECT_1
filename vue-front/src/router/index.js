@@ -70,6 +70,10 @@ router.beforeEach((to) => {
         return { name: 'empleado-home' }
       }
     }
+    // Pantalla que depende de un dato de su perfil (p. ej. 've_stock').
+    if (to.meta.perfil && !authStore.empleado?.[to.meta.perfil]) {
+      return { name: 'empleado-home' }
+    }
   }
 
   return true

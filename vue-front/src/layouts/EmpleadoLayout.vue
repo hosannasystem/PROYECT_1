@@ -75,10 +75,18 @@ const NAV = computed(() => {
     const i = opciones.findIndex((o) => o.to === '/empleado/ordenes')
     opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/comprobantes-recibidos', label: 'Comprobantes recibidos', icon: Ticket })
   }
+  // «Stock de materiales» solo para ver (residente y administradores). Si
+  // también es almacenero ya tiene una con ese nombre: esta se distingue.
+  if (authStore.empleado?.ve_stock) {
+    const almacenero = opciones.some((o) => o.to === '/empleado/stock-almacen')
+    opciones.push({ to: '/empleado/stock-materiales', label: almacenero ? 'Stock de las obras' : 'Stock de materiales', icon: Histogram })
+  }
   // «Mis requerimientos» lo tienen todos los empleados.
   // «Por aprobar» solo para quien aprueba (su área está en un flujo o reemplaza a alguien).
+  // «Stock de mi área»: cualquier empleado, solo si lo que pidió su área tiene stock.
+  const stockArea = authStore.empleado?.stock_mi_area ? [{ to: '/empleado/stock-mi-area', label: 'Stock de mi área', icon: Box }] : []
   const aprobar = porAprobar.esAprobador ? [{ to: '/empleado/por-aprobar', label: 'Por aprobar', icon: Checked, badge: true }] : []
-  return [{ to: '/empleado', label: 'Inicio', icon: House }, { to: '/empleado/mis-requerimientos', label: 'Mis requerimientos', icon: Document }, ...aprobar, ...new Set(opciones)]
+  return [{ to: '/empleado', label: 'Inicio', icon: House }, { to: '/empleado/mis-requerimientos', label: 'Mis requerimientos', icon: Document }, ...stockArea, ...aprobar, ...new Set(opciones)]
 })
 </script>
 

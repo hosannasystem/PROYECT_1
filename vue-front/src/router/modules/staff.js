@@ -93,6 +93,12 @@ export default [
     meta: { actor: 'staff', permission: 'almacenes.administrar' },
   },
   {
+    path: '/staff/stock-materiales',
+    name: 'staff-stock-materiales',
+    component: () => import('@/views/staff/StockMateriales.vue'),
+    meta: { actor: 'staff', permission: 'almacenes.administrar' },
+  },
+  {
     path: '/staff/correos-recepcion',
     name: 'staff-correos-recepcion',
     component: () => import('@/views/staff/CorreosRecepcion.vue'),
