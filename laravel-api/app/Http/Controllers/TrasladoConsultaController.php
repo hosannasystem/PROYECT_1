@@ -35,7 +35,7 @@ class TrasladoConsultaController extends Controller
         $pagina = $q->paginate((int) ($request->query('por_pagina') ?: 20));
 
         return response()->json([
-            'data' => collect($pagina->items())->map(fn ($i) => TrasladoAlmacenController::fila($i))->values(),
+            'data' => TrasladoAlmacenController::filas($pagina->items()),
             'total' => $pagina->total(),
             'pagina' => $pagina->currentPage(),
             'por_pagina' => $pagina->perPage(),

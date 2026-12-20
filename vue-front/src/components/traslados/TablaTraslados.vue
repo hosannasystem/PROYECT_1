@@ -8,13 +8,16 @@ import { cantidad } from '@/utils/envioAlmacen'
 import { fechaCorta, fechaHora } from '@/utils/requerimiento'
 import { descargarArchivo } from '@/utils/descargarArchivo'
 import { TRASLADO_TEXTO, TRASLADO_TIPO, nombreAlmacen, errorDe } from '@/utils/trasladoAlmacen'
+import TablaDevoluciones from '@/components/traslados/TablaDevoluciones.vue'
 
 /**
  * Lista del «Movimiento entre almacenes» (hoja «Parte de logístico»): una
  * fila por material, con el estado que puso el responsable del almacén de
  * origen, la guía de envío, el tiempo de uso, la fecha de salida y, cuando
  * llega, la recepción. Al desplegar una fila: quién la pidió y revisó, de
- * qué filas del stock salió y cómo se recibió. Filtros por estado, almacén
+ * qué filas del stock salió y cómo se recibió. La columna DEVOLUCIÓN dice
+ * si el préstamo ya volvió (DEVUELTO / DEVUELTO PARCIAL); la pestaña
+ * «Devoluciones» muestra cada devolución. Filtros por estado, almacén
  * (sale de él o llega a él) y texto; descarga en Excel con esos filtros.
  *
  * quien: 'logistica' (el logístico: además anula lo que no salió),
@@ -24,6 +27,7 @@ const props = defineProps({
   quien: { type: String, required: true },
 })
 
+const seccion = ref('movimientos') // movimientos | devoluciones (lo prestado que volvió)
 const estado = ref('')
 const almacenId = ref(null)
 const buscar = ref('')
@@ -110,13 +114,23 @@ onMounted(async () => {
       <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Movimiento entre almacenes</h2>
       <el-tag v-if="!puedeAnular" type="info" size="small">Solo ver</el-tag>
       <div class="flex-1" />
+      <template v-if="seccion === 'movimientos'">
       <el-select v-model="almacenId" clearable filterable placeholder="Todos los almacenes" class="!w-64" data-filtro-almacen>
         <el-option v-for="a in almacenes" :key="a.id" :label="nombreAlmacen(a)" :value="a.id" />
       </el-select>
       <el-input v-model="buscar" :prefix-icon="Search" clearable placeholder="Buscar material, N.º de solicitud o guía" class="!w-72" data-buscar />
       <el-button :icon="Download" :loading="descargando" data-excel @click="descargar">Excel</el-button>
+      </template>
       <slot name="acciones" />
     </div>
+
+    <el-tabs v-model="seccion">
+      <el-tab-pane name="movimientos"><template #label><span data-seccion="movimientos">Movimientos (préstamos)</span></template></el-tab-pane>
+      <el-tab-pane name="devoluciones"><template #label><span data-seccion="devoluciones">Devoluciones</span></template></el-tab-pane>
+    </el-tabs>
+
+    <TablaDevoluciones v-if="seccion === 'devoluciones'" :quien="quien" />
+    <template v-else>
 
     <el-radio-group v-model="estado" size="small" class="mb-3 flex-wrap">
       <el-radio-button v-for="p in pestanas" :key="p.valor" :value="p.valor" :data-pestana="p.valor || 'todos'">{{ p.texto }} ({{ p.n }})</el-radio-button>
@@ -176,6 +190,13 @@ onMounted(async () => {
             <div v-if="row.motivo_anulacion" class="text-xs mt-0.5 opacity-80">{{ row.motivo_anulacion }}</div>
           </template>
         </el-table-column>
+        <el-table-column label="DEVOLUCIÓN" width="115">
+          <template #default="{ row }">
+            <el-tag v-if="row.estado_devolucion" :type="row.estado_devolucion === 'devuelto' ? 'success' : 'warning'" size="small" :data-devolucion="`${row.numero}-${row.item}`">{{ row.estado_devolucion_texto }}</el-tag>
+            <div v-if="row.estado_devolucion" class="text-xs">{{ cantidad(row.devuelto) }} de {{ cantidad(row.prestado) }}</div>
+            <div v-if="row.devolucion_en_ruta" class="text-xs text-amber-600">{{ cantidad(row.devolucion_en_ruta) }} en ruta de vuelta</div>
+          </template>
+        </el-table-column>
         <el-table-column label="N.º GUÍA DE ENVÍO" width="85" class-name="col-azul"><template #default="{ row }">{{ row.guia }}</template></el-table-column>
         <el-table-column label="TIEMPO DE USO SEGÚN CHAT DE ALMACENERO" min-width="130"><template #default="{ row }">{{ row.tiempo_uso }}</template></el-table-column>
         <el-table-column label="FECHA SALIDA" width="88" class-name="col-amarilla-clara"><template #default="{ row }">{{ fechaCorta(row.fecha_salida) }}</template></el-table-column>
@@ -197,6 +218,7 @@ onMounted(async () => {
     <div v-if="total > porPagina" class="mt-3 flex justify-end">
       <el-pagination v-model:current-page="pagina" :page-size="porPagina" :total="total" layout="prev, pager, next" @current-change="cargar" />
     </div>
+    </template>
   </div>
 </template>
 

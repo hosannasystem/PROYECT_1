@@ -20,6 +20,7 @@ use App\Http\Controllers\CorreoEnvioController;
 use App\Http\Controllers\CorreoRecepcionController;
 use App\Http\Controllers\CotizacionController;
 use App\Http\Controllers\CotizacionExcelController;
+use App\Http\Controllers\DevolucionConsultaController;
 use App\Http\Controllers\DevolucionIngresoController;
 use App\Http\Controllers\DevolucionSalidaController;
 use App\Http\Controllers\EmpleadoController;
@@ -580,6 +581,8 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::get('/requerimientos', [TrasladoAlmacenController::class, 'requerimientos']);
     Route::get('/', [TrasladoAlmacenController::class, 'index']);
     Route::get('/excel', [TrasladoAlmacenController::class, 'excel']);
+    Route::get('/devoluciones', [DevolucionConsultaController::class, 'index']);
+    Route::get('/devoluciones/excel', [DevolucionConsultaController::class, 'excel']);
     Route::post('/', [TrasladoAlmacenController::class, 'store']);
     Route::post('/items/{item}/anular', [TrasladoAlmacenController::class, 'anular'])->whereNumber('item');
 });
@@ -631,11 +634,15 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/traslado
     Route::get('/opciones', [TrasladoConsultaController::class, 'opciones']);
     Route::get('/', [TrasladoConsultaController::class, 'index']);
     Route::get('/excel', [TrasladoConsultaController::class, 'excel']);
+    Route::get('/devoluciones', [DevolucionConsultaController::class, 'index']);
+    Route::get('/devoluciones/excel', [DevolucionConsultaController::class, 'excel']);
 });
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:almacenes.administrar'])->prefix('staff/traslados-consulta')->group(function () {
     Route::get('/opciones', [TrasladoConsultaController::class, 'opciones']);
     Route::get('/', [TrasladoConsultaController::class, 'index']);
     Route::get('/excel', [TrasladoConsultaController::class, 'excel']);
+    Route::get('/devoluciones', [DevolucionConsultaController::class, 'index']);
+    Route::get('/devoluciones/excel', [DevolucionConsultaController::class, 'excel']);
 });
 
 // «Agregar requerimiento a almacén» (Bloque F): el responsable del almacén

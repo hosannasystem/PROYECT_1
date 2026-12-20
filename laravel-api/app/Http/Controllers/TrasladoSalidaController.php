@@ -61,7 +61,7 @@ class TrasladoSalidaController extends Controller
         $pagina = $q->paginate((int) ($request->query('por_pagina') ?: 20));
 
         return response()->json([
-            'data' => collect($pagina->items())->map(fn ($i) => TrasladoAlmacenController::fila($i))->values(),
+            'data' => TrasladoAlmacenController::filas($pagina->items()),
             'total' => $pagina->total(),
             'pagina' => $pagina->currentPage(),
             'por_pagina' => $pagina->perPage(),
@@ -102,7 +102,7 @@ class TrasladoSalidaController extends Controller
         $condiciones = DB::table('inventario_almacen_items')->where('almacen_id', $origen)->where('vigente', true)
             ->whereIn('codigo_inventario', $filas->pluck('codigo_inventario')->filter()->unique())->pluck('condicion', 'codigo_inventario');
 
-        return response()->json(['data' => $filas->map(function ($f) use ($origen, $areas, $condiciones, $item) {
+        return response()->json(['data' => $filas->map(function ($f) use ($origen, $areas, $condiciones) {
             $clave = ['material_id' => $f->material_id, 'descripcion' => $f->descripcion, 'unidad_medida_id' => $f->unidad_medida_id,
                 'area_id' => $f->area_id, 'ubicacion' => $f->ubicacion, 'codigo_inventario' => $f->codigo_inventario];
             $estado = MovimientoAlmacen::deFila(DB::table('movimientos_almacen'), $origen, $clave)
