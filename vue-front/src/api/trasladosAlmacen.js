@@ -65,3 +65,21 @@ export function filasParaEnviar(id) {
 export function enviarTraslado(id, datos) {
   return request({ url: `${S}/${id}/enviar`, method: 'post', data: datos })
 }
+
+// ── Responsable del almacén de destino («Otros ingresos de material») ──
+const I = '/empleado/traslados-ingreso'
+
+/** { almacenes } */
+export function opcionesIngreso() {
+  return request({ url: `${I}/opciones`, method: 'get' })
+}
+
+/** params: { vista: 'por_recibir'|'recibidos', almacen_id, buscar, page, por_pagina } */
+export function listarIngresos(params) {
+  return request({ url: I, method: 'get', params })
+}
+
+/** «RECEPCIONAR»: items: [{ id, cantidad_recibida, ubicacion, ubicacion_ingresante, conforme, agregar_almacen, comentario }] */
+export function recepcionarTraslados(items) {
+  return request({ url: `${I}/recibir`, method: 'post', data: { items } })
+}
