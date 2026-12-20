@@ -11,7 +11,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Movimiento de almacén: entradas por recepción de un envío o reingreso,
  * por inventario inicial (Excel), y el par salida/entrada de un cambio de
- * ubicación o de una codificación para inventario. Más adelante: salidas con vale… El stock de un almacén es
+ * ubicación o de una codificación para inventario, y la salida/entrada de
+ * un movimiento entre almacenes. Más adelante: salidas con vale… El stock de un almacén es
  * entradas − salidas; cada fila del stock es material + área que lo pidió
  * + ubicación (+ código de inventario, si vino del inventario inicial).
  */
@@ -33,12 +34,15 @@ class MovimientoAlmacen extends Model
 
     public const ORIGEN_CODIFICACION = 'codificacion';
 
+    public const ORIGEN_TRASLADO = 'traslado';
+
     public const ORIGENES = [
         self::ORIGEN_RECEPCION => 'Recepción de material',
         self::ORIGEN_REINGRESO => 'Reingreso de material',
         self::ORIGEN_UBICACION => 'Cambio de ubicación',
         self::ORIGEN_INVENTARIO => 'Inventario inicial',
         self::ORIGEN_CODIFICACION => 'Codificación para inventario',
+        self::ORIGEN_TRASLADO => 'Movimiento entre almacenes',
     ];
 
     /** Saldo de un grupo de movimientos (entradas − salidas). */
@@ -106,9 +110,26 @@ class MovimientoAlmacen extends Model
         return $this->belongsTo(Requerimiento::class);
     }
 
+    public function trasladoSalida(): BelongsTo
+    {
+        return $this->belongsTo(TrasladoAlmacenSalida::class, 'traslado_salida_id');
+    }
+
     public function inventarioItem(): BelongsTo
     {
         return $this->belongsTo(InventarioAlmacenItem::class, 'inventario_item_id');
+    }
+
+    /**
+     * Lo que llegó al almacén con un requerimiento y todavía se puede
+     * codificar: recepciones y reingresos del proveedor, y lo que entró por
+     * un movimiento entre almacenes sin código de inventario (lo que ya
+     * traía código llega con su propio código).
+     */
+    public static function recibidoParaCodificar(\Illuminate\Database\Query\Builder|\Illuminate\Database\Eloquent\Builder $q)
+    {
+        return $q->where('tipo', self::ENTRADA)->where(fn ($w) => $w->whereIn('origen', [self::ORIGEN_RECEPCION, self::ORIGEN_REINGRESO])
+            ->orWhere(fn ($t) => $t->where('origen', self::ORIGEN_TRASLADO)->whereNull('codigo_inventario')));
     }
 
     /** «R1», « r1 » → «R1»; vacío → null (sin ubicación). */

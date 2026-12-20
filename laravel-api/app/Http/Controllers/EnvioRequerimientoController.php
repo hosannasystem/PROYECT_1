@@ -6,6 +6,7 @@ use App\Models\CuentaEmpleado;
 use App\Models\Empleado;
 use App\Models\Proveedor;
 use App\Models\Requerimiento;
+use App\Models\TrasladoAlmacenItem;
 use App\Models\RequerimientoEnvio;
 use App\Models\RequerimientoItem;
 use App\Models\RequerimientoItemAsignacion as Asignacion;
@@ -248,8 +249,11 @@ class EnvioRequerimientoController extends Controller
         ]);
         $formato = $req->paraFormato();
         $porItem = $req->items->keyBy('id');
+        // «Atender desde almacén»: movimientos entre almacenes pedidos con este requerimiento (sin anulados).
+        $traslados = TrasladoAlmacenItem::where('requerimiento_id', $req->id)->where('estado', '<>', TrasladoAlmacenItem::ANULADO)
+            ->with(['traslado.origen:id,codigo', 'traslado.destino:id,codigo'])->orderBy('id')->get()->groupBy('requerimiento_item_id');
 
-        $formato['items'] = collect($formato['items'])->map(function ($it) use ($porItem) {
+        $formato['items'] = collect($formato['items'])->map(function ($it) use ($porItem, $traslados) {
             $asigs = $porItem[$it['id']]->asignaciones;
             $vig = $asigs->first(fn ($a) => $a->estado !== Asignacion::RETIRADO);
             $resumen = fn ($a) => [
@@ -269,6 +273,15 @@ class EnvioRequerimientoController extends Controller
                 'asignacion' => $vig ? $resumen($vig) : null,
                 'anteriores' => $asigs->filter(fn ($a) => $a->estado === Asignacion::RETIRADO)->map($resumen)->values(),
                 'se_puede_enviar' => ! $vig || $vig->puedeRetirarse(),
+                'traslados' => ($traslados[$it['id']] ?? collect())->map(fn (TrasladoAlmacenItem $t) => [
+                    'id' => $t->id,
+                    'numero' => $t->traslado->numero,
+                    'origen' => $t->traslado->origen->codigo,
+                    'destino' => $t->traslado->destino->codigo,
+                    'cantidad' => (float) $t->cantidad,
+                    'estado' => $t->estado,
+                    'estado_texto' => TrasladoAlmacenItem::ESTADOS[$t->estado],
+                ])->values(),
             ];
         })->values()->all();
 

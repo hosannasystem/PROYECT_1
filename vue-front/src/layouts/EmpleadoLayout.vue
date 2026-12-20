@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 
@@ -40,6 +40,8 @@ const MODULOS_MENU = {
     { to: '/empleado/requerimientos-almacen', label: 'Requerimientos del proyecto', icon: Files },
     { to: '/empleado/almacenes', label: 'Mis almacenes', icon: Box },
     { to: '/empleado/recepcion-almacen', label: 'Ingreso a almacén', icon: Download },
+    { to: '/empleado/traslados-salida', label: 'Solicitudes de logístico', icon: Switch },
+    { to: '/empleado/traslados-ingreso', label: 'Otros ingresos de material', icon: Download },
     { to: '/empleado/stock-almacen', label: 'Stock de materiales', icon: Histogram },
     { to: '/empleado/inventario-almacen', label: 'Inventario inicial', icon: Upload },
     { to: '/empleado/codificacion-almacen', label: 'Codificación de inventario', icon: PriceTag },
@@ -52,6 +54,7 @@ const MODULOS_MENU = {
     PRECIOS_PROVEEDOR,
     { to: '/empleado/ordenes', label: 'Órdenes', icon: DocumentCopy },
     { to: '/empleado/envios-almacen', label: 'Envío a almacén', icon: Van },
+    { to: '/empleado/traslados-almacen', label: 'Movimiento entre almacenes', icon: Switch },
     { to: '/empleado/terminos-orden', label: 'Términos y condiciones', icon: Notebook },
     { to: '/empleado/tipos-orden', label: 'Tipos de orden', icon: Tickets },
     { to: '/empleado/correos-recepcion', label: 'Correos de recepción', icon: Message },
@@ -89,6 +92,11 @@ const NAV = computed(() => {
   // almacenero ya tiene el suyo, que muestra lo mismo.
   if (authStore.empleado?.ve_stock && !opciones.some((o) => o.to === '/empleado/inventario-final')) {
     opciones.push({ to: '/empleado/inventarios-finales', label: 'Inventario final', icon: Stamp })
+  }
+  // «Movimiento entre almacenes» solo para ver (residente y administradores). El
+  // logístico ya tiene el suyo, que muestra todo.
+  if (authStore.empleado?.ve_stock && !opciones.some((o) => o.to === '/empleado/traslados-almacen')) {
+    opciones.push({ to: '/empleado/traslados-consulta', label: 'Movimiento entre almacenes', icon: Switch })
   }
   // «Mis requerimientos» lo tienen todos los empleados.
   // «Por aprobar» solo para quien aprueba (su área está en un flujo o reemplaza a alguien).
