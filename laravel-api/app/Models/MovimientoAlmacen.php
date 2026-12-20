@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\PerteneceAEmpresa;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -12,7 +13,7 @@ use Illuminate\Support\Facades\DB;
  * Movimiento de almacén: entradas por recepción de un envío o reingreso,
  * por inventario inicial (Excel), y el par salida/entrada de un cambio de
  * ubicación o de una codificación para inventario, y la salida/entrada de
- * un movimiento entre almacenes. Más adelante: salidas con vale… El stock de un almacén es
+ * un movimiento entre almacenes y de su devolución. Más adelante: salidas con vale… El stock de un almacén es
  * entradas − salidas; cada fila del stock es material + área que lo pidió
  * + ubicación (+ código de inventario, si vino del inventario inicial).
  */
@@ -36,6 +37,8 @@ class MovimientoAlmacen extends Model
 
     public const ORIGEN_TRASLADO = 'traslado';
 
+    public const ORIGEN_DEVOLUCION = 'devolucion';
+
     public const ORIGENES = [
         self::ORIGEN_RECEPCION => 'Recepción de material',
         self::ORIGEN_REINGRESO => 'Reingreso de material',
@@ -43,6 +46,7 @@ class MovimientoAlmacen extends Model
         self::ORIGEN_INVENTARIO => 'Inventario inicial',
         self::ORIGEN_CODIFICACION => 'Codificación para inventario',
         self::ORIGEN_TRASLADO => 'Movimiento entre almacenes',
+        self::ORIGEN_DEVOLUCION => 'Devolución entre almacenes',
     ];
 
     /** Saldo de un grupo de movimientos (entradas − salidas). */
@@ -115,6 +119,11 @@ class MovimientoAlmacen extends Model
         return $this->belongsTo(TrasladoAlmacenSalida::class, 'traslado_salida_id');
     }
 
+    public function devolucionItem(): BelongsTo
+    {
+        return $this->belongsTo(DevolucionAlmacenItem::class, 'devolucion_item_id');
+    }
+
     public function inventarioItem(): BelongsTo
     {
         return $this->belongsTo(InventarioAlmacenItem::class, 'inventario_item_id');
@@ -126,7 +135,7 @@ class MovimientoAlmacen extends Model
      * un movimiento entre almacenes sin código de inventario (lo que ya
      * traía código llega con su propio código).
      */
-    public static function recibidoParaCodificar(\Illuminate\Database\Query\Builder|\Illuminate\Database\Eloquent\Builder $q)
+    public static function recibidoParaCodificar(Builder|\Illuminate\Database\Eloquent\Builder $q)
     {
         return $q->where('tipo', self::ENTRADA)->where(fn ($w) => $w->whereIn('origen', [self::ORIGEN_RECEPCION, self::ORIGEN_REINGRESO])
             ->orWhere(fn ($t) => $t->where('origen', self::ORIGEN_TRASLADO)->whereNull('codigo_inventario')));
@@ -226,7 +235,7 @@ class MovimientoAlmacen extends Model
      *
      * @param  array{material_id: ?int, descripcion?: ?string, unidad_medida_id: int, area_id: ?int, ubicacion: ?string, codigo_inventario?: ?string}  $clave
      */
-    public static function deFila(\Illuminate\Database\Query\Builder|\Illuminate\Database\Eloquent\Builder $q, int $almacenId, array $clave)
+    public static function deFila(Builder|\Illuminate\Database\Eloquent\Builder $q, int $almacenId, array $clave)
     {
         $q->where('almacen_id', $almacenId)->where('unidad_medida_id', $clave['unidad_medida_id']);
         empty($clave['material_id'])

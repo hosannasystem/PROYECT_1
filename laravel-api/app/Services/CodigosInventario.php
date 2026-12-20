@@ -34,7 +34,7 @@ class CodigosInventario
         $traslados = DB::table('movimientos_almacen')->where('almacen_id', $almacenId)->whereIn('codigo_inventario', $codigos)
             ->groupBy('codigo_inventario')
             ->havingRaw("SUM(CASE WHEN tipo = 'entrada' THEN cantidad ELSE -cantidad END) > 0")
-            ->havingRaw("BOOL_OR(tipo = 'entrada' AND origen = ?)", [MovimientoAlmacen::ORIGEN_TRASLADO])
+            ->havingRaw("BOOL_OR(tipo = 'entrada' AND origen IN (?, ?))", [MovimientoAlmacen::ORIGEN_TRASLADO, MovimientoAlmacen::ORIGEN_DEVOLUCION])
             ->pluck('codigo_inventario');
 
         return $inventario->merge($codificados)->merge($traslados)->unique()->sort()->values()->all();
