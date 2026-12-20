@@ -105,3 +105,15 @@ export function listarTrasladosDe(quien, params) {
 export function excelTraslados(quien, params) {
   return request({ url: `${baseTraslados(quien)}/excel`, method: 'get', params, responseType: 'blob', timeout: 60000 })
 }
+
+// ---------- Devoluciones de lo prestado (solo ver) y Excel ----------
+
+/** params: { estado, almacen_id, buscar, page, por_pagina } */
+export function listarDevolucionesDe(quien, params) {
+  return request({ url: `${baseTraslados(quien)}/devoluciones`, method: 'get', params })
+}
+
+/** Las devoluciones en Excel (.xlsx), con los mismos filtros. */
+export function excelDevoluciones(quien, params) {
+  return request({ url: `${baseTraslados(quien)}/devoluciones/excel`, method: 'get', params, responseType: 'blob', timeout: 60000 })
+}

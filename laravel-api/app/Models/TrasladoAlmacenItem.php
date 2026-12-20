@@ -98,6 +98,55 @@ class TrasladoAlmacenItem extends Model
         return $this->hasMany(TrasladoAlmacenSalida::class)->orderBy('id');
     }
 
+    /** Devoluciones de este préstamo (salida de material entre almacenes). */
+    public function devoluciones(): HasMany
+    {
+        return $this->hasMany(DevolucionAlmacenItem::class, 'traslado_almacen_item_id')->orderBy('id');
+    }
+
+    public const DEVUELTO = 'devuelto';
+
+    public const DEVUELTO_PARCIAL = 'devuelto_parcial';
+
+    /**
+     * Cuánto volvió de cada préstamo: prestado (lo que entró al stock del
+     * almacén que lo recibió), en_ruta (devoluciones enviadas sin recibir),
+     * devuelto (devoluciones ya recibidas por el almacén que prestó) y
+     * estado_devolucion: null, «devuelto_parcial» o «devuelto».
+     *
+     * @param  iterable<int>  $ids
+     * @return array<int, array{prestado: float, en_ruta: float, devuelto: float, estado_devolucion: ?string}>
+     */
+    public static function devolucionDe(iterable $ids): array
+    {
+        $ids = collect($ids)->map(fn ($i) => (int) $i)->unique()->values()->all();
+        if ($ids === []) {
+            return [];
+        }
+        $prestado = DB::table('traslado_almacen_items AS i')->join('traslado_almacen_salidas AS s', 's.traslado_almacen_item_id', '=', 'i.id')
+            ->whereIn('i.id', $ids)->where('i.agregar_almacen', true)
+            ->groupBy('i.id')->selectRaw('i.id, SUM(COALESCE(s.cantidad_recibida, 0)) AS c')->pluck('c', 'i.id');
+        $dev = DB::table('devolucion_almacen_items')->whereIn('traslado_almacen_item_id', $ids)
+            ->groupBy('traslado_almacen_item_id')
+            ->selectRaw("traslado_almacen_item_id AS id,
+                SUM(CASE WHEN estado = 'en_ruta' THEN cantidad ELSE 0 END) AS en_ruta,
+                SUM(CASE WHEN estado IN ('conforme', 'observado') THEN cantidad ELSE 0 END) AS devuelto")
+            ->get()->keyBy('id');
+        $res = [];
+        foreach ($ids as $id) {
+            $p = (float) ($prestado[$id] ?? 0);
+            $d = (float) ($dev[$id]->devuelto ?? 0);
+            $res[$id] = [
+                'prestado' => $p,
+                'en_ruta' => (float) ($dev[$id]->en_ruta ?? 0),
+                'devuelto' => $d,
+                'estado_devolucion' => $d <= 0 ? null : ($d >= $p - 1e-9 ? self::DEVUELTO : self::DEVUELTO_PARCIAL),
+            ];
+        }
+
+        return $res;
+    }
+
     // ───────────────────────── Aprobación ─────────────────────────
 
     /** El responsable del almacén de origen aprueba; «tiempo de uso» es un dato opcional. */

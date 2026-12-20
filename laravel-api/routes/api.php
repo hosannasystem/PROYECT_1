@@ -10,57 +10,60 @@ use App\Http\Controllers\AreaController;
 use App\Http\Controllers\Auth\EmpleadoAuthController;
 use App\Http\Controllers\Auth\ProveedorAuthController;
 use App\Http\Controllers\Auth\StaffAuthController;
-use App\Http\Controllers\CorreoEnvioController;
-use App\Http\Controllers\CorreoRecepcionController;
+use App\Http\Controllers\CodificacionAlmacenController;
+use App\Http\Controllers\ComprobantesProveedorController;
+use App\Http\Controllers\ComprobantesRecibidosController;
 use App\Http\Controllers\CondicionPagoController;
 use App\Http\Controllers\ConformidadAlmacenController;
 use App\Http\Controllers\ConformidadProveedorController;
+use App\Http\Controllers\CorreoEnvioController;
+use App\Http\Controllers\CorreoRecepcionController;
 use App\Http\Controllers\CotizacionController;
 use App\Http\Controllers\CotizacionExcelController;
+use App\Http\Controllers\DevolucionConsultaController;
+use App\Http\Controllers\DevolucionIngresoController;
+use App\Http\Controllers\DevolucionSalidaController;
 use App\Http\Controllers\EmpleadoController;
 use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\EnvioAlmacenController;
-use App\Http\Controllers\TrasladoAlmacenController;
-use App\Http\Controllers\TrasladoConsultaController;
-use App\Http\Controllers\TrasladoIngresoController;
-use App\Http\Controllers\TrasladoSalidaController;
-use App\Http\Controllers\RecepcionAlmacenController;
-use App\Http\Controllers\RequerimientoAlmacenController;
-use App\Http\Controllers\CodificacionAlmacenController;
-use App\Http\Controllers\InventarioAlmacenController;
-use App\Http\Controllers\InventarioFinalController;
-use App\Http\Controllers\StockMaterialesController;
+use App\Http\Controllers\EnvioRequerimientoController;
 use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\FlujoAprobacionController;
 use App\Http\Controllers\GrupoMaterialController;
+use App\Http\Controllers\InventarioAlmacenController;
+use App\Http\Controllers\InventarioFinalController;
 use App\Http\Controllers\MaterialController;
 use App\Http\Controllers\MaterialExcelController;
 use App\Http\Controllers\MisAlmacenesController;
 use App\Http\Controllers\MisDatosProveedorController;
-use App\Http\Controllers\EnvioRequerimientoController;
 use App\Http\Controllers\MisRequerimientosController;
 use App\Http\Controllers\MonedaController;
 use App\Http\Controllers\OrdenController;
+use App\Http\Controllers\OrdenesProveedorController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\PreciosCotizarController;
 use App\Http\Controllers\PreciosProveedorController;
 use App\Http\Controllers\ProveedorController;
 use App\Http\Controllers\ProyectoController;
+use App\Http\Controllers\RecepcionAlmacenController;
 use App\Http\Controllers\ReemplazoAprobacionController;
 use App\Http\Controllers\RegistroProveedorController;
+use App\Http\Controllers\RequerimientoAlmacenController;
 use App\Http\Controllers\RequerimientoController;
-use App\Http\Controllers\ComprobantesProveedorController;
-use App\Http\Controllers\ComprobantesRecibidosController;
-use App\Http\Controllers\OrdenesProveedorController;
 use App\Http\Controllers\RequerimientosProveedorController;
 use App\Http\Controllers\RoleController;
+use App\Http\Controllers\StockMaterialesController;
 use App\Http\Controllers\TerminoOrdenController;
 use App\Http\Controllers\TipoCambioController;
 use App\Http\Controllers\TipoCompraController;
 use App\Http\Controllers\TipoComprobanteController;
 use App\Http\Controllers\TipoOrdenController;
 use App\Http\Controllers\TipoRequerimientoController;
+use App\Http\Controllers\TrasladoAlmacenController;
+use App\Http\Controllers\TrasladoConsultaController;
+use App\Http\Controllers\TrasladoIngresoController;
+use App\Http\Controllers\TrasladoSalidaController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\UnidadMedidaController;
 use App\Http\Controllers\UserController;
@@ -578,6 +581,8 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::get('/requerimientos', [TrasladoAlmacenController::class, 'requerimientos']);
     Route::get('/', [TrasladoAlmacenController::class, 'index']);
     Route::get('/excel', [TrasladoAlmacenController::class, 'excel']);
+    Route::get('/devoluciones', [DevolucionConsultaController::class, 'index']);
+    Route::get('/devoluciones/excel', [DevolucionConsultaController::class, 'excel']);
     Route::post('/', [TrasladoAlmacenController::class, 'store']);
     Route::post('/items/{item}/anular', [TrasladoAlmacenController::class, 'anular'])->whereNumber('item');
 });
@@ -602,6 +607,26 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix(
     Route::post('/recibir', [TrasladoIngresoController::class, 'recibir']);
 });
 
+// «Salida de material entre almacenes»: el responsable del almacén de obra
+// devuelve lo prestado al almacén que lo prestó (elige cuánto, de qué fila, guía
+// de salida) y anula mientras está en ruta. Solo los almacenes a su cargo.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix('empleado/devoluciones-salida')->group(function () {
+    Route::get('/opciones', [DevolucionSalidaController::class, 'opciones']);
+    Route::get('/prestamos', [DevolucionSalidaController::class, 'prestamos']);
+    Route::get('/', [DevolucionSalidaController::class, 'index']);
+    Route::post('/', [DevolucionSalidaController::class, 'store']);
+    Route::post('/{item}/anular', [DevolucionSalidaController::class, 'anular'])->whereNumber('item');
+});
+
+// «Entrada de material entre almacenes»: el responsable del almacén que prestó
+// recibe lo devuelto (guía de entrada, ubicación en almacén de sede, conforme,
+// agregar almacén, comentario).
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix('empleado/devoluciones-ingreso')->group(function () {
+    Route::get('/opciones', [DevolucionIngresoController::class, 'opciones']);
+    Route::get('/', [DevolucionIngresoController::class, 'index']);
+    Route::post('/recibir', [DevolucionIngresoController::class, 'recibir']);
+});
+
 // «Movimiento entre almacenes» solo para ver, con Excel: residente y
 // administradores (los almacenes de su proyecto; el corporativo, todos) y el
 // gerente (todos). El controlador decide qué ve cada uno.
@@ -609,11 +634,15 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/traslado
     Route::get('/opciones', [TrasladoConsultaController::class, 'opciones']);
     Route::get('/', [TrasladoConsultaController::class, 'index']);
     Route::get('/excel', [TrasladoConsultaController::class, 'excel']);
+    Route::get('/devoluciones', [DevolucionConsultaController::class, 'index']);
+    Route::get('/devoluciones/excel', [DevolucionConsultaController::class, 'excel']);
 });
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:almacenes.administrar'])->prefix('staff/traslados-consulta')->group(function () {
     Route::get('/opciones', [TrasladoConsultaController::class, 'opciones']);
     Route::get('/', [TrasladoConsultaController::class, 'index']);
     Route::get('/excel', [TrasladoConsultaController::class, 'excel']);
+    Route::get('/devoluciones', [DevolucionConsultaController::class, 'index']);
+    Route::get('/devoluciones/excel', [DevolucionConsultaController::class, 'excel']);
 });
 
 // «Agregar requerimiento a almacén» (Bloque F): el responsable del almacén

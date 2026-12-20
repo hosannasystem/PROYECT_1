@@ -14,6 +14,7 @@ use App\Models\TrasladoAlmacenSalida;
 use App\Models\UnidadMedida;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -160,7 +161,7 @@ class TrasladoAlmacenController extends Controller
             ->selectRaw('estado, COUNT(*) AS n')->groupBy('estado')->pluck('n', 'estado');
 
         return response()->json([
-            'data' => collect($pagina->items())->map(fn ($i) => self::fila($i))->values(),
+            'data' => self::filas($pagina->items()),
             'total' => $pagina->total(),
             'pagina' => $pagina->currentPage(),
             'por_pagina' => $pagina->perPage(),
@@ -216,8 +217,23 @@ class TrasladoAlmacenController extends Controller
         }
     }
 
-    public static function fila(TrasladoAlmacenItem $i): array
+    /**
+     * Varias filas a la vez, con su devolución calculada en una sola consulta.
+     *
+     * @param  iterable<TrasladoAlmacenItem>  $items
+     */
+    public static function filas(iterable $items): Collection
     {
+        $items = collect($items);
+        $dev = TrasladoAlmacenItem::devolucionDe($items->pluck('id'));
+
+        return $items->map(fn ($i) => self::fila($i, $dev[$i->id] ?? null))->values();
+    }
+
+    /** @param  ?array{prestado: float, en_ruta: float, devuelto: float, estado_devolucion: ?string}  $dev  (si falta, se calcula) */
+    public static function fila(TrasladoAlmacenItem $i, ?array $dev = null): array
+    {
+        $dev ??= TrasladoAlmacenItem::devolucionDe([$i->id])[$i->id];
         $alm = fn (?Almacen $a) => $a ? ['id' => $a->id, 'codigo' => $a->codigo, 'nombre' => $a->nombre, 'tipo_texto' => Almacen::TIPOS[$a->tipo] ?? $a->tipo] : null;
 
         return [
@@ -264,6 +280,16 @@ class TrasladoAlmacenController extends Controller
             'comentario' => $i->comentario,
             'motivo_anulacion' => $i->motivo_anulacion,
             'anulado_en' => $i->anulado_en,
+            // Devolución del préstamo («Salida / Entrada de material entre almacenes»)
+            'prestado' => $dev['prestado'],
+            'devuelto' => $dev['devuelto'],
+            'devolucion_en_ruta' => $dev['en_ruta'],
+            'estado_devolucion' => $dev['estado_devolucion'],
+            'estado_devolucion_texto' => match ($dev['estado_devolucion']) {
+                TrasladoAlmacenItem::DEVUELTO => 'Devuelto',
+                TrasladoAlmacenItem::DEVUELTO_PARCIAL => 'Devuelto parcial',
+                default => null,
+            },
         ];
     }
 
@@ -276,8 +302,8 @@ class TrasladoAlmacenController extends Controller
         $titulos = ['SOLICITUD', 'ITEM', 'FECHA', 'LOGÍSTICO', 'ALMACÉN ORIGEN', 'ALMACÉN DESTINO', 'CÓDIGO', 'DESCRIPCIÓN', 'UNIDAD DE MEDIDA', 'CANTIDAD',
             'REQUERIMIENTO DE REFERENCIA', 'ITEM DE REQ.', 'ÁREA', 'ESTADO', 'APROBADO / RECHAZADO POR', 'TIEMPO DE USO', 'MOTIVO DE RECHAZO', 'N.º GUÍA DE ENVÍO',
             'FECHA SALIDA', 'CÓDIGOS DE INVENTARIO', 'GUÍAS DE LA COMPRA', 'CANTIDAD RECIBIDA', 'FECHA DE RECEPCIÓN', 'UBICACIÓN EN DESTINO',
-            'UBICACIÓN DE MATERIAL INGRESANTE', 'AGREGADO AL ALMACÉN', 'COMENTARIO', 'MOTIVO DE ANULACIÓN'];
-        $ultima = 'AB';
+            'UBICACIÓN DE MATERIAL INGRESANTE', 'AGREGADO AL ALMACÉN', 'COMENTARIO', 'MOTIVO DE ANULACIÓN', 'DEVOLUCIÓN', 'CANTIDAD DEVUELTA'];
+        $ultima = 'AD';
         $hoja->fromArray($titulos, null, 'A1');
         $hoja->getStyle("A1:{$ultima}1")->applyFromArray([
             'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
@@ -286,16 +312,18 @@ class TrasladoAlmacenController extends Controller
         $fecha = fn ($d) => $d ? implode('/', array_reverse(explode('-', substr((string) $d, 0, 10)))) : null;
         $fila = 2;
         $q->chunk(300, function ($items) use ($hoja, &$fila, $fecha) {
+            $dev = TrasladoAlmacenItem::devolucionDe($items->pluck('id'));
             foreach ($items as $i) {
-                $f = self::fila($i);
+                $f = self::fila($i, $dev[$i->id] ?? null);
                 $unicos = fn (string $c) => collect($f['salidas'])->pluck($c)->filter()->unique()->implode(', ') ?: null;
                 $hoja->fromArray([
-                    $f['numero'], $f['item'], $i->traslado->created_at?->setTimezone(\App\Models\Requerimiento::ZONA)->format('d/m/Y'), $f['logistico'],
+                    $f['numero'], $f['item'], $i->traslado->created_at?->setTimezone(Requerimiento::ZONA)->format('d/m/Y'), $f['logistico'],
                     $f['origen']['codigo'].' — '.$f['origen']['nombre'], $f['destino']['codigo'].' — '.$f['destino']['nombre'],
                     $f['codigo'], $f['descripcion'], $f['unidad'], $f['cantidad'], $f['requerimiento'], $f['requerimiento_item'], $f['area'],
                     mb_strtoupper($f['estado_texto']), $f['revisado_nombre'], $f['tiempo_uso'], $f['motivo_rechazo'], $f['guia'], $fecha($f['fecha_salida']),
                     $unicos('codigo_inventario'), $unicos('guias'), $f['cantidad_recibida'], $fecha($f['fecha_recepcion']), $f['ubicacion'],
                     $f['ubicacion_ingresante'], $f['agregar_almacen'] === null ? null : ($f['agregar_almacen'] ? 'SÍ' : 'NO'), $f['comentario'], $f['motivo_anulacion'],
+                    $f['estado_devolucion_texto'] ? mb_strtoupper($f['estado_devolucion_texto']) : null, $f['devuelto'] ?: null,
                 ], null, "A{$fila}");
                 // Números de solicitud, requerimiento y códigos como texto.
                 foreach (['A', 'G', 'K'] as $col) {
@@ -305,7 +333,7 @@ class TrasladoAlmacenController extends Controller
             }
         });
         $hoja->getStyle('A1:'.$ultima.max(1, $fila - 1))->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
-        foreach (['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'AA', 'AB'] as $col) {
+        foreach (['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'AA', 'AB', 'AC', 'AD'] as $col) {
             $hoja->getColumnDimension($col)->setAutoSize(true);
         }
         $hoja->freezePane('A2');
