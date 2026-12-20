@@ -411,8 +411,9 @@ class TrasladoAlmacenItem extends Model
      */
     public static function codigoOcupado(int $almacenId, string $codigo): bool
     {
-        return (float) DB::table('movimientos_almacen')->where('almacen_id', $almacenId)->where('codigo_inventario', $codigo)
-            ->selectRaw(MovimientoAlmacen::SQL_SALDO.' AS s')->value('s') > 0;
+        // Con stock en el almacén, o de material robado o extraviado ahí (no se reusa).
+        return SalidaRoboAlmacen::codigoConSaldo($almacenId, $codigo)
+            || SalidaRoboAlmacen::codigosRobados($almacenId, [$codigo]) !== [];
     }
 
     private function movimiento(TrasladoAlmacenSalida $sal, string $tipo, int $almacenId, float $cant, string $fecha,

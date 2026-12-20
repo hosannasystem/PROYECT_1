@@ -62,7 +62,8 @@ class DevolucionAlmacen extends Model
     /**
      * Lo prestado a un almacén que todavía puede devolver: cada salida de un
      * movimiento entre almacenes que llegó a $almacenId y entró a su stock,
-     * con lo que falta devolver (lo recibido menos lo ya devuelto o en ruta).
+     * con lo que falta devolver (lo recibido menos lo ya devuelto o en ruta
+     * y lo robado o extraviado).
      * `fila_*` es la fila del stock de la obra donde entró (sugerida).
      *
      * @return Collection<int, object>
@@ -71,11 +72,16 @@ class DevolucionAlmacen extends Model
     {
         $devuelto = DB::table('devolucion_almacen_items')->where('estado', '<>', DevolucionAlmacenItem::ANULADO)
             ->groupBy('traslado_salida_id')->selectRaw('traslado_salida_id, SUM(cantidad) AS c');
+        // Lo prestado que se robó o extravió (sin anular) ya no se devuelve.
+        $robado = DB::table('salida_robo_prestamos AS rp')->join('salidas_robo_almacen AS r', 'r.id', '=', 'rp.salida_robo_id')
+            ->where('r.estado', SalidaRoboAlmacen::REGISTRADO)
+            ->groupBy('rp.traslado_salida_id')->selectRaw('rp.traslado_salida_id, SUM(rp.cantidad) AS c');
 
         return DB::table('traslado_almacen_salidas AS s')
             ->join('traslado_almacen_items AS i', 'i.id', '=', 's.traslado_almacen_item_id')
             ->join('traslados_almacen AS t', 't.id', '=', 'i.traslado_almacen_id')
             ->leftJoinSub($devuelto, 'd', 'd.traslado_salida_id', '=', 's.id')
+            ->leftJoinSub($robado, 'rb', 'rb.traslado_salida_id', '=', 's.id')
             ->where('t.almacen_destino_id', $almacenId)
             ->whereIn('i.estado', [TrasladoAlmacenItem::CONFORME, TrasladoAlmacenItem::OBSERVADO])
             ->where('i.agregar_almacen', true)
@@ -84,7 +90,7 @@ class DevolucionAlmacen extends Model
             ->selectRaw('s.id AS traslado_salida_id, i.id AS traslado_almacen_item_id, t.id AS traslado_almacen_id, t.anio, t.correlativo, i.item,
                 t.almacen_origen_id AS almacen_destino_id, i.material_id, i.descripcion, i.unidad_medida_id, i.tiempo_uso, i.guia AS guia_traslado,
                 i.fecha_recepcion, s.codigo_inventario, s.estado_material, s.condicion, s.guias AS guias_compra,
-                s.cantidad_recibida AS prestado, COALESCE(d.c, 0) AS devuelto, s.cantidad_recibida - COALESCE(d.c, 0) AS pendiente,
+                s.cantidad_recibida AS prestado, COALESCE(d.c, 0) AS devuelto, COALESCE(rb.c, 0) AS robado, s.cantidad_recibida - COALESCE(d.c, 0) - COALESCE(rb.c, 0) AS pendiente,
                 i.area_id AS fila_area_id, i.ubicacion AS fila_ubicacion, s.codigo_inventario AS fila_codigo')
             ->orderBy('t.anio')->orderBy('t.correlativo')->orderBy('i.item')->orderBy('s.id')
             ->get()
