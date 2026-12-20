@@ -52,7 +52,9 @@ use App\Http\Controllers\RegistroProveedorController;
 use App\Http\Controllers\RequerimientoAlmacenController;
 use App\Http\Controllers\RequerimientoController;
 use App\Http\Controllers\RequerimientosProveedorController;
+use App\Http\Controllers\RoboConsultaController;
 use App\Http\Controllers\RoleController;
+use App\Http\Controllers\SalidaRoboController;
 use App\Http\Controllers\StockMaterialesController;
 use App\Http\Controllers\TerminoOrdenController;
 use App\Http\Controllers\TipoCambioController;
@@ -583,6 +585,8 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::get('/excel', [TrasladoAlmacenController::class, 'excel']);
     Route::get('/devoluciones', [DevolucionConsultaController::class, 'index']);
     Route::get('/devoluciones/excel', [DevolucionConsultaController::class, 'excel']);
+    Route::get('/robos', [RoboConsultaController::class, 'index']);
+    Route::get('/robos/excel', [RoboConsultaController::class, 'excel']);
     Route::post('/', [TrasladoAlmacenController::class, 'store']);
     Route::post('/items/{item}/anular', [TrasladoAlmacenController::class, 'anular'])->whereNumber('item');
 });
@@ -618,6 +622,17 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix(
     Route::post('/{item}/anular', [DevolucionSalidaController::class, 'anular'])->whereNumber('item');
 });
 
+// «Salida de material de almacén por caso de robo o extravío»: el responsable
+// del almacén (obra o sede) elige una fila de su stock y da SALIDA (baja al
+// instante, sin aprobación); anula con motivo. Solo los almacenes a su cargo.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix('empleado/salidas-robo')->group(function () {
+    Route::get('/opciones', [SalidaRoboController::class, 'opciones']);
+    Route::get('/stock', [SalidaRoboController::class, 'stock']);
+    Route::get('/', [SalidaRoboController::class, 'index']);
+    Route::post('/', [SalidaRoboController::class, 'store']);
+    Route::post('/{salida}/anular', [SalidaRoboController::class, 'anular'])->whereNumber('salida');
+});
+
 // «Entrada de material entre almacenes»: el responsable del almacén que prestó
 // recibe lo devuelto (guía de entrada, ubicación en almacén de sede, conforme,
 // agregar almacén, comentario).
@@ -636,6 +651,8 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/traslado
     Route::get('/excel', [TrasladoConsultaController::class, 'excel']);
     Route::get('/devoluciones', [DevolucionConsultaController::class, 'index']);
     Route::get('/devoluciones/excel', [DevolucionConsultaController::class, 'excel']);
+    Route::get('/robos', [RoboConsultaController::class, 'index']);
+    Route::get('/robos/excel', [RoboConsultaController::class, 'excel']);
 });
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:almacenes.administrar'])->prefix('staff/traslados-consulta')->group(function () {
     Route::get('/opciones', [TrasladoConsultaController::class, 'opciones']);
@@ -643,6 +660,8 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:almacenes.administ
     Route::get('/excel', [TrasladoConsultaController::class, 'excel']);
     Route::get('/devoluciones', [DevolucionConsultaController::class, 'index']);
     Route::get('/devoluciones/excel', [DevolucionConsultaController::class, 'excel']);
+    Route::get('/robos', [RoboConsultaController::class, 'index']);
+    Route::get('/robos/excel', [RoboConsultaController::class, 'excel']);
 });
 
 // «Agregar requerimiento a almacén» (Bloque F): el responsable del almacén

@@ -9,6 +9,7 @@ import { fechaCorta, fechaHora } from '@/utils/requerimiento'
 import { descargarArchivo } from '@/utils/descargarArchivo'
 import { TRASLADO_TEXTO, TRASLADO_TIPO, nombreAlmacen, errorDe } from '@/utils/trasladoAlmacen'
 import TablaDevoluciones from '@/components/traslados/TablaDevoluciones.vue'
+import TablaRobos from '@/components/traslados/TablaRobos.vue'
 
 /**
  * Lista del «Movimiento entre almacenes» (hoja «Parte de logístico»): una
@@ -27,7 +28,7 @@ const props = defineProps({
   quien: { type: String, required: true },
 })
 
-const seccion = ref('movimientos') // movimientos | devoluciones (lo prestado que volvió)
+const seccion = ref('movimientos') // movimientos | devoluciones (lo prestado que volvió) | robos (salidas por robo o extravío)
 const estado = ref('')
 const almacenId = ref(null)
 const buscar = ref('')
@@ -127,9 +128,11 @@ onMounted(async () => {
     <el-tabs v-model="seccion">
       <el-tab-pane name="movimientos"><template #label><span data-seccion="movimientos">Movimientos (préstamos)</span></template></el-tab-pane>
       <el-tab-pane name="devoluciones"><template #label><span data-seccion="devoluciones">Devoluciones</span></template></el-tab-pane>
+      <el-tab-pane name="robos"><template #label><span data-seccion="robos">Robos o extravíos</span></template></el-tab-pane>
     </el-tabs>
 
     <TablaDevoluciones v-if="seccion === 'devoluciones'" :quien="quien" />
+    <TablaRobos v-else-if="seccion === 'robos'" :quien="quien" />
     <template v-else>
 
     <el-radio-group v-model="estado" size="small" class="mb-3 flex-wrap">
@@ -195,6 +198,10 @@ onMounted(async () => {
             <el-tag v-if="row.estado_devolucion" :type="row.estado_devolucion === 'devuelto' ? 'success' : 'warning'" size="small" :data-devolucion="`${row.numero}-${row.item}`">{{ row.estado_devolucion_texto }}</el-tag>
             <div v-if="row.estado_devolucion" class="text-xs">{{ cantidad(row.devuelto) }} de {{ cantidad(row.prestado) }}</div>
             <div v-if="row.devolucion_en_ruta" class="text-xs text-amber-600">{{ cantidad(row.devolucion_en_ruta) }} en ruta de vuelta</div>
+            <template v-if="row.robo_texto">
+              <el-tag type="danger" size="small" class="mt-0.5" :data-robo="`${row.numero}-${row.item}`">{{ row.robo_texto }}</el-tag>
+              <div class="text-xs">{{ cantidad(row.robado + row.extraviado) }} de {{ cantidad(row.prestado) }}</div>
+            </template>
           </template>
         </el-table-column>
         <el-table-column label="N.º GUÍA DE ENVÍO" width="85" class-name="col-azul"><template #default="{ row }">{{ row.guia }}</template></el-table-column>

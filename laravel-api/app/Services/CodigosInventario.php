@@ -5,12 +5,14 @@ namespace App\Services;
 use App\Models\CodificacionAlmacen;
 use App\Models\InventarioAlmacenItem;
 use App\Models\MovimientoAlmacen;
+use App\Models\SalidaRoboAlmacen;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Los códigos de inventario de un almacén: los del inventario inicial
  * (filas vigentes), los de la codificación (vigentes) y los que llegaron
- * con su código por un movimiento entre almacenes y siguen ahí. Un código
+ * con su código por un movimiento entre almacenes y siguen ahí, y los de
+ * material robado o extraviado (no se reusan). Un código
  * no se repite en el almacén.
  */
 class CodigosInventario
@@ -37,6 +39,9 @@ class CodigosInventario
             ->havingRaw("BOOL_OR(tipo = 'entrada' AND origen IN (?, ?))", [MovimientoAlmacen::ORIGEN_TRASLADO, MovimientoAlmacen::ORIGEN_DEVOLUCION])
             ->pluck('codigo_inventario');
 
-        return $inventario->merge($codificados)->merge($traslados)->unique()->sort()->values()->all();
+        // Lo robado o extraviado: su código no se vuelve a usar.
+        $robados = SalidaRoboAlmacen::codigosRobados($almacenId, $codigos);
+
+        return $inventario->merge($codificados)->merge($traslados)->merge($robados)->unique()->sort()->values()->all();
     }
 }

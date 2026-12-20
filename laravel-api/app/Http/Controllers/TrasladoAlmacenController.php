@@ -290,7 +290,22 @@ class TrasladoAlmacenController extends Controller
                 TrasladoAlmacenItem::DEVUELTO_PARCIAL => 'Devuelto parcial',
                 default => null,
             },
+            // Lo prestado que se robó o extravió en el almacén que lo recibió.
+            'robado' => $dev['robado'] ?? 0.0,
+            'extraviado' => $dev['extraviado'] ?? 0.0,
+            'robo_texto' => self::roboTexto($dev['robado'] ?? 0.0, $dev['extraviado'] ?? 0.0),
         ];
+    }
+
+    /** «ROBADO», «EXTRAVIADO», «ROBADO/EXTRAVIADO» o null. */
+    public static function roboTexto(float $robado, float $extraviado): ?string
+    {
+        return match (true) {
+            $robado > 0 && $extraviado > 0 => 'ROBADO/EXTRAVIADO',
+            $robado > 0 => 'ROBADO',
+            $extraviado > 0 => 'EXTRAVIADO',
+            default => null,
+        };
     }
 
     /** Excel de los movimientos de la consulta $q (una fila por material). */
@@ -302,8 +317,8 @@ class TrasladoAlmacenController extends Controller
         $titulos = ['SOLICITUD', 'ITEM', 'FECHA', 'LOGÍSTICO', 'ALMACÉN ORIGEN', 'ALMACÉN DESTINO', 'CÓDIGO', 'DESCRIPCIÓN', 'UNIDAD DE MEDIDA', 'CANTIDAD',
             'REQUERIMIENTO DE REFERENCIA', 'ITEM DE REQ.', 'ÁREA', 'ESTADO', 'APROBADO / RECHAZADO POR', 'TIEMPO DE USO', 'MOTIVO DE RECHAZO', 'N.º GUÍA DE ENVÍO',
             'FECHA SALIDA', 'CÓDIGOS DE INVENTARIO', 'GUÍAS DE LA COMPRA', 'CANTIDAD RECIBIDA', 'FECHA DE RECEPCIÓN', 'UBICACIÓN EN DESTINO',
-            'UBICACIÓN DE MATERIAL INGRESANTE', 'AGREGADO AL ALMACÉN', 'COMENTARIO', 'MOTIVO DE ANULACIÓN', 'DEVOLUCIÓN', 'CANTIDAD DEVUELTA'];
-        $ultima = 'AD';
+            'UBICACIÓN DE MATERIAL INGRESANTE', 'AGREGADO AL ALMACÉN', 'COMENTARIO', 'MOTIVO DE ANULACIÓN', 'DEVOLUCIÓN', 'CANTIDAD DEVUELTA', 'ROBADO / EXTRAVIADO', 'CANTIDAD ROBADA O EXTRAVIADA'];
+        $ultima = 'AF';
         $hoja->fromArray($titulos, null, 'A1');
         $hoja->getStyle("A1:{$ultima}1")->applyFromArray([
             'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
@@ -324,6 +339,7 @@ class TrasladoAlmacenController extends Controller
                     $unicos('codigo_inventario'), $unicos('guias'), $f['cantidad_recibida'], $fecha($f['fecha_recepcion']), $f['ubicacion'],
                     $f['ubicacion_ingresante'], $f['agregar_almacen'] === null ? null : ($f['agregar_almacen'] ? 'SÍ' : 'NO'), $f['comentario'], $f['motivo_anulacion'],
                     $f['estado_devolucion_texto'] ? mb_strtoupper($f['estado_devolucion_texto']) : null, $f['devuelto'] ?: null,
+                    $f['robo_texto'], ($f['robado'] + $f['extraviado']) ?: null,
                 ], null, "A{$fila}");
                 // Números de solicitud, requerimiento y códigos como texto.
                 foreach (['A', 'G', 'K'] as $col) {

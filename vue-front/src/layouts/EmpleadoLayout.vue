@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 
@@ -44,6 +44,7 @@ const MODULOS_MENU = {
     { to: '/empleado/traslados-ingreso', label: 'Otros ingresos de material', icon: Download },
     { to: '/empleado/devoluciones-salida', label: 'Salida de material entre almacenes', icon: Upload },
     { to: '/empleado/devoluciones-ingreso', label: 'Entrada de material entre almacenes', icon: Download },
+    { to: '/empleado/salidas-robo', label: 'Salida por robo o extravío', icon: WarningFilled },
     { to: '/empleado/stock-almacen', label: 'Stock de materiales', icon: Histogram },
     { to: '/empleado/inventario-almacen', label: 'Inventario inicial', icon: Upload },
     { to: '/empleado/codificacion-almacen', label: 'Codificación de inventario', icon: PriceTag },
