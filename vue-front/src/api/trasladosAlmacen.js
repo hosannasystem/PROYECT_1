@@ -34,3 +34,34 @@ export function solicitarTraslado(datos) {
 export function anularItemTraslado(id, motivo) {
   return request({ url: `${T}/items/${id}/anular`, method: 'post', data: { motivo } })
 }
+
+// ── Responsable del almacén de origen («Ver solicitudes de logístico» y «Pantalla de envío») ──
+const S = '/empleado/traslados-salida'
+
+/** { almacenes, estados_material, condiciones } */
+export function opcionesSalida() {
+  return request({ url: `${S}/opciones`, method: 'get' })
+}
+
+/** params: { vista: 'solicitudes'|'envios'|'todas', estado, almacen_id, buscar, page, por_pagina } */
+export function listarSalidas(params) {
+  return request({ url: S, method: 'get', params })
+}
+
+export function aprobarTraslado(id, tiempoUso) {
+  return request({ url: `${S}/${id}/aprobar`, method: 'post', data: { tiempo_uso: tiempoUso } })
+}
+
+export function rechazarTraslado(id, motivo, tiempoUso) {
+  return request({ url: `${S}/${id}/rechazar`, method: 'post', data: { motivo, tiempo_uso: tiempoUso } })
+}
+
+/** { data: filas del stock de origen con ese material, item } */
+export function filasParaEnviar(id) {
+  return request({ url: `${S}/${id}/filas`, method: 'get' })
+}
+
+/** datos: { guia, salidas: [{ area_id, ubicacion, codigo_inventario, cantidad, estado_material, condicion }] } */
+export function enviarTraslado(id, datos) {
+  return request({ url: `${S}/${id}/enviar`, method: 'post', data: datos })
+}

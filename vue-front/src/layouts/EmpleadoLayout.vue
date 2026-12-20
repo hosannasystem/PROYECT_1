@@ -40,6 +40,7 @@ const MODULOS_MENU = {
     { to: '/empleado/requerimientos-almacen', label: 'Requerimientos del proyecto', icon: Files },
     { to: '/empleado/almacenes', label: 'Mis almacenes', icon: Box },
     { to: '/empleado/recepcion-almacen', label: 'Ingreso a almacén', icon: Download },
+    { to: '/empleado/traslados-salida', label: 'Solicitudes de logístico', icon: Switch },
     { to: '/empleado/stock-almacen', label: 'Stock de materiales', icon: Histogram },
     { to: '/empleado/inventario-almacen', label: 'Inventario inicial', icon: Upload },
     { to: '/empleado/codificacion-almacen', label: 'Codificación de inventario', icon: PriceTag },

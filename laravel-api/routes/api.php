@@ -22,6 +22,7 @@ use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\EnvioAlmacenController;
 use App\Http\Controllers\TrasladoAlmacenController;
+use App\Http\Controllers\TrasladoSalidaController;
 use App\Http\Controllers\RecepcionAlmacenController;
 use App\Http\Controllers\RequerimientoAlmacenController;
 use App\Http\Controllers\CodificacionAlmacenController;
@@ -576,6 +577,18 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::get('/', [TrasladoAlmacenController::class, 'index']);
     Route::post('/', [TrasladoAlmacenController::class, 'store']);
     Route::post('/items/{item}/anular', [TrasladoAlmacenController::class, 'anular'])->whereNumber('item');
+});
+
+// «Movimiento entre almacenes», parte del responsable del almacén de origen:
+// aprueba o rechaza lo que pidió el logístico, digita la guía y envía (elige
+// de qué filas del stock sale). Solo los almacenes a su cargo.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix('empleado/traslados-salida')->group(function () {
+    Route::get('/opciones', [TrasladoSalidaController::class, 'opciones']);
+    Route::get('/', [TrasladoSalidaController::class, 'index']);
+    Route::post('/{item}/aprobar', [TrasladoSalidaController::class, 'aprobar'])->whereNumber('item');
+    Route::post('/{item}/rechazar', [TrasladoSalidaController::class, 'rechazar'])->whereNumber('item');
+    Route::get('/{item}/filas', [TrasladoSalidaController::class, 'filas'])->whereNumber('item');
+    Route::post('/{item}/enviar', [TrasladoSalidaController::class, 'enviar'])->whereNumber('item');
 });
 
 // «Agregar requerimiento a almacén» (Bloque F): el responsable del almacén
