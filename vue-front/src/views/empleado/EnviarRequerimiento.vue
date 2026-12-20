@@ -2,11 +2,12 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Back, Document, Promotion, Search, Close, ChatDotRound, Message, User } from '@element-plus/icons-vue'
+import { Back, Document, Promotion, Search, Close, ChatDotRound, Message, User, Box } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
 import { verEnvioRequerimiento, proveedoresParaEnviar, enviarRequerimiento, whatsappEnvio, correoEnvio, pdfRequerimiento } from '@/api/requerimientos'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { fechaCorta, fechaHora, cantidad, ESTADO_TIPO, ESTADO_CLASE, estadoVer, RESPUESTA_TIPO } from '@/utils/requerimiento'
+import { TRASLADO_TIPO } from '@/utils/trasladoAlmacen'
 
 /**
  * «Proceso para el envío de requerimiento a proveedor» (hoja del usuario):
@@ -16,6 +17,8 @@ import { fechaCorta, fechaHora, cantidad, ESTADO_TIPO, ESTADO_CLASE, estadoVer, 
  * PDF de sus productos (si el gerente configuró el «Correo de envío») y se
  * avisa por WhatsApp.
  * Un producto observado o sin respuesta se puede enviar a otro proveedor.
+ * «Atender desde almacén»: en vez de un proveedor, se pide llevar el
+ * material desde el stock de un almacén (abre «Movimiento entre almacenes»).
  */
 const route = useRoute()
 const router = useRouter()
@@ -64,6 +67,7 @@ async function cargar() {
 }
 
 const sePuede = (it) => d.value?.se_puede_enviar && it.se_puede_enviar
+const desdeAlmacen = (it) => router.push({ name: 'empleado-traslado-nuevo', query: { item: it.id } })
 
 function abrirProveedores(ids) {
   paraItems.value = ids
@@ -284,6 +288,14 @@ onMounted(cargar)
                 <el-button v-if="sePuede(row)" size="small" link type="primary" :data-seleccionar="row.item" @click="abrirProveedores([row.id])">
                   {{ row.asignacion || elegidos[row.id] ? 'Cambiar proveedor' : 'Seleccionar proveedor' }}
                 </el-button>
+              </template>
+            </el-table-column>
+            <el-table-column label="ALMACÉN" min-width="150">
+              <template #default="{ row }">
+                <div v-for="t in row.traslados" :key="t.id" class="text-xs" :data-traslado="row.item">
+                  {{ t.origen }} → {{ t.destino }}: {{ cantidad(t.cantidad) }} <el-tag :type="TRASLADO_TIPO[t.estado]" size="small">{{ t.estado_texto }}</el-tag>
+                </div>
+                <el-button v-if="d.se_puede_enviar" size="small" link type="primary" :icon="Box" :data-desde-almacen="row.item" @click="desdeAlmacen(row)">Atender desde almacén</el-button>
               </template>
             </el-table-column>
             <el-table-column label="RESPUESTA DEL PROVEEDOR" min-width="150">

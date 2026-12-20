@@ -21,6 +21,7 @@ use App\Http\Controllers\EmpleadoController;
 use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\EnvioAlmacenController;
+use App\Http\Controllers\TrasladoAlmacenController;
 use App\Http\Controllers\RecepcionAlmacenController;
 use App\Http\Controllers\RequerimientoAlmacenController;
 use App\Http\Controllers\CodificacionAlmacenController;
@@ -563,6 +564,18 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::delete('/{envio}', [EnvioAlmacenController::class, 'destroy'])->whereNumber('envio');
     Route::post('/{envio}/enviar', [EnvioAlmacenController::class, 'enviar'])->whereNumber('envio');
     Route::post('/{envio}/anular', [EnvioAlmacenController::class, 'anular'])->whereNumber('envio');
+});
+
+// «Movimiento entre almacenes», parte del logístico: pide llevar material del
+// stock de un almacén a otro (con requerimiento de referencia), ve el estado
+// y anula mientras no salió.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefix('empleado/traslados-almacen')->group(function () {
+    Route::get('/opciones', [TrasladoAlmacenController::class, 'opciones']);
+    Route::get('/stock', [TrasladoAlmacenController::class, 'stock']);
+    Route::get('/requerimientos', [TrasladoAlmacenController::class, 'requerimientos']);
+    Route::get('/', [TrasladoAlmacenController::class, 'index']);
+    Route::post('/', [TrasladoAlmacenController::class, 'store']);
+    Route::post('/items/{item}/anular', [TrasladoAlmacenController::class, 'anular'])->whereNumber('item');
 });
 
 // «Agregar requerimiento a almacén» (Bloque F): el responsable del almacén
