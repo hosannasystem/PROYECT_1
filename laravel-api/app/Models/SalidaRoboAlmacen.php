@@ -38,6 +38,16 @@ class SalidaRoboAlmacen extends Model
         self::EXTRAVIO => 'Extravío',
     ];
 
+    /**
+     * La guía de COMPRA de una entrada de movimientos_almacen: lo que llegó
+     * prestado o devuelto trae la guía de compra de su origen (no la guía
+     * del traslado o de la devolución); lo demás, su propia guía.
+     */
+    public const SQL_GUIA_COMPRA = "CASE
+        WHEN movimientos_almacen.origen = 'traslado' THEN (SELECT s.guias FROM traslado_almacen_salidas s WHERE s.id = movimientos_almacen.traslado_salida_id)
+        WHEN movimientos_almacen.origen = 'devolucion' THEN (SELECT d.guias_compra FROM devolucion_almacen_items d WHERE d.id = movimientos_almacen.devolucion_item_id)
+        ELSE movimientos_almacen.guia END";
+
     protected $table = 'salidas_robo_almacen';
 
     /** Todo lo fija el sistema. */
@@ -197,8 +207,8 @@ class SalidaRoboAlmacen extends Model
             // Datos de la fila: descripción, guías de compra y requerimientos con que llegó.
             $entradas = MovimientoAlmacen::deFila(DB::table('movimientos_almacen'), $almacen->id, $clave)->where('tipo', MovimientoAlmacen::ENTRADA);
             $descripcion = (clone $entradas)->orderBy('id')->value('descripcion') ?? $clave['descripcion'];
-            $guias = (clone $entradas)->whereNotNull('guia')->distinct()->orderBy('guia')->pluck('guia')
-                ->flatMap(fn ($g) => explode(',', $g))->map(fn ($g) => trim($g))->filter()->unique()->sort()->values();
+            $guias = (clone $entradas)->selectRaw(self::SQL_GUIA_COMPRA.' AS g')->pluck('g')
+                ->flatMap(fn ($g) => explode(',', (string) $g))->map(fn ($g) => trim($g))->filter()->unique()->sort()->values();
             $reqIds = (clone $entradas)->whereNotNull('requerimiento_id')->distinct()->pluck('requerimiento_id');
             $reqs = Requerimiento::withoutGlobalScopes()->whereIn('id', $reqIds)->orderBy('anio')->orderBy('correlativo')->get()
                 ->map(fn ($r) => $r->numero)->filter()->unique()->values();

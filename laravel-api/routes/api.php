@@ -53,6 +53,7 @@ use App\Http\Controllers\RequerimientoAlmacenController;
 use App\Http\Controllers\RequerimientoController;
 use App\Http\Controllers\RequerimientosProveedorController;
 use App\Http\Controllers\RoleController;
+use App\Http\Controllers\SalidaRoboController;
 use App\Http\Controllers\StockMaterialesController;
 use App\Http\Controllers\TerminoOrdenController;
 use App\Http\Controllers\TipoCambioController;
@@ -616,6 +617,17 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix(
     Route::get('/', [DevolucionSalidaController::class, 'index']);
     Route::post('/', [DevolucionSalidaController::class, 'store']);
     Route::post('/{item}/anular', [DevolucionSalidaController::class, 'anular'])->whereNumber('item');
+});
+
+// «Salida de material de almacén por caso de robo o extravío»: el responsable
+// del almacén (obra o sede) elige una fila de su stock y da SALIDA (baja al
+// instante, sin aprobación); anula con motivo. Solo los almacenes a su cargo.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix('empleado/salidas-robo')->group(function () {
+    Route::get('/opciones', [SalidaRoboController::class, 'opciones']);
+    Route::get('/stock', [SalidaRoboController::class, 'stock']);
+    Route::get('/', [SalidaRoboController::class, 'index']);
+    Route::post('/', [SalidaRoboController::class, 'store']);
+    Route::post('/{salida}/anular', [SalidaRoboController::class, 'anular'])->whereNumber('salida');
 });
 
 // «Entrada de material entre almacenes»: el responsable del almacén que prestó
