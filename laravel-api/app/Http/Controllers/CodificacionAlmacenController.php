@@ -48,7 +48,7 @@ class CodificacionAlmacenController extends Controller
     {
         $almacen = $this->almacen($request, $this->alcance($request));
         $ids = DB::table('movimientos_almacen')->where('almacen_id', $almacen->id)->whereNotNull('requerimiento_id')
-            ->whereIn('origen', [MovimientoAlmacen::ORIGEN_RECEPCION, MovimientoAlmacen::ORIGEN_REINGRESO])
+            ->where(fn ($q) => MovimientoAlmacen::recibidoParaCodificar($q))
             ->distinct()->pluck('requerimiento_id');
         $codificados = CodificacionAlmacen::where('almacen_id', $almacen->id)->where('estado', CodificacionAlmacen::VIGENTE)
             ->whereIn('requerimiento_id', $ids)->selectRaw('requerimiento_id, COUNT(*) AS n')->groupBy('requerimiento_id')->pluck('n', 'requerimiento_id');

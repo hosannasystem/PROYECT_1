@@ -77,7 +77,7 @@ class CodificacionAlmacen extends Model
     {
         $recibidos = DB::table('movimientos_almacen')
             ->where('almacen_id', $almacen->id)->where('requerimiento_id', $requerimientoId)
-            ->whereIn('origen', [MovimientoAlmacen::ORIGEN_RECEPCION, MovimientoAlmacen::ORIGEN_REINGRESO])->where('tipo', MovimientoAlmacen::ENTRADA)
+            ->where(fn ($q) => MovimientoAlmacen::recibidoParaCodificar($q))
             ->selectRaw("material_id, MIN(descripcion) AS descripcion, unidad_medida_id, area_id, SUM(cantidad) AS recibido, string_agg(DISTINCT guia, ', ') AS guias")
             ->groupByRaw('material_id, CASE WHEN material_id IS NULL THEN descripcion END, unidad_medida_id, area_id')
             ->orderBy('descripcion')->get();

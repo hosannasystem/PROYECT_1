@@ -15,6 +15,11 @@ use App\Models\UnidadMedida;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Border;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 /**
  * «Movimiento entre almacenes», parte del logístico (hoja «Parte de
@@ -163,6 +168,21 @@ class TrasladoAlmacenController extends Controller
         ]);
     }
 
+    /** La lista (con los mismos filtros) en Excel. */
+    public function excel(Request $request)
+    {
+        $request->validate([
+            'estado' => ['nullable', Rule::in(array_keys(TrasladoAlmacenItem::ESTADOS))],
+            'almacen_id' => ['nullable', 'integer'],
+            'buscar' => ['nullable', 'string', 'max:100'],
+        ]);
+        $empresaId = $this->cuenta($request)->empresa_id;
+        $q = self::consulta()->whereHas('traslado', fn ($t) => $t->where('empresa_id', $empresaId));
+        self::filtrar($q, $request);
+
+        return self::descargarExcel($q);
+    }
+
     public function anular(Request $request, TrasladoAlmacenItem $item)
     {
         $data = $request->validate(['motivo' => ['nullable', 'string', 'max:300']]);
@@ -245,6 +265,56 @@ class TrasladoAlmacenController extends Controller
             'motivo_anulacion' => $i->motivo_anulacion,
             'anulado_en' => $i->anulado_en,
         ];
+    }
+
+    /** Excel de los movimientos de la consulta $q (una fila por material). */
+    public static function descargarExcel(Builder $q)
+    {
+        $libro = new Spreadsheet;
+        $hoja = $libro->getActiveSheet();
+        $hoja->setTitle('Movimiento entre almacenes');
+        $titulos = ['SOLICITUD', 'ITEM', 'FECHA', 'LOGÍSTICO', 'ALMACÉN ORIGEN', 'ALMACÉN DESTINO', 'CÓDIGO', 'DESCRIPCIÓN', 'UNIDAD DE MEDIDA', 'CANTIDAD',
+            'REQUERIMIENTO DE REFERENCIA', 'ITEM DE REQ.', 'ÁREA', 'ESTADO', 'APROBADO / RECHAZADO POR', 'TIEMPO DE USO', 'MOTIVO DE RECHAZO', 'N.º GUÍA DE ENVÍO',
+            'FECHA SALIDA', 'CÓDIGOS DE INVENTARIO', 'GUÍAS DE LA COMPRA', 'CANTIDAD RECIBIDA', 'FECHA DE RECEPCIÓN', 'UBICACIÓN EN DESTINO',
+            'UBICACIÓN DE MATERIAL INGRESANTE', 'AGREGADO AL ALMACÉN', 'COMENTARIO', 'MOTIVO DE ANULACIÓN'];
+        $ultima = 'AB';
+        $hoja->fromArray($titulos, null, 'A1');
+        $hoja->getStyle("A1:{$ultima}1")->applyFromArray([
+            'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
+            'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '0070C0']],
+        ]);
+        $fecha = fn ($d) => $d ? implode('/', array_reverse(explode('-', substr((string) $d, 0, 10)))) : null;
+        $fila = 2;
+        $q->chunk(300, function ($items) use ($hoja, &$fila, $fecha) {
+            foreach ($items as $i) {
+                $f = self::fila($i);
+                $unicos = fn (string $c) => collect($f['salidas'])->pluck($c)->filter()->unique()->implode(', ') ?: null;
+                $hoja->fromArray([
+                    $f['numero'], $f['item'], $i->traslado->created_at?->setTimezone(\App\Models\Requerimiento::ZONA)->format('d/m/Y'), $f['logistico'],
+                    $f['origen']['codigo'].' — '.$f['origen']['nombre'], $f['destino']['codigo'].' — '.$f['destino']['nombre'],
+                    $f['codigo'], $f['descripcion'], $f['unidad'], $f['cantidad'], $f['requerimiento'], $f['requerimiento_item'], $f['area'],
+                    mb_strtoupper($f['estado_texto']), $f['revisado_nombre'], $f['tiempo_uso'], $f['motivo_rechazo'], $f['guia'], $fecha($f['fecha_salida']),
+                    $unicos('codigo_inventario'), $unicos('guias'), $f['cantidad_recibida'], $fecha($f['fecha_recepcion']), $f['ubicacion'],
+                    $f['ubicacion_ingresante'], $f['agregar_almacen'] === null ? null : ($f['agregar_almacen'] ? 'SÍ' : 'NO'), $f['comentario'], $f['motivo_anulacion'],
+                ], null, "A{$fila}");
+                // Números de solicitud, requerimiento y códigos como texto.
+                foreach (['A', 'G', 'K'] as $col) {
+                    $hoja->getCell("{$col}{$fila}")->setValueExplicit((string) $hoja->getCell("{$col}{$fila}")->getValue(), DataType::TYPE_STRING);
+                }
+                $fila++;
+            }
+        });
+        $hoja->getStyle('A1:'.$ultima.max(1, $fila - 1))->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
+        foreach (['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'AA', 'AB'] as $col) {
+            $hoja->getColumnDimension($col)->setAutoSize(true);
+        }
+        $hoja->freezePane('A2');
+
+        return response()->streamDownload(function () use ($libro) {
+            (new Xlsx($libro))->save('php://output');
+        }, 'movimiento-entre-almacenes.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
     }
 
     // ───────────────────────── Ayudas ─────────────────────────

@@ -22,6 +22,7 @@ use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\EnvioAlmacenController;
 use App\Http\Controllers\TrasladoAlmacenController;
+use App\Http\Controllers\TrasladoConsultaController;
 use App\Http\Controllers\TrasladoIngresoController;
 use App\Http\Controllers\TrasladoSalidaController;
 use App\Http\Controllers\RecepcionAlmacenController;
@@ -576,6 +577,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::get('/stock', [TrasladoAlmacenController::class, 'stock']);
     Route::get('/requerimientos', [TrasladoAlmacenController::class, 'requerimientos']);
     Route::get('/', [TrasladoAlmacenController::class, 'index']);
+    Route::get('/excel', [TrasladoAlmacenController::class, 'excel']);
     Route::post('/', [TrasladoAlmacenController::class, 'store']);
     Route::post('/items/{item}/anular', [TrasladoAlmacenController::class, 'anular'])->whereNumber('item');
 });
@@ -598,6 +600,20 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix(
     Route::get('/opciones', [TrasladoIngresoController::class, 'opciones']);
     Route::get('/', [TrasladoIngresoController::class, 'index']);
     Route::post('/recibir', [TrasladoIngresoController::class, 'recibir']);
+});
+
+// «Movimiento entre almacenes» solo para ver, con Excel: residente y
+// administradores (los almacenes de su proyecto; el corporativo, todos) y el
+// gerente (todos). El controlador decide qué ve cada uno.
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/traslados-consulta')->group(function () {
+    Route::get('/opciones', [TrasladoConsultaController::class, 'opciones']);
+    Route::get('/', [TrasladoConsultaController::class, 'index']);
+    Route::get('/excel', [TrasladoConsultaController::class, 'excel']);
+});
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:almacenes.administrar'])->prefix('staff/traslados-consulta')->group(function () {
+    Route::get('/opciones', [TrasladoConsultaController::class, 'opciones']);
+    Route::get('/', [TrasladoConsultaController::class, 'index']);
+    Route::get('/excel', [TrasladoConsultaController::class, 'excel']);
 });
 
 // «Agregar requerimiento a almacén» (Bloque F): el responsable del almacén

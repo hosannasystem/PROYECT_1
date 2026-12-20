@@ -99,6 +99,12 @@ export default [
     meta: { actor: 'staff', permission: 'almacenes.administrar' },
   },
   {
+    path: '/staff/traslados-consulta',
+    name: 'staff-traslados-consulta',
+    component: () => import('@/views/staff/TrasladosConsulta.vue'),
+    meta: { actor: 'staff', permission: 'almacenes.administrar' },
+  },
+  {
     path: '/staff/inventario-final',
     name: 'staff-inventario-final',
     component: () => import('@/views/staff/InventarioFinal.vue'),

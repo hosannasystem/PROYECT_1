@@ -137,6 +137,13 @@ export default [
     meta: { actor: 'empleado', perfil: 've_stock' },
   },
   {
+    // «Movimiento entre almacenes» solo para ver (residente y administradores).
+    path: '/empleado/traslados-consulta',
+    name: 'empleado-traslados-consulta',
+    component: () => import('@/views/empleado/TrasladosConsulta.vue'),
+    meta: { actor: 'empleado', perfil: 've_stock' },
+  },
+  {
     path: '/empleado/stock-mi-area',
     name: 'empleado-stock-mi-area',
     component: () => import('@/views/empleado/StockMiArea.vue'),

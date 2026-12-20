@@ -120,6 +120,18 @@ class MovimientoAlmacen extends Model
         return $this->belongsTo(InventarioAlmacenItem::class, 'inventario_item_id');
     }
 
+    /**
+     * Lo que llegó al almacén con un requerimiento y todavía se puede
+     * codificar: recepciones y reingresos del proveedor, y lo que entró por
+     * un movimiento entre almacenes sin código de inventario (lo que ya
+     * traía código llega con su propio código).
+     */
+    public static function recibidoParaCodificar(\Illuminate\Database\Query\Builder|\Illuminate\Database\Eloquent\Builder $q)
+    {
+        return $q->where('tipo', self::ENTRADA)->where(fn ($w) => $w->whereIn('origen', [self::ORIGEN_RECEPCION, self::ORIGEN_REINGRESO])
+            ->orWhere(fn ($t) => $t->where('origen', self::ORIGEN_TRASLADO)->whereNull('codigo_inventario')));
+    }
+
     /** «R1», « r1 » → «R1»; vacío → null (sin ubicación). */
     public static function normalizarUbicacion(?string $ubicacion): ?string
     {

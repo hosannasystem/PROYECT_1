@@ -44,6 +44,7 @@ const NAV = [
   { to: '/staff/conformidad-almacen', label: 'Conformidad de almacén', icon: Finished, permission: 'almacenes.administrar' },
   { to: '/staff/stock-materiales', label: 'Stock de materiales', icon: Histogram, permission: 'almacenes.administrar' },
   { to: '/staff/inventario-final', label: 'Inventario final', icon: Postcard, permission: 'almacenes.administrar' },
+  { to: '/staff/traslados-consulta', label: 'Movimiento entre almacenes', icon: Switch, permission: 'almacenes.administrar' },
   { to: '/staff/tipos-orden', label: 'Tipos de orden', icon: Tickets, permission: 'tipos_orden.administrar' },
   { to: '/staff/tipos-comprobante', label: 'Tipos de comprobante', icon: Document, permission: 'tipos_comprobante.administrar' },
   { to: '/staff/monedas', label: 'Monedas', icon: Coin, permission: 'monedas.administrar' },

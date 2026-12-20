@@ -93,6 +93,11 @@ const NAV = computed(() => {
   if (authStore.empleado?.ve_stock && !opciones.some((o) => o.to === '/empleado/inventario-final')) {
     opciones.push({ to: '/empleado/inventarios-finales', label: 'Inventario final', icon: Stamp })
   }
+  // «Movimiento entre almacenes» solo para ver (residente y administradores). El
+  // logístico ya tiene el suyo, que muestra todo.
+  if (authStore.empleado?.ve_stock && !opciones.some((o) => o.to === '/empleado/traslados-almacen')) {
+    opciones.push({ to: '/empleado/traslados-consulta', label: 'Movimiento entre almacenes', icon: Switch })
+  }
   // «Mis requerimientos» lo tienen todos los empleados.
   // «Por aprobar» solo para quien aprueba (su área está en un flujo o reemplaza a alguien).
   // «Stock de mi área»: cualquier empleado, solo si lo que pidió su área tiene stock.

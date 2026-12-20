@@ -83,3 +83,25 @@ export function listarIngresos(params) {
 export function recepcionarTraslados(items) {
   return request({ url: `${I}/recibir`, method: 'post', data: { items } })
 }
+
+// ---------- Solo ver (gerente, administradores, residente) y Excel ----------
+
+/** Base de la lista según quién mira: 'logistica' (el logístico), 'empleado' (consulta) o 'staff' (gerente). */
+export function baseTraslados(quien) {
+  return { logistica: T, empleado: '/empleado/traslados-consulta', staff: '/staff/traslados-consulta' }[quien]
+}
+
+/** { almacenes, estados } de esa lista. */
+export function opcionesListaTraslados(quien) {
+  return request({ url: `${baseTraslados(quien)}/opciones`, method: 'get' })
+}
+
+/** params: { estado, almacen_id, buscar, page, por_pagina } */
+export function listarTrasladosDe(quien, params) {
+  return request({ url: baseTraslados(quien), method: 'get', params })
+}
+
+/** La lista en Excel (.xlsx), con los mismos filtros (sin páginas). */
+export function excelTraslados(quien, params) {
+  return request({ url: `${baseTraslados(quien)}/excel`, method: 'get', params, responseType: 'blob', timeout: 60000 })
+}
