@@ -266,6 +266,12 @@ export default [
     meta: { actor: 'empleado', modulo: 'almacen' },
   },
   {
+    path: '/empleado/devoluciones-salida',
+    name: 'empleado-devoluciones-salida',
+    component: () => import('@/views/empleado/DevolucionesSalida.vue'),
+    meta: { actor: 'empleado', modulo: 'almacen' },
+  },
+  {
     path: '/empleado/comprobantes-recibidos',
     name: 'empleado-comprobantes-recibidos',
     component: () => import('@/views/empleado/ComprobantesRecibidos.vue'),

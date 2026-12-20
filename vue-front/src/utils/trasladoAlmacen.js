@@ -28,3 +28,7 @@ export function errorDe(e, porDefecto) {
   const errs = e?.response?.data?.errors
   return errs ? Object.values(errs)[0][0] : e?.response?.data?.message || porDefecto
 }
+
+// Salida / entrada de material entre almacenes (devolución de lo prestado).
+export const DEVOLUCION_TEXTO = { en_ruta: 'En ruta', conforme: 'Conforme', observado: 'Observado', anulado: 'Anulado' }
+export const DEVOLUCION_TIPO = { en_ruta: 'warning', conforme: 'success', observado: 'danger', anulado: 'info' }
