@@ -29,3 +29,21 @@ export function listarDevoluciones(params) {
 export function anularDevolucion(id, motivo) {
   return request({ url: `${S}/${id}/anular`, method: 'post', data: { motivo } })
 }
+
+// ── Responsable del almacén que prestó («Entrada de material entre almacenes») ──
+const I = '/empleado/devoluciones-ingreso'
+
+/** { almacenes } */
+export function opcionesEntradaDevolucion() {
+  return request({ url: `${I}/opciones`, method: 'get' })
+}
+
+/** params: { vista: 'por_recibir'|'recibidos', almacen_id, buscar, page, por_pagina } */
+export function listarEntradasDevolucion(params) {
+  return request({ url: I, method: 'get', params })
+}
+
+/** «RECEPCIONAR»: items: [{ id, guia_entrada, cantidad_recibida, ubicacion_sede, conforme, agregar_almacen, comentario }] */
+export function recepcionarDevoluciones(items) {
+  return request({ url: `${I}/recibir`, method: 'post', data: { items } })
+}

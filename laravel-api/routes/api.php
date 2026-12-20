@@ -20,6 +20,7 @@ use App\Http\Controllers\CorreoEnvioController;
 use App\Http\Controllers\CorreoRecepcionController;
 use App\Http\Controllers\CotizacionController;
 use App\Http\Controllers\CotizacionExcelController;
+use App\Http\Controllers\DevolucionIngresoController;
 use App\Http\Controllers\DevolucionSalidaController;
 use App\Http\Controllers\EmpleadoController;
 use App\Http\Controllers\EmpresaController;
@@ -612,6 +613,15 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix(
     Route::get('/', [DevolucionSalidaController::class, 'index']);
     Route::post('/', [DevolucionSalidaController::class, 'store']);
     Route::post('/{item}/anular', [DevolucionSalidaController::class, 'anular'])->whereNumber('item');
+});
+
+// «Entrada de material entre almacenes»: el responsable del almacén que prestó
+// recibe lo devuelto (guía de entrada, ubicación en almacén de sede, conforme,
+// agregar almacén, comentario).
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix('empleado/devoluciones-ingreso')->group(function () {
+    Route::get('/opciones', [DevolucionIngresoController::class, 'opciones']);
+    Route::get('/', [DevolucionIngresoController::class, 'index']);
+    Route::post('/recibir', [DevolucionIngresoController::class, 'recibir']);
 });
 
 // «Movimiento entre almacenes» solo para ver, con Excel: residente y
