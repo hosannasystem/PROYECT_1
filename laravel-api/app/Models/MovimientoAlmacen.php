@@ -11,7 +11,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Movimiento de almacén: entradas por recepción de un envío o reingreso,
  * por inventario inicial (Excel), y el par salida/entrada de un cambio de
- * ubicación o de una codificación para inventario. Más adelante: salidas con vale… El stock de un almacén es
+ * ubicación o de una codificación para inventario, y la salida/entrada de
+ * un movimiento entre almacenes. Más adelante: salidas con vale… El stock de un almacén es
  * entradas − salidas; cada fila del stock es material + área que lo pidió
  * + ubicación (+ código de inventario, si vino del inventario inicial).
  */
@@ -33,12 +34,15 @@ class MovimientoAlmacen extends Model
 
     public const ORIGEN_CODIFICACION = 'codificacion';
 
+    public const ORIGEN_TRASLADO = 'traslado';
+
     public const ORIGENES = [
         self::ORIGEN_RECEPCION => 'Recepción de material',
         self::ORIGEN_REINGRESO => 'Reingreso de material',
         self::ORIGEN_UBICACION => 'Cambio de ubicación',
         self::ORIGEN_INVENTARIO => 'Inventario inicial',
         self::ORIGEN_CODIFICACION => 'Codificación para inventario',
+        self::ORIGEN_TRASLADO => 'Movimiento entre almacenes',
     ];
 
     /** Saldo de un grupo de movimientos (entradas − salidas). */
@@ -104,6 +108,11 @@ class MovimientoAlmacen extends Model
     public function requerimiento(): BelongsTo
     {
         return $this->belongsTo(Requerimiento::class);
+    }
+
+    public function trasladoSalida(): BelongsTo
+    {
+        return $this->belongsTo(TrasladoAlmacenSalida::class, 'traslado_salida_id');
     }
 
     public function inventarioItem(): BelongsTo
