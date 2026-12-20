@@ -112,10 +112,11 @@ class TrasladoAlmacenItem extends Model
      * Cuánto volvió de cada préstamo: prestado (lo que entró al stock del
      * almacén que lo recibió), en_ruta (devoluciones enviadas sin recibir),
      * devuelto (devoluciones ya recibidas por el almacén que prestó) y
-     * estado_devolucion: null, «devuelto_parcial» o «devuelto».
+     * estado_devolucion: null, «devuelto_parcial» o «devuelto»; robado y
+     * extraviado: lo que se robó o extravió en el almacén que lo recibió.
      *
      * @param  iterable<int>  $ids
-     * @return array<int, array{prestado: float, en_ruta: float, devuelto: float, estado_devolucion: ?string}>
+     * @return array<int, array{prestado: float, en_ruta: float, devuelto: float, robado: float, extraviado: float, estado_devolucion: ?string}>
      */
     public static function devolucionDe(iterable $ids): array
     {
@@ -132,6 +133,14 @@ class TrasladoAlmacenItem extends Model
                 SUM(CASE WHEN estado = 'en_ruta' THEN cantidad ELSE 0 END) AS en_ruta,
                 SUM(CASE WHEN estado IN ('conforme', 'observado') THEN cantidad ELSE 0 END) AS devuelto")
             ->get()->keyBy('id');
+        // Lo prestado que se robó o extravió en el almacén que lo recibió (sin anular).
+        $robo = DB::table('salida_robo_prestamos AS rp')->join('salidas_robo_almacen AS r', 'r.id', '=', 'rp.salida_robo_id')
+            ->whereIn('rp.traslado_almacen_item_id', $ids)->where('r.estado', SalidaRoboAlmacen::REGISTRADO)
+            ->groupBy('rp.traslado_almacen_item_id')
+            ->selectRaw("rp.traslado_almacen_item_id AS id,
+                SUM(CASE WHEN r.motivo = 'robo' THEN rp.cantidad ELSE 0 END) AS robado,
+                SUM(CASE WHEN r.motivo = 'extravio' THEN rp.cantidad ELSE 0 END) AS extraviado")
+            ->get()->keyBy('id');
         $res = [];
         foreach ($ids as $id) {
             $p = (float) ($prestado[$id] ?? 0);
@@ -140,6 +149,8 @@ class TrasladoAlmacenItem extends Model
                 'prestado' => $p,
                 'en_ruta' => (float) ($dev[$id]->en_ruta ?? 0),
                 'devuelto' => $d,
+                'robado' => (float) ($robo[$id]->robado ?? 0),
+                'extraviado' => (float) ($robo[$id]->extraviado ?? 0),
                 'estado_devolucion' => $d <= 0 ? null : ($d >= $p - 1e-9 ? self::DEVUELTO : self::DEVUELTO_PARCIAL),
             ];
         }

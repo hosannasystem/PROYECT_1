@@ -117,3 +117,15 @@ export function listarDevolucionesDe(quien, params) {
 export function excelDevoluciones(quien, params) {
   return request({ url: `${baseTraslados(quien)}/devoluciones/excel`, method: 'get', params, responseType: 'blob', timeout: 60000 })
 }
+
+// ---------- Salidas por robo o extravío (solo ver) y Excel ----------
+
+/** params: { estado, motivo, almacen_id, buscar, page, por_pagina } */
+export function listarRobosDe(quien, params) {
+  return request({ url: `${baseTraslados(quien)}/robos`, method: 'get', params })
+}
+
+/** Excel con los mismos filtros. */
+export function excelRobos(quien, params) {
+  return request({ url: `${baseTraslados(quien)}/robos/excel`, method: 'get', params, responseType: 'blob', timeout: 60000 })
+}
