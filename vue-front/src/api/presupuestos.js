@@ -1,0 +1,37 @@
+import request from '@/utils/request'
+
+// «Presupuesto base» (formato S10) de cada proyecto y adicional.
+// quien: 'empleado' (residente de obra y administrador corporativo: ven,
+// importan y modifican) | 'staff' (gerente: solo ve y descarga).
+const base = (quien) => (quien === 'staff' ? '/staff/presupuestos' : '/empleado/presupuestos')
+
+/** { proyectos: [{ id, codigo, nombre, es_adicional, padre_codigo, tiene_presupuesto, total }], puede_editar, filas_maximo } */
+export function opcionesPresupuesto(quien) {
+  return request({ url: `${base(quien)}/opciones`, method: 'get' })
+}
+
+/** { proyecto, presupuesto: { codigo, nombre, …, total, actualizado_nombre, actualizado_en } | null, partidas: [...], puede_editar } */
+export function verPresupuesto(quien, proyectoId) {
+  return request({ url: `${base(quien)}/${proyectoId}`, method: 'get', timeout: 60000 })
+}
+
+/** datos: { cabecera, filas: [{ id, item, descripcion, centro_costo, unidad, metrado, precio }] } — TODAS las filas. */
+export function guardarPresupuesto(proyectoId, datos) {
+  return request({ url: `/empleado/presupuestos/${proyectoId}`, method: 'put', data: datos, timeout: 60000 })
+}
+
+/** Revisa (guardar = false) o reemplaza el presupuesto con el Excel (guardar = true). */
+export function importarPresupuesto(proyectoId, archivo, guardar = false) {
+  const datos = new FormData()
+  datos.append('archivo', archivo)
+  if (guardar) datos.append('guardar', '1')
+  return request({ url: `/empleado/presupuestos/${proyectoId}/importar`, method: 'post', data: datos, timeout: 120000 })
+}
+
+export function excelPresupuesto(quien, proyectoId) {
+  return request({ url: `${base(quien)}/${proyectoId}/excel`, method: 'get', responseType: 'blob', timeout: 60000 })
+}
+
+export function modeloPresupuesto() {
+  return request({ url: '/empleado/presupuestos/modelo', method: 'get', responseType: 'blob', timeout: 60000 })
+}

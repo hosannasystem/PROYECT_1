@@ -137,6 +137,93 @@ export default [
     meta: { actor: 'empleado', perfil: 've_stock' },
   },
   {
+    // Requerimientos guardados por un DIGITADOR: él y el jefe de su área.
+    path: '/empleado/requerimientos-guardados',
+    name: 'empleado-requerimientos-guardados',
+    component: () => import('@/views/empleado/RequerimientosGuardados.vue'),
+    meta: { actor: 'empleado' },
+  },
+  {
+    // «Vales de salida»: las áreas de un proyecto con almacén (el servidor revisa).
+    path: '/empleado/vales-salida',
+    name: 'empleado-vales-salida',
+    component: () => import('@/views/empleado/ValesSalida.vue'),
+    meta: { actor: 'empleado', perfil: 'pide_vales' },
+  },
+  {
+    path: '/empleado/vales-salida/nuevo',
+    name: 'empleado-vale-salida-nuevo',
+    component: () => import('@/views/empleado/ValeSalidaForm.vue'),
+    meta: { actor: 'empleado', perfil: 'pide_vales', menu: '/empleado/vales-salida' },
+  },
+  {
+    path: '/empleado/vales-salida/:id(\\d+)',
+    name: 'empleado-vale-salida',
+    component: () => import('@/views/empleado/ValeSalidaForm.vue'),
+    meta: { actor: 'empleado', perfil: 'pide_vales', menu: '/empleado/vales-salida' },
+  },
+  {
+    // «Vales de entrada»: el área devuelve lo que salió con un vale retornable (fase 11).
+    path: '/empleado/vales-entrada',
+    name: 'empleado-vales-entrada',
+    component: () => import('@/views/empleado/ValesEntrada.vue'),
+    meta: { actor: 'empleado', perfil: 'pide_vales' },
+  },
+  {
+    path: '/empleado/vales-entrada/nuevo',
+    name: 'empleado-vale-entrada-nuevo',
+    component: () => import('@/views/empleado/ValeEntradaForm.vue'),
+    meta: { actor: 'empleado', perfil: 'pide_vales', menu: '/empleado/vales-entrada' },
+  },
+  {
+    path: '/empleado/vales-entrada/:id(\\d+)',
+    name: 'empleado-vale-entrada',
+    component: () => import('@/views/empleado/ValeEntradaForm.vue'),
+    meta: { actor: 'empleado', perfil: 'pide_vales', menu: '/empleado/vales-entrada' },
+  },
+  {
+    // «Consulta de vales» (fase 13): residente, administradores y logístico; solo ver.
+    path: '/empleado/vales-consulta',
+    name: 'empleado-vales-consulta',
+    component: () => import('@/views/empleado/ConsultaVales.vue'),
+    meta: { actor: 'empleado', perfil: 've_vales' },
+  },
+  {
+    // «Herramientas por devolver» del área, por trabajador (fase 12).
+    path: '/empleado/herramientas-por-devolver',
+    name: 'empleado-herramientas-por-devolver',
+    component: () => import('@/views/empleado/HerramientasPorDevolver.vue'),
+    meta: { actor: 'empleado', perfil: 'pide_vales', quien: 'area' },
+  },
+  {
+    // «Autorizar vales»: el área elegida en «Flujo de vales» (el servidor revisa).
+    path: '/empleado/autorizar-vales',
+    name: 'empleado-autorizar-vales',
+    component: () => import('@/views/empleado/AutorizarVales.vue'),
+    meta: { actor: 'empleado', perfil: 'autoriza_vales' },
+  },
+  {
+    // «Trabajadores de obra»: áreas con el módulo Recursos Humanos.
+    path: '/empleado/trabajadores',
+    name: 'empleado-trabajadores',
+    component: () => import('@/views/empleado/Trabajadores.vue'),
+    meta: { actor: 'empleado', modulo: 'recursos_humanos' },
+  },
+  {
+    // «Flujo de vales»: solo el administrador corporativo.
+    path: '/empleado/flujo-vales',
+    name: 'empleado-flujo-vales',
+    component: () => import('@/views/empleado/FlujoVales.vue'),
+    meta: { actor: 'empleado', perfil: 'configura_vales' },
+  },
+  {
+    // «Presupuesto base»: residente de obra y administrador corporativo.
+    path: '/empleado/presupuesto',
+    name: 'empleado-presupuesto',
+    component: () => import('@/views/empleado/Presupuesto.vue'),
+    meta: { actor: 'empleado', perfil: 'edita_presupuesto' },
+  },
+  {
     // «Movimiento entre almacenes» solo para ver (residente y administradores).
     path: '/empleado/traslados-consulta',
     name: 'empleado-traslados-consulta',
@@ -276,6 +363,27 @@ export default [
     name: 'empleado-devoluciones-ingreso',
     component: () => import('@/views/empleado/DevolucionesIngreso.vue'),
     meta: { actor: 'empleado', modulo: 'almacen' },
+  },
+  {
+    // «Vales por despachar»: el almacenero entrega los vales de salida (fase 9).
+    path: '/empleado/vales-despacho',
+    name: 'empleado-vales-despacho',
+    component: () => import('@/views/empleado/DespacharVales.vue'),
+    meta: { actor: 'empleado', modulo: 'almacen' },
+  },
+  {
+    // «Vales de entrada por recibir»: el almacenero recibe las devoluciones y repone (fase 11).
+    path: '/empleado/vales-recepcion',
+    name: 'empleado-vales-recepcion',
+    component: () => import('@/views/empleado/RecibirValesEntrada.vue'),
+    meta: { actor: 'empleado', modulo: 'almacen' },
+  },
+  {
+    // «Herramientas por devolver» de sus almacenes, por trabajador (fase 12).
+    path: '/empleado/almacen-por-devolver',
+    name: 'empleado-almacen-por-devolver',
+    component: () => import('@/views/empleado/HerramientasPorDevolver.vue'),
+    meta: { actor: 'empleado', modulo: 'almacen', quien: 'almacen' },
   },
   {
     path: '/empleado/salidas-robo',

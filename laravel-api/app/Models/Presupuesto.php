@@ -1,0 +1,478 @@
+<?php
+
+namespace App\Models;
+
+use App\Models\Concerns\PerteneceAEmpresa;
+use App\Services\AlcanceStock;
+use App\Services\AprobacionPrecios;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Presupuesto base de un proyecto o de un adicional (hoja «Parte de
+ * administrador», formato S10). Uno por proyecto/adicional. Lo modifican el
+ * residente de obra (de ese proyecto, o del proyecto principal si es un
+ * adicional) y el administrador corporativo; el gerente solo lo ve. Las
+ * áreas eligen de aquí la partida (y su centro de costo) en los vales.
+ *
+ * Todo cambio pasa por guardar(): recibe la cabecera y TODAS las filas
+ * (desde el Excel del S10 o desde la pantalla), las revisa y deja el
+ * presupuesto exactamente así. Las filas que ya existían conservan su id
+ * (se reconocen por id o, si no lo traen, por su ítem), para que los vales
+ * que las usan sigan apuntando a la misma partida.
+ */
+class Presupuesto extends Model
+{
+    use PerteneceAEmpresa;
+
+    /** Campos de la cabecera: nombre => largo máximo. */
+    public const CABECERA = [
+        'codigo' => 30,
+        'nombre' => 500,
+        'subpresupuesto_codigo' => 20,
+        'subpresupuesto_nombre' => 300,
+        'cliente' => 300,
+        'lugar' => 300,
+    ];
+
+    /** Todo lo fija guardar(). */
+    protected $fillable = [];
+
+    protected function casts(): array
+    {
+        return ['total' => 'decimal:2'];
+    }
+
+    public function proyecto(): BelongsTo
+    {
+        return $this->belongsTo(Proyecto::class);
+    }
+
+    public function partidas(): HasMany
+    {
+        return $this->hasMany(PresupuestoPartida::class)->orderBy('orden');
+    }
+
+    public function actualizadoPor(): BelongsTo
+    {
+        return $this->belongsTo(Empleado::class, 'actualizado_por');
+    }
+
+    // ───────────────────────── Quién puede ─────────────────────────
+
+    /**
+     * Con qué registro de empleado esa cuenta puede modificar el presupuesto
+     * de ese proyecto/adicional, o null si no puede: administrador
+     * corporativo de la empresa, o residente de obra del proyecto (o del
+     * proyecto principal, si es un adicional).
+     */
+    public static function editor(CuentaEmpleado $cuenta, Proyecto $proyecto): ?Empleado
+    {
+        if ($cuenta->empresa_id !== $proyecto->empresa_id) {
+            return null;
+        }
+        $corporativo = AprobacionPrecios::administradoresCorporativos($proyecto->empresa_id)
+            ->where('cuenta_empleado_id', $cuenta->id)->first();
+        if ($corporativo) {
+            return $corporativo;
+        }
+
+        return self::residentes($cuenta)
+            ->whereIn('proyecto_id', array_filter([$proyecto->id, $proyecto->proyecto_padre_id]))
+            ->first();
+    }
+
+    /**
+     * Los proyectos y adicionales cuyo presupuesto puede modificar esa cuenta
+     * (todos los de la empresa si es administrador corporativo).
+     *
+     * @return Collection<int, Proyecto>
+     */
+    public static function proyectosEditables(CuentaEmpleado $cuenta): Collection
+    {
+        $query = Proyecto::where('empresa_id', $cuenta->empresa_id);
+        $corporativo = AprobacionPrecios::administradoresCorporativos($cuenta->empresa_id)
+            ->where('cuenta_empleado_id', $cuenta->id)->exists();
+        if (! $corporativo) {
+            $suyos = self::residentes($cuenta)->pluck('proyecto_id')->unique()->values();
+            if ($suyos->isEmpty()) {
+                return collect();
+            }
+            $query->where(fn ($q) => $q->whereIn('id', $suyos)->orWhereIn('proyecto_padre_id', $suyos));
+        }
+
+        return $query->orderByRaw('COALESCE(proyecto_padre_id, id)')->orderByRaw('proyecto_padre_id IS NOT NULL')->orderBy('codigo')->get();
+    }
+
+    /** ¿Puede modificar algún presupuesto? (para el menú). */
+    public static function editaAlguno(CuentaEmpleado $cuenta): bool
+    {
+        return AprobacionPrecios::administradoresCorporativos($cuenta->empresa_id)->where('cuenta_empleado_id', $cuenta->id)->exists()
+            || self::residentes($cuenta)->exists();
+    }
+
+    /** Registros activos de esa cuenta como «Residente de obra». */
+    private static function residentes(CuentaEmpleado $cuenta)
+    {
+        return $cuenta->empleadosActivos()->whereNotNull('proyecto_id')
+            ->whereHas('area', fn ($q) => $q->where('tipo', Area::TIPO_PROYECTO)->where('nombre', AlcanceStock::AREA_RESIDENTE));
+    }
+
+    // ───────────────────────── Guardar ─────────────────────────
+
+    /**
+     * Deja el presupuesto del proyecto con esa cabecera y esas filas (en
+     * cualquier orden: se ordenan por ítem). Cada fila: id (opcional), item,
+     * descripcion, centro_costo, unidad, metrado, precio. Reglas:
+     * - ítem de números separados por puntos (01.01.01), sin repetirse; cada
+     *   ítem de 2 o más niveles necesita a su padre (01.01 necesita 01);
+     * - descripción obligatoria; centro de costo opcional, en mayúsculas, sin
+     *   repetirse en el presupuesto;
+     * - fila con filas debajo = título: sin unidad, metrado ni precio, su
+     *   parcial suma las de abajo; las demás: parcial = metrado × precio;
+     * - las filas que no vienen se quitan (más adelante: salvo que un vale
+     *   las use).
+     *
+     * @param  array<string, mixed>  $cabecera
+     * @param  array<int, array<string, mixed>>  $filas
+     */
+    public static function guardar(Empleado $quien, Proyecto $proyecto, array $cabecera, array $filas): self
+    {
+        if ($quien->empresa_id !== $proyecto->empresa_id) {
+            throw ValidationException::withMessages(['proyecto' => 'Ese proyecto no es de tu empresa.']);
+        }
+        $cab = self::limpiarCabecera($cabecera);
+        $limpias = self::limpiarFilas($filas);
+
+        return DB::transaction(function () use ($quien, $proyecto, $cab, $limpias) {
+            // Los únicos de ítem y centro de costo se revisan al final (así se pueden intercambiar entre filas).
+            DB::statement('SET CONSTRAINTS presupuesto_partidas_item_unico, presupuesto_partidas_centro_costo_unico DEFERRED');
+            $presupuesto = self::where('proyecto_id', $proyecto->id)->lockForUpdate()->first();
+            if (! $presupuesto) {
+                $presupuesto = new self;
+                $presupuesto->empresa_id = $proyecto->empresa_id;
+                $presupuesto->proyecto_id = $proyecto->id;
+            }
+            foreach ($cab as $campo => $valor) {
+                $presupuesto->{$campo} = $valor;
+            }
+            $presupuesto->total = self::total($limpias);
+            $presupuesto->actualizado_por = $quien->id;
+            $presupuesto->actualizado_nombre = $quien->nombre_completo;
+            $presupuesto->save();
+
+            $existentes = $presupuesto->partidas()->get();
+            $porId = $existentes->keyBy('id');
+            $porItem = $existentes->keyBy('item');
+            $usadas = [];
+            // Las partidas que alguna fila pide por id no se toman por ítem.
+            $pedidasPorId = array_flip(array_filter(array_column($limpias, 'id')));
+            foreach ($limpias as $n => $f) {
+                if ($f['id'] !== null) {
+                    $partida = $porId->get($f['id']);
+                    if (! $partida) {
+                        throw ValidationException::withMessages(["filas.{$f['pos']}.id" => "Fila {$f['fila']} (ítem {$f['item']}): esa partida no es de este presupuesto."]);
+                    }
+                } else {
+                    $partida = $porItem->get($f['item']);
+                    if ($partida && (isset($usadas[$partida->id]) || isset($pedidasPorId[$partida->id]))) {
+                        $partida = null; // otra fila la pide por su id
+                    }
+                }
+                $partida ??= new PresupuestoPartida;
+                if (isset($usadas[$partida->id ?? 0])) {
+                    throw ValidationException::withMessages(["filas.{$f['pos']}.id" => "Fila {$f['fila']} (ítem {$f['item']}): esa partida está repetida."]);
+                }
+                $partida->presupuesto_id = $presupuesto->id;
+                $partida->orden = $n + 1;
+                foreach (['item', 'nivel', 'es_titulo', 'descripcion', 'centro_costo', 'unidad', 'metrado', 'precio', 'parcial'] as $c) {
+                    $partida->{$c} = $f[$c];
+                }
+                $partida->save();
+                $usadas[$partida->id] = true;
+            }
+            $quitar = $existentes->reject(fn ($p) => isset($usadas[$p->id]))->pluck('id');
+            self::revisarQuePuedenQuitarse($quitar);
+            if ($quitar->isNotEmpty()) {
+                PresupuestoPartida::whereIn('id', $quitar)->delete();
+            }
+            // Los únicos se revisan ahora (no al final de la transacción) para avisar aquí mismo.
+            DB::statement('SET CONSTRAINTS presupuesto_partidas_item_unico, presupuesto_partidas_centro_costo_unico IMMEDIATE');
+
+            return $presupuesto->fresh();
+        });
+    }
+
+    /**
+     * Revisa sin guardar (vista previa del Excel): la cabecera y las filas
+     * limpias, ordenadas, con nivel, título y parcial, y el total. Lanza los
+     * mismos errores que guardar().
+     *
+     * @return array{cabecera: array<string, ?string>, filas: array<int, array<string, mixed>>, total: string}
+     */
+    public static function revisar(array $cabecera, array $filas): array
+    {
+        $cab = self::limpiarCabecera($cabecera);
+        $limpias = self::limpiarFilas($filas);
+
+        return ['cabecera' => $cab, 'filas' => $limpias, 'total' => self::total($limpias)];
+    }
+
+    /**
+     * Las partidas que un vale ya usa no se pueden quitar: se avisa cuáles.
+     *
+     * @param  Collection<int, int>  $ids
+     */
+    protected static function revisarQuePuedenQuitarse(Collection $ids): void
+    {
+        if ($ids->isEmpty()) {
+            return;
+        }
+        $usadas = ValeSalidaItem::whereIn('presupuesto_partida_id', $ids)->distinct()->pluck('presupuesto_partida_id');
+        if ($usadas->isEmpty()) {
+            return;
+        }
+        $items = PresupuestoPartida::whereIn('id', $usadas)->orderBy('orden')->pluck('item');
+        $lista = $items->take(10)->implode(', ').($items->count() > 10 ? '…' : '');
+        throw ValidationException::withMessages(['filas' => [
+            ($items->count() === 1 ? "La partida $lista ya se usa en vales: no se puede quitar." : "Las partidas $lista ya se usan en vales: no se pueden quitar.")
+            .' Puedes cambiar su descripción, pero no borrarla.',
+        ]]);
+    }
+
+    /** @return array<string, ?string> */
+    private static function limpiarCabecera(array $cabecera): array
+    {
+        $limpia = [];
+        $errores = [];
+        foreach (self::CABECERA as $campo => $max) {
+            $valor = self::texto($cabecera[$campo] ?? null);
+            if ($valor !== null && mb_strlen($valor) > $max) {
+                $errores["cabecera.$campo"] = "Máximo $max caracteres.";
+            }
+            $limpia[$campo] = $valor;
+        }
+        if ($errores) {
+            throw ValidationException::withMessages($errores);
+        }
+
+        return $limpia;
+    }
+
+    /**
+     * Revisa y completa las filas: las ordena por ítem y calcula nivel,
+     * título y parciales. Los errores van como filas.N.campo («Fila N (ítem
+     * X): …»), con N = posición en que llegó la fila (desde 1).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private static function limpiarFilas(array $filas): array
+    {
+        $errores = [];
+        $limpias = [];
+        $items = [];
+        $centros = [];
+        foreach (array_values($filas) as $i => $f) {
+            $pos = $i + 1;
+            $f = is_array($f) ? $f : [];
+            // «fila»: el número que ve la persona (la fila del Excel); si no viene, la posición.
+            $n = isset($f['fila']) && ctype_digit((string) $f['fila']) ? (int) $f['fila'] : $pos;
+            // El S10 y el Excel a veces dejan un apóstrofo o acento grave delante del ítem.
+            $item = preg_replace('/\s+/', '', ltrim((string) ($f['item'] ?? ''), "'`´ "));
+            $donde = $item === '' ? "Fila $n" : "Fila $n (ítem $item)";
+            $error = function (string $campo, string $mensaje) use (&$errores, $pos, $donde) {
+                $errores["filas.$pos.$campo"] ??= "$donde: $mensaje";
+            };
+
+            if ($item === '') {
+                $error('item', 'falta el ítem.');
+            } elseif (! preg_match('/^\d+(\.\d+)*$/', $item) || strlen($item) > 40) {
+                $error('item', 'el ítem debe ser números separados por puntos (ejemplo 01.01.02).');
+            } elseif (isset($items[$item])) {
+                $error('item', "el ítem está repetido (también en la fila {$items[$item]}).");
+            } else {
+                $items[$item] = $n;
+            }
+
+            $descripcion = self::texto($f['descripcion'] ?? null);
+            if ($descripcion === null) {
+                $error('descripcion', 'falta la descripción.');
+            } elseif (mb_strlen($descripcion) > 500) {
+                $error('descripcion', 'la descripción tiene más de 500 caracteres.');
+            }
+
+            $centro = self::texto($f['centro_costo'] ?? null);
+            $centro = $centro === null ? null : mb_strtoupper($centro);
+            if ($centro !== null) {
+                if (mb_strlen($centro) > 20) {
+                    $error('centro_costo', 'el centro de costo tiene más de 20 caracteres.');
+                } elseif (isset($centros[$centro])) {
+                    $error('centro_costo', "el centro de costo $centro está repetido (también en la fila {$centros[$centro]}).");
+                } else {
+                    $centros[$centro] = $n;
+                }
+            }
+
+            $unidad = self::texto($f['unidad'] ?? null);
+            if ($unidad !== null && mb_strlen($unidad) > 20) {
+                $error('unidad', 'la unidad tiene más de 20 caracteres.');
+            }
+            $metrado = self::numero($f['metrado'] ?? null, 4, fn ($m) => $error('metrado', "el metrado $m."));
+            $precio = self::numero($f['precio'] ?? null, 4, fn ($m) => $error('precio', "el precio $m."));
+
+            $id = $f['id'] ?? null;
+            if ($id !== null && $id !== '' && ! (is_int($id) || ctype_digit((string) $id))) {
+                $error('id', 'partida no válida.');
+            }
+
+            $limpias[] = [
+                'pos' => $pos,
+                'fila' => $n,
+                'id' => $id === null || $id === '' ? null : (int) $id,
+                'item' => $item,
+                'nivel' => substr_count($item, '.') + 1,
+                'descripcion' => $descripcion,
+                'centro_costo' => $centro,
+                'unidad' => $unidad,
+                'metrado' => $metrado,
+                'precio' => $precio,
+            ];
+        }
+        if ($errores) {
+            throw ValidationException::withMessages($errores);
+        }
+
+        // Padres y títulos.
+        foreach ($limpias as &$f) {
+            $padre = self::padre($f['item']);
+            if ($padre !== null && ! isset($items[$padre])) {
+                $errores["filas.{$f['pos']}.item"] = "Fila {$f['fila']} (ítem {$f['item']}): falta la fila de su título, el ítem $padre.";
+            }
+            $f['es_titulo'] = false;
+        }
+        unset($f);
+        $titulos = [];
+        foreach ($limpias as $f) {
+            if (($padre = self::padre($f['item'])) !== null) {
+                $titulos[$padre] = true;
+            }
+        }
+        foreach ($limpias as &$f) {
+            if (isset($titulos[$f['item']])) {
+                $f['es_titulo'] = true;
+                if ($f['unidad'] !== null || $f['metrado'] !== null || $f['precio'] !== null) {
+                    $errores["filas.{$f['pos']}.unidad"] = "Fila {$f['fila']} (ítem {$f['item']}): es un título (tiene partidas debajo), no lleva unidad, metrado ni precio.";
+                }
+            }
+        }
+        unset($f);
+        if ($errores) {
+            throw ValidationException::withMessages($errores);
+        }
+
+        usort($limpias, fn ($a, $b) => self::compararItems($a['item'], $b['item']));
+
+        // Parciales: las partidas, metrado × precio; los títulos, la suma de sus hijas (de abajo hacia arriba).
+        $parcial = [];
+        foreach ($limpias as $f) {
+            if (! $f['es_titulo']) {
+                $parcial[$f['item']] = ($f['metrado'] === null || $f['precio'] === null)
+                    ? '0.00' : bcadd(bcmul($f['metrado'], $f['precio'], 6), '0.005', 2);
+            }
+        }
+        foreach (array_reverse($limpias) as $f) {
+            if ($f['es_titulo']) {
+                $parcial[$f['item']] ??= '0.00';
+            }
+            if (($padre = self::padre($f['item'])) !== null) {
+                $parcial[$padre] = bcadd($parcial[$padre] ?? '0.00', $parcial[$f['item']], 2);
+            }
+        }
+        foreach ($limpias as &$f) {
+            $f['parcial'] = $parcial[$f['item']];
+        }
+        unset($f);
+
+        return $limpias;
+    }
+
+    /** Total del presupuesto: la suma de los títulos de primer nivel (y partidas sueltas de primer nivel). */
+    private static function total(array $limpias): string
+    {
+        $total = '0.00';
+        foreach ($limpias as $f) {
+            if ($f['nivel'] === 1) {
+                $total = bcadd($total, $f['parcial'], 2);
+            }
+        }
+
+        return $total;
+    }
+
+    /** «01.01.02» → «01.01»; «01» → null. */
+    public static function padre(string $item): ?string
+    {
+        $pos = strrpos($item, '.');
+
+        return $pos === false ? null : substr($item, 0, $pos);
+    }
+
+    /** Orden por niveles con números (01.2 antes que 01.10). */
+    public static function compararItems(string $a, string $b): int
+    {
+        $pa = explode('.', $a);
+        $pb = explode('.', $b);
+        for ($i = 0, $n = min(count($pa), count($pb)); $i < $n; $i++) {
+            $c = ((int) $pa[$i] <=> (int) $pb[$i]) ?: strcmp($pa[$i], $pb[$i]);
+            if ($c !== 0) {
+                return $c;
+            }
+        }
+
+        return count($pa) <=> count($pb);
+    }
+
+    private static function texto(mixed $valor): ?string
+    {
+        if ($valor === null || is_array($valor)) {
+            return null;
+        }
+        $t = trim(preg_replace('/\s+/u', ' ', (string) $valor));
+
+        return $t === '' ? null : $t;
+    }
+
+    /**
+     * Número no negativo con hasta $decimales decimales (se redondea), como
+     * texto para bcmath; null si viene vacío. Acepta número o texto con punto
+     * decimal.
+     */
+    private static function numero(mixed $valor, int $decimales, callable $error): ?string
+    {
+        if ($valor === null || $valor === '' || (is_string($valor) && trim($valor) === '')) {
+            return null;
+        }
+        if (is_float($valor) || is_int($valor)) {
+            $texto = is_int($valor) ? (string) $valor : sprintf('%.10F', $valor);
+        } else {
+            $texto = trim((string) $valor);
+        }
+        if (! preg_match('/^\d+(\.\d+)?$/', $texto)) {
+            $error(preg_match('/^-/', $texto) ? 'no puede ser negativo' : 'no es un número válido');
+
+            return null;
+        }
+        $redondeado = bcadd($texto, '0.'.str_repeat('0', $decimales).'5', $decimales);
+        if (bccomp($redondeado, '999999999999', $decimales) > 0) {
+            $error('es demasiado grande');
+
+            return null;
+        }
+
+        return $redondeado;
+    }
+}

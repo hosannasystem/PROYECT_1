@@ -116,7 +116,7 @@ class TrasladoAlmacenItem extends Model
      * extraviado: lo que se robó o extravió en el almacén que lo recibió.
      *
      * @param  iterable<int>  $ids
-     * @return array<int, array{prestado: float, en_ruta: float, devuelto: float, robado: float, extraviado: float, estado_devolucion: ?string}>
+     * @return array<int, array{prestado: float, en_ruta: float, devuelto: float, robado: float, extraviado: float, usado_vale: float, estado_devolucion: ?string}>
      */
     public static function devolucionDe(iterable $ids): array
     {
@@ -141,6 +141,9 @@ class TrasladoAlmacenItem extends Model
                 SUM(CASE WHEN r.motivo = 'robo' THEN rp.cantidad ELSE 0 END) AS robado,
                 SUM(CASE WHEN r.motivo = 'extravio' THEN rp.cantidad ELSE 0 END) AS extraviado")
             ->get()->keyBy('id');
+        // Lo prestado que salió con un vale en el almacén que lo recibió (se usó en obra).
+        $vale = DB::table('vale_despacho_prestamos')->whereIn('traslado_almacen_item_id', $ids)
+            ->groupBy('traslado_almacen_item_id')->selectRaw('traslado_almacen_item_id AS id, SUM(cantidad) AS c')->pluck('c', 'id');
         $res = [];
         foreach ($ids as $id) {
             $p = (float) ($prestado[$id] ?? 0);
@@ -151,6 +154,7 @@ class TrasladoAlmacenItem extends Model
                 'devuelto' => $d,
                 'robado' => (float) ($robo[$id]->robado ?? 0),
                 'extraviado' => (float) ($robo[$id]->extraviado ?? 0),
+                'usado_vale' => (float) ($vale[$id] ?? 0),
                 'estado_devolucion' => $d <= 0 ? null : ($d >= $p - 1e-9 ? self::DEVUELTO : self::DEVUELTO_PARCIAL),
             ];
         }

@@ -202,6 +202,10 @@ onMounted(async () => {
               <el-tag type="danger" size="small" class="mt-0.5" :data-robo="`${row.numero}-${row.item}`">{{ row.robo_texto }}</el-tag>
               <div class="text-xs">{{ cantidad(row.robado + row.extraviado) }} de {{ cantidad(row.prestado) }}</div>
             </template>
+            <template v-if="row.usado_vale">
+              <el-tag type="info" size="small" class="mt-0.5" :data-usado-vale="`${row.numero}-${row.item}`">USADO CON VALE</el-tag>
+              <div class="text-xs">{{ cantidad(row.usado_vale) }} de {{ cantidad(row.prestado) }}</div>
+            </template>
           </template>
         </el-table-column>
         <el-table-column label="N.º GUÍA DE ENVÍO" width="85" class-name="col-azul"><template #default="{ row }">{{ row.guia }}</template></el-table-column>

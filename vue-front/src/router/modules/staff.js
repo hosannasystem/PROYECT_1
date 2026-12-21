@@ -33,6 +33,37 @@ export default [
     meta: { actor: 'staff', permission: 'proyectos.administrar' },
   },
   {
+    path: '/staff/trabajadores',
+    name: 'staff-trabajadores',
+    component: () => import('@/views/staff/Trabajadores.vue'),
+    meta: { actor: 'staff', permission: 'empleados.administrar' },
+  },
+  {
+    path: '/staff/presupuesto',
+    name: 'staff-presupuesto',
+    component: () => import('@/views/staff/Presupuesto.vue'),
+    meta: { actor: 'staff', permission: 'proyectos.administrar' },
+  },
+  {
+    path: '/staff/flujo-vales',
+    name: 'staff-flujo-vales',
+    component: () => import('@/views/staff/FlujoVales.vue'),
+    meta: { actor: 'staff', permission: 'almacenes.administrar' },
+  },
+  {
+    path: '/staff/formato-vales',
+    name: 'staff-formato-vales',
+    component: () => import('@/views/staff/FormatoVales.vue'),
+    meta: { actor: 'staff', permission: 'almacenes.administrar' },
+  },
+  {
+    // «Consulta de vales» (fase 13): solo ver, con Excel y PDF.
+    path: '/staff/vales-consulta',
+    name: 'staff-vales-consulta',
+    component: () => import('@/views/staff/ConsultaVales.vue'),
+    meta: { actor: 'staff', permission: 'almacenes.administrar' },
+  },
+  {
     path: '/staff/areas',
     name: 'staff-areas',
     component: () => import('@/views/staff/Areas.vue'),

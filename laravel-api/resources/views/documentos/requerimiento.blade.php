@@ -76,6 +76,9 @@
             <td style="padding-right: 14px;">
                 <div class="gris">SOLICITANTE</div>
                 <div class="valor">{{ $req->solicitante_nombre }}</div>
+                @if ($req->digitado_por_nombre)
+                    <div style="font-size: 8px; color: #555;">Digitado por: {{ $req->digitado_por_nombre }}</div>
+                @endif
                 <div class="gris">ÁREA</div>
                 <div class="valor">{{ mb_strtoupper($req->area_nombre) }}</div>
                 <div class="gris">CÓDIGO</div>

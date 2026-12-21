@@ -9,6 +9,7 @@ use App\Models\FlujoAprobacion;
 use App\Models\Material;
 use App\Models\Requerimiento;
 use App\Models\RequerimientoAprobacion;
+use App\Models\RequerimientoBorrador;
 use App\Models\TipoRequerimiento;
 use App\Models\UnidadMedida;
 use App\Services\BuscadorMateriales;
@@ -46,6 +47,9 @@ class MisRequerimientosController extends Controller
                 'proyecto' => $e->proyecto ? ['id' => $e->proyecto->id, 'codigo' => $e->proyecto->codigo, 'nombre' => $e->proyecto->nombre] : null,
                 // Quién aprobará (para mostrarlo antes de enviar).
                 'aprobadores' => $flujo ? $flujo->niveles()->with('area:id,nombre')->get()->map(fn ($n) => $n->area->nombre)->all() : [],
+                // DIGITADOR: solo guarda; lo envía uno de sus jefes (misma área y lugar).
+                'digitador' => (bool) $e->digitador,
+                'jefes' => $e->digitador ? RequerimientoBorrador::jefesDe($e)->pluck('nombre_completo')->values() : [],
             ];
         })->values();
 
@@ -122,6 +126,8 @@ class MisRequerimientosController extends Controller
             'items.*.centro_costo' => ['nullable', 'string', 'max:50'],
             'items.*.observaciones' => ['nullable', 'string', 'max:300'],
             'items.*.fase_proyecto_id' => ['nullable', 'integer'],
+            // El jefe envía lo que guardó un digitador de su área.
+            'borrador_id' => ['nullable', 'integer'],
         ], [
             'empleado_id.required' => 'Elige desde qué lugar haces el requerimiento.',
             'tipo_requerimiento_id.required' => 'Elige el tipo de requerimiento.',
@@ -142,6 +148,16 @@ class MisRequerimientosController extends Controller
         if (! $empleado) {
             throw ValidationException::withMessages(['empleado_id' => ['Ese lugar de trabajo no es tuyo o ya no está activo.']]);
         }
+        if ($empleado->digitador) {
+            throw ValidationException::withMessages(['empleado_id' => ['En este lugar eres DIGITADOR: guarda el requerimiento y el jefe de tu área lo enviará.']]);
+        }
+        $borrador = null;
+        if (! empty($data['borrador_id'])) {
+            $borrador = RequerimientoBorrador::where('empresa_id', $empresaId)->find((int) $data['borrador_id']);
+            if (! $borrador || $borrador->area_id !== $empleado->area_id || $borrador->proyecto_id !== $empleado->proyecto_id) {
+                throw ValidationException::withMessages(['borrador_id' => ['Ese requerimiento guardado no es de tu área.']]);
+            }
+        }
 
         $tipo = TipoRequerimiento::where('empresa_id', $empresaId)->find($data['tipo_requerimiento_id']);
         $clase = $tipo ? Requerimiento::claseDeTipo($tipo) : null;
@@ -161,7 +177,10 @@ class MisRequerimientosController extends Controller
         $items = $this->validarItems($empresaId, $clase, $data['items']);
 
         try {
-            $requerimiento = DB::transaction(function () use ($empresaId, $empleado, $tipo, $clase, $niveles, $items) {
+            $requerimiento = DB::transaction(function () use ($empresaId, $empleado, $tipo, $clase, $niveles, $items, $borrador) {
+                if ($borrador && RequerimientoBorrador::whereKey($borrador->id)->lockForUpdate()->value('estado') !== RequerimientoBorrador::BORRADOR) {
+                    throw ValidationException::withMessages(['borrador_id' => ['Ese requerimiento guardado ya fue enviado o descartado.']]);
+                }
                 $hoy = now(Requerimiento::ZONA);
                 $area = $empleado->area;
                 $req = new Requerimiento;
@@ -180,7 +199,18 @@ class MisRequerimientosController extends Controller
                     'nivel_actual' => 1,
                     'solicitante_nombre' => mb_strtoupper($empleado->nombre_completo),
                     'area_nombre' => $area->nombre,
+                    'digitado_por_nombre' => $borrador?->empleado_nombre,
                 ])->save();
+                if ($borrador) {
+                    RequerimientoBorrador::whereKey($borrador->id)->update([
+                        'estado' => RequerimientoBorrador::ENVIADO,
+                        'requerimiento_id' => $req->id,
+                        'revisado_por' => $empleado->id,
+                        'revisado_nombre' => mb_strtoupper($empleado->nombre_completo),
+                        'revisado_en' => now(),
+                        'updated_at' => now(),
+                    ]);
+                }
 
                 foreach ($items as $i => $item) {
                     $req->items()->create(['item' => $i + 1] + $item);
@@ -230,7 +260,7 @@ class MisRequerimientosController extends Controller
      * - del catálogo (material_id, solo en materiales): descripción y unidad salen del catálogo;
      * - a mano: descripción y unidad obligatorias.
      */
-    private function validarItems(int $empresaId, string $clase, array $items): array
+    public function validarItems(int $empresaId, string $clase, array $items): array
     {
         // Lo validado por Laravel puede venir con las filas en otro orden (ej. catálogo y a mano mezclados): se ordena por su número.
         ksort($items);

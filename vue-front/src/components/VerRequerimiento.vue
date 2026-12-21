@@ -43,6 +43,7 @@ const formato = (n) => String(n ?? '').padStart(4, '0')
       <div>
         <div class="titulo">SOLICITANTE</div>
         <div class="font-semibold">{{ req.solicitante_nombre }}</div>
+        <div v-if="req.digitado_por_nombre" class="text-xs text-gray-500" data-digitado-por>Digitado por: {{ req.digitado_por_nombre }}</div>
         <div class="titulo">ÁREA</div>
         <div class="font-semibold">{{ req.area_nombre }}</div>
         <div class="titulo">CÓDIGO</div>

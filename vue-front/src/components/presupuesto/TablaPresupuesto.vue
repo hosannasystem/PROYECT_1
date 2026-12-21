@@ -1,0 +1,393 @@
+<script setup>
+import { ref, computed, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Upload, Plus, Edit, Delete, Download, Search, EditPen } from '@element-plus/icons-vue'
+import { opcionesPresupuesto, verPresupuesto, guardarPresupuesto, excelPresupuesto } from '@/api/presupuestos'
+import { descargarArchivo } from '@/utils/descargarArchivo'
+import { numeroS10, claseNivel, estaDebajo, itemSugerido, nombreProyecto, errorPresupuesto } from '@/utils/presupuesto'
+import { coincideTexto } from '@/utils/texto'
+import ImportarPresupuesto from '@/components/presupuesto/ImportarPresupuesto.vue'
+
+/**
+ * «Presupuesto base» (hoja «Parte de administrador», formato S10) de cada
+ * proyecto y adicional. quien = 'empleado' (residente de obra y
+ * administrador corporativo: importan, agregan, modifican y eliminan) o
+ * 'staff' (gerente: solo ve y descarga). Es lo que las áreas verán al
+ * «Seleccionar partida» en los vales.
+ *
+ * Para modificar o eliminar se hace clic en una fila y luego en el botón.
+ * Cada cambio se guarda al momento (todo el presupuesto junto): el sistema
+ * vuelve a calcular parciales y total.
+ */
+const props = defineProps({ quien: { type: String, default: 'empleado' } })
+const route = useRoute()
+const router = useRouter()
+
+const proyectos = ref([])
+const cargandoOpciones = ref(true)
+const proyectoId = ref(null)
+const datos = ref(null) // { proyecto, presupuesto, partidas, puede_editar }
+const cargando = ref(false)
+const buscar = ref('')
+const elegida = ref(null)
+const tabla = ref(null)
+const importando = ref(false)
+const bajando = ref(false)
+const guardando = ref(false)
+
+const proyecto = computed(() => proyectos.value.find((p) => p.id === proyectoId.value) || null)
+const puedeEditar = computed(() => !!datos.value?.puede_editar)
+const partidas = computed(() => datos.value?.partidas || [])
+const filas = computed(() =>
+  buscar.value.trim()
+    ? partidas.value.filter((p) => coincideTexto(p.descripcion, buscar.value) || coincideTexto(p.item, buscar.value) || coincideTexto(p.centro_costo, buscar.value))
+    : partidas.value
+)
+const cab = computed(() => datos.value?.presupuesto || null)
+
+async function cargarOpciones() {
+  cargandoOpciones.value = true
+  try {
+    proyectos.value = (await opcionesPresupuesto(props.quien)).proyectos
+  } catch {
+    ElMessage.error('No se pudo cargar la lista de proyectos.')
+  } finally {
+    cargandoOpciones.value = false
+  }
+  const desdeUrl = Number(route.query.proyecto)
+  proyectoId.value = proyectos.value.some((p) => p.id === desdeUrl) ? desdeUrl : proyectos.value[0]?.id ?? null
+}
+
+async function cargar() {
+  elegida.value = null
+  datos.value = null
+  if (!proyectoId.value) return
+  cargando.value = true
+  try {
+    datos.value = await verPresupuesto(props.quien, proyectoId.value)
+  } catch {
+    ElMessage.error('No se pudo cargar el presupuesto.')
+  } finally {
+    cargando.value = false
+  }
+}
+
+watch(proyectoId, (id) => {
+  if (id && Number(route.query.proyecto) !== id) router.replace({ query: { ...route.query, proyecto: id } })
+  cargar()
+})
+onMounted(cargarOpciones)
+
+function alGuardar(nuevos) {
+  datos.value = nuevos
+  elegida.value = nuevos.partidas.find((p) => p.id === elegida.value?.id) || null
+  const p = proyectos.value.find((x) => x.id === nuevos.proyecto.id)
+  if (p) {
+    p.tiene_presupuesto = nuevos.partidas.length > 0
+    p.total = nuevos.presupuesto?.total ?? null
+  }
+}
+
+/** Manda TODO el presupuesto con el cambio hecho. Devuelve true si se guardó. */
+async function enviar(filasNuevas, cabecera = cab.value) {
+  guardando.value = true
+  try {
+    const limpias = filasNuevas.map((f) => ({
+      id: f.id ?? null,
+      item: f.item,
+      descripcion: f.descripcion,
+      centro_costo: f.centro_costo || null,
+      unidad: f.unidad || null,
+      metrado: f.metrado === '' || f.metrado === undefined ? null : f.metrado,
+      precio: f.precio === '' || f.precio === undefined ? null : f.precio,
+    }))
+    alGuardar(await guardarPresupuesto(proyectoId.value, { cabecera: cabecera || {}, filas: limpias }))
+    return true
+  } catch (e) {
+    ElMessage.error({ message: errorPresupuesto(e, 'No se pudo guardar.'), duration: 7000 })
+    return false
+  } finally {
+    guardando.value = false
+  }
+}
+
+// ───── Agregar / modificar ítem ─────
+const ventanaFila = ref(false)
+const editando = ref(null) // fila original (modificar) o null (agregar)
+const form = ref({})
+
+function abrirAgregar() {
+  editando.value = null
+  form.value = {
+    item: itemSugerido(elegida.value, partidas.value.map((p) => p.item)),
+    centro_costo: '',
+    descripcion: '',
+    unidad: '',
+    metrado: '',
+    precio: '',
+  }
+  ventanaFila.value = true
+}
+
+function abrirModificar() {
+  if (!elegida.value) return ElMessage.warning('Primero haz clic en la fila que quieres modificar.')
+  editando.value = elegida.value
+  const p = elegida.value
+  form.value = { item: p.item, centro_costo: p.centro_costo || '', descripcion: p.descripcion, unidad: p.unidad || '', metrado: p.metrado ?? '', precio: p.precio ?? '' }
+  ventanaFila.value = true
+}
+
+const esTituloForm = computed(() => (editando.value ? partidas.value.some((p) => p.id !== editando.value.id && estaDebajo(editando.value.item, p.item)) : false))
+
+async function guardarFila() {
+  const f = { ...form.value, item: (form.value.item || '').trim(), descripcion: (form.value.descripcion || '').trim() }
+  if (!f.item || !f.descripcion) return ElMessage.warning('Escribe el ítem y la descripción.')
+  if (esTituloForm.value) {
+    f.unidad = ''
+    f.metrado = ''
+    f.precio = ''
+  }
+  // Si un título cambia de ítem, sus filas de abajo cambian igual (01.02.05 → 01.03.05).
+  const viejo = editando.value?.item
+  const renumerar = (p) => (viejo && f.item !== viejo && estaDebajo(viejo, p.item) ? { ...p, item: f.item + p.item.slice(viejo.length) } : p)
+  const nuevas = editando.value ? partidas.value.map((p) => (p.id === editando.value.id ? { ...p, ...f } : renumerar(p))) : [...partidas.value, f]
+  if (await enviar(nuevas)) {
+    ventanaFila.value = false
+    elegida.value = datos.value.partidas.find((p) => (editando.value ? p.id === editando.value.id : p.item === f.item)) || null
+    ElMessage.success(editando.value ? 'Ítem modificado.' : 'Ítem agregado.')
+  }
+}
+
+// ───── Eliminar ítem ─────
+async function eliminar() {
+  if (!elegida.value) return ElMessage.warning('Primero haz clic en la fila que quieres eliminar.')
+  const p = elegida.value
+  const debajo = partidas.value.filter((x) => estaDebajo(p.item, x.item))
+  const texto = debajo.length
+    ? `«${p.item} ${p.descripcion}» es un título: se eliminará junto con sus ${debajo.length} fila(s) de abajo.`
+    : `Se eliminará «${p.item} ${p.descripcion}».`
+  try {
+    await ElMessageBox.confirm(texto, 'Eliminar ítem', { confirmButtonText: 'Eliminar', cancelButtonText: 'Cancelar', type: 'warning' })
+  } catch {
+    return
+  }
+  const quitar = new Set([p.id, ...debajo.map((x) => x.id)])
+  if (await enviar(partidas.value.filter((x) => !quitar.has(x.id)))) {
+    elegida.value = null
+    ElMessage.success('Ítem eliminado.')
+  }
+}
+
+// ───── Datos del presupuesto (cabecera) ─────
+const ventanaCab = ref(false)
+const formCab = ref({})
+const CAMPOS_CAB = [
+  ['codigo', 'Presupuesto (código)', 30],
+  ['nombre', 'Nombre del presupuesto', 500],
+  ['subpresupuesto_codigo', 'Subpresupuesto (código)', 20],
+  ['subpresupuesto_nombre', 'Nombre del subpresupuesto', 300],
+  ['cliente', 'Cliente', 300],
+  ['lugar', 'Lugar', 300],
+]
+function abrirCabecera() {
+  formCab.value = Object.fromEntries(CAMPOS_CAB.map(([c]) => [c, cab.value?.[c] || '']))
+  ventanaCab.value = true
+}
+async function guardarCabecera() {
+  if (await enviar(partidas.value, formCab.value)) {
+    ventanaCab.value = false
+    ElMessage.success('Datos del presupuesto guardados.')
+  }
+}
+
+async function bajarExcel() {
+  bajando.value = true
+  try {
+    descargarArchivo(await excelPresupuesto(props.quien, proyectoId.value), `presupuesto-${proyecto.value?.codigo || ''}.xlsx`)
+  } catch {
+    ElMessage.error('No se pudo descargar el Excel.')
+  } finally {
+    bajando.value = false
+  }
+}
+
+function elegir(fila) {
+  elegida.value = elegida.value?.id === fila.id ? null : fila
+  tabla.value?.setCurrentRow(elegida.value)
+}
+const claseFila = ({ row }) => [row.es_titulo ? 'fila-titulo' : '', elegida.value?.id === row.id ? 'fila-elegida' : ''].join(' ')
+const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' }) : '')
+</script>
+
+<template>
+  <div>
+    <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Presupuesto base</h2>
+        <p class="text-sm text-gray-500 dark:text-gray-400">
+          Presupuesto (formato S10) de cada proyecto y adicional. Las áreas elegirán de aquí la partida y su centro de costo en los vales de salida.
+          <template v-if="!puedeEditar && datos"> Solo para ver.</template>
+        </p>
+      </div>
+      <el-select
+        v-model="proyectoId"
+        :loading="cargandoOpciones"
+        filterable
+        placeholder="Elige el proyecto"
+        class="w-full sm:w-96"
+        data-proyecto
+      >
+        <el-option v-for="p in proyectos" :key="p.id" :label="nombreProyecto(p)" :value="p.id">
+          <span :class="p.es_adicional ? 'pl-4' : 'font-medium'">{{ nombreProyecto(p) }}</span>
+          <span class="float-right text-xs text-gray-400 ml-3">{{ p.tiene_presupuesto ? `S/ ${numeroS10(p.total)}` : 'sin presupuesto' }}</span>
+        </el-option>
+      </el-select>
+    </div>
+
+    <el-empty v-if="!cargandoOpciones && !proyectos.length" description="No tienes proyectos con presupuesto a tu cargo. Lo ven el residente de obra y el administrador corporativo." />
+
+    <div v-else-if="proyectoId" v-loading="cargando || guardando">
+      <!-- Cabecera del S10 -->
+      <div class="rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-4 mb-3 text-sm" data-cabecera>
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div class="space-y-1 min-w-0 flex-1">
+            <div><span class="inline-block w-32 text-gray-500">Presupuesto</span> <b data-cab="codigo">{{ cab?.codigo || '—' }}</b> <span class="font-semibold">{{ cab?.nombre }}</span></div>
+            <div><span class="inline-block w-32 text-gray-500">Subpresupuesto</span> <b>{{ cab?.subpresupuesto_codigo || '—' }}</b> {{ cab?.subpresupuesto_nombre }}</div>
+            <div><span class="inline-block w-32 text-gray-500">Cliente</span> {{ cab?.cliente || '—' }}</div>
+            <div><span class="inline-block w-32 text-gray-500">Lugar</span> {{ cab?.lugar || '—' }}</div>
+          </div>
+          <div class="text-right">
+            <div class="text-gray-500">Total</div>
+            <div class="text-xl font-bold text-brand-primary dark:text-white" data-total>S/ {{ numeroS10(cab?.total ?? 0) }}</div>
+            <div v-if="cab?.actualizado_nombre" class="text-xs text-gray-400">Actualizado por {{ cab.actualizado_nombre }} · {{ fechaHora(cab.actualizado_en) }}</div>
+            <el-button v-if="puedeEditar" class="mt-2" size="small" :icon="EditPen" data-boton="datos" @click="abrirCabecera">Editar datos</el-button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Botones (como la hoja) -->
+      <div class="flex flex-wrap items-center gap-2 mb-3">
+        <template v-if="puedeEditar">
+          <el-button type="success" :icon="Upload" data-boton="importar" @click="importando = true">Importar Excel para presupuesto base</el-button>
+          <el-button type="primary" :icon="Plus" data-boton="agregar" @click="abrirAgregar">Agregar ítem</el-button>
+          <el-button type="warning" :icon="Edit" :disabled="!elegida" data-boton="modificar" @click="abrirModificar">Modificar</el-button>
+          <el-button type="danger" plain :icon="Delete" :disabled="!elegida" data-boton="eliminar" @click="eliminar">Eliminar ítem</el-button>
+        </template>
+        <el-button :icon="Download" :loading="bajando" :disabled="!partidas.length" data-boton="excel" @click="bajarExcel">Descargar Excel</el-button>
+        <div class="flex-1" />
+        <el-input v-model="buscar" :prefix-icon="Search" clearable placeholder="Buscar por descripción, partida o centro de costo" class="w-full sm:w-80" data-buscar />
+      </div>
+      <p v-if="puedeEditar && partidas.length" class="text-xs text-gray-500 mb-2">
+        Haz clic en una fila para elegirla y luego pulsa «Modificar» o «Eliminar ítem». «Agregar ítem» sugiere el ítem según la fila elegida.
+        <b v-if="elegida" data-elegida>Elegida: {{ elegida.item }} {{ elegida.descripcion }}</b>
+      </p>
+
+      <el-empty v-if="!cargando && datos && !partidas.length" :description="puedeEditar ? 'Este proyecto todavía no tiene presupuesto. Impórtalo desde Excel o agrégalo ítem por ítem.' : 'Este proyecto todavía no tiene presupuesto.'" />
+      <el-table
+        v-else-if="partidas.length"
+        ref="tabla"
+        :data="filas"
+        border
+        size="small"
+        height="62vh"
+        row-key="id"
+        :highlight-current-row="puedeEditar"
+        :row-class-name="claseFila"
+        data-tabla-presupuesto
+        @row-click="(f) => puedeEditar && elegir(f)"
+      >
+        <el-table-column label="CENTRO DE COSTO" width="120">
+          <template #default="{ row }"><span class="font-semibold" data-cc>{{ row.centro_costo }}</span></template>
+        </el-table-column>
+        <el-table-column label="Item" width="120">
+          <template #default="{ row }"><span :class="claseNivel(row.nivel)" :data-item="row.item">{{ row.item }}</span></template>
+        </el-table-column>
+        <el-table-column label="Descripción" min-width="340">
+          <template #default="{ row }">
+            <span :class="[claseNivel(row.nivel), row.es_titulo ? 'font-semibold' : '']" :style="{ paddingLeft: `${(row.nivel - 1) * 10}px` }">{{ row.descripcion }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="Und." prop="unidad" width="70" />
+        <el-table-column label="Metrado" width="105" align="right">
+          <template #default="{ row }">{{ numeroS10(row.metrado, 4) }}</template>
+        </el-table-column>
+        <el-table-column label="Precio S/." width="110" align="right">
+          <template #default="{ row }">{{ numeroS10(row.precio, 4) }}</template>
+        </el-table-column>
+        <el-table-column label="Parcial S/." width="125" align="right">
+          <template #default="{ row }"><span :class="claseNivel(row.nivel)" :data-parcial="row.item">{{ numeroS10(row.parcial) }}</span></template>
+        </el-table-column>
+      </el-table>
+    </div>
+
+    <!-- Agregar / modificar ítem -->
+    <el-dialog v-model="ventanaFila" :title="editando ? 'Modificar ítem' : 'Agregar ítem'" width="min(620px, 95vw)" :close-on-click-modal="false">
+      <el-form label-position="top" @submit.prevent="guardarFila">
+        <div class="grid grid-cols-2 gap-x-4">
+          <el-form-item label="Item (números con puntos: 01.01.02)">
+            <el-input v-model="form.item" maxlength="40" data-campo="item" />
+          </el-form-item>
+          <el-form-item label="Centro de costo">
+            <el-input v-model="form.centro_costo" maxlength="20" placeholder="Ej. OFI1" data-campo="centro_costo" @input="form.centro_costo = form.centro_costo.toUpperCase()" />
+          </el-form-item>
+        </div>
+        <el-form-item label="Descripción">
+          <el-input v-model="form.descripcion" type="textarea" :rows="2" maxlength="500" data-campo="descripcion" />
+        </el-form-item>
+        <el-alert v-if="esTituloForm" type="info" :closable="false" class="mb-3" title="Esta fila es un título (tiene filas debajo): no lleva unidad, metrado ni precio; su parcial es la suma de las de abajo." />
+        <div v-else class="grid grid-cols-3 gap-x-4">
+          <el-form-item label="Und.">
+            <el-input v-model="form.unidad" maxlength="20" placeholder="m2, und, m3…" data-campo="unidad" />
+          </el-form-item>
+          <el-form-item label="Metrado">
+            <el-input v-model="form.metrado" inputmode="decimal" placeholder="0.00" data-campo="metrado" />
+          </el-form-item>
+          <el-form-item label="Precio S/.">
+            <el-input v-model="form.precio" inputmode="decimal" placeholder="0.00" data-campo="precio" />
+          </el-form-item>
+        </div>
+        <p class="text-xs text-gray-500">
+          Para un título nuevo deja vacíos unidad, metrado y precio. El parcial (metrado × precio) y el total los calcula el sistema. Los números van con punto decimal (1500.50).
+        </p>
+      </el-form>
+      <template #footer>
+        <el-button @click="ventanaFila = false">Cancelar</el-button>
+        <el-button type="primary" :loading="guardando" data-boton="guardar-fila" @click="guardarFila">Guardar</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- Datos del presupuesto -->
+    <el-dialog v-model="ventanaCab" title="Datos del presupuesto" width="min(640px, 95vw)" :close-on-click-modal="false">
+      <el-form label-position="top">
+        <el-form-item v-for="[campo, texto, max] in CAMPOS_CAB" :key="campo" :label="texto">
+          <el-input v-model="formCab[campo]" :maxlength="max" :type="max > 300 ? 'textarea' : 'text'" :rows="2" :data-cab-campo="campo" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="ventanaCab = false">Cancelar</el-button>
+        <el-button type="primary" :loading="guardando" data-boton="guardar-datos" @click="guardarCabecera">Guardar</el-button>
+      </template>
+    </el-dialog>
+
+    <ImportarPresupuesto v-if="puedeEditar" v-model="importando" :proyecto="proyecto" @guardado="alGuardar" />
+  </div>
+</template>
+
+<style scoped>
+:deep(.fila-titulo td) {
+  background: rgb(249 250 251);
+}
+:global(.dark) :deep(.fila-titulo td) {
+  background: rgb(31 41 55 / 0.5);
+}
+:deep(.fila-elegida td) {
+  background: rgb(254 243 199) !important;
+}
+:global(.dark) :deep(.fila-elegida td) {
+  background: rgb(120 53 15 / 0.4) !important;
+}
+:deep(.el-table__row) {
+  cursor: pointer;
+}
+</style>

@@ -223,6 +223,8 @@ class EmpleadoController extends Controller
             'filas.*.fecha_ingreso' => ['required', 'date'],
             'filas.*.fecha_salida' => ['nullable', 'date'],
             'filas.*.activo' => ['required', 'boolean'],
+            // DIGITADOR: solo guarda requerimientos y vales; los envía el jefe de su área.
+            'filas.*.digitador' => ['sometimes', 'boolean'],
             'filas.*.email' => ['nullable', 'email', 'max:150'],
         ], [
             'filas.required' => 'Agrega al menos un ítem antes de guardar.',
@@ -308,6 +310,9 @@ class EmpleadoController extends Controller
 
             if ($esGerente && ! $fila['activo']) {
                 $errores["filas.$i.activo"] = ['El gerente no se puede marcar como inactivo.'];
+            }
+            if ($esGerente && ! empty($fila['digitador'])) {
+                $errores["filas.$i.digitador"] = ['El gerente no puede ser digitador.'];
             }
 
             if ($fila['activo']) {

@@ -43,6 +43,7 @@ use App\Http\Controllers\OrdenController;
 use App\Http\Controllers\OrdenesProveedorController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\PreciosCotizarController;
+use App\Http\Controllers\PresupuestoController;
 use App\Http\Controllers\PreciosProveedorController;
 use App\Http\Controllers\ProveedorController;
 use App\Http\Controllers\ProyectoController;
@@ -50,6 +51,7 @@ use App\Http\Controllers\RecepcionAlmacenController;
 use App\Http\Controllers\ReemplazoAprobacionController;
 use App\Http\Controllers\RegistroProveedorController;
 use App\Http\Controllers\RequerimientoAlmacenController;
+use App\Http\Controllers\RequerimientoBorradorController;
 use App\Http\Controllers\RequerimientoController;
 use App\Http\Controllers\RequerimientosProveedorController;
 use App\Http\Controllers\RoboConsultaController;
@@ -62,13 +64,22 @@ use App\Http\Controllers\TipoCompraController;
 use App\Http\Controllers\TipoComprobanteController;
 use App\Http\Controllers\TipoOrdenController;
 use App\Http\Controllers\TipoRequerimientoController;
+use App\Http\Controllers\TrabajadorController;
 use App\Http\Controllers\TrasladoAlmacenController;
 use App\Http\Controllers\TrasladoConsultaController;
 use App\Http\Controllers\TrasladoIngresoController;
 use App\Http\Controllers\TrasladoSalidaController;
+use App\Http\Controllers\ValeAutorizacionController;
+use App\Http\Controllers\ValeEntradaAutorizacionController;
+use App\Http\Controllers\ValeEntradaController;
+use App\Http\Controllers\ValeRecepcionController;
+use App\Http\Controllers\ValeConsultaController;
+use App\Http\Controllers\ValeDespachoController;
+use App\Http\Controllers\ValeSalidaController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\UnidadMedidaController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\ValeConfigController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/ping', fn () => response()->json(['data' => 'pong']));
@@ -778,3 +789,149 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,contabili
         Route::get('/{comprobante}', [ComprobantesRecibidosController::class, 'show'])->whereNumber('comprobante');
         Route::get('/{comprobante}/orden-pdf', [ComprobantesRecibidosController::class, 'ordenPdf'])->whereNumber('comprobante');
     });
+
+// «Presupuesto base» (formato S10) de cada proyecto y adicional. Empleados:
+// el residente de obra (su proyecto y sus adicionales) y el administrador
+// corporativo (todos) lo importan desde Excel, lo modifican y lo descargan;
+// el controlador revisa quién puede. El gerente solo ve y descarga.
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/presupuestos')->group(function () {
+    Route::get('/opciones', [PresupuestoController::class, 'opciones']);
+    Route::get('/modelo', [PresupuestoController::class, 'modelo']);
+    Route::get('/{proyecto}', [PresupuestoController::class, 'show'])->whereNumber('proyecto');
+    Route::put('/{proyecto}', [PresupuestoController::class, 'update'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/excel', [PresupuestoController::class, 'excel'])->whereNumber('proyecto');
+    Route::post('/{proyecto}/importar', [PresupuestoController::class, 'importar'])->whereNumber('proyecto');
+});
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->prefix('staff/presupuestos')->group(function () {
+    Route::get('/opciones', [PresupuestoController::class, 'opciones']);
+    Route::get('/{proyecto}', [PresupuestoController::class, 'show'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/excel', [PresupuestoController::class, 'excel'])->whereNumber('proyecto');
+});
+
+// «Vales de salida» que pide cada área de un proyecto al almacén de ese
+// proyecto (el modelo ValeSalida revisa quién y qué puede pedir).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/vales-salida')->group(function () {
+    Route::get('/opciones', [ValeSalidaController::class, 'opciones']);
+    Route::get('/disponibles', [ValeSalidaController::class, 'disponibles']);
+    Route::get('/por-devolver', [ValeSalidaController::class, 'porDevolver']);
+    Route::get('/', [ValeSalidaController::class, 'index']);
+    Route::post('/', [ValeSalidaController::class, 'store']);
+    Route::get('/{vale}', [ValeSalidaController::class, 'show'])->whereNumber('vale');
+    Route::put('/{vale}', [ValeSalidaController::class, 'update'])->whereNumber('vale');
+    Route::delete('/{vale}', [ValeSalidaController::class, 'destroy'])->whereNumber('vale');
+    Route::post('/{vale}/anular', [ValeSalidaController::class, 'anular'])->whereNumber('vale');
+    Route::get('/{vale}/salidas/{numero}/pdf', [ValeSalidaController::class, 'pdf'])->whereNumber(['vale', 'numero']);
+});
+
+// «Consulta de vales» (fase 13), solo ver con Excel y PDF: residente y
+// administradores (los almacenes de su proyecto; el corporativo, todos), el
+// logístico (todos los de su empresa) y el gerente. El controlador decide qué ve cada uno.
+foreach ([['empleado/vales-consulta', ['auth:sanctum', 'actor:empleado']], ['staff/vales-consulta', ['auth:sanctum', 'actor:staff', 'permission:almacenes.administrar']]] as [$prefijo, $middleware]) {
+    Route::middleware($middleware)->prefix($prefijo)->group(function () {
+        Route::get('/opciones', [ValeConsultaController::class, 'opciones']);
+        Route::get('/salidas', [ValeConsultaController::class, 'salidas']);
+        Route::get('/salidas/excel', [ValeConsultaController::class, 'salidasExcel']);
+        Route::get('/salidas/{vale}/salidas/{numero}/pdf', [ValeConsultaController::class, 'salidaPdf'])->whereNumber(['vale', 'numero']);
+        Route::get('/entradas', [ValeConsultaController::class, 'entradas']);
+        Route::get('/entradas/excel', [ValeConsultaController::class, 'entradasExcel']);
+        Route::get('/entradas/{vale}/pdf', [ValeConsultaController::class, 'entradaPdf'])->whereNumber('vale');
+        Route::get('/por-devolver', [ValeConsultaController::class, 'porDevolver']);
+        Route::get('/por-devolver/excel', [ValeConsultaController::class, 'porDevolverExcel']);
+    });
+}
+
+// «Vales por despachar»: el almacenero de obra entrega los vales de salida (fase 9).
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix('empleado/vales-despacho')->group(function () {
+    Route::get('/opciones', [ValeDespachoController::class, 'opciones']);
+    Route::get('/por-devolver', [ValeDespachoController::class, 'porDevolver']);
+    Route::get('/', [ValeDespachoController::class, 'index']);
+    Route::get('/{vale}', [ValeDespachoController::class, 'show'])->whereNumber('vale');
+    Route::post('/{vale}/despachar', [ValeDespachoController::class, 'despachar'])->whereNumber('vale');
+    Route::post('/{vale}/rechazar', [ValeDespachoController::class, 'rechazar'])->whereNumber('vale');
+    Route::post('/{vale}/cerrar', [ValeDespachoController::class, 'cerrar'])->whereNumber('vale');
+    Route::get('/{vale}/salidas/{numero}/pdf', [ValeDespachoController::class, 'pdf'])->whereNumber(['vale', 'numero']);
+});
+// «Autorizar vales»: el área elegida en «Flujo de vales» (el modelo revisa quién).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/autorizar-vales')->group(function () {
+    Route::get('/', [ValeAutorizacionController::class, 'bandeja']);
+    Route::get('/{vale}', [ValeAutorizacionController::class, 'ver'])->whereNumber('vale');
+    Route::post('/{vale}/autorizar', [ValeAutorizacionController::class, 'autorizar'])->whereNumber('vale');
+    Route::post('/{vale}/rechazar', [ValeAutorizacionController::class, 'rechazar'])->whereNumber('vale');
+});
+
+// «Vales de entrada» (fase 11): el área devuelve lo que salió con un vale
+// retornable; el área de «Flujo de vales» (entrada) lo autoriza y el
+// almacenero de obra lo recibe y repone lo que volvió malogrado.
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/vales-entrada')->group(function () {
+    Route::get('/opciones', [ValeEntradaController::class, 'opciones']);
+    Route::get('/pendientes', [ValeEntradaController::class, 'pendientes']);
+    Route::get('/', [ValeEntradaController::class, 'index']);
+    Route::post('/', [ValeEntradaController::class, 'store']);
+    Route::get('/{vale}', [ValeEntradaController::class, 'show'])->whereNumber('vale');
+    Route::put('/{vale}', [ValeEntradaController::class, 'update'])->whereNumber('vale');
+    Route::delete('/{vale}', [ValeEntradaController::class, 'destroy'])->whereNumber('vale');
+    Route::post('/{vale}/anular', [ValeEntradaController::class, 'anular'])->whereNumber('vale');
+    Route::get('/{vale}/pdf', [ValeEntradaController::class, 'pdf'])->whereNumber('vale');
+});
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/autorizar-vales/entradas')->group(function () {
+    Route::get('/', [ValeEntradaAutorizacionController::class, 'bandeja']);
+    Route::get('/{vale}', [ValeEntradaAutorizacionController::class, 'ver'])->whereNumber('vale');
+    Route::post('/{vale}/autorizar', [ValeEntradaAutorizacionController::class, 'autorizar'])->whereNumber('vale');
+    Route::post('/{vale}/rechazar', [ValeEntradaAutorizacionController::class, 'rechazar'])->whereNumber('vale');
+});
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix('empleado/vales-recepcion')->group(function () {
+    Route::get('/opciones', [ValeRecepcionController::class, 'opciones']);
+    Route::get('/', [ValeRecepcionController::class, 'index']);
+    Route::get('/{vale}', [ValeRecepcionController::class, 'show'])->whereNumber('vale');
+    Route::post('/{vale}/recibir', [ValeRecepcionController::class, 'recibir'])->whereNumber('vale');
+    Route::post('/{vale}/rechazar', [ValeRecepcionController::class, 'rechazar'])->whereNumber('vale');
+    Route::get('/{vale}/pdf', [ValeRecepcionController::class, 'pdf'])->whereNumber('vale');
+    Route::get('/{vale}/items/{item}/reponer', [ValeRecepcionController::class, 'filasReponer'])->whereNumber(['vale', 'item']);
+    Route::post('/{vale}/items/{item}/reponer', [ValeRecepcionController::class, 'reponer'])->whereNumber(['vale', 'item']);
+});
+
+// «Trabajadores de obra» (obreros) de cada proyecto: los registra el área con
+// el módulo Recursos Humanos (la de ese proyecto, o una corporativa: todos);
+// el gerente solo los ve. Los adicionales usan la lista de su proyecto.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:recursos_humanos'])->prefix('empleado/trabajadores')->group(function () {
+    Route::get('/opciones', [TrabajadorController::class, 'opciones']);
+    Route::get('/modelo', [TrabajadorController::class, 'modelo']);
+    Route::get('/excel', [TrabajadorController::class, 'excel']);
+    Route::post('/importar', [TrabajadorController::class, 'importar']);
+    Route::get('/', [TrabajadorController::class, 'index']);
+    Route::post('/', [TrabajadorController::class, 'store']);
+    Route::put('/{trabajador}', [TrabajadorController::class, 'update'])->whereNumber('trabajador');
+    Route::get('/{trabajador}/por-devolver', [TrabajadorController::class, 'porDevolver'])->whereNumber('trabajador');
+    Route::delete('/{trabajador}', [TrabajadorController::class, 'destroy'])->whereNumber('trabajador');
+});
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administrar'])->prefix('staff/trabajadores')->group(function () {
+    Route::get('/opciones', [TrabajadorController::class, 'opciones']);
+    Route::get('/excel', [TrabajadorController::class, 'excel']);
+    Route::get('/', [TrabajadorController::class, 'index']);
+    Route::get('/{trabajador}/por-devolver', [TrabajadorController::class, 'porDevolver'])->whereNumber('trabajador');
+});
+
+// Configuración de los vales de almacén. «Flujo de vales»: el administrador
+// corporativo decide por proyecto si cada tipo de vale necesita autorización
+// y de qué área (el controlador revisa que lo sea); el gerente solo lo ve.
+// «Formato de vales» (versión y fecha de aprobación del impreso): el gerente.
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/flujo-vales')->group(function () {
+    Route::get('/', [ValeConfigController::class, 'flujos']);
+    Route::put('/{proyecto}', [ValeConfigController::class, 'guardarFlujo'])->whereNumber('proyecto');
+});
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:almacenes.administrar'])->group(function () {
+    Route::get('/staff/flujo-vales', [ValeConfigController::class, 'flujos']);
+    Route::get('/staff/formato-vales', [ValeConfigController::class, 'formatos']);
+    Route::put('/staff/formato-vales', [ValeConfigController::class, 'guardarFormatos']);
+});
+
+// Requerimientos GUARDADOS por un DIGITADOR (lo envía el jefe de su área desde
+// «Nuevo requerimiento» con borrador_id). ?vista=mios (digitador) | revisar (jefe).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/borradores-requerimiento')->group(function () {
+    Route::get('/', [RequerimientoBorradorController::class, 'index']);
+    Route::post('/', [RequerimientoBorradorController::class, 'store']);
+    Route::get('/{borrador}', [RequerimientoBorradorController::class, 'show'])->whereNumber('borrador');
+    Route::put('/{borrador}', [RequerimientoBorradorController::class, 'update'])->whereNumber('borrador');
+    Route::delete('/{borrador}', [RequerimientoBorradorController::class, 'destroy'])->whereNumber('borrador');
+    Route::post('/{borrador}/descartar', [RequerimientoBorradorController::class, 'descartar'])->whereNumber('borrador');
+});

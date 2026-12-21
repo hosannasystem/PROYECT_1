@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled, Wallet, Share, User, Clock } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 
@@ -44,6 +44,9 @@ const MODULOS_MENU = {
     { to: '/empleado/traslados-ingreso', label: 'Otros ingresos de material', icon: Download },
     { to: '/empleado/devoluciones-salida', label: 'Salida de material entre almacenes', icon: Upload },
     { to: '/empleado/devoluciones-ingreso', label: 'Entrada de material entre almacenes', icon: Download },
+    { to: '/empleado/vales-despacho', label: 'Vales por despachar', icon: Tickets },
+    { to: '/empleado/vales-recepcion', label: 'Vales de entrada por recibir', icon: Download },
+    { to: '/empleado/almacen-por-devolver', label: 'Herramientas por devolver al almacén', icon: Clock },
     { to: '/empleado/salidas-robo', label: 'Salida por robo o extravío', icon: WarningFilled },
     { to: '/empleado/stock-almacen', label: 'Stock de materiales', icon: Histogram },
     { to: '/empleado/inventario-almacen', label: 'Inventario inicial', icon: Upload },
@@ -70,6 +73,7 @@ const MODULOS_MENU = {
     PROVEEDORES,
   ],
   contabilidad: [TIPO_CAMBIO],
+  recursos_humanos: [{ to: '/empleado/trabajadores', label: 'Trabajadores de obra', icon: User }],
   administracion: [REQUERIMIENTOS, { to: '/empleado/conformidad-almacen', label: 'Conformidad de almacén', icon: Finished }, TIPOS_REQUERIMIENTO, { to: '/empleado/tipos-compra', label: 'Tipos de compra', icon: ShoppingCart }, MATERIALES, PROVEEDORES],
 }
 const { porAprobar, refrescar: refrescarPorAprobar } = usePorAprobar()
@@ -101,12 +105,27 @@ const NAV = computed(() => {
   if (authStore.empleado?.ve_stock && !opciones.some((o) => o.to === '/empleado/traslados-almacen')) {
     opciones.push({ to: '/empleado/traslados-consulta', label: 'Movimiento entre almacenes', icon: Switch })
   }
+  // «Consulta de vales» solo para ver: residente, administradores y logístico.
+  if (authStore.empleado?.ve_vales) opciones.push({ to: '/empleado/vales-consulta', label: 'Consulta de vales', icon: Tickets })
+  // «Presupuesto base»: residente de obra y administrador corporativo.
+  if (authStore.empleado?.edita_presupuesto) opciones.push({ to: '/empleado/presupuesto', label: 'Presupuesto base', icon: Wallet })
+  // «Flujo de vales»: solo el administrador corporativo.
+  if (authStore.empleado?.configura_vales) opciones.push({ to: '/empleado/flujo-vales', label: 'Flujo de vales', icon: Share })
   // «Mis requerimientos» lo tienen todos los empleados.
   // «Por aprobar» solo para quien aprueba (su área está en un flujo o reemplaza a alguien).
   // «Stock de mi área»: cualquier empleado, solo si lo que pidió su área tiene stock.
   const stockArea = authStore.empleado?.stock_mi_area ? [{ to: '/empleado/stock-mi-area', label: 'Stock de mi área', icon: Box }] : []
   const aprobar = porAprobar.esAprobador ? [{ to: '/empleado/por-aprobar', label: 'Por aprobar', icon: Checked, badge: true }] : []
-  return [{ to: '/empleado', label: 'Inicio', icon: House }, { to: '/empleado/mis-requerimientos', label: 'Mis requerimientos', icon: Document }, ...stockArea, ...aprobar, ...new Set(opciones)]
+  // «Requerimientos guardados»: el DIGITADOR (los guarda) y el jefe de su área (los envía).
+  const guardados = authStore.empleado?.es_digitador || authStore.empleado?.revisa_digitadores
+    ? [{ to: '/empleado/requerimientos-guardados', label: 'Requerimientos guardados', icon: Notebook }]
+    : []
+  // «Vales de salida»: las áreas de una obra con almacén piden material del stock.
+  const vales = authStore.empleado?.pide_vales
+    ? [{ to: '/empleado/vales-salida', label: 'Vales de salida', icon: Tickets }, { to: '/empleado/vales-entrada', label: 'Vales de entrada', icon: Download }, { to: '/empleado/herramientas-por-devolver', label: 'Herramientas por devolver', icon: Clock }]
+    : []
+  if (authStore.empleado?.autoriza_vales) vales.push({ to: '/empleado/autorizar-vales', label: 'Autorizar vales', icon: Stamp })
+  return [{ to: '/empleado', label: 'Inicio', icon: House }, { to: '/empleado/mis-requerimientos', label: 'Mis requerimientos', icon: Document }, ...guardados, ...vales, ...stockArea, ...aprobar, ...new Set(opciones)]
 })
 </script>
 

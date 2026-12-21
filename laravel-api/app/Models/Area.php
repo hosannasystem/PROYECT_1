@@ -60,6 +60,7 @@ class Area extends Model
         'logistica' => 'Logística',
         'contabilidad' => 'Contabilidad',
         'administracion' => 'Administración',
+        'recursos_humanos' => 'Recursos Humanos',
     ];
 
     /** Áreas iniciales que ya vienen con módulos marcados. */
@@ -70,6 +71,7 @@ class Area extends Model
         'Contabilidad' => ['contabilidad'],
         'Administrador corporativo' => ['administracion'],
         'Administrador de obra' => ['administracion'],
+        'Recursos humanos' => ['recursos_humanos'],
     ];
 
     /** empresa_id, tipo, del_sistema y modulos los fija el sistema, nunca el formulario. */

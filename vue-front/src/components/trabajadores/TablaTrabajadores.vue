@@ -1,0 +1,331 @@
+<script setup>
+import { ref, computed, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus, EditPen, Delete, Download, Upload, Search } from '@element-plus/icons-vue'
+import { opcionesTrabajadores, listarTrabajadores, crearTrabajador, guardarTrabajador, borrarTrabajador, importarTrabajadores, excelTrabajadores, modeloTrabajadores } from '@/api/trabajadores'
+import { descargarArchivo } from '@/utils/descargarArchivo'
+import HerramientasPorDevolver from '@/components/vales/HerramientasPorDevolver.vue'
+
+/**
+ * «Trabajadores de obra» de un proyecto (obreros que luego se eligen como
+ * responsables en los vales). Recursos Humanos los registra, corrige, pasa
+ * a inactivo o borra y sube Excel; el gerente solo ve y descarga.
+ * Los adicionales usan la lista de su proyecto.
+ */
+const props = defineProps({ quien: { type: String, default: 'empleado' } })
+const route = useRoute()
+const router = useRouter()
+
+const proyectos = ref([])
+const puedeEditar = ref(false)
+const proyectoId = ref(null)
+const filas = ref([])
+const siguiente = ref('N01')
+const cargando = ref(false)
+const buscar = ref('')
+const verInactivos = ref(true)
+
+const proyecto = computed(() => proyectos.value.find((p) => p.id === proyectoId.value))
+const visibles = computed(() => {
+  const t = buscar.value.trim().toUpperCase()
+  return filas.value.filter((f) => (verInactivos.value || f.activo) && (!t || [f.codigo, f.nombre_completo, f.dni, f.cargo].some((x) => (x || '').toUpperCase().includes(t))))
+})
+const activos = computed(() => filas.value.filter((f) => f.activo).length)
+
+async function cargarOpciones() {
+  cargando.value = true
+  try {
+    const r = await opcionesTrabajadores(props.quien)
+    proyectos.value = r.proyectos
+    puedeEditar.value = r.puede_editar
+    const desdeUrl = Number(route.query.proyecto)
+    proyectoId.value = proyectos.value.some((p) => p.id === desdeUrl) ? desdeUrl : proyectos.value[0]?.id ?? null
+    if (!proyectoId.value) cargando.value = false
+  } catch (e) {
+    cargando.value = false
+    ElMessage.error(e?.response?.data?.message || 'No se pudo cargar la lista de proyectos.')
+  }
+}
+
+async function cargar() {
+  if (!proyectoId.value) return
+  cargando.value = true
+  try {
+    const r = await listarTrabajadores(props.quien, proyectoId.value)
+    filas.value = r.data
+    siguiente.value = r.siguiente_codigo
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || 'No se pudo cargar la lista.')
+  } finally {
+    cargando.value = false
+  }
+}
+watch(proyectoId, (id) => {
+  if (id && Number(route.query.proyecto) !== id) router.replace({ query: { ...route.query, proyecto: id } })
+  cargar()
+})
+
+// ── Agregar / corregir ──
+const dialogo = ref(false)
+const editado = ref(null) // fila que se corrige (null = nuevo)
+const form = ref({})
+const errores = ref({})
+const guardando = ref(false)
+
+function abrir(fila = null) {
+  editado.value = fila
+  form.value = fila
+    ? { codigo: fila.codigo, nombre_completo: fila.nombre_completo, dni: fila.dni || '', cargo: fila.cargo || '', activo: fila.activo }
+    : { codigo: siguiente.value, nombre_completo: '', dni: '', cargo: '', activo: true }
+  errores.value = {}
+  dialogo.value = true
+}
+
+async function guardar() {
+  guardando.value = true
+  errores.value = {}
+  try {
+    if (editado.value) await guardarTrabajador(editado.value.id, form.value)
+    else await crearTrabajador({ proyecto_id: proyectoId.value, ...form.value })
+    ElMessage.success(editado.value ? 'Trabajador guardado.' : `Trabajador ${form.value.codigo || ''} registrado.`)
+    dialogo.value = false
+    await cargar()
+    refrescarCuenta()
+  } catch (e) {
+    const errs = e?.response?.data?.errors
+    if (errs) errores.value = Object.fromEntries(Object.entries(errs).map(([k, v]) => [k, v[0]]))
+    else ElMessage.error(e?.response?.data?.message || 'No se pudo guardar.')
+  } finally {
+    guardando.value = false
+  }
+}
+
+async function cambiarActivo(fila, activo) {
+  try {
+    const r = await guardarTrabajador(fila.id, { codigo: fila.codigo, nombre_completo: fila.nombre_completo, dni: fila.dni || '', cargo: fila.cargo || '', activo })
+    fila.activo = activo
+    // Se permite pasarlo a inactivo aunque tenga herramientas, pero se avisa.
+    if (r.message?.includes('OJO')) ElMessage({ type: 'warning', message: r.message, duration: 6000 })
+    refrescarCuenta()
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || 'No se pudo cambiar.')
+  }
+}
+
+async function borrar(fila) {
+  try {
+    await ElMessageBox.confirm(`¿Borrar a ${fila.codigo} ${fila.nombre_completo}? Si solo dejó de trabajar, mejor pásalo a inactivo.`, 'Borrar trabajador', { confirmButtonText: 'Borrar', cancelButtonText: 'Volver', type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await borrarTrabajador(fila.id)
+    ElMessage.success('Trabajador borrado.')
+    await cargar()
+    refrescarCuenta()
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || 'No se pudo borrar.')
+  }
+}
+
+function refrescarCuenta() {
+  if (proyecto.value) {
+    proyecto.value.total = filas.value.length
+    proyecto.value.activos = activos.value
+  }
+}
+
+// ── Excel ──
+async function descargar() {
+  try {
+    descargarArchivo(await excelTrabajadores(props.quien, proyectoId.value), `trabajadores-${proyecto.value?.codigo || ''}.xlsx`)
+  } catch {
+    ElMessage.error('No se pudo descargar el Excel.')
+  }
+}
+async function modelo() {
+  try {
+    descargarArchivo(await modeloTrabajadores(), 'modelo-trabajadores.xlsx')
+  } catch {
+    ElMessage.error('No se pudo descargar el modelo.')
+  }
+}
+
+const subiendo = ref(false)
+const revision = ref(null) // lo que dijo el servidor del Excel
+const archivo = ref(null)
+const entrada = ref(null)
+const ACCION = { nuevo: ['success', 'Nuevo'], corrige: ['warning', 'Se corrige'], igual: ['info', 'Sin cambios'] }
+
+async function elegirArchivo(e) {
+  const f = e.target.files?.[0]
+  e.target.value = ''
+  if (!f) return
+  archivo.value = f
+  subiendo.value = true
+  try {
+    revision.value = await importarTrabajadores(proyectoId.value, f)
+  } catch (err) {
+    const errs = err?.response?.data?.errors?.archivo
+    ElMessage.error(errs ? errs[0] : err?.response?.data?.message || 'No se pudo leer el Excel.')
+  } finally {
+    subiendo.value = false
+  }
+}
+
+async function confirmarImportar() {
+  subiendo.value = true
+  try {
+    const r = await importarTrabajadores(proyectoId.value, archivo.value, true)
+    ElMessage.success(r.message)
+    revision.value = null
+    await cargar()
+    refrescarCuenta()
+  } catch (err) {
+    ElMessage.error(err?.response?.data?.errors?.archivo?.[0] || err?.response?.data?.message || 'No se pudo guardar.')
+  } finally {
+    subiendo.value = false
+  }
+}
+
+// ── Herramientas que tiene en su poder (vales de salida retornables) ──
+const verHerramientas = ref(null) // trabajador elegido
+const num = (n) => Number(n || 0).toLocaleString('es-PE', { maximumFractionDigits: 3 })
+
+const fecha = (iso) => (iso ? new Date(iso).toLocaleDateString('es-PE') : '')
+
+onMounted(cargarOpciones)
+</script>
+
+<template>
+  <div>
+    <div class="mb-3">
+      <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Trabajadores de obra</h2>
+      <p class="text-sm text-gray-500">
+        Obreros de cada proyecto, con su código (N01, N02…). En los vales retornables se eligen como responsables.
+        Los adicionales usan la lista de su proyecto.
+        <span v-if="!puedeEditar"> Los registra el área de Recursos Humanos.</span>
+      </p>
+    </div>
+
+    <el-empty v-if="!cargando && !proyectos.length" description="No tienes proyectos a tu cargo." />
+
+    <template v-else>
+      <div class="flex flex-wrap items-center gap-3 mb-3">
+        <span class="text-sm font-semibold">Proyecto:</span>
+        <el-select v-model="proyectoId" style="width: 340px" data-proyecto>
+          <el-option v-for="p in proyectos" :key="p.id" :value="p.id" :label="`${p.codigo} — ${p.nombre}`">
+            <span>{{ p.codigo }} — {{ p.nombre }}</span>
+            <span class="text-xs text-gray-400 ml-2">({{ p.activos }} activos)</span>
+          </el-option>
+        </el-select>
+        <span v-if="proyecto?.adicionales?.length" class="text-xs text-gray-500" data-adicionales>También para: {{ proyecto.adicionales.join(', ') }}</span>
+        <div class="flex-1" />
+        <el-input v-model="buscar" :prefix-icon="Search" clearable placeholder="Buscar código, nombre, DNI…" style="width: 280px" data-buscar />
+        <el-checkbox v-model="verInactivos">Ver inactivos</el-checkbox>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 mb-3">
+        <template v-if="puedeEditar">
+          <el-button type="primary" :icon="Plus" :disabled="!proyectoId" data-boton="agregar" @click="abrir()">Agregar trabajador</el-button>
+          <el-button :icon="Upload" :loading="subiendo" :disabled="!proyectoId" data-boton="subir" @click="entrada.click()">Subir Excel</el-button>
+          <input ref="entrada" type="file" accept=".xlsx,.xls" class="hidden" data-archivo @change="elegirArchivo" />
+          <el-button link type="primary" @click="modelo">Descargar modelo</el-button>
+        </template>
+        <el-button :icon="Download" :disabled="!proyectoId" @click="descargar">Descargar Excel</el-button>
+        <div class="flex-1" />
+        <span class="text-sm text-gray-500" data-cuenta>{{ activos }} activos de {{ filas.length }}</span>
+      </div>
+
+      <el-table v-loading="cargando" :data="visibles" border stripe size="small" empty-text="Todavía no hay trabajadores en este proyecto." data-tabla="trabajadores">
+        <el-table-column label="Código" prop="codigo" width="90">
+          <template #default="{ row }"><strong :data-codigo="row.codigo">{{ row.codigo }}</strong></template>
+        </el-table-column>
+        <el-table-column label="Nombres y apellidos" prop="nombre_completo" min-width="240" />
+        <el-table-column label="DNI" prop="dni" width="100" />
+        <el-table-column label="Cargo" prop="cargo" min-width="140" />
+        <el-table-column label="Estado" width="120" align="center">
+          <template #default="{ row }">
+            <el-switch v-if="puedeEditar" :model-value="row.activo" inline-prompt active-text="Activo" inactive-text="Inactivo" style="--el-switch-off-color: #9ca3af" :data-activo="row.codigo" @change="(v) => cambiarActivo(row, v)" />
+            <el-tag v-else :type="row.activo ? 'success' : 'info'" size="small">{{ row.activo ? 'Activo' : 'Inactivo' }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="Por devolver" width="130" align="center">
+          <template #default="{ row }">
+            <el-button v-if="row.por_devolver > 0" size="small" :type="row.herramientas_vencidas ? 'danger' : 'warning'" plain :data-por-devolver="row.codigo" @click="verHerramientas = row">
+              {{ num(row.por_devolver) }}<span v-if="row.herramientas_vencidas">&nbsp;· {{ row.herramientas_vencidas }} vencida(s)</span>
+            </el-button>
+            <span v-else class="text-xs text-gray-400">—</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="Último cambio" min-width="150">
+          <template #default="{ row }"><span class="text-xs text-gray-500">{{ row.actualizado_nombre }} {{ fecha(row.actualizado_en) }}</span></template>
+        </el-table-column>
+        <el-table-column v-if="puedeEditar" label="" width="110" align="center">
+          <template #default="{ row }">
+            <el-button size="small" :icon="EditPen" :data-editar="row.codigo" @click="abrir(row)" />
+            <el-button size="small" type="danger" plain :icon="Delete" :data-borrar="row.codigo" @click="borrar(row)" />
+          </template>
+        </el-table-column>
+      </el-table>
+    </template>
+
+    <!-- Agregar / corregir -->
+    <el-dialog v-model="dialogo" :title="editado ? `Corregir ${editado.codigo}` : 'Agregar trabajador'" width="460px" data-dialogo="trabajador">
+      <el-form label-position="top" @submit.prevent="guardar">
+        <el-form-item label="Código" :error="errores.codigo">
+          <el-input v-model="form.codigo" maxlength="10" placeholder="Vacío = el siguiente (N01, N02…)" data-campo="codigo" />
+        </el-form-item>
+        <el-form-item label="Nombres y apellidos" :error="errores.nombre_completo" required>
+          <el-input v-model="form.nombre_completo" maxlength="200" data-campo="nombre_completo" />
+        </el-form-item>
+        <div class="grid grid-cols-2 gap-3">
+          <el-form-item label="DNI (opcional)" :error="errores.dni">
+            <el-input v-model="form.dni" maxlength="8" data-campo="dni" />
+          </el-form-item>
+          <el-form-item label="Cargo (opcional)" :error="errores.cargo">
+            <el-input v-model="form.cargo" maxlength="100" placeholder="Operario, oficial, peón…" data-campo="cargo" />
+          </el-form-item>
+        </div>
+      </el-form>
+      <template #footer>
+        <el-button @click="dialogo = false">Cancelar</el-button>
+        <el-button type="primary" :loading="guardando" data-boton="guardar-trabajador" @click="guardar">Guardar</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- Herramientas que tiene en su poder -->
+    <el-dialog :model-value="!!verHerramientas" :title="verHerramientas ? `Herramientas por devolver: ${verHerramientas.codigo} ${verHerramientas.nombre_completo}` : ''" width="1240px" data-dialogo="herramientas" @close="verHerramientas = null">
+      <HerramientasPorDevolver v-if="verHerramientas" :quien="quien === 'staff' ? 'staff' : 'rrhh'" :trabajador-id="verHerramientas.id" />
+    </el-dialog>
+
+    <!-- Revisión del Excel -->
+    <el-dialog :model-value="!!revision" title="Subir trabajadores desde Excel" width="760px" data-dialogo="importar" @close="revision = null">
+      <template v-if="revision">
+        <el-alert v-if="revision.errores.length" type="error" show-icon :closable="false" class="mb-3" data-alerta="errores" title="Corrige el Excel y vuelve a subirlo: no se guarda nada mientras haya errores.">
+          <ul class="list-disc pl-5 mt-1">
+            <li v-for="(e, i) in revision.errores.slice(0, 30)" :key="i">{{ e }}</li>
+          </ul>
+          <div v-if="revision.errores.length > 30">… y {{ revision.errores.length - 30 }} errores más.</div>
+        </el-alert>
+        <el-alert v-else type="success" show-icon :closable="false" class="mb-3" data-alerta="ok"
+          :title="`${revision.nuevos} nuevos, ${revision.corrige} se corrigen, ${revision.iguales} sin cambios. No se quita a nadie de la lista.`" />
+        <el-table :data="revision.filas" border size="small" max-height="360">
+          <el-table-column label="Fila" prop="fila" width="60" />
+          <el-table-column label="Código" prop="codigo" width="80" />
+          <el-table-column label="Nombres y apellidos" prop="nombre_completo" min-width="200" />
+          <el-table-column label="DNI" prop="dni" width="95" />
+          <el-table-column label="Cargo" prop="cargo" min-width="110" />
+          <el-table-column label="" width="110" align="center">
+            <template #default="{ row }"><el-tag :type="ACCION[row.accion][0]" size="small">{{ ACCION[row.accion][1] }}</el-tag></template>
+          </el-table-column>
+        </el-table>
+      </template>
+      <template #footer>
+        <el-button @click="revision = null">Cancelar</el-button>
+        <el-button type="primary" :loading="subiendo" :disabled="!revision || revision.errores.length > 0 || revision.nuevos + revision.corrige === 0" data-boton="confirmar-importar" @click="confirmarImportar">Guardar</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>

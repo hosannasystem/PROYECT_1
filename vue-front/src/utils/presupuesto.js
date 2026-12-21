@@ -1,0 +1,80 @@
+// Ayudas del «Presupuesto base» (formato S10).
+
+const formato2 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const formato4 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
+
+/** 4000 → «4,000.00» (como el S10). Vacío si no hay número. */
+export function numeroS10(valor, decimales = 2) {
+  if (valor === null || valor === undefined || valor === '') return ''
+  const n = Number(valor)
+  if (Number.isNaN(n)) return String(valor)
+  return (decimales === 4 ? formato4 : formato2).format(n)
+}
+
+/** Color del S10 por nivel: 1 rojo, 2 azul, 3 fucsia; los demás, normal. */
+export function claseNivel(nivel) {
+  return (
+    {
+      1: 'text-red-600 dark:text-red-400',
+      2: 'text-blue-700 dark:text-blue-400',
+      3: 'text-fuchsia-600 dark:text-fuchsia-400',
+    }[nivel] || ''
+  )
+}
+
+/** «01.01.02» → «01.01»; «01» → null. */
+export function padreDe(item) {
+  const i = item.lastIndexOf('.')
+  return i < 0 ? null : item.slice(0, i)
+}
+
+/** ¿b está debajo de a? («01.01.03» está debajo de «01» y de «01.01»). */
+export function estaDebajo(a, b) {
+  return b.startsWith(`${a}.`)
+}
+
+/** El siguiente número con los mismos dígitos: «01.01.02» → «01.01.03»; «9» → «10». */
+function siguiente(parte) {
+  const n = String(Number(parte) + 1)
+  return n.padStart(parte.length, '0')
+}
+
+/**
+ * Ítem sugerido para una fila nueva, según la fila elegida:
+ * - un título → la primera libre debajo de él (01.01 → 01.01.0N);
+ * - una partida → la siguiente libre a su lado (01.01.02 → 01.01.03);
+ * - nada elegido → el siguiente título de primer nivel (02, 03…).
+ */
+export function itemSugerido(elegida, items) {
+  const usados = new Set(items)
+  if (!elegida) {
+    const primeros = items.filter((i) => !i.includes('.'))
+    let candidato = primeros.length ? siguiente(primeros.reduce((a, b) => (Number(b) > Number(a) ? b : a))) : '01'
+    while (usados.has(candidato)) candidato = siguiente(candidato)
+    return candidato
+  }
+  if (elegida.es_titulo) {
+    const hijas = items.filter((i) => padreDe(i) === elegida.item).map((i) => i.slice(elegida.item.length + 1))
+    let parte = hijas.length ? siguiente(hijas.reduce((a, b) => (Number(b) > Number(a) ? b : a))) : '01'
+    while (usados.has(`${elegida.item}.${parte}`)) parte = siguiente(parte)
+    return `${elegida.item}.${parte}`
+  }
+  const padre = padreDe(elegida.item)
+  const ultima = elegida.item.slice(padre ? padre.length + 1 : 0)
+  let parte = siguiente(ultima)
+  while (usados.has(padre ? `${padre}.${parte}` : parte)) parte = siguiente(parte)
+  return padre ? `${padre}.${parte}` : parte
+}
+
+/** Nombre del proyecto en las listas: «PR1 — OBRA…» o «AD1 — … (adicional de PR1)». */
+export function nombreProyecto(p) {
+  if (!p) return ''
+  return `${p.codigo} — ${p.nombre}${p.es_adicional ? ` (adicional de ${p.padre_codigo})` : ''}`
+}
+
+/** Primer mensaje de error de una respuesta (422), o el texto por defecto. */
+export function errorPresupuesto(e, porDefecto) {
+  const errs = e?.response?.data?.errors
+  if (errs) return Object.values(errs).flat().slice(0, 5).join(' · ')
+  return e?.response?.data?.message || porDefecto
+}
