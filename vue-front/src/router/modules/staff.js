@@ -39,6 +39,18 @@ export default [
     meta: { actor: 'staff', permission: 'proyectos.administrar' },
   },
   {
+    path: '/staff/flujo-vales',
+    name: 'staff-flujo-vales',
+    component: () => import('@/views/staff/FlujoVales.vue'),
+    meta: { actor: 'staff', permission: 'almacenes.administrar' },
+  },
+  {
+    path: '/staff/formato-vales',
+    name: 'staff-formato-vales',
+    component: () => import('@/views/staff/FormatoVales.vue'),
+    meta: { actor: 'staff', permission: 'almacenes.administrar' },
+  },
+  {
     path: '/staff/areas',
     name: 'staff-areas',
     component: () => import('@/views/staff/Areas.vue'),

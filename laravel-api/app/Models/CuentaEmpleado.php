@@ -143,6 +143,8 @@ class CuentaEmpleado extends Authenticatable
             'stock_mi_area' => AlcanceStock::de($this, 'area')?->tieneStock() ?? false,
             // «Presupuesto de obra»: residente de obra y administrador corporativo.
             'edita_presupuesto' => Presupuesto::editaAlguno($this),
+            // «Flujo de vales»: solo el administrador corporativo.
+            'configura_vales' => AprobacionPrecios::administradoresCorporativos($this->empresa_id)->where('cuenta_empleado_id', $this->id)->exists(),
         ];
     }
 

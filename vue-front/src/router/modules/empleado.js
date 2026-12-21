@@ -137,6 +137,13 @@ export default [
     meta: { actor: 'empleado', perfil: 've_stock' },
   },
   {
+    // «Flujo de vales»: solo el administrador corporativo.
+    path: '/empleado/flujo-vales',
+    name: 'empleado-flujo-vales',
+    component: () => import('@/views/empleado/FlujoVales.vue'),
+    meta: { actor: 'empleado', perfil: 'configura_vales' },
+  },
+  {
     // «Presupuesto base»: residente de obra y administrador corporativo.
     path: '/empleado/presupuesto',
     name: 'empleado-presupuesto',

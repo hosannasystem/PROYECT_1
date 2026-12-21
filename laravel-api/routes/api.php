@@ -70,6 +70,7 @@ use App\Http\Controllers\TrasladoSalidaController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\UnidadMedidaController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\ValeConfigController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/ping', fn () => response()->json(['data' => 'pong']));
@@ -796,4 +797,18 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administ
     Route::get('/opciones', [PresupuestoController::class, 'opciones']);
     Route::get('/{proyecto}', [PresupuestoController::class, 'show'])->whereNumber('proyecto');
     Route::get('/{proyecto}/excel', [PresupuestoController::class, 'excel'])->whereNumber('proyecto');
+});
+
+// Configuración de los vales de almacén. «Flujo de vales»: el administrador
+// corporativo decide por proyecto si cada tipo de vale necesita autorización
+// y de qué área (el controlador revisa que lo sea); el gerente solo lo ve.
+// «Formato de vales» (versión y fecha de aprobación del impreso): el gerente.
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/flujo-vales')->group(function () {
+    Route::get('/', [ValeConfigController::class, 'flujos']);
+    Route::put('/{proyecto}', [ValeConfigController::class, 'guardarFlujo'])->whereNumber('proyecto');
+});
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:almacenes.administrar'])->group(function () {
+    Route::get('/staff/flujo-vales', [ValeConfigController::class, 'flujos']);
+    Route::get('/staff/formato-vales', [ValeConfigController::class, 'formatos']);
+    Route::put('/staff/formato-vales', [ValeConfigController::class, 'guardarFormatos']);
 });
