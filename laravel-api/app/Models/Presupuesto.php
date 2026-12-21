@@ -223,12 +223,26 @@ class Presupuesto extends Model
     }
 
     /**
-     * Las partidas que un vale ya usa no se pueden quitar (se completará
-     * cuando existan los vales).
+     * Las partidas que un vale ya usa no se pueden quitar: se avisa cuáles.
      *
      * @param  Collection<int, int>  $ids
      */
-    protected static function revisarQuePuedenQuitarse(Collection $ids): void {}
+    protected static function revisarQuePuedenQuitarse(Collection $ids): void
+    {
+        if ($ids->isEmpty()) {
+            return;
+        }
+        $usadas = ValeSalidaItem::whereIn('presupuesto_partida_id', $ids)->distinct()->pluck('presupuesto_partida_id');
+        if ($usadas->isEmpty()) {
+            return;
+        }
+        $items = PresupuestoPartida::whereIn('id', $usadas)->orderBy('orden')->pluck('item');
+        $lista = $items->take(10)->implode(', ').($items->count() > 10 ? '…' : '');
+        throw ValidationException::withMessages(['filas' => [
+            ($items->count() === 1 ? "La partida $lista ya se usa en vales: no se puede quitar." : "Las partidas $lista ya se usan en vales: no se pueden quitar.")
+            .' Puedes cambiar su descripción, pero no borrarla.',
+        ]]);
+    }
 
     /** @return array<string, ?string> */
     private static function limpiarCabecera(array $cabecera): array
