@@ -12,6 +12,7 @@ use App\Models\ValeSalidaDespacho;
 use App\Models\TrasladoAlmacenSalida;
 use App\Models\ValeSalidaItem;
 use App\Services\AlmacenesACargo;
+use App\Services\PendientesTrabajador;
 use App\Services\ValeSalidaPdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -36,6 +37,15 @@ class ValeDespachoController extends Controller
             'estados_material' => collect(TrasladoAlmacenSalida::ESTADOS_MATERIAL)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             'condiciones' => collect(TrasladoAlmacenSalida::CONDICIONES)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
         ]);
+    }
+
+    /** Herramientas por devolver de los vales retornables de sus almacenes, por trabajador. */
+    public function porDevolver(Request $request)
+    {
+        $request->validate(PendientesTrabajador::REGLAS);
+        $salidas = ValeSalida::whereIn('almacen_id', $this->misAlmacenes($request)->keys()->all());
+
+        return response()->json(PendientesTrabajador::respuesta($salidas, $request));
     }
 
     public function index(Request $request)

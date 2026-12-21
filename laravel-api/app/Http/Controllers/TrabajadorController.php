@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\CuentaEmpleado;
 use App\Models\Proyecto;
 use App\Models\Trabajador;
+use App\Models\ValeSalida;
+use App\Services\PendientesTrabajador;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -54,12 +56,17 @@ class TrabajadorController extends Controller
     public function index(Request $request)
     {
         $lista = $this->lista($request, (int) $request->query('proyecto_id'));
+        $trabajadores = Trabajador::where('proyecto_id', $lista->id)->orderByRaw("CASE WHEN codigo ~ '^N[0-9]+$' THEN 0 ELSE 1 END")
+            ->orderByRaw("CASE WHEN codigo ~ '^N[0-9]+$' THEN CAST(SUBSTRING(codigo FROM 2) AS INTEGER) END")->orderBy('codigo')->get();
+        // Herramientas que cada uno tiene en su poder (vales de salida retornables).
+        $pend = PendientesTrabajador::totalesPorTrabajador($lista->empresa_id, $trabajadores->pluck('id')->all());
 
         return response()->json([
             'proyecto' => ['id' => $lista->id, 'codigo' => $lista->codigo, 'nombre' => $lista->nombre],
-            'data' => Trabajador::where('proyecto_id', $lista->id)->orderByRaw("CASE WHEN codigo ~ '^N[0-9]+$' THEN 0 ELSE 1 END")
-                ->orderByRaw("CASE WHEN codigo ~ '^N[0-9]+$' THEN CAST(SUBSTRING(codigo FROM 2) AS INTEGER) END")->orderBy('codigo')
-                ->get()->map->paraLista()->values(),
+            'data' => $trabajadores->map(fn (Trabajador $t) => $t->paraLista() + [
+                'por_devolver' => $pend[$t->id]['tiene'] ?? 0,
+                'herramientas_vencidas' => $pend[$t->id]['vencidas'] ?? 0,
+            ])->values(),
             'siguiente_codigo' => Trabajador::siguienteCodigo($lista->id),
         ]);
     }
@@ -79,7 +86,26 @@ class TrabajadorController extends Controller
         $request->validate(['activo' => ['sometimes', 'boolean']]);
         $t = DB::transaction(fn () => Trabajador::guardar($trabajador, $lista, $request->only(['codigo', 'nombre_completo', 'dni', 'cargo', 'activo']), $this->quien($request, $lista)));
 
-        return response()->json(['message' => 'Trabajador guardado.', 'data' => $t->paraLista()]);
+        // Al pasarlo a inactivo se permite, pero se avisa si aún tiene herramientas.
+        $pend = PendientesTrabajador::totalesPorTrabajador($t->empresa_id, [$t->id])[$t->id] ?? [];
+        $tiene = $pend['tiene'] ?? 0;
+        $aviso = ! $t->activo && $tiene > 0
+            ? ' OJO: todavía tiene '.rtrim(rtrim(number_format($tiene, 3, '.', ''), '0'), '.').' herramienta(s) por devolver al almacén.' : '';
+
+        return response()->json(['message' => 'Trabajador guardado.'.$aviso, 'data' => $t->paraLista() + [
+            'por_devolver' => $tiene,
+            'herramientas_vencidas' => $pend['vencidas'] ?? 0,
+        ]]);
+    }
+
+    /** Las herramientas que ese trabajador tiene en su poder (vales de salida retornables). */
+    public function porDevolver(Request $request, Trabajador $trabajador)
+    {
+        abort_unless($trabajador->empresa_id === $request->user()->empresa_id, 404);
+        $this->lista($request, $trabajador->proyecto_id);
+        $request->validate(PendientesTrabajador::REGLAS);
+
+        return response()->json(PendientesTrabajador::respuesta(ValeSalida::where('empresa_id', $trabajador->empresa_id), $request, [$trabajador->id]));
     }
 
     public function destroy(Request $request, Trabajador $trabajador)

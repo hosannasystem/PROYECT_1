@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, EditPen, Delete, Download, Upload, Search } from '@element-plus/icons-vue'
 import { opcionesTrabajadores, listarTrabajadores, crearTrabajador, guardarTrabajador, borrarTrabajador, importarTrabajadores, excelTrabajadores, modeloTrabajadores } from '@/api/trabajadores'
 import { descargarArchivo } from '@/utils/descargarArchivo'
+import HerramientasPorDevolver from '@/components/vales/HerramientasPorDevolver.vue'
 
 /**
  * «Trabajadores de obra» de un proyecto (obreros que luego se eligen como
@@ -102,8 +103,10 @@ async function guardar() {
 
 async function cambiarActivo(fila, activo) {
   try {
-    await guardarTrabajador(fila.id, { codigo: fila.codigo, nombre_completo: fila.nombre_completo, dni: fila.dni || '', cargo: fila.cargo || '', activo })
+    const r = await guardarTrabajador(fila.id, { codigo: fila.codigo, nombre_completo: fila.nombre_completo, dni: fila.dni || '', cargo: fila.cargo || '', activo })
     fila.activo = activo
+    // Se permite pasarlo a inactivo aunque tenga herramientas, pero se avisa.
+    if (r.message?.includes('OJO')) ElMessage({ type: 'warning', message: r.message, duration: 6000 })
     refrescarCuenta()
   } catch (e) {
     ElMessage.error(e?.response?.data?.message || 'No se pudo cambiar.')
@@ -186,6 +189,10 @@ async function confirmarImportar() {
   }
 }
 
+// ── Herramientas que tiene en su poder (vales de salida retornables) ──
+const verHerramientas = ref(null) // trabajador elegido
+const num = (n) => Number(n || 0).toLocaleString('es-PE', { maximumFractionDigits: 3 })
+
 const fecha = (iso) => (iso ? new Date(iso).toLocaleDateString('es-PE') : '')
 
 onMounted(cargarOpciones)
@@ -244,6 +251,14 @@ onMounted(cargarOpciones)
             <el-tag v-else :type="row.activo ? 'success' : 'info'" size="small">{{ row.activo ? 'Activo' : 'Inactivo' }}</el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="Por devolver" width="130" align="center">
+          <template #default="{ row }">
+            <el-button v-if="row.por_devolver > 0" size="small" :type="row.herramientas_vencidas ? 'danger' : 'warning'" plain :data-por-devolver="row.codigo" @click="verHerramientas = row">
+              {{ num(row.por_devolver) }}<span v-if="row.herramientas_vencidas">&nbsp;· {{ row.herramientas_vencidas }} vencida(s)</span>
+            </el-button>
+            <span v-else class="text-xs text-gray-400">—</span>
+          </template>
+        </el-table-column>
         <el-table-column label="Último cambio" min-width="150">
           <template #default="{ row }"><span class="text-xs text-gray-500">{{ row.actualizado_nombre }} {{ fecha(row.actualizado_en) }}</span></template>
         </el-table-column>
@@ -278,6 +293,11 @@ onMounted(cargarOpciones)
         <el-button @click="dialogo = false">Cancelar</el-button>
         <el-button type="primary" :loading="guardando" data-boton="guardar-trabajador" @click="guardar">Guardar</el-button>
       </template>
+    </el-dialog>
+
+    <!-- Herramientas que tiene en su poder -->
+    <el-dialog :model-value="!!verHerramientas" :title="verHerramientas ? `Herramientas por devolver: ${verHerramientas.codigo} ${verHerramientas.nombre_completo}` : ''" width="1240px" data-dialogo="herramientas" @close="verHerramientas = null">
+      <HerramientasPorDevolver v-if="verHerramientas" :quien="quien === 'staff' ? 'staff' : 'rrhh'" :trabajador-id="verHerramientas.id" />
     </el-dialog>
 
     <!-- Revisión del Excel -->

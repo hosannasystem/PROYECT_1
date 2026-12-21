@@ -182,6 +182,13 @@ export default [
     meta: { actor: 'empleado', perfil: 'pide_vales', menu: '/empleado/vales-entrada' },
   },
   {
+    // «Herramientas por devolver» del área, por trabajador (fase 12).
+    path: '/empleado/herramientas-por-devolver',
+    name: 'empleado-herramientas-por-devolver',
+    component: () => import('@/views/empleado/HerramientasPorDevolver.vue'),
+    meta: { actor: 'empleado', perfil: 'pide_vales', quien: 'area' },
+  },
+  {
     // «Autorizar vales»: el área elegida en «Flujo de vales» (el servidor revisa).
     path: '/empleado/autorizar-vales',
     name: 'empleado-autorizar-vales',
@@ -363,6 +370,13 @@ export default [
     name: 'empleado-vales-recepcion',
     component: () => import('@/views/empleado/RecibirValesEntrada.vue'),
     meta: { actor: 'empleado', modulo: 'almacen' },
+  },
+  {
+    // «Herramientas por devolver» de sus almacenes, por trabajador (fase 12).
+    path: '/empleado/almacen-por-devolver',
+    name: 'empleado-almacen-por-devolver',
+    component: () => import('@/views/empleado/HerramientasPorDevolver.vue'),
+    meta: { actor: 'empleado', modulo: 'almacen', quien: 'almacen' },
   },
   {
     path: '/empleado/salidas-robo',

@@ -14,6 +14,7 @@ use App\Models\UnidadMedida;
 use App\Models\ValeEntrada;
 use App\Models\ValeSalida;
 use App\Models\ValeSalidaItem;
+use App\Services\PendientesTrabajador;
 use App\Services\ValeSalidaPdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -111,6 +112,22 @@ class ValeSalidaController extends Controller
         }
 
         return response()->json(['data' => $vales->map(fn ($v) => $this->resumen($v))->values()]);
+    }
+
+    /** Herramientas por devolver de los vales retornables de sus áreas, por trabajador. */
+    public function porDevolver(Request $request)
+    {
+        $cuenta = $this->cuenta($request);
+        $request->validate(PendientesTrabajador::REGLAS);
+        $lugares = $this->lugares($cuenta)->filter(fn ($e) => $e->proyecto_id !== null);
+        $salidas = ValeSalida::where('empresa_id', $cuenta->empresa_id)->where(function ($q) use ($lugares) {
+            $q->whereRaw('false');
+            foreach ($lugares as $l) {
+                $q->orWhere(fn ($w) => $w->where('area_id', $l->area_id)->where('proyecto_id', $l->proyecto_id));
+            }
+        });
+
+        return response()->json(PendientesTrabajador::respuesta($salidas, $request));
     }
 
     public function show(Request $request, ValeSalida $vale)

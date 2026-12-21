@@ -32,3 +32,8 @@ export function cerrarSaldoVale(id, motivo) {
 export function pdfSalidaDespacho(id, numero) {
   return request({ url: `${B}/${id}/salidas/${numero}/pdf`, method: 'get', responseType: 'blob', timeout: 60000 })
 }
+
+/** Herramientas por devolver de sus almacenes. params: { almacen_id, buscar, vencidas } → { data, totales, hoy } */
+export function porDevolverAlmacen(params) {
+  return request({ url: `${B}/por-devolver`, method: 'get', params })
+}

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\AutorizacionDeVale;
 use App\Models\Concerns\PerteneceAEmpresa;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -276,6 +277,118 @@ class ValeEntrada extends Model
         }
 
         return $filas;
+    }
+
+    // ───────────────────────── Pendientes por trabajador ─────────────────────────
+
+    /**
+     * HERRAMIENTAS POR DEVOLVER: por cada trabajador de cada ítem de los vales
+     * de salida RETORNABLES de $salidas (ya entregados), lo que todavía tiene
+     * en su poder: entregado − devuelto (lo que está en trámite de devolución
+     * sigue en su poder hasta que el almacén lo recibe). Con $trabajadorIds,
+     * solo esos trabajadores.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    public static function pendientesDe(EloquentBuilder $salidas, ?array $trabajadorIds = null): Collection
+    {
+        $entrega = DB::table('vale_despacho_responsables as dr')
+            ->join('vale_salida_despacho_items as di', 'di.id', '=', 'dr.vale_despacho_item_id')
+            ->join('vale_salida_despachos as d', 'd.id', '=', 'di.vale_salida_despacho_id')
+            ->whereColumn('dr.vale_salida_responsable_id', 'r.id')->selectRaw('MAX(d.fecha)');
+        $filas = DB::table('vale_salida_responsables as r')
+            ->join('vale_salida_items as i', 'i.id', '=', 'r.vale_salida_item_id')
+            ->join('vales_salida as v', 'v.id', '=', 'i.vale_salida_id')
+            ->join('trabajadores as t', 't.id', '=', 'r.trabajador_id')
+            ->join('areas as a', 'a.id', '=', 'v.area_id')
+            ->join('proyectos as p', 'p.id', '=', 'v.proyecto_id')
+            ->join('almacenes as al', 'al.id', '=', 'v.almacen_id')
+            ->join('unidades_medida as u', 'u.id', '=', 'i.unidad_medida_id')
+            ->leftJoin('materiales as m', 'm.id', '=', 'i.material_id')
+            ->whereIn('v.id', (clone $salidas)->select('vales_salida.id'))
+            ->where('v.tipo', ValeSalida::RETORNABLE)->whereIn('v.estado', self::SALIDAS_DEVOLVIBLES)
+            ->where('r.cantidad_entregada', '>', 0)
+            ->when($trabajadorIds !== null, fn ($q) => $q->whereIn('r.trabajador_id', $trabajadorIds))
+            ->select([
+                'r.id as responsable_id', 'r.trabajador_id', 'r.trabajador_codigo', 'r.trabajador_nombre', 'r.cantidad_entregada',
+                't.activo as trabajador_activo', 't.proyecto_id as lista_proyecto_id',
+                'v.id as vale_id', 'v.correlativo', 'v.anio', 'v.estado as vale_estado', 'v.fecha_devolucion',
+                'a.nombre as area', 'p.codigo as proyecto', 'al.id as almacen_id', 'al.codigo as almacen', 'al.estado as almacen_estado',
+                'i.item', 'i.descripcion', 'i.codigo_inventario', 'i.reposicion_de_id', 'm.codigo as codigo',
+                DB::raw('COALESCE(u.abreviatura, u.nombre) as unidad'),
+            ])
+            ->selectSub($entrega, 'fecha_entrega')
+            ->orderBy('r.trabajador_codigo')->orderBy('v.anio')->orderBy('v.correlativo')->orderBy('i.item')
+            ->get();
+        $dev = self::devolucionesDe($filas->pluck('responsable_id'));
+        $hoy = now()->startOfDay();
+
+        return $filas->map(function ($f) use ($dev, $hoy) {
+            $d = $dev[$f->responsable_id] ?? ['devuelto' => 0.0, 'en_tramite' => 0.0];
+            $tiene = round(max(0, (float) $f->cantidad_entregada - $d['devuelto']), 3);
+            $porDevolver = round(max(0, $tiene - $d['en_tramite']), 3);
+            $atraso = $f->fecha_devolucion ? (int) \Carbon\Carbon::parse($f->fecha_devolucion)->startOfDay()->diffInDays($hoy, false) : 0;
+
+            return $tiene <= 0 ? null : [
+                'vale_salida_responsable_id' => (int) $f->responsable_id,
+                'trabajador_id' => (int) $f->trabajador_id,
+                'trabajador_codigo' => $f->trabajador_codigo,
+                'trabajador_nombre' => $f->trabajador_nombre,
+                'trabajador_activo' => (bool) $f->trabajador_activo,
+                'vale_salida_id' => (int) $f->vale_id,
+                'vale_numero' => str_pad((string) $f->correlativo, 4, '0', STR_PAD_LEFT).'-'.$f->anio,
+                'vale_estado' => $f->vale_estado,
+                'area' => $f->area,
+                'proyecto' => $f->proyecto,
+                'almacen_id' => (int) $f->almacen_id,
+                'almacen' => $f->almacen,
+                'almacen_activo' => $f->almacen_estado === 'activo',
+                'item' => (int) $f->item,
+                'codigo' => $f->codigo,
+                'descripcion' => $f->descripcion,
+                'unidad' => $f->unidad,
+                'codigo_inventario' => $f->codigo_inventario,
+                'es_reposicion' => $f->reposicion_de_id !== null,
+                'fecha_entrega' => $f->fecha_entrega,
+                'fecha_devolucion' => $f->fecha_devolucion,
+                'entregado' => (float) $f->cantidad_entregada,
+                'devuelto' => $d['devuelto'],
+                'en_tramite' => $d['en_tramite'],
+                'tiene' => $tiene,
+                'por_devolver' => $porDevolver,
+                // Días de atraso: solo si queda algo por devolver y ya pasó la fecha.
+                'dias_atraso' => $porDevolver > 0 && $atraso > 0 ? $atraso : 0,
+            ];
+        })->filter()->values();
+    }
+
+    /**
+     * Las filas de pendientesDe juntas por trabajador: totales, cuántas
+     * herramientas tiene vencidas y el mayor atraso.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    public static function agruparPorTrabajador(Collection $filas): Collection
+    {
+        return $filas->groupBy('trabajador_id')->map(function (Collection $g) {
+            $p = $g->first();
+
+            return [
+                'trabajador_id' => $p['trabajador_id'],
+                'codigo' => $p['trabajador_codigo'],
+                'nombre' => $p['trabajador_nombre'],
+                'activo' => $p['trabajador_activo'],
+                'proyectos' => $g->pluck('proyecto')->unique()->values(),
+                'vales' => $g->pluck('vale_salida_id')->unique()->count(),
+                'herramientas' => $g->count(),
+                'tiene' => round($g->sum('tiene'), 3),
+                'en_tramite' => round($g->sum('en_tramite'), 3),
+                'por_devolver' => round($g->sum('por_devolver'), 3),
+                'vencidas' => $g->where('dias_atraso', '>', 0)->count(),
+                'mayor_atraso' => (int) $g->max('dias_atraso'),
+                'filas' => $g->values(),
+            ];
+        })->sortBy([['mayor_atraso', 'desc'], ['codigo', 'asc']])->values();
     }
 
     // ───────────────────────── Quién ─────────────────────────

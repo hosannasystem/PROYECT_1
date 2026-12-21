@@ -45,3 +45,8 @@ export function excelTrabajadores(quien, proyectoId) {
 export function modeloTrabajadores() {
   return request({ url: '/empleado/trabajadores/modelo', method: 'get', responseType: 'blob', timeout: 60000 })
 }
+
+/** Herramientas que ese trabajador tiene en su poder. params: { buscar, vencidas } → { data, totales, hoy } */
+export function porDevolverTrabajador(quien, id, params) {
+  return request({ url: `${base(quien)}/${id}/por-devolver`, method: 'get', params })
+}

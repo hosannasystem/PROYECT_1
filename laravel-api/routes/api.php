@@ -812,6 +812,7 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administ
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/vales-salida')->group(function () {
     Route::get('/opciones', [ValeSalidaController::class, 'opciones']);
     Route::get('/disponibles', [ValeSalidaController::class, 'disponibles']);
+    Route::get('/por-devolver', [ValeSalidaController::class, 'porDevolver']);
     Route::get('/', [ValeSalidaController::class, 'index']);
     Route::post('/', [ValeSalidaController::class, 'store']);
     Route::get('/{vale}', [ValeSalidaController::class, 'show'])->whereNumber('vale');
@@ -824,6 +825,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/vales-sa
 // «Vales por despachar»: el almacenero de obra entrega los vales de salida (fase 9).
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix('empleado/vales-despacho')->group(function () {
     Route::get('/opciones', [ValeDespachoController::class, 'opciones']);
+    Route::get('/por-devolver', [ValeDespachoController::class, 'porDevolver']);
     Route::get('/', [ValeDespachoController::class, 'index']);
     Route::get('/{vale}', [ValeDespachoController::class, 'show'])->whereNumber('vale');
     Route::post('/{vale}/despachar', [ValeDespachoController::class, 'despachar'])->whereNumber('vale');
@@ -881,12 +883,14 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:recursos_humanos'])
     Route::get('/', [TrabajadorController::class, 'index']);
     Route::post('/', [TrabajadorController::class, 'store']);
     Route::put('/{trabajador}', [TrabajadorController::class, 'update'])->whereNumber('trabajador');
+    Route::get('/{trabajador}/por-devolver', [TrabajadorController::class, 'porDevolver'])->whereNumber('trabajador');
     Route::delete('/{trabajador}', [TrabajadorController::class, 'destroy'])->whereNumber('trabajador');
 });
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administrar'])->prefix('staff/trabajadores')->group(function () {
     Route::get('/opciones', [TrabajadorController::class, 'opciones']);
     Route::get('/excel', [TrabajadorController::class, 'excel']);
     Route::get('/', [TrabajadorController::class, 'index']);
+    Route::get('/{trabajador}/por-devolver', [TrabajadorController::class, 'porDevolver'])->whereNumber('trabajador');
 });
 
 // Configuración de los vales de almacén. «Flujo de vales»: el administrador
