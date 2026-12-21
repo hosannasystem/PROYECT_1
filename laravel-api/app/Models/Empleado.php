@@ -29,6 +29,7 @@ class Empleado extends Model
         'fecha_salida',
         'activo',
         'email',
+        'digitador',
     ];
 
     protected $appends = ['codigo'];
@@ -37,6 +38,7 @@ class Empleado extends Model
     {
         return [
             'activo' => 'boolean',
+            'digitador' => 'boolean',
             'fecha_ingreso' => 'date:Y-m-d',
             'fecha_salida' => 'date:Y-m-d',
         ];

@@ -110,7 +110,11 @@ const NAV = computed(() => {
   // «Stock de mi área»: cualquier empleado, solo si lo que pidió su área tiene stock.
   const stockArea = authStore.empleado?.stock_mi_area ? [{ to: '/empleado/stock-mi-area', label: 'Stock de mi área', icon: Box }] : []
   const aprobar = porAprobar.esAprobador ? [{ to: '/empleado/por-aprobar', label: 'Por aprobar', icon: Checked, badge: true }] : []
-  return [{ to: '/empleado', label: 'Inicio', icon: House }, { to: '/empleado/mis-requerimientos', label: 'Mis requerimientos', icon: Document }, ...stockArea, ...aprobar, ...new Set(opciones)]
+  // «Requerimientos guardados»: el DIGITADOR (los guarda) y el jefe de su área (los envía).
+  const guardados = authStore.empleado?.es_digitador || authStore.empleado?.revisa_digitadores
+    ? [{ to: '/empleado/requerimientos-guardados', label: 'Requerimientos guardados', icon: Notebook }]
+    : []
+  return [{ to: '/empleado', label: 'Inicio', icon: House }, { to: '/empleado/mis-requerimientos', label: 'Mis requerimientos', icon: Document }, ...guardados, ...stockArea, ...aprobar, ...new Set(opciones)]
 })
 </script>
 

@@ -145,6 +145,11 @@ class CuentaEmpleado extends Authenticatable
             'edita_presupuesto' => Presupuesto::editaAlguno($this),
             // «Flujo de vales»: solo el administrador corporativo.
             'configura_vales' => AprobacionPrecios::administradoresCorporativos($this->empresa_id)->where('cuenta_empleado_id', $this->id)->exists(),
+            // DIGITADOR en alguno de sus lugares: solo guarda; «Revisar»: es jefe de algún digitador.
+            'es_digitador' => $empleados->contains(fn (Empleado $e) => $e->digitador),
+            'revisa_digitadores' => $empleados->contains(fn (Empleado $e) => ! $e->digitador && Empleado::where('empresa_id', $e->empresa_id)->where('activo', true)->where('digitador', true)
+                ->where('area_id', $e->area_id)->where(fn ($q) => $e->proyecto_id === null ? $q->whereNull('proyecto_id') : $q->where('proyecto_id', $e->proyecto_id))->exists())
+                || RequerimientoBorrador::paraRevisar($this)->where('estado', RequerimientoBorrador::BORRADOR)->exists(),
         ];
     }
 

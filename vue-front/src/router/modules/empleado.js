@@ -137,6 +137,13 @@ export default [
     meta: { actor: 'empleado', perfil: 've_stock' },
   },
   {
+    // Requerimientos guardados por un DIGITADOR: él y el jefe de su área.
+    path: '/empleado/requerimientos-guardados',
+    name: 'empleado-requerimientos-guardados',
+    component: () => import('@/views/empleado/RequerimientosGuardados.vue'),
+    meta: { actor: 'empleado' },
+  },
+  {
     // «Flujo de vales»: solo el administrador corporativo.
     path: '/empleado/flujo-vales',
     name: 'empleado-flujo-vales',

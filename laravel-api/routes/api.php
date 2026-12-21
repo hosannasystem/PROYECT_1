@@ -51,6 +51,7 @@ use App\Http\Controllers\RecepcionAlmacenController;
 use App\Http\Controllers\ReemplazoAprobacionController;
 use App\Http\Controllers\RegistroProveedorController;
 use App\Http\Controllers\RequerimientoAlmacenController;
+use App\Http\Controllers\RequerimientoBorradorController;
 use App\Http\Controllers\RequerimientoController;
 use App\Http\Controllers\RequerimientosProveedorController;
 use App\Http\Controllers\RoboConsultaController;
@@ -811,4 +812,15 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:almacenes.administ
     Route::get('/staff/flujo-vales', [ValeConfigController::class, 'flujos']);
     Route::get('/staff/formato-vales', [ValeConfigController::class, 'formatos']);
     Route::put('/staff/formato-vales', [ValeConfigController::class, 'guardarFormatos']);
+});
+
+// Requerimientos GUARDADOS por un DIGITADOR (lo envía el jefe de su área desde
+// «Nuevo requerimiento» con borrador_id). ?vista=mios (digitador) | revisar (jefe).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/borradores-requerimiento')->group(function () {
+    Route::get('/', [RequerimientoBorradorController::class, 'index']);
+    Route::post('/', [RequerimientoBorradorController::class, 'store']);
+    Route::get('/{borrador}', [RequerimientoBorradorController::class, 'show'])->whereNumber('borrador');
+    Route::put('/{borrador}', [RequerimientoBorradorController::class, 'update'])->whereNumber('borrador');
+    Route::delete('/{borrador}', [RequerimientoBorradorController::class, 'destroy'])->whereNumber('borrador');
+    Route::post('/{borrador}/descartar', [RequerimientoBorradorController::class, 'descartar'])->whereNumber('borrador');
 });

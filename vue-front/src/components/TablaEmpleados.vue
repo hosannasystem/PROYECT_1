@@ -70,6 +70,7 @@ function desdeApi(e) {
     fecha_ingreso: e.fecha_ingreso || null,
     fecha_salida: e.fecha_salida || null,
     activo: e.activo,
+    digitador: !!e.digitador,
     email: e.email || '',
     cuenta: e.cuenta || null, // acceso al sistema: { id, email, debe_cambiar_password }
   }
@@ -88,6 +89,7 @@ function filaNueva(extra = {}) {
     fecha_ingreso: null,
     fecha_salida: null,
     activo: true,
+    digitador: false,
     email: '',
     ...extra,
   }
@@ -116,6 +118,7 @@ function paraApi(f) {
     fecha_ingreso: v(f.fecha_ingreso),
     fecha_salida: v(f.fecha_salida),
     activo: !!f.activo,
+    digitador: !f.es_gerente && !!f.digitador,
     email: v(f.email),
   }
 }
@@ -528,6 +531,22 @@ defineExpose({ hayCambios })
               <div v-if="errorDe(row, 'activo')" class="msg-error">{{ errorDe(row, 'activo') }}</div>
             </template>
             <el-tag v-else :type="row.activo ? 'success' : 'info'" size="small">{{ row.activo ? 'Activo' : 'Inactivo' }}</el-tag>
+          </template>
+        </el-table-column>
+
+        <el-table-column width="110" align="center">
+          <template #header>
+            <el-tooltip content="El DIGITADOR solo guarda requerimientos y vales; los envía el jefe de su área (otro empleado de la misma área que no es digitador)." placement="top">
+              <span>DIGITADOR</span>
+            </el-tooltip>
+          </template>
+          <template #default="{ row }">
+            <template v-if="!row.es_gerente">
+              <el-checkbox v-if="esEditable(row)" v-model="row.digitador" :data-digitador="row.dni" />
+              <el-tag v-else-if="row.digitador" type="warning" size="small">Digitador</el-tag>
+              <span v-else class="text-gray-300">—</span>
+            </template>
+            <div v-if="errorDe(row, 'digitador')" class="msg-error">{{ errorDe(row, 'digitador') }}</div>
           </template>
         </el-table-column>
 
