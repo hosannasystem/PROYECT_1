@@ -11,6 +11,7 @@ use App\Models\RequerimientoBorrador;
 use App\Models\UnidadMedida;
 use App\Models\ValeSalida;
 use App\Models\ValeSalidaItem;
+use App\Services\ValeSalidaPdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
@@ -236,6 +237,8 @@ class ValeSalidaController extends Controller
                 'cantidad_entregada' => $i->cantidad_entregada,
                 'observaciones' => $i->observaciones,
             ])->values(),
+            // Entregas del almacén (salida 1, salida 2…), cada una con su PDF.
+            'despachos' => ValeDespachoController::despachos($v),
             // Con qué lugar actúa quien lo mira.
             'mi_empleado_id' => $corrige?->id ?? $delArea?->id,
             'puede' => [
@@ -245,6 +248,14 @@ class ValeSalidaController extends Controller
                 'anular' => $delArea !== null && in_array($v->estado, [ValeSalida::POR_AUTORIZAR, ValeSalida::POR_DESPACHAR], true) && ! $v->despachos()->exists(),
             ],
         ]);
+    }
+
+    /** PDF A5 de una salida (entrega) del vale, para el área que lo pidió. */
+    public function pdf(Request $request, ValeSalida $vale, int $numero, ValeSalidaPdf $pdf)
+    {
+        $this->verificarArea($this->cuenta($request), $vale);
+
+        return $pdf->generar($vale, $vale->despachos()->where('numero', $numero)->firstOrFail());
     }
 
     /** Partidas (no títulos) del presupuesto del proyecto, para elegir. */

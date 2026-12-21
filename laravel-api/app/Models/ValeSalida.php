@@ -616,6 +616,227 @@ class ValeSalida extends Model
         });
     }
 
+    // ───────────────────────── Almacén: despachar ─────────────────────────
+
+    /** El almacenero es el responsable del almacén del vale, y ese almacén está activo. */
+    private function exigirAlmacenero(Empleado $quien): Almacen
+    {
+        $almacen = Almacen::whereKey($this->almacen_id)->lockForUpdate()->firstOrFail();
+        if ($almacen->empresa_id !== $quien->empresa_id || (int) $almacen->responsable_id !== $quien->id || ! $quien->activo) {
+            throw ValidationException::withMessages(['vale' => 'Solo el responsable del almacén '.$almacen->codigo.' puede hacerlo.']);
+        }
+        if ($almacen->estado !== 'activo') {
+            throw ValidationException::withMessages(['vale' => 'El almacén '.$almacen->codigo.' no está activo.']);
+        }
+
+        return $almacen;
+    }
+
+    /**
+     * El almacenero ENTREGA (salida 1, salida 2…). $items: [{vale_salida_item_id,
+     * cantidad}] (lo que va en 0 o sin cantidad no sale esta vez). Cada ítem:
+     * no más de lo que falta entregar ni de lo que hay en su fila del stock.
+     * Baja el stock (movimiento «vale_salida»); si era prestado por otro
+     * almacén, queda anotado. Todo entregado → ATENDIDO; si falta → PARCIAL.
+     * Errores con claves «vale», «items», «items.N.cantidad».
+     *
+     * @param  array<int, array{vale_salida_item_id: int, cantidad: mixed}>  $items
+     */
+    public function despachar(Empleado $quien, array $items, ?string $recibe, ?string $observaciones): ValeSalidaDespacho
+    {
+        $recibe = self::mayus($recibe);
+        $observaciones = self::mayus($observaciones);
+        if ($recibe !== null && mb_strlen($recibe) > 200) {
+            throw ValidationException::withMessages(['recibe_nombre' => 'El nombre de quien recibe puede tener hasta 200 letras.']);
+        }
+        if ($observaciones !== null && mb_strlen($observaciones) > 300) {
+            throw ValidationException::withMessages(['observaciones' => 'Las observaciones pueden tener hasta 300 letras.']);
+        }
+
+        return DB::transaction(function () use ($quien, $items, $recibe, $observaciones) {
+            $v = self::whereKey($this->id)->lockForUpdate()->firstOrFail();
+            if (! in_array($v->estado, [self::POR_DESPACHAR, self::PARCIAL], true)) {
+                throw ValidationException::withMessages(['vale' => 'Este vale no está por despachar ('.mb_strtolower(self::ESTADOS[$v->estado] ?? $v->estado).').']);
+            }
+            $v->exigirAlmacenero($quien);
+            InventarioFinal::exigirMovible($v->almacen_id);
+            $propios = $v->items()->lockForUpdate()->get()->keyBy('id');
+
+            $errores = [];
+            $salen = [];
+            foreach (array_values($items) as $n => $it) {
+                $id = (int) ($it['vale_salida_item_id'] ?? 0);
+                $c = $it['cantidad'] ?? null;
+                if ($c === null || $c === '' || (is_numeric($c) && (float) $c == 0)) {
+                    continue;
+                }
+                $vi = $propios->get($id);
+                if (! $vi) {
+                    $errores["items.$n.cantidad"] = 'Ese material no es de este vale.';
+
+                    continue;
+                }
+                if (! is_numeric($c) || (float) $c < 0 || round((float) $c, 3) != (float) $c) {
+                    $errores["items.$n.cantidad"] = 'Escribe una cantidad mayor o igual a 0 (hasta 3 decimales).';
+
+                    continue;
+                }
+                if (isset($salen[$id])) {
+                    $errores["items.$n.cantidad"] = 'Ese material está dos veces.';
+
+                    continue;
+                }
+                $c = (float) $c;
+                $falta = $vi->pendiente();
+                if ($c > $falta + 1e-9) {
+                    $errores["items.$n.cantidad"] = $falta <= 0 ? 'Este material ya se entregó completo.' : 'Solo falta entregar '.TrasladoAlmacen::texto($falta).'.';
+
+                    continue;
+                }
+                $saldo = CambioUbicacionAlmacen::saldoDe($v->almacen_id, $vi->clave());
+                if ($c > $saldo + 1e-9) {
+                    $errores["items.$n.cantidad"] = $saldo <= 0 ? 'En su fila del stock ya no hay este material.' : 'En su fila del stock solo hay '.TrasladoAlmacen::texto($saldo).'.';
+
+                    continue;
+                }
+                $salen[$id] = ['item' => $vi, 'cantidad' => $c];
+            }
+            if ($errores) {
+                throw ValidationException::withMessages($errores);
+            }
+            if ($salen === []) {
+                throw ValidationException::withMessages(['items' => 'Escribe cuánto entregas de al menos un material.']);
+            }
+
+            $hoy = now()->setTimezone(Requerimiento::ZONA)->toDateString();
+            $d = new ValeSalidaDespacho;
+            $d->forceFill([
+                'vale_salida_id' => $v->id,
+                'numero' => ((int) $v->despachos()->max('numero')) + 1,
+                'fecha' => $hoy,
+                'empleado_id' => $quien->id,
+                'empleado_nombre' => mb_strtoupper(trim($quien->nombre_completo)),
+                'recibe_nombre' => $recibe,
+                'observaciones' => $observaciones,
+            ])->save();
+            foreach ($salen as $s) {
+                /** @var ValeSalidaItem $vi */
+                $vi = $s['item'];
+                $di = new ValeSalidaDespachoItem;
+                $di->forceFill(['vale_salida_despacho_id' => $d->id, 'vale_salida_item_id' => $vi->id, 'cantidad' => $s['cantidad']])->save();
+                self::anotarPrestamos($di, $vi, $v->almacen_id, $s['cantidad']);
+                $m = new MovimientoAlmacen;
+                $m->forceFill([
+                    'empresa_id' => $v->empresa_id,
+                    'almacen_id' => $v->almacen_id,
+                    'tipo' => MovimientoAlmacen::SALIDA,
+                    'origen' => MovimientoAlmacen::ORIGEN_VALE_SALIDA,
+                    'vale_despacho_item_id' => $di->id,
+                    'material_id' => $vi->material_id,
+                    'descripcion' => $vi->descripcion,
+                    'unidad_medida_id' => $vi->unidad_medida_id,
+                    'cantidad' => $s['cantidad'],
+                    'fecha' => $hoy,
+                    'ubicacion' => $vi->ubicacion,
+                    'area_id' => $vi->stock_area_id,
+                    'codigo_inventario' => $vi->codigo_inventario,
+                    'empleado_id' => $quien->id,
+                ])->save();
+                $vi->forceFill(['cantidad_entregada' => round((float) $vi->cantidad_entregada + $s['cantidad'], 3)])->save();
+            }
+            $completo = $propios->every(fn (ValeSalidaItem $i) => $i->pendiente() <= 1e-9);
+            $v->forceFill(['estado' => $completo ? self::ATENDIDO : self::PARCIAL])->save();
+            $this->setRawAttributes($v->getAttributes(), true);
+
+            return $d->load('items');
+        });
+    }
+
+    /** El almacenero rechaza con motivo un vale del que todavía no entregó nada. */
+    public function rechazarEnAlmacen(Empleado $quien, ?string $motivo): void
+    {
+        $motivo = self::mayus($motivo);
+        if ($motivo === null || mb_strlen($motivo) > 300) {
+            throw ValidationException::withMessages(['motivo' => 'Escribe el motivo del rechazo (hasta 300 letras).']);
+        }
+        DB::transaction(function () use ($quien, $motivo) {
+            $v = self::whereKey($this->id)->lockForUpdate()->firstOrFail();
+            $v->exigirAlmacenero($quien);
+            if ($v->estado !== self::POR_DESPACHAR || $v->despachos()->exists()) {
+                throw ValidationException::withMessages(['vale' => 'Solo se rechaza un vale por despachar del que todavía no se entregó nada.']);
+            }
+            $v->forceFill(['estado' => self::RECHAZADO, 'rechazado_por' => $quien->id, 'rechazado_nombre' => mb_strtoupper(trim($quien->nombre_completo)),
+                'rechazado_en' => now(), 'motivo_rechazo' => $motivo])->save();
+            $this->setRawAttributes($v->getAttributes(), true);
+        });
+    }
+
+    /**
+     * El almacenero CIERRA con motivo un vale entregado en parte: lo que
+     * falta ya no se entregará (se libera lo apartado y el requerimiento
+     * cuenta solo lo entregado).
+     */
+    public function cerrarSaldo(Empleado $quien, ?string $motivo): void
+    {
+        $motivo = self::mayus($motivo);
+        if ($motivo === null || mb_strlen($motivo) > 300) {
+            throw ValidationException::withMessages(['motivo' => 'Escribe el motivo del cierre (hasta 300 letras).']);
+        }
+        DB::transaction(function () use ($quien, $motivo) {
+            $v = self::whereKey($this->id)->lockForUpdate()->firstOrFail();
+            $v->exigirAlmacenero($quien);
+            if ($v->estado !== self::PARCIAL) {
+                throw ValidationException::withMessages(['vale' => 'Solo se cierra un vale entregado en parte.']);
+            }
+            $v->forceFill(['estado' => self::CERRADO, 'cerrado_por' => $quien->id, 'cerrado_nombre' => mb_strtoupper(trim($quien->nombre_completo)),
+                'cerrado_en' => now(), 'motivo_cierre' => $motivo])->save();
+            $this->setRawAttributes($v->getAttributes(), true);
+        });
+    }
+
+    /**
+     * Si la fila tenía material PRESTADO por otro almacén que falta
+     * devolver: lo que sale cuenta primero como propio y lo que pasa de eso,
+     * como prestado (por orden de llegada). Igual que en la salida por robo.
+     */
+    private static function anotarPrestamos(ValeSalidaDespachoItem $di, ValeSalidaItem $vi, int $almacenId, float $cantidad): void
+    {
+        $codigo = $vi->codigo_inventario;
+        $mismo = fn ($p) => (int) $p->unidad_medida_id === (int) $vi->unidad_medida_id
+            && ($vi->material_id ? (int) $p->material_id === (int) $vi->material_id : ($p->material_id === null && $p->descripcion === $vi->descripcion))
+            && ($p->fila_area_id === null ? null : (int) $p->fila_area_id) === ($vi->stock_area_id === null ? null : (int) $vi->stock_area_id)
+            && (($p->fila_codigo === null || trim($p->fila_codigo) === '') ? null : mb_strtoupper(trim($p->fila_codigo))) === $codigo;
+        $prestamos = DevolucionAlmacen::prestamos($almacenId)->filter($mismo)->values();
+        if ($prestamos->isEmpty()) {
+            return;
+        }
+        // Todo lo que hay de ese material (cualquier ubicación) menos lo prestado = lo propio.
+        $q = DB::table('movimientos_almacen')->where('almacen_id', $almacenId)->where('unidad_medida_id', $vi->unidad_medida_id);
+        $vi->material_id ? $q->where('material_id', $vi->material_id) : $q->whereNull('material_id')->where('descripcion', $vi->descripcion);
+        $vi->stock_area_id ? $q->where('area_id', $vi->stock_area_id) : $q->whereNull('area_id');
+        $codigo ? $q->where('codigo_inventario', $codigo) : $q->whereNull('codigo_inventario');
+        $total = (float) $q->selectRaw(MovimientoAlmacen::SQL_SALDO.' AS s')->value('s');
+        $propio = max(0, $total - (float) $prestamos->sum('pendiente'));
+        $resto = max(0, $cantidad - $propio);
+        foreach ($prestamos as $p) {
+            if ($resto <= 1e-9) {
+                break;
+            }
+            $parte = round(min($resto, (float) $p->pendiente), 3);
+            if ($parte <= 0) {
+                continue;
+            }
+            $r = new ValeDespachoPrestamo;
+            $r->forceFill([
+                'vale_despacho_item_id' => $di->id,
+                'traslado_salida_id' => $p->traslado_salida_id,
+                'traslado_almacen_item_id' => $p->traslado_almacen_item_id,
+                'cantidad' => $parte,
+            ])->save();
+            $resto -= $parte;
+        }
+    }
+
     // ───────────────────────── Anular y borrar ─────────────────────────
 
     /** Borra un borrador (quien lo guardó o el jefe de esa área). */

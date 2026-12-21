@@ -76,12 +76,15 @@ class DevolucionAlmacen extends Model
         $robado = DB::table('salida_robo_prestamos AS rp')->join('salidas_robo_almacen AS r', 'r.id', '=', 'rp.salida_robo_id')
             ->where('r.estado', SalidaRoboAlmacen::REGISTRADO)
             ->groupBy('rp.traslado_salida_id')->selectRaw('rp.traslado_salida_id, SUM(rp.cantidad) AS c');
+        // Lo prestado que ya salió con un vale (se usó en obra) tampoco se devuelve.
+        $vale = DB::table('vale_despacho_prestamos')->groupBy('traslado_salida_id')->selectRaw('traslado_salida_id, SUM(cantidad) AS c');
 
         return DB::table('traslado_almacen_salidas AS s')
             ->join('traslado_almacen_items AS i', 'i.id', '=', 's.traslado_almacen_item_id')
             ->join('traslados_almacen AS t', 't.id', '=', 'i.traslado_almacen_id')
             ->leftJoinSub($devuelto, 'd', 'd.traslado_salida_id', '=', 's.id')
             ->leftJoinSub($robado, 'rb', 'rb.traslado_salida_id', '=', 's.id')
+            ->leftJoinSub($vale, 'vl', 'vl.traslado_salida_id', '=', 's.id')
             ->where('t.almacen_destino_id', $almacenId)
             ->whereIn('i.estado', [TrasladoAlmacenItem::CONFORME, TrasladoAlmacenItem::OBSERVADO])
             ->where('i.agregar_almacen', true)
@@ -90,7 +93,8 @@ class DevolucionAlmacen extends Model
             ->selectRaw('s.id AS traslado_salida_id, i.id AS traslado_almacen_item_id, t.id AS traslado_almacen_id, t.anio, t.correlativo, i.item,
                 t.almacen_origen_id AS almacen_destino_id, i.material_id, i.descripcion, i.unidad_medida_id, i.tiempo_uso, i.guia AS guia_traslado,
                 i.fecha_recepcion, s.codigo_inventario, s.estado_material, s.condicion, s.guias AS guias_compra,
-                s.cantidad_recibida AS prestado, COALESCE(d.c, 0) AS devuelto, COALESCE(rb.c, 0) AS robado, s.cantidad_recibida - COALESCE(d.c, 0) - COALESCE(rb.c, 0) AS pendiente,
+                s.cantidad_recibida AS prestado, COALESCE(d.c, 0) AS devuelto, COALESCE(rb.c, 0) AS robado, COALESCE(vl.c, 0) AS usado_vale,
+                s.cantidad_recibida - COALESCE(d.c, 0) - COALESCE(rb.c, 0) - COALESCE(vl.c, 0) AS pendiente,
                 i.area_id AS fila_area_id, i.ubicacion AS fila_ubicacion, s.codigo_inventario AS fila_codigo')
             ->orderBy('t.anio')->orderBy('t.correlativo')->orderBy('i.item')->orderBy('s.id')
             ->get()

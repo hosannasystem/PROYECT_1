@@ -14,7 +14,8 @@ use Illuminate\Support\Facades\DB;
  * por inventario inicial (Excel), y el par salida/entrada de un cambio de
  * ubicación o de una codificación para inventario, y la salida/entrada de
  * un movimiento entre almacenes y de su devolución, y la salida por robo o
- * extravío (con su entrada de vuelta si se anula). Más adelante: salidas con vale… El stock de un almacén es
+ * extravío (con su entrada de vuelta si se anula), y la salida con vale
+ * (lo que entrega el almacenero). El stock de un almacén es
  * entradas − salidas; cada fila del stock es material + área que lo pidió
  * + ubicación (+ código de inventario, si vino del inventario inicial).
  */
@@ -42,6 +43,8 @@ class MovimientoAlmacen extends Model
 
     public const ORIGEN_ROBO = 'robo';
 
+    public const ORIGEN_VALE_SALIDA = 'vale_salida';
+
     public const ORIGENES = [
         self::ORIGEN_RECEPCION => 'Recepción de material',
         self::ORIGEN_REINGRESO => 'Reingreso de material',
@@ -51,6 +54,7 @@ class MovimientoAlmacen extends Model
         self::ORIGEN_TRASLADO => 'Movimiento entre almacenes',
         self::ORIGEN_DEVOLUCION => 'Devolución entre almacenes',
         self::ORIGEN_ROBO => 'Salida por robo o extravío',
+        self::ORIGEN_VALE_SALIDA => 'Salida con vale',
     ];
 
     /** Saldo de un grupo de movimientos (entradas − salidas). */
@@ -131,6 +135,11 @@ class MovimientoAlmacen extends Model
     public function salidaRobo(): BelongsTo
     {
         return $this->belongsTo(SalidaRoboAlmacen::class, 'salida_robo_id');
+    }
+
+    public function valeDespachoItem(): BelongsTo
+    {
+        return $this->belongsTo(ValeSalidaDespachoItem::class, 'vale_despacho_item_id');
     }
 
     public function inventarioItem(): BelongsTo

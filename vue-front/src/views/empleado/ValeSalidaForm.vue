@@ -4,7 +4,8 @@ import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Delete, Back, Document, Check, CircleClose, Search } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
-import { opcionesVales, disponiblesVale, verVale, crearVale, guardarVale, borrarVale, anularVale } from '@/api/valesSalida'
+import { opcionesVales, disponiblesVale, verVale, crearVale, guardarVale, borrarVale, anularVale, pdfSalidaVale } from '@/api/valesSalida'
+import EntregasVale from '@/components/vales/EntregasVale.vue'
 import { claveFila, ESTADO_TIPO, cantidadTexto, etiquetaPartida } from '@/utils/vale'
 import { fechaCorta } from '@/utils/requerimiento'
 
@@ -254,6 +255,9 @@ onMounted(cargar)
           :title="lugar?.jefes?.length ? `En este lugar eres DIGITADOR: solo guardas el vale; lo solicita ${lugar.jefes.join(' o ')}.` : 'En este lugar eres DIGITADOR, pero nadie más de tu área puede solicitarlo. Avisa al gerente.'" />
         <el-alert v-if="vale?.estado === 'por_autorizar'" type="info" show-icon :closable="false" :title="`Espera la autorización de ${vale.autoriza_area}.`" />
         <el-alert v-if="vale?.estado === 'por_despachar'" type="success" show-icon :closable="false" data-aviso="por-despachar" :title="vale.autorizado_nombre ? `Autorizado por ${vale.autorizado_nombre}: el almacén ya lo ve y lo entregará.` : 'Solicitado: el almacén ya lo ve y lo entregará.'" />
+        <el-alert v-if="vale?.estado === 'parcial'" type="warning" show-icon :closable="false" data-aviso="parcial" title="El almacén entregó una parte: lo que falta lo entregará después." />
+        <el-alert v-if="vale?.estado === 'atendido'" type="success" show-icon :closable="false" data-aviso="atendido" title="Atendido: el almacén entregó todo." />
+        <el-alert v-if="vale?.estado === 'cerrado'" type="info" show-icon :closable="false" data-aviso="cerrado" :title="`Cerrado por ${vale.cerrado_nombre}: ${vale.motivo_cierre}. Lo que faltaba ya no se entregará.`" />
         <el-alert v-if="vale?.estado === 'anulado'" type="info" show-icon :closable="false" data-aviso="anulado" :title="`Anulado por ${vale.anulado_nombre}: ${vale.motivo_anulacion}`" />
         <el-alert v-if="vale?.estado === 'rechazado'" data-aviso="rechazado" type="error" show-icon :closable="false" :title="`Rechazado por ${vale.rechazado_nombre}: ${vale.motivo_rechazo}`" />
 
@@ -380,6 +384,8 @@ onMounted(cargar)
             <el-button type="danger" plain :icon="CircleClose" data-boton="anular" @click="anular">Anular vale</el-button>
           </template>
         </div>
+
+        <EntregasVale v-if="vale?.despachos?.length" :numero-vale="vale.numero" :despachos="vale.despachos" :items="vale.items" :pedir-pdf="(n) => pdfSalidaVale(vale.id, n)" />
       </template>
     </div>
 

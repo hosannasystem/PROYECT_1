@@ -332,6 +332,13 @@ export default [
     meta: { actor: 'empleado', modulo: 'almacen' },
   },
   {
+    // «Vales por despachar»: el almacenero entrega los vales de salida (fase 9).
+    path: '/empleado/vales-despacho',
+    name: 'empleado-vales-despacho',
+    component: () => import('@/views/empleado/DespacharVales.vue'),
+    meta: { actor: 'empleado', modulo: 'almacen' },
+  },
+  {
     path: '/empleado/salidas-robo',
     name: 'empleado-salidas-robo',
     component: () => import('@/views/empleado/SalidasRobo.vue'),

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /** Cuánto se entregó de un ítem del vale en una entrega (baja el stock). */
 class ValeSalidaDespachoItem extends Model
@@ -25,5 +26,11 @@ class ValeSalidaDespachoItem extends Model
     public function valeItem(): BelongsTo
     {
         return $this->belongsTo(ValeSalidaItem::class, 'vale_salida_item_id');
+    }
+
+    /** Lo que de esta entrega era prestado por otro almacén. */
+    public function prestamos(): HasMany
+    {
+        return $this->hasMany(ValeDespachoPrestamo::class, 'vale_despacho_item_id');
     }
 }

@@ -58,3 +58,8 @@ export function autorizarVale(id) {
 export function rechazarVale(id, motivo) {
   return request({ url: `${AUT}/${id}/rechazar`, method: 'post', data: { motivo } })
 }
+
+/** PDF A5 de una salida (entrega) del vale, para el área. */
+export function pdfSalidaVale(id, numero) {
+  return request({ url: `/empleado/vales-salida/${id}/salidas/${numero}/pdf`, method: 'get', responseType: 'blob', timeout: 60000 })
+}

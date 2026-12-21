@@ -44,6 +44,7 @@ const MODULOS_MENU = {
     { to: '/empleado/traslados-ingreso', label: 'Otros ingresos de material', icon: Download },
     { to: '/empleado/devoluciones-salida', label: 'Salida de material entre almacenes', icon: Upload },
     { to: '/empleado/devoluciones-ingreso', label: 'Entrada de material entre almacenes', icon: Download },
+    { to: '/empleado/vales-despacho', label: 'Vales por despachar', icon: Tickets },
     { to: '/empleado/salidas-robo', label: 'Salida por robo o extravío', icon: WarningFilled },
     { to: '/empleado/stock-almacen', label: 'Stock de materiales', icon: Histogram },
     { to: '/empleado/inventario-almacen', label: 'Inventario inicial', icon: Upload },

@@ -294,6 +294,8 @@ class TrasladoAlmacenController extends Controller
             'robado' => $dev['robado'] ?? 0.0,
             'extraviado' => $dev['extraviado'] ?? 0.0,
             'robo_texto' => self::roboTexto($dev['robado'] ?? 0.0, $dev['extraviado'] ?? 0.0),
+            // Lo prestado que salió con un vale de salida en la obra.
+            'usado_vale' => $dev['usado_vale'] ?? 0.0,
         ];
     }
 

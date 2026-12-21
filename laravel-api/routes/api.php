@@ -70,6 +70,7 @@ use App\Http\Controllers\TrasladoConsultaController;
 use App\Http\Controllers\TrasladoIngresoController;
 use App\Http\Controllers\TrasladoSalidaController;
 use App\Http\Controllers\ValeAutorizacionController;
+use App\Http\Controllers\ValeDespachoController;
 use App\Http\Controllers\ValeSalidaController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\UnidadMedidaController;
@@ -814,6 +815,18 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/vales-sa
     Route::put('/{vale}', [ValeSalidaController::class, 'update'])->whereNumber('vale');
     Route::delete('/{vale}', [ValeSalidaController::class, 'destroy'])->whereNumber('vale');
     Route::post('/{vale}/anular', [ValeSalidaController::class, 'anular'])->whereNumber('vale');
+    Route::get('/{vale}/salidas/{numero}/pdf', [ValeSalidaController::class, 'pdf'])->whereNumber(['vale', 'numero']);
+});
+
+// «Vales por despachar»: el almacenero de obra entrega los vales de salida (fase 9).
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix('empleado/vales-despacho')->group(function () {
+    Route::get('/opciones', [ValeDespachoController::class, 'opciones']);
+    Route::get('/', [ValeDespachoController::class, 'index']);
+    Route::get('/{vale}', [ValeDespachoController::class, 'show'])->whereNumber('vale');
+    Route::post('/{vale}/despachar', [ValeDespachoController::class, 'despachar'])->whereNumber('vale');
+    Route::post('/{vale}/rechazar', [ValeDespachoController::class, 'rechazar'])->whereNumber('vale');
+    Route::post('/{vale}/cerrar', [ValeDespachoController::class, 'cerrar'])->whereNumber('vale');
+    Route::get('/{vale}/salidas/{numero}/pdf', [ValeDespachoController::class, 'pdf'])->whereNumber(['vale', 'numero']);
 });
 // «Autorizar vales»: el área elegida en «Flujo de vales» (el modelo revisa quién).
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/autorizar-vales')->group(function () {
