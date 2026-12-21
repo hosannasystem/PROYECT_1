@@ -62,6 +62,12 @@ class ValeSalidaItem extends Model
         return $this->hasMany(ValeSalidaResponsable::class, 'vale_salida_item_id')->orderBy('trabajador_codigo');
     }
 
+    /** Si es una REPOSICIÓN: la fila del vale de entrada que volvió malograda. */
+    public function reposicionDe(): BelongsTo
+    {
+        return $this->belongsTo(ValeEntradaItem::class, 'reposicion_de_id');
+    }
+
     public function entregas(): HasMany
     {
         return $this->hasMany(ValeSalidaDespachoItem::class, 'vale_salida_item_id');

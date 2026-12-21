@@ -70,6 +70,9 @@ use App\Http\Controllers\TrasladoConsultaController;
 use App\Http\Controllers\TrasladoIngresoController;
 use App\Http\Controllers\TrasladoSalidaController;
 use App\Http\Controllers\ValeAutorizacionController;
+use App\Http\Controllers\ValeEntradaAutorizacionController;
+use App\Http\Controllers\ValeEntradaController;
+use App\Http\Controllers\ValeRecepcionController;
 use App\Http\Controllers\ValeDespachoController;
 use App\Http\Controllers\ValeSalidaController;
 use App\Http\Controllers\UbigeoController;
@@ -834,6 +837,37 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/autoriza
     Route::get('/{vale}', [ValeAutorizacionController::class, 'ver'])->whereNumber('vale');
     Route::post('/{vale}/autorizar', [ValeAutorizacionController::class, 'autorizar'])->whereNumber('vale');
     Route::post('/{vale}/rechazar', [ValeAutorizacionController::class, 'rechazar'])->whereNumber('vale');
+});
+
+// «Vales de entrada» (fase 11): el área devuelve lo que salió con un vale
+// retornable; el área de «Flujo de vales» (entrada) lo autoriza y el
+// almacenero de obra lo recibe y repone lo que volvió malogrado.
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/vales-entrada')->group(function () {
+    Route::get('/opciones', [ValeEntradaController::class, 'opciones']);
+    Route::get('/pendientes', [ValeEntradaController::class, 'pendientes']);
+    Route::get('/', [ValeEntradaController::class, 'index']);
+    Route::post('/', [ValeEntradaController::class, 'store']);
+    Route::get('/{vale}', [ValeEntradaController::class, 'show'])->whereNumber('vale');
+    Route::put('/{vale}', [ValeEntradaController::class, 'update'])->whereNumber('vale');
+    Route::delete('/{vale}', [ValeEntradaController::class, 'destroy'])->whereNumber('vale');
+    Route::post('/{vale}/anular', [ValeEntradaController::class, 'anular'])->whereNumber('vale');
+    Route::get('/{vale}/pdf', [ValeEntradaController::class, 'pdf'])->whereNumber('vale');
+});
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/autorizar-vales/entradas')->group(function () {
+    Route::get('/', [ValeEntradaAutorizacionController::class, 'bandeja']);
+    Route::get('/{vale}', [ValeEntradaAutorizacionController::class, 'ver'])->whereNumber('vale');
+    Route::post('/{vale}/autorizar', [ValeEntradaAutorizacionController::class, 'autorizar'])->whereNumber('vale');
+    Route::post('/{vale}/rechazar', [ValeEntradaAutorizacionController::class, 'rechazar'])->whereNumber('vale');
+});
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix('empleado/vales-recepcion')->group(function () {
+    Route::get('/opciones', [ValeRecepcionController::class, 'opciones']);
+    Route::get('/', [ValeRecepcionController::class, 'index']);
+    Route::get('/{vale}', [ValeRecepcionController::class, 'show'])->whereNumber('vale');
+    Route::post('/{vale}/recibir', [ValeRecepcionController::class, 'recibir'])->whereNumber('vale');
+    Route::post('/{vale}/rechazar', [ValeRecepcionController::class, 'rechazar'])->whereNumber('vale');
+    Route::get('/{vale}/pdf', [ValeRecepcionController::class, 'pdf'])->whereNumber('vale');
+    Route::get('/{vale}/items/{item}/reponer', [ValeRecepcionController::class, 'filasReponer'])->whereNumber(['vale', 'item']);
+    Route::post('/{vale}/items/{item}/reponer', [ValeRecepcionController::class, 'reponer'])->whereNumber(['vale', 'item']);
 });
 
 // «Trabajadores de obra» (obreros) de cada proyecto: los registra el área con

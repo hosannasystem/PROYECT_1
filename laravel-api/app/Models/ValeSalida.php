@@ -2,8 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\AutorizacionDeVale;
 use App\Models\Concerns\PerteneceAEmpresa;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -33,7 +33,7 @@ use Illuminate\Validation\ValidationException;
  */
 class ValeSalida extends Model
 {
-    use PerteneceAEmpresa;
+    use AutorizacionDeVale, PerteneceAEmpresa;
 
     protected $table = 'vales_salida';
 
@@ -103,6 +103,12 @@ class ValeSalida extends Model
     public function despachos(): HasMany
     {
         return $this->hasMany(ValeSalidaDespacho::class)->orderBy('numero');
+    }
+
+    /** Vales de entrada (devoluciones) de este vale retornable. */
+    public function entradas(): HasMany
+    {
+        return $this->hasMany(ValeEntrada::class, 'vale_salida_id')->orderBy('id');
     }
 
     public function proyecto(): BelongsTo
@@ -193,9 +199,10 @@ class ValeSalida extends Model
 
     /**
      * Lo que los vales que esperan material ya apartaron de una fila del
-     * stock (lo que les falta entregar). Sin contar el vale $sinVale.
+     * stock (lo que les falta entregar). Sin contar el vale $sinVale. Con
+     * $todaUbicacion, de ese material en todas las ubicaciones.
      */
-    public static function apartado(int $almacenId, array $clave, ?int $sinVale = null): float
+    public static function apartado(int $almacenId, array $clave, ?int $sinVale = null, bool $todaUbicacion = false): float
     {
         $q = ValeSalidaItem::query()->join('vales_salida as v', 'v.id', '=', 'vale_salida_items.vale_salida_id')
             ->where('v.almacen_id', $almacenId)->whereIn('v.estado', self::ESPERAN)
@@ -206,22 +213,53 @@ class ValeSalida extends Model
             : $q->where('vale_salida_items.material_id', $clave['material_id']);
         empty($clave['area_id']) ? $q->whereNull('vale_salida_items.stock_area_id') : $q->where('vale_salida_items.stock_area_id', $clave['area_id']);
         empty($clave['codigo_inventario']) ? $q->whereNull('vale_salida_items.codigo_inventario') : $q->where('vale_salida_items.codigo_inventario', $clave['codigo_inventario']);
-        ($clave['ubicacion'] ?? null) === null ? $q->whereNull('vale_salida_items.ubicacion') : $q->where('vale_salida_items.ubicacion', $clave['ubicacion']);
+        if (! $todaUbicacion) {
+            ($clave['ubicacion'] ?? null) === null ? $q->whereNull('vale_salida_items.ubicacion') : $q->where('vale_salida_items.ubicacion', $clave['ubicacion']);
+        }
 
         return (float) $q->sum(DB::raw('vale_salida_items.cantidad - vale_salida_items.cantidad_entregada'));
     }
 
     /**
+     * Cuánto se puede pedir AHORA de una fila del stock: lo que hay en la
+     * fila menos lo apartado por otros vales, y sin tocar lo INOPERATIVO
+     * (herramientas que volvieron malogradas con un vale de entrada: las de
+     * esa ubicación, y como tope lo inoperativo del material en todas).
+     */
+    public static function libre(int $almacenId, array $clave, ?int $sinVale = null): float
+    {
+        $fila = CambioUbicacionAlmacen::saldoDe($almacenId, $clave) - self::apartado($almacenId, $clave, $sinVale) - ValeEntrada::inoperativoFila($almacenId, $clave);
+        $inoperativo = ValeEntrada::inoperativo($almacenId, $clave);
+        if ($inoperativo <= 0) {
+            return max(0, round($fila, 3));
+        }
+        $operativo = ValeEntrada::saldoMaterial($almacenId, $clave) - $inoperativo - self::apartado($almacenId, $clave, $sinVale, true);
+
+        return max(0, round(min($fila, $operativo), 3));
+    }
+
+    /**
      * Cuánto de un ítem de requerimiento ya se pidió en vales (solicitados,
-     * entregados o cerrados: de los cerrados, solo lo entregado). Sin contar
-     * el vale $sinVale.
+     * entregados o cerrados: de los cerrados, solo lo entregado), menos lo
+     * que ya VOLVIÓ al almacén con un vale de entrada (se puede volver a
+     * pedir). Las reposiciones no cuentan (reemplazan lo que volvió malogrado).
+     * Sin contar el vale $sinVale.
      */
     public static function pedidoDeRequerimiento(int $requerimientoItemId, ?int $sinVale = null): float
     {
-        return (float) ValeSalidaItem::query()->join('vales_salida as v', 'v.id', '=', 'vale_salida_items.vale_salida_id')
+        $pedido = (float) ValeSalidaItem::query()->join('vales_salida as v', 'v.id', '=', 'vale_salida_items.vale_salida_id')
             ->where('vale_salida_items.requerimiento_item_id', $requerimientoItemId)->whereIn('v.estado', self::CUENTAN)
+            ->whereNull('vale_salida_items.reposicion_de_id')
             ->when($sinVale, fn ($q) => $q->where('v.id', '<>', $sinVale))
             ->sum(DB::raw("CASE WHEN v.estado = 'cerrado' THEN vale_salida_items.cantidad_entregada ELSE vale_salida_items.cantidad END"));
+        $volvio = (float) DB::table('vale_entrada_items as ei')->join('vales_entrada as e', 'e.id', '=', 'ei.vale_entrada_id')
+            ->join('vale_salida_items as si', 'si.id', '=', 'ei.vale_salida_item_id')
+            ->where('si.requerimiento_item_id', $requerimientoItemId)->whereNull('si.reposicion_de_id')
+            ->where('e.estado', ValeEntrada::RECIBIDO)
+            ->when($sinVale, fn ($q) => $q->where('si.vale_salida_id', '<>', $sinVale))
+            ->sum('ei.cantidad_recibida');
+
+        return round(max(0, $pedido - $volvio), 3);
     }
 
     /**
@@ -273,7 +311,7 @@ class ValeSalida extends Model
             ->filter(fn ($f) => $f->area_id === null || (int) $f->area_id === $lugar->area_id)
             ->map(function ($f) use ($almacen, $lugar, $sinVale) {
                 $clave = self::claveDe((array) $f);
-                $disponible = round((float) $f->stock - self::apartado($almacen->id, $clave, $sinVale), 3);
+                $disponible = self::libre($almacen->id, $clave, $sinVale);
                 $reqs = $f->area_id === null ? collect() : self::requerimientosParaFila($lugar->area_id, $almacen->proyecto_id, $clave, $sinVale)->where('por_pedir', '>', 0)->values();
 
                 return $clave + [
@@ -552,7 +590,7 @@ class ValeSalida extends Model
             if ($solicitar) {
                 $fila = json_encode($clave);
                 $usadoFila[$fila] = ($usadoFila[$fila] ?? 0) + $cant;
-                $disponible = round($stock - self::apartado($almacen->id, $clave, $valeId), 3);
+                $disponible = self::libre($almacen->id, $clave, $valeId);
                 if ($usadoFila[$fila] > $disponible + 1e-9) {
                     $errores[$k.'cantidad'] = "Ítem $n: solo hay ".TrasladoAlmacen::texto(max(0, $disponible - ($usadoFila[$fila] - $cant))).' disponible en esa fila del stock.';
 
@@ -607,50 +645,7 @@ class ValeSalida extends Model
 
     // ───────────────────────── Autorizar ─────────────────────────
 
-    /**
-     * ¿Ese lugar autoriza este vale? Es del área que autoriza (la que quedó
-     * en el vale al solicitarlo), no es digitador, y es de ese proyecto (o de
-     * su proyecto padre, si el vale es de un adicional); si el área es
-     * corporativa, de la oficina central.
-     */
-    public function puedeAutorizar(Empleado $lugar): bool
-    {
-        if ($this->autoriza_area_id === null || ! $lugar->activo || $lugar->digitador
-            || $lugar->empresa_id !== $this->empresa_id || $lugar->area_id !== $this->autoriza_area_id) {
-            return false;
-        }
-        // Se leen completos (las relaciones cargadas pueden venir con pocas columnas).
-        $area = Area::find($this->autoriza_area_id);
-        $proyecto = Proyecto::find($this->proyecto_id);
-
-        return ValeFlujo::empleadosDelArea($area, $proyecto)->whereKey($lugar->id)->exists();
-    }
-
-    /** Vales que esa cuenta puede autorizar (de cualquier estado: luego se filtra). */
-    public static function paraAutorizar(CuentaEmpleado $cuenta): Builder
-    {
-        $lugares = $cuenta->empleadosActivos()->where('digitador', false)->with('area:id,tipo')->get();
-        $q = self::where('vales_salida.empresa_id', $cuenta->empresa_id)->whereNotNull('autoriza_area_id');
-        if ($lugares->isEmpty()) {
-            return $q->whereRaw('1 = 0');
-        }
-
-        return $q->where(function (Builder $q) use ($lugares) {
-            foreach ($lugares as $l) {
-                $q->orWhere(function (Builder $w) use ($l) {
-                    $w->where('autoriza_area_id', $l->area_id);
-                    if ($l->area?->tipo === Area::TIPO_CORPORATIVO) {
-                        $l->proyecto_id === null ? $w->whereRaw('1 = 1') : $w->whereRaw('1 = 0');
-                    } elseif ($l->proyecto_id === null) {
-                        $w->whereRaw('1 = 0');
-                    } else {
-                        $w->where(fn ($p) => $p->where('proyecto_id', $l->proyecto_id)
-                            ->orWhereIn('proyecto_id', Proyecto::where('proyecto_padre_id', $l->proyecto_id)->select('id')));
-                    }
-                });
-            }
-        });
-    }
+    // puedeAutorizar() y paraAutorizar(): ver Concerns\AutorizacionDeVale.
 
     /** Autoriza: pasa al almacén. */
     public function autorizar(Empleado $lugar): void
@@ -739,6 +734,7 @@ class ValeSalida extends Model
 
             $errores = [];
             $salen = [];
+            $salenMaterial = [];
             foreach (array_values($items) as $n => $it) {
                 $id = (int) ($it['vale_salida_item_id'] ?? 0);
                 $reparto = [];
@@ -800,6 +796,28 @@ class ValeSalida extends Model
 
                     continue;
                 }
+                // Lo inoperativo (volvió malogrado con un vale de entrada) no se entrega: el de su fila…
+                $malosFila = ValeEntrada::inoperativoFila($v->almacen_id, $vi->clave());
+                if ($malosFila > 0 && $c > $saldo - $malosFila + 1e-9) {
+                    $errores["items.$n.cantidad"] = $saldo - $malosFila <= 0
+                        ? 'Lo que hay en su fila está INOPERATIVO (volvió malogrado): no se entrega.'
+                        : 'En su fila solo hay '.TrasladoAlmacen::texto($saldo - $malosFila).' operativo (el resto volvió malogrado).';
+
+                    continue;
+                }
+                // …y como tope, el del material en todas las ubicaciones.
+                $inoperativo = ValeEntrada::inoperativo($v->almacen_id, $vi->clave());
+                if ($inoperativo > 0) {
+                    $operativo = round(ValeEntrada::saldoMaterial($v->almacen_id, $vi->clave()) - $inoperativo - ($salenMaterial[json_encode(ValeEntrada::claveMaterial($vi->clave()))] ?? 0), 3);
+                    if ($c > $operativo + 1e-9) {
+                        $errores["items.$n.cantidad"] = $operativo <= 0
+                            ? 'Lo que queda de este material está INOPERATIVO (volvió malogrado): no se entrega.'
+                            : 'Solo hay '.TrasladoAlmacen::texto($operativo).' operativo (el resto volvió malogrado).';
+
+                        continue;
+                    }
+                }
+                $salenMaterial[json_encode(ValeEntrada::claveMaterial($vi->clave()))] = ($salenMaterial[json_encode(ValeEntrada::claveMaterial($vi->clave()))] ?? 0) + (float) $c;
                 $salen[$id] = ['item' => $vi, 'cantidad' => $c, 'reparto' => $reparto, 'estado' => $estado, 'condicion' => $condicion];
             }
             if ($errores) {

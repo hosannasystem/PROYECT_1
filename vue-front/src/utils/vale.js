@@ -28,3 +28,16 @@ export const cantidadTexto = (n) => (n === null || n === undefined || n === '' ?
 export function etiquetaPartida(p) {
   return `${p.centro_costo ? p.centro_costo + ' · ' : ''}${p.item} ${p.descripcion}`
 }
+
+// Vales de entrada (devoluciones).
+export const ESTADO_ENTRADA_TIPO = {
+  borrador: 'info',
+  por_autorizar: 'warning',
+  por_recibir: 'primary',
+  recibido: 'success',
+  rechazado: 'danger',
+  anulado: 'info',
+}
+
+/** Etiqueta de la condición con que volvió: lo que no está operativo, en rojo. */
+export const CONDICION_TIPO = { operativo: 'success', inoperativo: 'danger', malogrado: 'danger' }

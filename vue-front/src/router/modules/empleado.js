@@ -163,6 +163,25 @@ export default [
     meta: { actor: 'empleado', perfil: 'pide_vales', menu: '/empleado/vales-salida' },
   },
   {
+    // «Vales de entrada»: el área devuelve lo que salió con un vale retornable (fase 11).
+    path: '/empleado/vales-entrada',
+    name: 'empleado-vales-entrada',
+    component: () => import('@/views/empleado/ValesEntrada.vue'),
+    meta: { actor: 'empleado', perfil: 'pide_vales' },
+  },
+  {
+    path: '/empleado/vales-entrada/nuevo',
+    name: 'empleado-vale-entrada-nuevo',
+    component: () => import('@/views/empleado/ValeEntradaForm.vue'),
+    meta: { actor: 'empleado', perfil: 'pide_vales', menu: '/empleado/vales-entrada' },
+  },
+  {
+    path: '/empleado/vales-entrada/:id(\\d+)',
+    name: 'empleado-vale-entrada',
+    component: () => import('@/views/empleado/ValeEntradaForm.vue'),
+    meta: { actor: 'empleado', perfil: 'pide_vales', menu: '/empleado/vales-entrada' },
+  },
+  {
     // «Autorizar vales»: el área elegida en «Flujo de vales» (el servidor revisa).
     path: '/empleado/autorizar-vales',
     name: 'empleado-autorizar-vales',
@@ -336,6 +355,13 @@ export default [
     path: '/empleado/vales-despacho',
     name: 'empleado-vales-despacho',
     component: () => import('@/views/empleado/DespacharVales.vue'),
+    meta: { actor: 'empleado', modulo: 'almacen' },
+  },
+  {
+    // «Vales de entrada por recibir»: el almacenero recibe las devoluciones y repone (fase 11).
+    path: '/empleado/vales-recepcion',
+    name: 'empleado-vales-recepcion',
+    component: () => import('@/views/empleado/RecibirValesEntrada.vue'),
     meta: { actor: 'empleado', modulo: 'almacen' },
   },
   {

@@ -11,6 +11,7 @@ use App\Models\Proyecto;
 use App\Models\RequerimientoBorrador;
 use App\Models\Trabajador;
 use App\Models\UnidadMedida;
+use App\Models\ValeEntrada;
 use App\Models\ValeSalida;
 use App\Models\ValeSalidaItem;
 use App\Services\ValeSalidaPdf;
@@ -244,10 +245,14 @@ class ValeSalidaController extends Controller
                 'cantidad' => $i->cantidad,
                 'cantidad_entregada' => $i->cantidad_entregada,
                 'observaciones' => $i->observaciones,
+                'es_reposicion' => $i->reposicion_de_id !== null,
                 'responsables' => ValeDespachoController::responsables($i),
             ])->values(),
             // Entregas del almacén (salida 1, salida 2…), cada una con su PDF.
             'despachos' => ValeDespachoController::despachos($v),
+            // Retornable: sus vales de entrada (devoluciones) y lo que cada trabajador tiene por devolver.
+            'entradas' => $v->tipo === ValeSalida::RETORNABLE ? $v->entradas()->where('estado', '<>', ValeEntrada::BORRADOR)->get()->map(fn ($e) => ValeEntradaController::resumen($e))->values() : [],
+            'por_devolver' => $v->tipo === ValeSalida::RETORNABLE ? ValeEntrada::porDevolver($v)->values() : [],
             // Con qué lugar actúa quien lo mira.
             'mi_empleado_id' => $corrige?->id ?? $delArea?->id,
             'puede' => [
@@ -255,6 +260,7 @@ class ValeSalidaController extends Controller
                 'solicitar' => $corrige !== null && ! $corrige->digitador,
                 'borrar' => (bool) $corrige,
                 'anular' => $delArea !== null && in_array($v->estado, [ValeSalida::POR_AUTORIZAR, ValeSalida::POR_DESPACHAR], true) && ! $v->despachos()->exists(),
+                'devolver' => $delArea !== null && ValeEntrada::motivoNoPuedeDevolver($delArea, $v) === null && ValeEntrada::porDevolver($v)->sum('por_devolver') > 0,
             ],
         ]);
     }

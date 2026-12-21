@@ -45,6 +45,8 @@ class MovimientoAlmacen extends Model
 
     public const ORIGEN_VALE_SALIDA = 'vale_salida';
 
+    public const ORIGEN_VALE_ENTRADA = 'vale_entrada';
+
     public const ORIGENES = [
         self::ORIGEN_RECEPCION => 'Recepción de material',
         self::ORIGEN_REINGRESO => 'Reingreso de material',
@@ -55,6 +57,7 @@ class MovimientoAlmacen extends Model
         self::ORIGEN_DEVOLUCION => 'Devolución entre almacenes',
         self::ORIGEN_ROBO => 'Salida por robo o extravío',
         self::ORIGEN_VALE_SALIDA => 'Salida con vale',
+        self::ORIGEN_VALE_ENTRADA => 'Devolución con vale de entrada',
     ];
 
     /** Saldo de un grupo de movimientos (entradas − salidas). */
@@ -140,6 +143,11 @@ class MovimientoAlmacen extends Model
     public function valeDespachoItem(): BelongsTo
     {
         return $this->belongsTo(ValeSalidaDespachoItem::class, 'vale_despacho_item_id');
+    }
+
+    public function valeEntradaItem(): BelongsTo
+    {
+        return $this->belongsTo(ValeEntradaItem::class, 'vale_entrada_item_id');
     }
 
     public function inventarioItem(): BelongsTo

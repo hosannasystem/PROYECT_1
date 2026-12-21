@@ -344,7 +344,7 @@ onMounted(cargar)
           </el-table-column>
           <el-table-column label="Material" min-width="230">
             <template #default="{ row, $index }">
-              <div class="font-medium">{{ row.descripcion }}</div>
+              <div class="font-medium">{{ row.descripcion }} <el-tag v-if="row.es_reposicion" size="small" type="warning" effect="plain" data-reposicion>Reposición</el-tag></div>
               <div class="text-xs text-gray-500">
                 <span v-if="row.codigo">{{ row.codigo }} · </span>
                 <span v-if="row.codigo_inventario">Cód. inv. {{ row.codigo_inventario }} · </span>
@@ -452,6 +452,35 @@ onMounted(cargar)
         </div>
 
         <EntregasVale v-if="vale?.despachos?.length" :numero-vale="vale.numero" :despachos="vale.despachos" :items="vale.items" :pedir-pdf="(n) => pdfSalidaVale(vale.id, n)" />
+
+        <!-- Retornable: lo que cada trabajador tiene por devolver y sus vales de entrada -->
+        <section v-if="vale?.tipo === 'retornable' && vale.por_devolver?.some((p) => Number(p.entregado) > 0)" class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4" data-devoluciones>
+          <div class="flex flex-wrap items-center gap-2 mb-2">
+            <h3 class="font-semibold text-sm">Devoluciones</h3>
+            <span class="text-xs text-gray-500">Debía volver el {{ fechaCorta(vale.fecha_devolucion) }}</span>
+            <div class="flex-1" />
+            <el-button v-if="vale.puede?.devolver" type="primary" size="small" :icon="Plus" data-boton="hacer-entrada" @click="router.push({ name: 'empleado-vale-entrada-nuevo', query: { salida: vale.id } })">Hacer vale de entrada</el-button>
+          </div>
+          <el-table :data="vale.por_devolver.filter((p) => Number(p.entregado) > 0)" border size="small" data-tabla="por-devolver">
+            <el-table-column label="Ítem" prop="item" width="55" align="center" />
+            <el-table-column label="Herramienta" min-width="200">
+              <template #default="{ row }">{{ row.descripcion }}<span v-if="row.codigo_inventario" class="text-xs text-gray-500"> · Cód. inv. {{ row.codigo_inventario }}</span></template>
+            </el-table-column>
+            <el-table-column label="Trabajador" min-width="160">
+              <template #default="{ row }"><strong>{{ row.trabajador_codigo }}</strong> {{ row.trabajador_nombre }}</template>
+            </el-table-column>
+            <el-table-column label="Recibió" width="75" align="right"><template #default="{ row }">{{ cantidadTexto(row.entregado) }}</template></el-table-column>
+            <el-table-column label="Devolvió" width="75" align="right"><template #default="{ row }">{{ cantidadTexto(row.devuelto) }}</template></el-table-column>
+            <el-table-column label="En trámite" width="85" align="right"><template #default="{ row }">{{ Number(row.en_tramite) ? cantidadTexto(row.en_tramite) : '' }}</template></el-table-column>
+            <el-table-column label="Por devolver" width="95" align="right">
+              <template #default="{ row }"><strong :class="Number(row.por_devolver) > 0 ? 'text-amber-600' : 'text-green-700'" :data-por-devolver="row.trabajador_codigo + '-' + row.item">{{ cantidadTexto(row.por_devolver) }}</strong></template>
+            </el-table-column>
+          </el-table>
+          <div v-if="vale.entradas?.length" class="mt-2 text-sm flex flex-wrap gap-2" data-entradas>
+            <span class="text-gray-500">Vales de entrada:</span>
+            <el-button v-for="e in vale.entradas" :key="e.id" size="small" link type="primary" @click="router.push({ name: 'empleado-vale-entrada', params: { id: e.id } })">N.° {{ e.numero }} ({{ e.estado_texto.toLowerCase() }})</el-button>
+          </div>
+        </section>
       </template>
     </div>
 

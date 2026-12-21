@@ -151,7 +151,8 @@ class CuentaEmpleado extends Authenticatable
             'autoriza_vales' => $empleados->contains(fn (Empleado $e) => ! $e->digitador && ValeFlujo::where('empresa_id', $e->empresa_id)->where('area_id', $e->area_id)
                 ->when($e->area?->tipo !== Area::TIPO_CORPORATIVO, fn ($q) => $e->proyecto_id === null ? $q->whereRaw('1 = 0')
                     : $q->where(fn ($w) => $w->where('proyecto_id', $e->proyecto_id)->orWhereIn('proyecto_id', Proyecto::where('proyecto_padre_id', $e->proyecto_id)->select('id'))))
-                ->exists()) || ValeSalida::paraAutorizar($this)->where('estado', ValeSalida::POR_AUTORIZAR)->exists(),
+                ->exists()) || ValeSalida::paraAutorizar($this)->where('estado', ValeSalida::POR_AUTORIZAR)->exists()
+                || ValeEntrada::paraAutorizar($this)->where('estado', ValeEntrada::POR_AUTORIZAR)->exists(),
             // DIGITADOR en alguno de sus lugares: solo guarda; «Revisar»: es jefe de algún digitador.
             'es_digitador' => $empleados->contains(fn (Empleado $e) => $e->digitador),
             'revisa_digitadores' => $empleados->contains(fn (Empleado $e) => ! $e->digitador && Empleado::where('empresa_id', $e->empresa_id)->where('activo', true)->where('digitador', true)

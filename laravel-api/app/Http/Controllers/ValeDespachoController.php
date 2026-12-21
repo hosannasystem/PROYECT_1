@@ -240,6 +240,8 @@ class ValeDespachoController extends Controller
                 'cantidad' => $i->cantidad,
                 'cantidad_entregada' => $i->cantidad_entregada,
                 'pendiente' => $i->pendiente(),
+                'observaciones' => $i->observaciones,
+                'es_reposicion' => $i->reposicion_de_id !== null,
                 'responsables' => self::responsables($i),
                 // Estado del material según su última entrada al almacén (para proponerlo).
                 'estado_material' => MovimientoAlmacen::deFila(DB::table('movimientos_almacen'), $v->almacen_id, $i->clave())

@@ -227,8 +227,9 @@ onMounted(async () => {
           <el-table-column label="Ítem" prop="item" width="50" align="center" />
           <el-table-column label="Material" min-width="230">
             <template #default="{ row }">
-              <div>{{ row.descripcion }}</div>
+              <div>{{ row.descripcion }} <el-tag v-if="row.es_reposicion" size="small" type="warning" effect="plain" :data-reposicion="row.item">Reposición</el-tag></div>
               <div class="text-xs text-gray-500"><span v-if="row.codigo">{{ row.codigo }} · </span><span v-if="row.codigo_inventario">Cód. inv. {{ row.codigo_inventario }} · </span>Ubic. {{ row.ubicacion || '—' }} · {{ row.stock_area || 'Inventario inicial' }}</div>
+              <div v-if="row.es_reposicion && row.observaciones" class="text-xs text-amber-700">{{ row.observaciones }}</div>
             </template>
           </el-table-column>
           <el-table-column label="U.M." prop="unidad" width="55" />
