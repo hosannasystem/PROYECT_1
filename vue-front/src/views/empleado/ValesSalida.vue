@@ -68,7 +68,10 @@ onMounted(async () => {
 
     <el-table v-loading="cargando" :data="filas" border stripe size="small" empty-text="Tu área todavía no tiene vales." data-tabla="vales">
       <el-table-column label="Número" width="110">
-        <template #default="{ row }"><strong :data-numero="row.numero || 'borrador'">{{ row.numero || '—' }}</strong></template>
+        <template #default="{ row }">
+          <strong :data-numero="row.numero || 'borrador'">{{ row.numero || '—' }}</strong>
+          <div v-if="row.tipo === 'retornable'"><el-tag size="small" type="warning" effect="plain">Retornable</el-tag></div>
+        </template>
       </el-table-column>
       <el-table-column label="Fecha" width="100">
         <template #default="{ row }">{{ fechaCorta(row.solicitado_en || row.actualizado_en) }}</template>

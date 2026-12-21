@@ -7,7 +7,9 @@ use App\Models\CuentaEmpleado;
 use App\Models\Empleado;
 use App\Models\Presupuesto;
 use App\Models\PresupuestoPartida;
+use App\Models\Proyecto;
 use App\Models\RequerimientoBorrador;
+use App\Models\Trabajador;
 use App\Models\UnidadMedida;
 use App\Models\ValeSalida;
 use App\Models\ValeSalidaItem;
@@ -49,6 +51,7 @@ class ValeSalidaController extends Controller
             'lugares' => $lugares,
             'estados' => collect(ValeSalida::ESTADOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             'maximo_items' => ValeSalida::MAXIMO_ITEMS,
+            'tipos' => collect(ValeSalida::TIPOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
         ]);
     }
 
@@ -77,6 +80,10 @@ class ValeSalidaController extends Controller
                 'area' => $f['area_id'] ? $lugar->area?->nombre : null,
             ])->values(),
             'partidas' => $this->partidas($almacen->proyecto_id),
+            // Para el vale retornable: los trabajadores activos de la obra (lista de Recursos Humanos).
+            'trabajadores' => Trabajador::where('proyecto_id', Trabajador::proyectoDeLista(Proyecto::findOrFail($almacen->proyecto_id))->id)
+                ->where('activo', true)->orderBy('codigo')->get(['id', 'codigo', 'nombre_completo', 'cargo'])
+                ->map(fn ($t) => ['id' => $t->id, 'codigo' => $t->codigo, 'nombre' => $t->nombre_completo, 'cargo' => $t->cargo])->values(),
         ]);
     }
 
@@ -123,7 +130,7 @@ class ValeSalidaController extends Controller
         if (! $almacen) {
             throw ValidationException::withMessages(['almacen_id' => ['Elige el almacén.']]);
         }
-        $vale = ValeSalida::guardar(null, $lugar, $almacen, $request->only(['tipo', 'observaciones', 'items']), $request->boolean('solicitar'));
+        $vale = ValeSalida::guardar(null, $lugar, $almacen, $request->only(['tipo', 'fecha_devolucion', 'observaciones', 'items']), $request->boolean('solicitar'));
 
         return response()->json(['message' => $this->mensaje($vale), 'data' => $this->detalle($cuenta, $vale)], 201);
     }
@@ -134,7 +141,7 @@ class ValeSalidaController extends Controller
         $this->verificarArea($cuenta, $vale);
         $request->validate(['empleado_id' => ['required', 'integer'], 'solicitar' => ['nullable', 'boolean']]);
         $lugar = $this->lugar($cuenta, (int) $request->input('empleado_id'));
-        $vale = ValeSalida::guardar($vale, $lugar, $vale->almacen, $request->only(['tipo', 'observaciones', 'items']), $request->boolean('solicitar'));
+        $vale = ValeSalida::guardar($vale, $lugar, $vale->almacen, $request->only(['tipo', 'fecha_devolucion', 'observaciones', 'items']), $request->boolean('solicitar'));
 
         return response()->json(['message' => $this->mensaje($vale), 'data' => $this->detalle($cuenta, $vale)]);
     }
@@ -192,7 +199,7 @@ class ValeSalidaController extends Controller
 
     protected function detalle(CuentaEmpleado $cuenta, ValeSalida $v): array
     {
-        $v->load(['items.unidadMedida:id,nombre,abreviatura', 'items.material:id,codigo', 'items.requerimientoItem.requerimiento', 'autorizaArea:id,nombre', 'area:id,nombre', 'proyecto:id,codigo,nombre', 'almacen:id,codigo,nombre', 'creador:id,nombre_completo,digitador']);
+        $v->load(['items.unidadMedida:id,nombre,abreviatura', 'items.material:id,codigo', 'items.requerimientoItem.requerimiento', 'items.responsables', 'autorizaArea:id,nombre', 'area:id,nombre', 'proyecto:id,codigo,nombre', 'almacen:id,codigo,nombre', 'creador:id,nombre_completo,digitador']);
         $lugares = $this->lugares($cuenta);
         $corrige = $lugares->first(fn ($l) => $v->puedeCorregir($l));
         $delArea = $lugares->first(fn ($l) => ! $l->digitador && $l->area_id === $v->area_id && $l->proyecto_id === $v->proyecto_id);
@@ -205,6 +212,7 @@ class ValeSalidaController extends Controller
             'creado_por' => $v->creado_por,
             'creado_nombre' => $v->creador?->nombre_completo,
             'observaciones' => $v->observaciones,
+            'fecha_devolucion' => $v->fecha_devolucion?->toDateString(),
             'formato_version' => $v->formato_version,
             'formato_fecha' => $v->formato_fecha?->toDateString(),
             'autoriza_area' => $v->autorizaArea?->nombre,
@@ -236,6 +244,7 @@ class ValeSalidaController extends Controller
                 'cantidad' => $i->cantidad,
                 'cantidad_entregada' => $i->cantidad_entregada,
                 'observaciones' => $i->observaciones,
+                'responsables' => ValeDespachoController::responsables($i),
             ])->values(),
             // Entregas del almacén (salida 1, salida 2…), cada una con su PDF.
             'despachos' => ValeDespachoController::despachos($v),

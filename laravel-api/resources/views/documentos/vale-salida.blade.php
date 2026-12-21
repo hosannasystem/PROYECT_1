@@ -79,6 +79,11 @@
             <td class="et">FECHA DE SALIDA</td><td>{{ $despacho->fecha->format('d/m/Y') }}</td>
             <td class="et">ESTADO</td><td>{{ \App\Models\ValeSalida::ESTADOS[$vale->estado] ?? $vale->estado }}</td>
         </tr>
+        @if ($vale->tipo === 'retornable')
+            <tr>
+                <td class="et">DEVOLVER EL</td><td colspan="3"><strong>{{ $vale->fecha_devolucion?->format('d/m/Y') }}</strong> &nbsp; (herramientas que vuelven al almacén con un vale de entrada)</td>
+            </tr>
+        @endif
     </table>
 
     <table class="detalle">
@@ -102,6 +107,14 @@
                     <td>{{ $i->material?->codigo }}</td>
                     <td>
                         {{ $i->descripcion }}
+                        @if ($f['reciben'] ?? '')
+                            <div><strong>Recibe:</strong> {{ $f['reciben'] }}</div>
+                        @elseif ($vale->tipo === 'retornable' && $i->responsables->isNotEmpty())
+                            <div class="gris">Responsables: {{ $i->responsables->map(fn ($r) => $r->trabajador_codigo.' '.$r->trabajador_nombre.' ('.$n($r->cantidad).')')->implode(', ') }}</div>
+                        @endif
+                        @if ($f['estado'] ?? '')
+                            <div class="gris">Estado: {{ $f['estado'] }}</div>
+                        @endif
                         @if ($i->codigo_inventario || $i->ubicacion)
                             <div class="gris">{{ collect([$i->codigo_inventario ? 'Cód. inv. '.$i->codigo_inventario : null, $i->ubicacion ? 'Ubic. '.$i->ubicacion : null])->filter()->implode(' · ') }}</div>
                         @endif

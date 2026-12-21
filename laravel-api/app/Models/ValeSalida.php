@@ -12,7 +12,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * VALE DE SALIDA de material (por ahora NO RETORNABLE).
+ * VALE DE SALIDA de material: NO RETORNABLE (se consume) o RETORNABLE
+ * (herramientas que vuelven: fecha de devolución y trabajadores responsables).
  *
  * Lo pide un ÁREA de un proyecto al almacén de ese proyecto; el almacenero
  * solo verifica y despacha. Reglas:
@@ -26,6 +27,9 @@ use Illuminate\Validation\ValidationException;
  * - Un DIGITADOR solo guarda (borrador); lo solicita el jefe de su área.
  * - Al SOLICITAR toma número, la versión/fecha del formato y el área que
  *   autoriza según el «Flujo de vales» (sin área: pasa directo al almacén).
+ * - RETORNABLE: fecha de devolución y, en cada ítem, los TRABAJADORES de la
+ *   obra (lista de Recursos Humanos) que se lo llevan; al solicitar, lo que
+ *   se llevan suma lo pedido. El almacenero entrega a cada trabajador.
  */
 class ValeSalida extends Model
 {
@@ -82,6 +86,7 @@ class ValeSalida extends Model
             'anio' => 'integer',
             'correlativo' => 'integer',
             'formato_fecha' => 'date:Y-m-d',
+            'fecha_devolucion' => 'date:Y-m-d',
             'solicitado_en' => 'datetime',
             'autorizado_en' => 'datetime',
             'rechazado_en' => 'datetime',
@@ -301,10 +306,11 @@ class ValeSalida extends Model
 
     /**
      * Guarda el vale (nuevo o un borrador) y, con $solicitar, lo SOLICITA.
-     * $datos: tipo, observaciones, items: [{ material_id, descripcion,
-     * unidad_medida_id, area_id (de la fila del stock), ubicacion,
-     * codigo_inventario, requerimiento_item_id, presupuesto_partida_id,
-     * cantidad, observaciones }]. Errores con claves «items.N.campo».
+     * $datos: tipo, fecha_devolucion (retornable), observaciones, items: [{
+     * material_id, descripcion, unidad_medida_id, area_id (de la fila del
+     * stock), ubicacion, codigo_inventario, requerimiento_item_id,
+     * presupuesto_partida_id, cantidad, observaciones, responsables (retornable):
+     * [{ trabajador_id, cantidad }] }]. Errores con claves «items.N.campo».
      */
     public static function guardar(?self $vale, Empleado $lugar, Almacen $almacen, array $datos, bool $solicitar): self
     {
@@ -328,8 +334,23 @@ class ValeSalida extends Model
             throw ValidationException::withMessages(['vale' => 'En este lugar eres DIGITADOR: guarda el vale y el jefe de tu área lo solicitará.']);
         }
         $tipo = $datos['tipo'] ?? self::NO_RETORNABLE;
-        if ($tipo !== self::NO_RETORNABLE) {
-            throw ValidationException::withMessages(['tipo' => 'Por ahora solo se piden vales NO RETORNABLES.']);
+        if (! array_key_exists($tipo, self::TIPOS)) {
+            throw ValidationException::withMessages(['tipo' => 'Elige el tipo de vale: NO RETORNABLE o RETORNABLE.']);
+        }
+        $devolucion = null;
+        if ($tipo === self::RETORNABLE) {
+            $f = $datos['fecha_devolucion'] ?? null;
+            $valida = is_string($f) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $f) && checkdate((int) substr($f, 5, 2), (int) substr($f, 8, 2), (int) substr($f, 0, 4));
+            if ($f !== null && $f !== '' && ! $valida) {
+                throw ValidationException::withMessages(['fecha_devolucion' => 'Escribe una fecha de devolución válida.']);
+            }
+            $devolucion = $valida ? $f : null;
+            if ($solicitar && $devolucion === null) {
+                throw ValidationException::withMessages(['fecha_devolucion' => 'Escribe la fecha en que se devolverán las herramientas.']);
+            }
+            if ($solicitar && $devolucion < now()->setTimezone(Requerimiento::ZONA)->toDateString()) {
+                throw ValidationException::withMessages(['fecha_devolucion' => 'La fecha de devolución no puede ser pasada.']);
+            }
         }
         $observaciones = self::mayus($datos['observaciones'] ?? null);
         if ($observaciones !== null && mb_strlen($observaciones) > 300) {
@@ -337,10 +358,10 @@ class ValeSalida extends Model
         }
         $areaId = $vale?->area_id ?? $lugar->area_id;
 
-        return DB::transaction(function () use ($vale, $lugar, $almacen, $datos, $solicitar, $tipo, $observaciones, $areaId) {
+        return DB::transaction(function () use ($vale, $lugar, $almacen, $datos, $solicitar, $tipo, $devolucion, $observaciones, $areaId) {
             // Un vale a la vez por almacén: así dos no apartan el mismo stock.
             Almacen::whereKey($almacen->id)->lockForUpdate()->first();
-            $items = self::revisarItems($datos['items'] ?? null, $almacen, $areaId, $vale?->id, $solicitar);
+            $items = self::revisarItems($datos['items'] ?? null, $almacen, $areaId, $vale?->id, $solicitar, $tipo);
 
             $nuevo = $vale === null;
             $vale ??= new self;
@@ -356,6 +377,7 @@ class ValeSalida extends Model
             }
             $vale->forceFill([
                 'tipo' => $tipo,
+                'fecha_devolucion' => $devolucion,
                 'empleado_id' => $lugar->id,
                 'solicitante_nombre' => mb_strtoupper(trim($lugar->nombre_completo)),
                 'observaciones' => $observaciones,
@@ -381,8 +403,14 @@ class ValeSalida extends Model
             $vale->save();
             $vale->items()->delete();
             foreach ($items as $n => $it) {
+                $responsables = $it['_responsables'];
+                unset($it['_responsables']);
                 $fila = new ValeSalidaItem;
                 $fila->forceFill($it + ['vale_salida_id' => $vale->id, 'item' => $n + 1])->save();
+                foreach ($responsables as $r) {
+                    $vr = new ValeSalidaResponsable;
+                    $vr->forceFill($r + ['vale_salida_item_id' => $fila->id, 'cantidad_entregada' => 0])->save();
+                }
             }
 
             return $vale->fresh('items');
@@ -397,8 +425,12 @@ class ValeSalida extends Model
      *
      * @return array<int, array<string, mixed>>
      */
-    private static function revisarItems(mixed $items, Almacen $almacen, int $areaId, ?int $valeId, bool $solicitar): array
+    private static function revisarItems(mixed $items, Almacen $almacen, int $areaId, ?int $valeId, bool $solicitar, string $tipo = self::NO_RETORNABLE): array
     {
+        // Retornable: trabajadores de la lista de la obra (la del proyecto padre si es un adicional).
+        $trabajadores = $tipo === self::RETORNABLE
+            ? Trabajador::where('proyecto_id', Trabajador::proyectoDeLista(Proyecto::findOrFail($almacen->proyecto_id))->id)->get()->keyBy('id')
+            : collect();
         if (! is_array($items) || $items === []) {
             throw ValidationException::withMessages(['items' => 'Agrega al menos un ítem.']);
         }
@@ -478,6 +510,44 @@ class ValeSalida extends Model
                 continue;
             }
 
+            // Retornable: quiénes se lo llevan (suman lo pedido al solicitar).
+            $responsables = [];
+            if ($tipo === self::RETORNABLE) {
+                $lista = is_array($it['responsables'] ?? null) ? array_values($it['responsables']) : [];
+                $suma = 0.0;
+                $malo = null;
+                foreach ($lista as $r) {
+                    $tid = (int) (is_array($r) ? ($r['trabajador_id'] ?? 0) : 0);
+                    $t = $trabajadores->get($tid);
+                    $c = is_array($r) ? ($r['cantidad'] ?? null) : null;
+                    if (! $t || ! $t->activo) {
+                        $malo = "Ítem $n: elige trabajadores activos de la lista de la obra.";
+                    } elseif (isset($responsables[$tid])) {
+                        $malo = "Ítem $n: el trabajador {$t->codigo} está dos veces.";
+                    } elseif (! is_numeric($c) || (float) $c <= 0 || round((float) $c, 3) != (float) $c) {
+                        $malo = "Ítem $n: escribe cuánto se lleva {$t->codigo} (mayor que 0).";
+                    }
+                    if ($malo) {
+                        break;
+                    }
+                    $suma += (float) $c;
+                    $responsables[$tid] = ['trabajador_id' => $t->id, 'trabajador_codigo' => $t->codigo, 'trabajador_nombre' => $t->nombre_completo, 'cantidad' => (float) $c];
+                }
+                if ($malo === null && $suma > $cant + 1e-9) {
+                    $malo = "Ítem $n: los responsables se llevan ".TrasladoAlmacen::texto($suma).' y el ítem pide '.TrasladoAlmacen::texto($cant).'.';
+                }
+                if ($malo === null && $solicitar && abs($suma - $cant) > 1e-9) {
+                    $malo = $responsables === []
+                        ? "Ítem $n: elige los trabajadores responsables."
+                        : "Ítem $n: reparte las ".TrasladoAlmacen::texto($cant).' entre los responsables (ahora suman '.TrasladoAlmacen::texto($suma).').';
+                }
+                if ($malo !== null) {
+                    $errores[$k.'responsables'] = $malo;
+
+                    continue;
+                }
+            }
+
             // Lo disponible y lo que falta pedir del requerimiento (sumando los ítems de este vale).
             if ($solicitar) {
                 $fila = json_encode($clave);
@@ -525,6 +595,7 @@ class ValeSalida extends Model
                 'cantidad' => $cant,
                 'cantidad_entregada' => 0,
                 'observaciones' => $obs,
+                '_responsables' => array_values($responsables),
             ];
         }
         if ($errores) {
@@ -634,7 +705,10 @@ class ValeSalida extends Model
 
     /**
      * El almacenero ENTREGA (salida 1, salida 2…). $items: [{vale_salida_item_id,
-     * cantidad}] (lo que va en 0 o sin cantidad no sale esta vez). Cada ítem:
+     * cantidad}] (lo que va en 0 o sin cantidad no sale esta vez). En un vale
+     * RETORNABLE, en vez de cantidad: responsables [{vale_salida_responsable_id,
+     * cantidad}] (cuánto recibe cada trabajador), estado_material y condicion
+     * de la herramienta; lo prestado no se anota (la herramienta vuelve). Cada ítem:
      * no más de lo que falta entregar ni de lo que hay en su fila del stock.
      * Baja el stock (movimiento «vale_salida»); si era prestado por otro
      * almacén, queda anotado. Todo entregado → ATENDIDO; si falta → PARCIAL.
@@ -660,13 +734,40 @@ class ValeSalida extends Model
             }
             $v->exigirAlmacenero($quien);
             InventarioFinal::exigirMovible($v->almacen_id);
-            $propios = $v->items()->lockForUpdate()->get()->keyBy('id');
+            $propios = $v->items()->with('responsables')->lockForUpdate()->get()->keyBy('id');
+            $retornable = $v->tipo === self::RETORNABLE;
 
             $errores = [];
             $salen = [];
             foreach (array_values($items) as $n => $it) {
                 $id = (int) ($it['vale_salida_item_id'] ?? 0);
-                $c = $it['cantidad'] ?? null;
+                $reparto = [];
+                $estado = $condicion = null;
+                if ($retornable) {
+                    [$c, $reparto, $malo] = self::repartoDe($propios->get($id), $it);
+                    if ($malo !== null) {
+                        $errores["items.$n.responsables"] = $malo;
+
+                        continue;
+                    }
+                    if ($c <= 0) {
+                        continue;
+                    }
+                    $estado = $it['estado_material'] ?? null;
+                    $condicion = $it['condicion'] ?? null;
+                    if (! array_key_exists((string) $estado, TrasladoAlmacenSalida::ESTADOS_MATERIAL)) {
+                        $errores["items.$n.estado_material"] = 'Elige el estado de la herramienta.';
+
+                        continue;
+                    }
+                    if (! array_key_exists((string) $condicion, TrasladoAlmacenSalida::CONDICIONES)) {
+                        $errores["items.$n.condicion"] = 'Elige la condición de la herramienta.';
+
+                        continue;
+                    }
+                } else {
+                    $c = $it['cantidad'] ?? null;
+                }
                 if ($c === null || $c === '' || (is_numeric($c) && (float) $c == 0)) {
                     continue;
                 }
@@ -699,7 +800,7 @@ class ValeSalida extends Model
 
                     continue;
                 }
-                $salen[$id] = ['item' => $vi, 'cantidad' => $c];
+                $salen[$id] = ['item' => $vi, 'cantidad' => $c, 'reparto' => $reparto, 'estado' => $estado, 'condicion' => $condicion];
             }
             if ($errores) {
                 throw ValidationException::withMessages($errores);
@@ -723,8 +824,17 @@ class ValeSalida extends Model
                 /** @var ValeSalidaItem $vi */
                 $vi = $s['item'];
                 $di = new ValeSalidaDespachoItem;
-                $di->forceFill(['vale_salida_despacho_id' => $d->id, 'vale_salida_item_id' => $vi->id, 'cantidad' => $s['cantidad']])->save();
-                self::anotarPrestamos($di, $vi, $v->almacen_id, $s['cantidad']);
+                $di->forceFill(['vale_salida_despacho_id' => $d->id, 'vale_salida_item_id' => $vi->id, 'cantidad' => $s['cantidad'],
+                    'estado_material' => $s['estado'], 'condicion' => $s['condicion']])->save();
+                if ($retornable) {
+                    foreach ($s['reparto'] as [$resp, $rc]) {
+                        $dr = new ValeDespachoResponsable;
+                        $dr->forceFill(['vale_despacho_item_id' => $di->id, 'vale_salida_responsable_id' => $resp->id, 'cantidad' => $rc])->save();
+                        $resp->forceFill(['cantidad_entregada' => round((float) $resp->cantidad_entregada + $rc, 3)])->save();
+                    }
+                } else {
+                    self::anotarPrestamos($di, $vi, $v->almacen_id, $s['cantidad']);
+                }
                 $m = new MovimientoAlmacen;
                 $m->forceFill([
                     'empresa_id' => $v->empresa_id,
@@ -737,6 +847,7 @@ class ValeSalida extends Model
                     'unidad_medida_id' => $vi->unidad_medida_id,
                     'cantidad' => $s['cantidad'],
                     'fecha' => $hoy,
+                    'estado_material' => $s['estado'],
                     'ubicacion' => $vi->ubicacion,
                     'area_id' => $vi->stock_area_id,
                     'codigo_inventario' => $vi->codigo_inventario,
@@ -750,6 +861,46 @@ class ValeSalida extends Model
 
             return $d->load('items');
         });
+    }
+
+    /**
+     * Vale retornable: lo que el almacenero entrega de un ítem a cada
+     * trabajador. Devuelve [total, [[responsable, cantidad]…], error o null].
+     *
+     * @return array{0: float, 1: array<int, array{0: ValeSalidaResponsable, 1: float}>, 2: ?string}
+     */
+    private static function repartoDe(?ValeSalidaItem $vi, array $it): array
+    {
+        $total = 0.0;
+        $reparto = [];
+        $vistos = [];
+        foreach (is_array($it['responsables'] ?? null) ? array_values($it['responsables']) : [] as $r) {
+            $rc = is_array($r) ? ($r['cantidad'] ?? null) : null;
+            if ($rc === null || $rc === '' || (is_numeric($rc) && (float) $rc == 0)) {
+                continue;
+            }
+            if (! $vi) {
+                return [0.0, [], 'Ese material no es de este vale.'];
+            }
+            $rid = (int) ($r['vale_salida_responsable_id'] ?? 0);
+            $resp = $vi->responsables->firstWhere('id', $rid);
+            if (! $resp || isset($vistos[$rid])) {
+                return [0.0, [], $resp ? "El trabajador {$resp->trabajador_codigo} está dos veces." : 'Ese trabajador no es responsable de este material.'];
+            }
+            $vistos[$rid] = true;
+            if (! is_numeric($rc) || (float) $rc < 0 || round((float) $rc, 3) != (float) $rc) {
+                return [0.0, [], "Escribe cuánto recibe {$resp->trabajador_codigo} (hasta 3 decimales)."];
+            }
+            if ((float) $rc > $resp->pendiente() + 1e-9) {
+                return [0.0, [], $resp->pendiente() <= 0
+                    ? "{$resp->trabajador_codigo} ya recibió todo lo suyo."
+                    : "A {$resp->trabajador_codigo} solo le falta entregar ".TrasladoAlmacen::texto($resp->pendiente()).'.'];
+            }
+            $reparto[] = [$resp, (float) $rc];
+            $total += (float) $rc;
+        }
+
+        return [round($total, 3), $reparto, null];
     }
 
     /** El almacenero rechaza con motivo un vale del que todavía no entregó nada. */

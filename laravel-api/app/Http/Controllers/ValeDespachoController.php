@@ -6,14 +6,17 @@ use App\Models\Almacen;
 use App\Models\CambioUbicacionAlmacen;
 use App\Models\CuentaEmpleado;
 use App\Models\Empleado;
+use App\Models\MovimientoAlmacen;
 use App\Models\ValeSalida;
 use App\Models\ValeSalidaDespacho;
+use App\Models\TrasladoAlmacenSalida;
 use App\Models\ValeSalidaItem;
 use App\Services\AlmacenesACargo;
 use App\Services\ValeSalidaPdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 /**
@@ -30,6 +33,8 @@ class ValeDespachoController extends Controller
     {
         return response()->json([
             'almacenes' => $this->misAlmacenes($request)->map(fn (Almacen $a) => ['id' => $a->id, 'codigo' => $a->codigo, 'nombre' => $a->nombre, 'proyecto' => $a->proyecto?->codigo])->values(),
+            'estados_material' => collect(TrasladoAlmacenSalida::ESTADOS_MATERIAL)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
+            'condiciones' => collect(TrasladoAlmacenSalida::CONDICIONES)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
         ]);
     }
 
@@ -69,6 +74,7 @@ class ValeDespachoController extends Controller
                 'numero' => $v->numero,
                 'estado' => $v->estado,
                 'estado_texto' => ValeSalida::ESTADOS[$v->estado] ?? $v->estado,
+                'tipo' => $v->tipo,
                 'area' => $v->area?->nombre,
                 'proyecto' => $v->proyecto?->codigo,
                 'almacen' => $v->almacen?->codigo,
@@ -96,6 +102,11 @@ class ValeDespachoController extends Controller
             'items' => ['required', 'array', 'max:'.ValeSalida::MAXIMO_ITEMS],
             'items.*.vale_salida_item_id' => ['required', 'integer'],
             'items.*.cantidad' => ['nullable'],
+            'items.*.responsables' => ['nullable', 'array', 'max:200'],
+            'items.*.responsables.*.vale_salida_responsable_id' => ['required', 'integer'],
+            'items.*.responsables.*.cantidad' => ['nullable'],
+            'items.*.estado_material' => ['nullable', 'string', 'max:10'],
+            'items.*.condicion' => ['nullable', 'string', 'max:12'],
             'recibe_nombre' => ['nullable', 'string', 'max:200'],
             'observaciones' => ['nullable', 'string', 'max:300'],
         ]);
@@ -149,20 +160,44 @@ class ValeDespachoController extends Controller
     {
         $items = $v->items()->pluck('item', 'id');
 
-        return $v->despachos()->with('items')->orderBy('numero')->get()->map(fn (ValeSalidaDespacho $d) => [
+        return $v->despachos()->with('items.responsables.responsable')->orderBy('numero')->get()->map(fn (ValeSalidaDespacho $d) => [
             'numero' => $d->numero,
             'fecha' => $d->fecha?->toDateString(),
             'empleado_nombre' => $d->empleado_nombre,
             'recibe_nombre' => $d->recibe_nombre,
             'observaciones' => $d->observaciones,
-            'items' => $d->items->map(fn ($i) => ['vale_salida_item_id' => $i->vale_salida_item_id, 'item' => $items[$i->vale_salida_item_id] ?? null, 'cantidad' => $i->cantidad])
-                ->sortBy('item')->values(),
+            'items' => $d->items->map(fn ($i) => [
+                'vale_salida_item_id' => $i->vale_salida_item_id,
+                'item' => $items[$i->vale_salida_item_id] ?? null,
+                'cantidad' => $i->cantidad,
+                'estado_material' => $i->estado_material,
+                'estado_material_texto' => $i->estado_material ? (TrasladoAlmacenSalida::ESTADOS_MATERIAL[$i->estado_material] ?? $i->estado_material) : null,
+                'condicion' => $i->condicion,
+                'condicion_texto' => $i->condicion ? (TrasladoAlmacenSalida::CONDICIONES[$i->condicion] ?? $i->condicion) : null,
+                // Vale retornable: a quién se entregó.
+                'responsables' => $i->responsables->map(fn ($r) => ['codigo' => $r->responsable?->trabajador_codigo, 'nombre' => $r->responsable?->trabajador_nombre, 'cantidad' => $r->cantidad])
+                    ->sortBy('codigo')->values(),
+            ])->sortBy('item')->values(),
+        ])->values()->all();
+    }
+
+    /** Trabajadores responsables de un ítem (vale retornable), con lo que les falta recibir. */
+    public static function responsables(ValeSalidaItem $i): array
+    {
+        return $i->responsables->map(fn ($r) => [
+            'id' => $r->id,
+            'trabajador_id' => $r->trabajador_id,
+            'codigo' => $r->trabajador_codigo,
+            'nombre' => $r->trabajador_nombre,
+            'cantidad' => $r->cantidad,
+            'cantidad_entregada' => $r->cantidad_entregada,
+            'pendiente' => $r->pendiente(),
         ])->values()->all();
     }
 
     private function detalle(ValeSalida $v): array
     {
-        $v->load(['items.unidadMedida:id,nombre,abreviatura', 'items.material:id,codigo', 'items.requerimientoItem.requerimiento', 'area:id,nombre',
+        $v->load(['items.responsables', 'items.unidadMedida:id,nombre,abreviatura', 'items.material:id,codigo', 'items.requerimientoItem.requerimiento', 'area:id,nombre',
             'proyecto:id,codigo,nombre', 'almacen:id,codigo,nombre', 'items.stockArea:id,nombre']);
         $hay = $v->despachos()->exists();
 
@@ -182,6 +217,7 @@ class ValeDespachoController extends Controller
             'autorizado_nombre' => $v->autorizado_nombre,
             'autorizado_en' => $v->autorizado_en?->toIso8601String(),
             'observaciones' => $v->observaciones,
+            'fecha_devolucion' => $v->fecha_devolucion?->toDateString(),
             'rechazado_nombre' => $v->rechazado_nombre,
             'motivo_rechazo' => $v->motivo_rechazo,
             'anulado_nombre' => $v->anulado_nombre,
@@ -204,6 +240,10 @@ class ValeDespachoController extends Controller
                 'cantidad' => $i->cantidad,
                 'cantidad_entregada' => $i->cantidad_entregada,
                 'pendiente' => $i->pendiente(),
+                'responsables' => self::responsables($i),
+                // Estado del material según su última entrada al almacén (para proponerlo).
+                'estado_material' => MovimientoAlmacen::deFila(DB::table('movimientos_almacen'), $v->almacen_id, $i->clave())
+                    ->where('tipo', MovimientoAlmacen::ENTRADA)->whereNotNull('estado_material')->orderByDesc('id')->value('estado_material'),
                 // Lo que hay ahora en su fila del stock.
                 'stock' => round(CambioUbicacionAlmacen::saldoDe($v->almacen_id, $i->clave()), 3),
             ])->values(),

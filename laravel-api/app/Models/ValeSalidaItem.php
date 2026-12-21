@@ -56,6 +56,12 @@ class ValeSalidaItem extends Model
         return $this->belongsTo(PresupuestoPartida::class, 'presupuesto_partida_id');
     }
 
+    /** Trabajadores responsables (solo vale retornable). */
+    public function responsables(): HasMany
+    {
+        return $this->hasMany(ValeSalidaResponsable::class, 'vale_salida_item_id')->orderBy('trabajador_codigo');
+    }
+
     public function entregas(): HasMany
     {
         return $this->hasMany(ValeSalidaDespachoItem::class, 'vale_salida_item_id');

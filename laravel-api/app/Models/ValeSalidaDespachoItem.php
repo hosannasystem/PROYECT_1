@@ -28,6 +28,12 @@ class ValeSalidaDespachoItem extends Model
         return $this->belongsTo(ValeSalidaItem::class, 'vale_salida_item_id');
     }
 
+    /** Cuánto recibió cada trabajador en esta entrega (vale retornable). */
+    public function responsables(): HasMany
+    {
+        return $this->hasMany(ValeDespachoResponsable::class, 'vale_despacho_item_id');
+    }
+
     /** Lo que de esta entrega era prestado por otro almacén. */
     public function prestamos(): HasMany
     {

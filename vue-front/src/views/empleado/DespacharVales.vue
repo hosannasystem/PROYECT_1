@@ -14,9 +14,12 @@ import { ESTADO_TIPO, cantidadTexto } from '@/utils/vale'
  * áreas pidieron a sus almacenes. Verifica y entrega todo o una parte
  * (salida 1, salida 2…: el stock baja) e imprime cada salida en A5. Puede
  * rechazar con motivo un vale del que no entregó nada, o cerrar con motivo
- * lo que falta de un vale entregado en parte.
+ * lo que falta de un vale entregado en parte. En un vale RETORNABLE entrega
+ * a cada trabajador responsable y anota el estado y la condición.
  */
 const almacenes = ref([])
+const estados = ref([])
+const condiciones = ref([])
 const almacenId = ref(null)
 const vista = ref('pendientes')
 const buscar = ref('')
@@ -26,6 +29,10 @@ const cargando = ref(false)
 
 const abierto = ref(null)
 const entregar = ref({}) // vale_salida_item_id → cantidad (texto)
+const entregarResp = ref({}) // vale_salida_responsable_id → cantidad (retornable)
+const estadoItem = ref({}) // vale_salida_item_id → estado del material (retornable)
+const condicionItem = ref({}) // vale_salida_item_id → condición (retornable)
+const esRetornable = computed(() => abierto.value?.tipo === 'retornable')
 const errores = ref({}) // vale_salida_item_id → mensaje
 const recibe = ref('')
 const observaciones = ref('')
@@ -52,6 +59,19 @@ function preparar(d) {
   observaciones.value = ''
   // Lo que se puede entregar ahora: lo que falta, sin pasar lo que hay en su fila.
   entregar.value = Object.fromEntries(d.items.map((i) => [i.id, cantidadTexto(Math.max(0, Math.min(Number(i.pendiente), Number(i.stock))))]))
+  // Retornable: a cada trabajador lo que le falta, mientras alcance el stock.
+  const resp = {}
+  for (const i of d.items) {
+    let queda = Number(i.stock)
+    for (const r of i.responsables || []) {
+      const c = Math.max(0, Math.min(Number(r.pendiente), queda))
+      resp[r.id] = Number(r.pendiente) > 0 ? cantidadTexto(c) : ''
+      queda -= c
+    }
+  }
+  entregarResp.value = resp
+  estadoItem.value = Object.fromEntries(d.items.map((i) => [i.id, i.estado_material || 'nuevo']))
+  condicionItem.value = Object.fromEntries(d.items.map((i) => [i.id, 'operativo']))
 }
 
 async function ver(f) {
@@ -62,11 +82,18 @@ async function ver(f) {
   }
 }
 
-const totalEntrega = computed(() => Object.values(entregar.value).reduce((s, v) => s + (Number(v) || 0), 0))
+const totalEntrega = computed(() => Object.values(esRetornable.value ? entregarResp.value : entregar.value).reduce((s, v) => s + (Number(v) || 0), 0))
 
 async function despachar() {
   const d = abierto.value
-  const items = d.items.map((i) => ({ vale_salida_item_id: i.id, cantidad: entregar.value[i.id] === '' ? null : entregar.value[i.id] }))
+  const items = esRetornable.value
+    ? d.items.map((i) => ({
+        vale_salida_item_id: i.id,
+        estado_material: estadoItem.value[i.id],
+        condicion: condicionItem.value[i.id],
+        responsables: (i.responsables || []).map((r) => ({ vale_salida_responsable_id: r.id, cantidad: entregarResp.value[r.id] === '' ? null : entregarResp.value[r.id] })),
+      }))
+    : d.items.map((i) => ({ vale_salida_item_id: i.id, cantidad: entregar.value[i.id] === '' ? null : entregar.value[i.id] }))
   try {
     await ElMessageBox.confirm(`¿Entregar ahora (salida ${d.despachos.length + 1})? El stock bajará con lo que escribiste.`, `Vale ${d.numero}`, { confirmButtonText: 'Entregar', cancelButtonText: 'Volver', type: 'success' })
   } catch {
@@ -85,7 +112,7 @@ async function despachar() {
     const errs = e?.response?.data?.errors || {}
     const porItem = {}
     for (const [k, v] of Object.entries(errs)) {
-      const m = k.match(/^items\.(\d+)\.cantidad$/)
+      const m = k.match(/^items\.(\d+)\.(cantidad|responsables|estado_material|condicion)$/)
       if (m) porItem[d.items[Number(m[1])]?.id] = v[0]
     }
     errores.value = porItem
@@ -120,7 +147,10 @@ const cerrar = () => conMotivo('Cerrar lo que falta', `¿Cerrar el vale ${abiert
 
 onMounted(async () => {
   try {
-    almacenes.value = (await opcionesDespacho()).almacenes
+    const o = await opcionesDespacho()
+    almacenes.value = o.almacenes
+    estados.value = o.estados_material
+    condiciones.value = o.condiciones
   } catch {
     /* la lista igual se carga */
   }
@@ -147,8 +177,11 @@ onMounted(async () => {
     </div>
 
     <el-table v-loading="cargando" :data="filas" border stripe size="small" :empty-text="vista === 'pendientes' ? 'No hay vales por despachar.' : 'Todavía no hay vales.'" data-tabla="despacho">
-      <el-table-column label="Número" width="105">
-        <template #default="{ row }"><strong>{{ row.numero }}</strong></template>
+      <el-table-column label="Número" width="115">
+        <template #default="{ row }">
+          <strong>{{ row.numero }}</strong>
+          <div v-if="row.tipo === 'retornable'"><el-tag size="small" type="warning" effect="plain">Retornable</el-tag></div>
+        </template>
       </el-table-column>
       <el-table-column label="Solicitado" width="95">
         <template #default="{ row }">{{ fechaCorta(row.solicitado_en) }}</template>
@@ -183,6 +216,7 @@ onMounted(async () => {
           <div><span class="text-gray-500">Solicitante:</span> {{ abierto.solicitante_nombre }}</div>
           <div v-if="abierto.autorizado_nombre"><span class="text-gray-500">Autorizó:</span> {{ abierto.autorizado_nombre }}</div>
           <div><span class="text-gray-500">Solicitado:</span> {{ fechaCorta(abierto.solicitado_en) }}</div>
+          <div v-if="esRetornable" data-retornable><el-tag size="small" type="warning">Retornable</el-tag> <span class="text-gray-500">devolver el</span> <strong>{{ fechaCorta(abierto.fecha_devolucion) }}</strong></div>
           <div class="md:col-span-4" v-if="abierto.observaciones"><span class="text-gray-500">Observaciones:</span> {{ abierto.observaciones }}</div>
         </div>
         <el-alert v-if="abierto.estado === 'rechazado'" type="error" show-icon :closable="false" class="mb-2" :title="`Rechazado por ${abierto.rechazado_nombre}: ${abierto.motivo_rechazo}`" />
@@ -216,7 +250,28 @@ onMounted(async () => {
           <el-table-column label="En stock" width="75" align="right">
             <template #default="{ row }"><span :class="Number(row.stock) < Number(row.pendiente) ? 'text-red-600 font-semibold' : ''">{{ cantidadTexto(row.stock) }}</span></template>
           </el-table-column>
-          <el-table-column v-if="abierto.puede.despachar" label="Entregar ahora" width="125">
+          <el-table-column v-if="abierto.puede.despachar && esRetornable" label="Entregar ahora (por trabajador)" min-width="270">
+            <template #default="{ row }">
+              <template v-if="Number(row.pendiente) > 0">
+                <div v-for="r in row.responsables" :key="r.id" class="flex items-center gap-1 mb-1">
+                  <span class="text-xs flex-1"><strong>{{ r.codigo }}</strong> {{ r.nombre }} <span class="text-gray-500">(falta {{ cantidadTexto(r.pendiente) }})</span></span>
+                  <el-input v-if="Number(r.pendiente) > 0" v-model="entregarResp[r.id]" size="small" style="width: 64px" :data-entregar-resp="r.codigo" @input="delete errores[row.id]" />
+                  <span v-else class="text-xs text-green-700">Recibió</span>
+                </div>
+                <div class="flex gap-1">
+                  <el-select v-model="estadoItem[row.id]" size="small" placeholder="Estado" :data-estado-item="row.item">
+                    <el-option v-for="e in estados" :key="e.valor" :value="e.valor" :label="e.texto" />
+                  </el-select>
+                  <el-select v-model="condicionItem[row.id]" size="small" placeholder="Condición" :data-condicion-item="row.item">
+                    <el-option v-for="c in condiciones" :key="c.valor" :value="c.valor" :label="c.texto" />
+                  </el-select>
+                </div>
+              </template>
+              <span v-else class="text-xs text-green-700">Completo</span>
+              <div v-if="errores[row.id]" class="text-xs text-red-600 leading-tight mt-0.5" :data-error-item="row.item">{{ errores[row.id] }}</div>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="abierto.puede.despachar && !esRetornable" label="Entregar ahora" width="125">
             <template #default="{ row }">
               <el-input v-if="Number(row.pendiente) > 0" v-model="entregar[row.id]" size="small" :class="errores[row.id] ? 'is-error' : ''" :data-entregar="row.item" @input="delete errores[row.id]" />
               <span v-else class="text-xs text-green-700">Completo</span>

@@ -10,7 +10,9 @@ import { claveFila, ESTADO_TIPO, cantidadTexto, etiquetaPartida } from '@/utils/
 import { fechaCorta } from '@/utils/requerimiento'
 
 /**
- * Vale de salida NO RETORNABLE del área.
+ * Vale de salida del área: NO RETORNABLE (se consume) o RETORNABLE
+ * (herramientas que vuelven: fecha de devolución y, en cada ítem, los
+ * trabajadores de la obra que se las llevan).
  * - Nuevo (/empleado/vales-salida/nuevo) o guardado (borrador): se eligen
  *   los materiales del stock del almacén de su obra (los de su área, con su
  *   requerimiento; los del inventario inicial, sin requerimiento), la
@@ -28,6 +30,9 @@ const vale = ref(null) // detalle del servidor (si ya existe)
 const empleadoId = ref(null)
 const almacenId = ref(null)
 const observaciones = ref('')
+const tipo = ref('no_retornable')
+const fechaDevolucion = ref('')
+const trabajadores = ref([]) // lista activa de la obra (vale retornable)
 const filas = ref([]) // ítems del vale
 const disponibles = ref([])
 const partidas = ref([])
@@ -41,6 +46,8 @@ const editable = computed(() => !vale.value || vale.value.puede.corregir)
 const esDigitador = computed(() => !!lugar.value?.digitador)
 const porClave = computed(() => Object.fromEntries(disponibles.value.map((d) => [claveFila(d), d])))
 const conPresupuesto = computed(() => partidas.value.length > 0)
+const retornable = computed(() => tipo.value === 'retornable')
+const trabajadorDe = (id) => trabajadores.value.find((t) => t.id === id)
 
 let siguiente = 1
 function filaDe(d, extra = {}) {
@@ -58,8 +65,23 @@ function filaDe(d, extra = {}) {
     presupuesto_partida_id: null,
     cantidad: '',
     observaciones: '',
+    responsables: [],
     ...extra,
   }
+}
+// Ítem como viene del servidor → fila editable.
+const filaDeServidor = (i) => ({
+  ...i,
+  _key: siguiente++,
+  cantidad: cantidadTexto(i.cantidad),
+  observaciones: i.observaciones || '',
+  responsables: (i.responsables || []).map((r) => ({ ...r, cantidad: cantidadTexto(r.cantidad) })),
+})
+const sumaResponsables = (row) => row.responsables.reduce((s, r) => s + (Number(r.cantidad) || 0), 0)
+function agregarResponsable(row) {
+  const libre = trabajadores.value.find((t) => !row.responsables.some((r) => r.trabajador_id === t.id))
+  const falta = Math.max(0, (Number(row.cantidad) || 0) - sumaResponsables(row))
+  row.responsables.push({ trabajador_id: libre?.id ?? null, cantidad: falta ? cantidadTexto(falta) : '' })
 }
 const datosDe = (f) => disponibles.value.length ? porClave.value[claveFila(f)] : null
 
@@ -69,6 +91,7 @@ async function cargarDisponibles() {
     const r = await disponiblesVale(empleadoId.value, almacenId.value, valeId.value)
     disponibles.value = r.filas
     partidas.value = r.partidas
+    trabajadores.value = r.trabajadores || []
   } catch (e) {
     disponibles.value = []
     ElMessage.error(e?.response?.data?.errors?.almacen_id?.[0] || e?.response?.data?.message || 'No se pudo leer el stock.')
@@ -84,7 +107,9 @@ async function cargar() {
       empleadoId.value = vale.value.mi_empleado_id
       almacenId.value = vale.value.almacen.id
       observaciones.value = vale.value.observaciones || ''
-      filas.value = vale.value.items.map((i) => ({ ...i, _key: siguiente++, cantidad: cantidadTexto(i.cantidad), observaciones: i.observaciones || '' }))
+      tipo.value = vale.value.tipo
+      fechaDevolucion.value = vale.value.fecha_devolucion || ''
+      filas.value = vale.value.items.map(filaDeServidor)
     } else {
       if (op.value.lugares.length === 1) empleadoId.value = op.value.lugares[0].empleado_id
     }
@@ -108,6 +133,7 @@ watch(almacenId, (n, a) => {
   if (a && filas.value.length) filas.value = []
   cargarDisponibles()
 })
+watch(fechaDevolucion, () => delete errores.value.fecha_devolucion)
 const cambiado = computed(() => editable.value && filas.value.length > 0 && JSON.stringify(datosParaApi()) !== firmaGuardada.value)
 const marcarGuardado = () => (firmaGuardada.value = JSON.stringify(datosParaApi()))
 
@@ -132,6 +158,8 @@ const errFila = (i) => err(i, 'fila')
 function datosParaApi() {
   return {
     empleado_id: empleadoId.value,
+    tipo: tipo.value,
+    fecha_devolucion: retornable.value ? fechaDevolucion.value || null : null,
     observaciones: observaciones.value,
     items: filas.value.map((f) => ({
       material_id: f.material_id,
@@ -144,6 +172,7 @@ function datosParaApi() {
       presupuesto_partida_id: f.presupuesto_partida_id,
       cantidad: String(f.cantidad).trim(),
       observaciones: f.observaciones,
+      responsables: retornable.value ? f.responsables.map((r) => ({ trabajador_id: r.trabajador_id, cantidad: String(r.cantidad).trim() })) : [],
     })),
   }
 }
@@ -167,7 +196,9 @@ async function enviar(solicitar) {
     const eraNuevo = !vale.value
     vale.value = r.data
     observaciones.value = r.data.observaciones || ''
-    filas.value = r.data.items.map((i) => ({ ...i, _key: siguiente++, cantidad: cantidadTexto(i.cantidad), observaciones: i.observaciones || '' }))
+    tipo.value = r.data.tipo
+    fechaDevolucion.value = r.data.fecha_devolucion || ''
+    filas.value = r.data.items.map(filaDeServidor)
     marcarGuardado()
     ElMessage.success(r.message)
     if (eraNuevo) {
@@ -179,7 +210,7 @@ async function enviar(solicitar) {
     const errs = e?.response?.data?.errors
     if (errs) {
       errores.value = Object.fromEntries(Object.entries(errs).map(([k, v]) => [k, v[0]]))
-      const general = errs.vale?.[0] || errs.items?.[0] || errs.almacen_id?.[0] || errs.empleado_id?.[0] || errs.observaciones?.[0]
+      const general = errs.vale?.[0] || errs.items?.[0] || errs.almacen_id?.[0] || errs.empleado_id?.[0] || errs.observaciones?.[0] || errs.tipo?.[0] || errs.fecha_devolucion?.[0]
       ElMessage.error(general || 'Revisa los ítems marcados en rojo.')
     } else {
       ElMessage.error(e?.response?.data?.message || 'No se pudo guardar.')
@@ -237,7 +268,7 @@ onMounted(cargar)
     <div class="flex flex-wrap items-center gap-3 mb-3">
       <div>
         <h2 class="text-lg font-semibold text-brand-primary dark:text-white">
-          Vale de salida no retornable <span v-if="vale?.numero" data-numero-vale>N.° {{ vale.numero }}</span>
+          Vale de salida {{ retornable ? 'retornable' : 'no retornable' }} <span v-if="vale?.numero" data-numero-vale>N.° {{ vale.numero }}</span>
         </h2>
         <p v-if="editable" class="text-sm text-gray-500">Elige del stock del almacén de tu obra. Lo de tu área sale con su requerimiento; lo del inventario inicial, sin requerimiento.</p>
       </div>
@@ -276,6 +307,20 @@ onMounted(cargar)
               <el-option v-for="a in lugar?.almacenes || []" :key="a.id" :value="a.id" :label="`${a.codigo} — ${a.nombre}`" />
             </el-select>
             <div v-else class="font-semibold">{{ vale.almacen.codigo }} — {{ vale.almacen.nombre }}</div>
+          </div>
+          <div>
+            <div class="text-xs text-gray-500 mb-1">Tipo de vale</div>
+            <el-radio-group v-if="editable" v-model="tipo" size="small" data-campo="tipo">
+              <el-radio-button value="no_retornable">No retornable</el-radio-button>
+              <el-radio-button value="retornable" data-tipo="retornable">Retornable</el-radio-button>
+            </el-radio-group>
+            <div v-else class="font-semibold">{{ retornable ? 'Retornable' : 'No retornable' }}</div>
+          </div>
+          <div v-if="retornable">
+            <div class="text-xs text-gray-500 mb-1">Fecha de devolución</div>
+            <div v-if="editable" data-campo="fecha-devolucion"><el-date-picker v-model="fechaDevolucion" type="date" value-format="YYYY-MM-DD" format="DD/MM/YYYY" placeholder="Cuándo vuelven" class="!w-full" :class="{ 'con-error': errores.fecha_devolucion }" /></div>
+            <div v-else class="font-semibold" data-fecha-devolucion>{{ fechaCorta(vale.fecha_devolucion) }}</div>
+            <div v-if="errores.fecha_devolucion" class="msg-error">{{ errores.fecha_devolucion }}</div>
           </div>
           <div class="md:col-span-2">
             <div class="text-xs text-gray-500 mb-1">Observaciones</div>
@@ -353,6 +398,27 @@ onMounted(cargar)
                 <div v-if="err($index, 'cantidad')" class="msg-error text-left">{{ err($index, 'cantidad') }}</div>
               </template>
               <span v-else>{{ cantidadTexto(row.cantidad) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="retornable" label="Responsables (trabajadores)" min-width="250">
+            <template #default="{ row, $index }">
+              <template v-if="editable">
+                <div v-for="(r, k) in row.responsables" :key="k" class="flex gap-1 mb-1">
+                  <el-select v-model="r.trabajador_id" filterable size="small" placeholder="Trabajador" class="flex-1" :data-resp-trabajador="`${$index}-${k}`" no-data-text="La obra no tiene trabajadores activos (los registra Recursos Humanos).">
+                    <el-option v-for="t in trabajadores" :key="t.id" :value="t.id" :label="`${t.codigo} ${t.nombre}`" :disabled="row.responsables.some((x, j) => j !== k && x.trabajador_id === t.id)" />
+                  </el-select>
+                  <el-input v-model="r.cantidad" size="small" inputmode="decimal" style="width: 62px" :data-resp-cantidad="`${$index}-${k}`" />
+                  <el-button size="small" type="danger" link :icon="Delete" @click="row.responsables.splice(k, 1)" />
+                </div>
+                <el-button size="small" type="primary" link :icon="Plus" :disabled="!trabajadores.length" :data-agregar-resp="$index" @click="agregarResponsable(row)">Trabajador</el-button>
+                <span class="text-xs ml-1" :class="Math.abs(sumaResponsables(row) - (Number(row.cantidad) || 0)) < 1e-9 ? 'text-green-700' : 'text-amber-600'">suman {{ cantidadTexto(sumaResponsables(row)) }} de {{ row.cantidad || 0 }}</span>
+                <div v-if="err($index, 'responsables')" class="msg-error">{{ err($index, 'responsables') }}</div>
+              </template>
+              <template v-else>
+                <div v-for="r in row.responsables" :key="r.id" class="text-xs" :data-responsable="r.codigo">
+                  <strong>{{ r.codigo }}</strong> {{ r.nombre }}: {{ cantidadTexto(r.cantidad) }}<span v-if="vale?.numero" class="text-gray-500"> (recibió {{ cantidadTexto(r.cantidad_entregada) }})</span>
+                </div>
+              </template>
             </template>
           </el-table-column>
           <el-table-column v-if="vale && !editable" label="Entregado" width="90" align="right">

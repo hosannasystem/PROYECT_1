@@ -96,7 +96,10 @@ onMounted(cargar)
 
     <el-table v-loading="cargando" :data="filas" border stripe size="small" :empty-text="vista === 'pendientes' ? 'No hay vales por autorizar.' : 'Todavía no hay vales.'" data-tabla="autorizar">
       <el-table-column label="Número" width="110">
-        <template #default="{ row }"><strong>{{ row.numero }}</strong></template>
+        <template #default="{ row }">
+          <strong>{{ row.numero }}</strong>
+          <div v-if="row.tipo === 'retornable'"><el-tag size="small" type="warning" effect="plain">Retornable</el-tag></div>
+        </template>
       </el-table-column>
       <el-table-column label="Solicitado" width="100">
         <template #default="{ row }">{{ fechaCorta(row.solicitado_en) }}</template>
@@ -135,6 +138,7 @@ onMounted(cargar)
           <div><span class="text-gray-500">Solicitante:</span> {{ abierto.solicitante_nombre }}</div>
           <div v-if="abierto.digitado_por_nombre"><span class="text-gray-500">Digitado por:</span> {{ abierto.digitado_por_nombre }}</div>
           <div><span class="text-gray-500">Solicitado:</span> {{ fechaCorta(abierto.solicitado_en) }}</div>
+          <div v-if="abierto.tipo === 'retornable'" data-retornable><el-tag size="small" type="warning">Retornable</el-tag> <span class="text-gray-500">devolver el</span> <strong>{{ fechaCorta(abierto.fecha_devolucion) }}</strong></div>
           <div class="md:col-span-4" v-if="abierto.observaciones"><span class="text-gray-500">Observaciones:</span> {{ abierto.observaciones }}</div>
         </div>
         <el-alert v-if="abierto.estado === 'rechazado'" type="error" show-icon :closable="false" class="mb-2" :title="`Rechazado por ${abierto.rechazado_nombre}: ${abierto.motivo_rechazo}`" />
@@ -155,6 +159,11 @@ onMounted(cargar)
             <template #default="{ row }">
               <span v-if="row.partida_item">{{ row.centro_costo ? row.centro_costo + ' · ' : '' }}{{ row.partida_item }} {{ row.partida_descripcion }}</span>
               <span v-else class="text-gray-400">—</span>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="abierto.tipo === 'retornable'" label="Responsables" min-width="170">
+            <template #default="{ row }">
+              <div v-for="r in row.responsables" :key="r.id" class="text-xs"><strong>{{ r.codigo }}</strong> {{ r.nombre }}: {{ cantidadTexto(r.cantidad) }}</div>
             </template>
           </el-table-column>
           <el-table-column label="Pide" width="75" align="right">

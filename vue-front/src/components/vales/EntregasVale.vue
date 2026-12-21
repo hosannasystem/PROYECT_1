@@ -40,7 +40,13 @@ async function imprimir(numero) {
         <div class="text-xs text-gray-500">{{ fechaCorta(d.fecha) }}</div>
       </div>
       <div class="flex-1 text-sm">
-        <div v-for="i in d.items" :key="i.vale_salida_item_id">Ítem {{ i.item }} · {{ material(i.vale_salida_item_id) }}: <strong>{{ cantidadTexto(i.cantidad) }}</strong></div>
+        <div v-for="i in d.items" :key="i.vale_salida_item_id">
+          Ítem {{ i.item }} · {{ material(i.vale_salida_item_id) }}: <strong>{{ cantidadTexto(i.cantidad) }}</strong>
+          <span v-if="i.estado_material_texto" class="text-xs text-gray-500"> ({{ i.estado_material_texto }} · {{ i.condicion_texto }})</span>
+          <div v-if="i.responsables?.length" class="text-xs text-gray-600 pl-3" :data-reciben="`${d.numero}-${i.item}`">
+            Recibe: <span v-for="(r, k) in i.responsables" :key="k">{{ k ? ', ' : '' }}{{ r.codigo }} {{ r.nombre }} ({{ cantidadTexto(r.cantidad) }})</span>
+          </div>
+        </div>
         <div class="text-xs text-gray-500 mt-0.5">
           Entregó: {{ d.empleado_nombre }}<template v-if="d.recibe_nombre"> · Recibió: {{ d.recibe_nombre }}</template>
           <template v-if="d.observaciones"> · {{ d.observaciones }}</template>

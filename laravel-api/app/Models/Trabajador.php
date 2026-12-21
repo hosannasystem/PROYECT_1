@@ -83,11 +83,11 @@ class Trabajador extends Model
 
     /**
      * ¿Ya se usa en algún documento? Entonces no se puede borrar (se pasa a
-     * inactivo). Se completará con los vales retornables (fase 10).
+     * inactivo). Hoy: figura como responsable en algún vale retornable.
      */
     public function enUso(): bool
     {
-        return false;
+        return ValeSalidaResponsable::where('trabajador_id', $this->id)->exists();
     }
 
     /**
