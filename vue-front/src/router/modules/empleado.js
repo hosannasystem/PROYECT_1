@@ -144,6 +144,25 @@ export default [
     meta: { actor: 'empleado' },
   },
   {
+    // «Vales de salida»: las áreas de un proyecto con almacén (el servidor revisa).
+    path: '/empleado/vales-salida',
+    name: 'empleado-vales-salida',
+    component: () => import('@/views/empleado/ValesSalida.vue'),
+    meta: { actor: 'empleado', perfil: 'pide_vales' },
+  },
+  {
+    path: '/empleado/vales-salida/nuevo',
+    name: 'empleado-vale-salida-nuevo',
+    component: () => import('@/views/empleado/ValeSalidaForm.vue'),
+    meta: { actor: 'empleado', perfil: 'pide_vales', menu: '/empleado/vales-salida' },
+  },
+  {
+    path: '/empleado/vales-salida/:id(\\d+)',
+    name: 'empleado-vale-salida',
+    component: () => import('@/views/empleado/ValeSalidaForm.vue'),
+    meta: { actor: 'empleado', perfil: 'pide_vales', menu: '/empleado/vales-salida' },
+  },
+  {
     // «Trabajadores de obra»: áreas con el módulo Recursos Humanos.
     path: '/empleado/trabajadores',
     name: 'empleado-trabajadores',

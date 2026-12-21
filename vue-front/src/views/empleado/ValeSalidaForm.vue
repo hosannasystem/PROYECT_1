@@ -1,0 +1,421 @@
+<script setup>
+import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus, Delete, Back, Document, Check, CircleClose, Search } from '@element-plus/icons-vue'
+import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
+import { opcionesVales, disponiblesVale, verVale, crearVale, guardarVale, borrarVale, anularVale } from '@/api/valesSalida'
+import { claveFila, ESTADO_TIPO, cantidadTexto, etiquetaPartida } from '@/utils/vale'
+import { fechaCorta } from '@/utils/requerimiento'
+
+/**
+ * Vale de salida NO RETORNABLE del área.
+ * - Nuevo (/empleado/vales-salida/nuevo) o guardado (borrador): se eligen
+ *   los materiales del stock del almacén de su obra (los de su área, con su
+ *   requerimiento; los del inventario inicial, sin requerimiento), la
+ *   partida del presupuesto y la cantidad. «Guardar» lo deja sin solicitar;
+ *   «Solicitar vale» lo manda (el DIGITADOR solo guarda).
+ * - Ya solicitado: solo se ve; el área puede anularlo mientras el almacén no
+ *   haya entregado nada.
+ */
+const route = useRoute()
+const router = useRouter()
+const valeId = computed(() => (route.params.id ? Number(route.params.id) : null))
+
+const op = ref({ lugares: [], maximo_items: 100 })
+const vale = ref(null) // detalle del servidor (si ya existe)
+const empleadoId = ref(null)
+const almacenId = ref(null)
+const observaciones = ref('')
+const filas = ref([]) // ítems del vale
+const disponibles = ref([])
+const partidas = ref([])
+const cargando = ref(true)
+const guardando = ref(false)
+const errores = ref({})
+const firmaGuardada = ref('') // cómo estaba al abrir o al guardar: si no cambió, salir no pregunta
+
+const lugar = computed(() => op.value.lugares.find((l) => l.empleado_id === empleadoId.value))
+const editable = computed(() => !vale.value || vale.value.puede.corregir)
+const esDigitador = computed(() => !!lugar.value?.digitador)
+const porClave = computed(() => Object.fromEntries(disponibles.value.map((d) => [claveFila(d), d])))
+const conPresupuesto = computed(() => partidas.value.length > 0)
+
+let siguiente = 1
+function filaDe(d, extra = {}) {
+  return {
+    _key: siguiente++,
+    material_id: d.material_id,
+    codigo: d.codigo,
+    descripcion: d.descripcion,
+    unidad_medida_id: d.unidad_medida_id,
+    unidad: d.unidad,
+    area_id: d.area_id,
+    ubicacion: d.ubicacion,
+    codigo_inventario: d.codigo_inventario,
+    requerimiento_item_id: d.requerimientos?.length === 1 ? d.requerimientos[0].id : null,
+    presupuesto_partida_id: null,
+    cantidad: '',
+    observaciones: '',
+    ...extra,
+  }
+}
+const datosDe = (f) => disponibles.value.length ? porClave.value[claveFila(f)] : null
+
+async function cargarDisponibles() {
+  if (!editable.value || !empleadoId.value || !almacenId.value) return
+  try {
+    const r = await disponiblesVale(empleadoId.value, almacenId.value, valeId.value)
+    disponibles.value = r.filas
+    partidas.value = r.partidas
+  } catch (e) {
+    disponibles.value = []
+    ElMessage.error(e?.response?.data?.errors?.almacen_id?.[0] || e?.response?.data?.message || 'No se pudo leer el stock.')
+  }
+}
+
+async function cargar() {
+  cargando.value = true
+  try {
+    op.value = await opcionesVales()
+    if (valeId.value) {
+      vale.value = (await verVale(valeId.value)).data
+      empleadoId.value = vale.value.mi_empleado_id
+      almacenId.value = vale.value.almacen.id
+      observaciones.value = vale.value.observaciones || ''
+      filas.value = vale.value.items.map((i) => ({ ...i, _key: siguiente++, cantidad: cantidadTexto(i.cantidad), observaciones: i.observaciones || '' }))
+    } else {
+      if (op.value.lugares.length === 1) empleadoId.value = op.value.lugares[0].empleado_id
+    }
+    await cargarDisponibles()
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || 'No se pudo abrir el vale.')
+  } finally {
+    cargando.value = false
+    marcarGuardado()
+  }
+}
+
+// Al cambiar de lugar o almacén (vale nuevo) se vuelve a leer el stock.
+watch(empleadoId, () => {
+  if (vale.value) return
+  const almacenes = lugar.value?.almacenes || []
+  almacenId.value = almacenes.length === 1 ? almacenes[0].id : null
+})
+watch(almacenId, (n, a) => {
+  if (vale.value) return
+  if (a && filas.value.length) filas.value = []
+  cargarDisponibles()
+})
+const cambiado = computed(() => editable.value && filas.value.length > 0 && JSON.stringify(datosParaApi()) !== firmaGuardada.value)
+const marcarGuardado = () => (firmaGuardada.value = JSON.stringify(datosParaApi()))
+
+// ── Elegir del stock ──
+const eligiendo = ref(false)
+const buscar = ref('')
+const visibles = computed(() => {
+  const t = buscar.value.trim().toUpperCase()
+  return disponibles.value.filter((d) => !t || [d.codigo, d.descripcion, d.ubicacion, d.codigo_inventario].some((x) => (x || '').toUpperCase().includes(t)))
+})
+function agregar(d) {
+  if (filas.value.length >= op.value.maximo_items) return ElMessage.warning(`Un vale puede tener hasta ${op.value.maximo_items} ítems.`)
+  filas.value.push(filaDe(d))
+  ElMessage.success(`Agregado: ${d.descripcion}`)
+}
+const yaAgregado = (d) => filas.value.filter((f) => claveFila(f) === claveFila(d)).length
+
+// ── Errores por fila ──
+const err = (i, campo) => errores.value[`items.${i}.${campo}`]
+const errFila = (i) => err(i, 'fila')
+
+function datosParaApi() {
+  return {
+    empleado_id: empleadoId.value,
+    observaciones: observaciones.value,
+    items: filas.value.map((f) => ({
+      material_id: f.material_id,
+      descripcion: f.descripcion,
+      unidad_medida_id: f.unidad_medida_id,
+      area_id: f.area_id,
+      ubicacion: f.ubicacion,
+      codigo_inventario: f.codigo_inventario,
+      requerimiento_item_id: f.requerimiento_item_id,
+      presupuesto_partida_id: f.presupuesto_partida_id,
+      cantidad: String(f.cantidad).trim(),
+      observaciones: f.observaciones,
+    })),
+  }
+}
+
+async function enviar(solicitar) {
+  if (!filas.value.length) return ElMessage.warning('Agrega al menos un material del stock.')
+  if (solicitar) {
+    try {
+      await ElMessageBox.confirm(
+        `¿Solicitar el vale con ${filas.value.length} ítem(s)? Después ya no se puede cambiar (solo anular mientras el almacén no entregue nada).`,
+        'Solicitar vale', { confirmButtonText: 'Solicitar', cancelButtonText: 'Volver', type: 'info' })
+    } catch {
+      return
+    }
+  }
+  guardando.value = true
+  errores.value = {}
+  try {
+    const datos = { ...datosParaApi(), solicitar }
+    const r = vale.value ? await guardarVale(vale.value.id, datos) : await crearVale({ ...datos, almacen_id: almacenId.value })
+    const eraNuevo = !vale.value
+    vale.value = r.data
+    observaciones.value = r.data.observaciones || ''
+    filas.value = r.data.items.map((i) => ({ ...i, _key: siguiente++, cantidad: cantidadTexto(i.cantidad), observaciones: i.observaciones || '' }))
+    marcarGuardado()
+    ElMessage.success(r.message)
+    if (eraNuevo) {
+      await nextTick()
+      router.replace({ name: 'empleado-vale-salida', params: { id: r.data.id } })
+    }
+    if (r.data.estado === 'borrador') await cargarDisponibles()
+  } catch (e) {
+    const errs = e?.response?.data?.errors
+    if (errs) {
+      errores.value = Object.fromEntries(Object.entries(errs).map(([k, v]) => [k, v[0]]))
+      const general = errs.vale?.[0] || errs.items?.[0] || errs.almacen_id?.[0] || errs.empleado_id?.[0] || errs.observaciones?.[0]
+      ElMessage.error(general || 'Revisa los ítems marcados en rojo.')
+    } else {
+      ElMessage.error(e?.response?.data?.message || 'No se pudo guardar.')
+    }
+  } finally {
+    guardando.value = false
+  }
+}
+
+async function borrar() {
+  try {
+    await ElMessageBox.confirm('¿Borrar este vale guardado? No se podrá recuperar.', 'Borrar vale', { confirmButtonText: 'Borrar', cancelButtonText: 'Volver', type: 'warning' })
+    await borrarVale(vale.value.id)
+    firmaGuardada.value = JSON.stringify(datosParaApi())
+    ElMessage.success('Vale borrado.')
+    router.push({ name: 'empleado-vales-salida' })
+  } catch (e) {
+    if (e !== 'cancel') ElMessage.error(e?.response?.data?.errors?.vale?.[0] || e?.response?.data?.message || 'No se pudo borrar.')
+  }
+}
+
+async function anular() {
+  let motivo
+  try {
+    ;({ value: motivo } = await ElMessageBox.prompt(`¿Anular el vale ${vale.value.numero}? Escribe el motivo.`, 'Anular vale', {
+      confirmButtonText: 'Anular', cancelButtonText: 'Volver', inputValidator: (v) => !!v?.trim() || 'Escribe el motivo.',
+    }))
+  } catch {
+    return
+  }
+  try {
+    const r = await anularVale(vale.value.id, motivo)
+    vale.value = r.data
+    ElMessage.success(r.message)
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.errors?.vale?.[0] || e?.response?.data?.message || 'No se pudo anular.')
+  }
+}
+
+onBeforeRouteLeave(async () => {
+  if (!cambiado.value) return true
+  try {
+    await ElMessageBox.confirm('Tienes cambios sin guardar. ¿Salir igual?', 'Salir', { confirmButtonText: 'Salir', cancelButtonText: 'Quedarme', type: 'warning' })
+    return true
+  } catch {
+    return false
+  }
+})
+
+onMounted(cargar)
+</script>
+
+<template>
+  <EmpleadoLayout>
+    <div class="flex flex-wrap items-center gap-3 mb-3">
+      <div>
+        <h2 class="text-lg font-semibold text-brand-primary dark:text-white">
+          Vale de salida no retornable <span v-if="vale?.numero" data-numero-vale>N.° {{ vale.numero }}</span>
+        </h2>
+        <p v-if="editable" class="text-sm text-gray-500">Elige del stock del almacén de tu obra. Lo de tu área sale con su requerimiento; lo del inventario inicial, sin requerimiento.</p>
+      </div>
+      <div class="flex-1" />
+      <el-tag v-if="vale" :type="ESTADO_TIPO[vale.estado]" data-estado-vale>{{ vale.estado_texto }}</el-tag>
+      <el-button :icon="Back" @click="router.push({ name: 'empleado-vales-salida' })">Vales de salida</el-button>
+    </div>
+
+    <div v-loading="cargando" class="space-y-3">
+      <el-empty v-if="!cargando && !vale && !op.lugares.length" description="Tu área no tiene un almacén de obra al que pedir vales." />
+
+      <template v-else>
+        <!-- Avisos -->
+        <el-alert v-if="editable && esDigitador" type="warning" show-icon :closable="false" data-aviso="digitador"
+          :title="lugar?.jefes?.length ? `En este lugar eres DIGITADOR: solo guardas el vale; lo solicita ${lugar.jefes.join(' o ')}.` : 'En este lugar eres DIGITADOR, pero nadie más de tu área puede solicitarlo. Avisa al gerente.'" />
+        <el-alert v-if="vale?.estado === 'por_autorizar'" type="info" show-icon :closable="false" :title="`Espera la autorización de ${vale.autoriza_area}.`" />
+        <el-alert v-if="vale?.estado === 'por_despachar'" type="success" show-icon :closable="false" title="Solicitado: el almacén ya lo ve y lo entregará." />
+        <el-alert v-if="vale?.estado === 'anulado'" type="info" show-icon :closable="false" data-aviso="anulado" :title="`Anulado por ${vale.anulado_nombre}: ${vale.motivo_anulacion}`" />
+        <el-alert v-if="vale?.estado === 'rechazado'" type="error" show-icon :closable="false" :title="`Rechazado por ${vale.rechazado_nombre}: ${vale.motivo_rechazo}`" />
+
+        <!-- Cabecera -->
+        <section class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4 grid grid-cols-1 md:grid-cols-4 gap-3 text-sm">
+          <div>
+            <div class="text-xs text-gray-500 mb-1">Pide (área · obra)</div>
+            <el-select v-if="!vale" v-model="empleadoId" placeholder="Elige" class="w-full" data-campo="lugar">
+              <el-option v-for="l in op.lugares" :key="l.empleado_id" :value="l.empleado_id" :label="`${l.area} — ${l.proyecto.codigo}${l.digitador ? ' (digitador)' : ''}`" />
+            </el-select>
+            <div v-else class="font-semibold">{{ vale.area }} — {{ vale.proyecto.codigo }}</div>
+          </div>
+          <div>
+            <div class="text-xs text-gray-500 mb-1">Almacén</div>
+            <el-select v-if="!vale" v-model="almacenId" placeholder="Elige" class="w-full" :disabled="!lugar" data-campo="almacen">
+              <el-option v-for="a in lugar?.almacenes || []" :key="a.id" :value="a.id" :label="`${a.codigo} — ${a.nombre}`" />
+            </el-select>
+            <div v-else class="font-semibold">{{ vale.almacen.codigo }} — {{ vale.almacen.nombre }}</div>
+          </div>
+          <div class="md:col-span-2">
+            <div class="text-xs text-gray-500 mb-1">Observaciones</div>
+            <el-input v-if="editable" v-model="observaciones" maxlength="300" placeholder="Opcional" data-campo="observaciones" />
+            <div v-else>{{ vale.observaciones || '—' }}</div>
+          </div>
+          <template v-if="vale">
+            <div v-if="vale.numero"><span class="text-gray-500">Solicitante:</span> {{ vale.solicitante_nombre }}</div>
+            <div v-if="vale.digitado_por_nombre || (vale.estado === 'borrador' && vale.creado_nombre)">
+              <span class="text-gray-500">Digitado por:</span> {{ vale.digitado_por_nombre || vale.creado_nombre }}
+            </div>
+            <div v-if="vale.solicitado_en"><span class="text-gray-500">Solicitado:</span> {{ fechaCorta(vale.solicitado_en) }}</div>
+            <div v-if="vale.formato_version"><span class="text-gray-500">Formato:</span> versión {{ vale.formato_version }}<template v-if="vale.formato_fecha"> · {{ fechaCorta(vale.formato_fecha) }}</template></div>
+          </template>
+        </section>
+
+        <!-- Ítems -->
+        <el-table :data="filas" border size="small" row-key="_key" empty-text="Agrega materiales del stock con el botón de abajo." data-tabla="items-vale">
+          <el-table-column label="Ítem" width="55" align="center">
+            <template #default="{ $index }">{{ $index + 1 }}</template>
+          </el-table-column>
+          <el-table-column label="Material" min-width="230">
+            <template #default="{ row, $index }">
+              <div class="font-medium">{{ row.descripcion }}</div>
+              <div class="text-xs text-gray-500">
+                <span v-if="row.codigo">{{ row.codigo }} · </span>
+                <span v-if="row.codigo_inventario">Cód. inv. {{ row.codigo_inventario }} · </span>
+                Ubic. {{ row.ubicacion || '—' }}
+              </div>
+              <div v-if="errFila($index)" class="msg-error">{{ errFila($index) }}</div>
+            </template>
+          </el-table-column>
+          <el-table-column label="U.M." width="65">
+            <template #default="{ row }">{{ row.unidad }}</template>
+          </el-table-column>
+          <el-table-column v-if="editable" label="Disponible" width="90" align="right">
+            <template #default="{ row }">
+              <span :class="datosDe(row) ? '' : 'text-red-500'">{{ datosDe(row) ? cantidadTexto(datosDe(row).disponible) : 'ya no hay' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="Requerimiento" min-width="190">
+            <template #default="{ row, $index }">
+              <template v-if="!row.area_id"><el-tag size="small" type="info">Inventario inicial</el-tag></template>
+              <template v-else-if="editable">
+                <el-select v-model="row.requerimiento_item_id" placeholder="Elige" class="w-full" :class="{ 'con-error': err($index, 'requerimiento_item_id') }" :data-req="$index">
+                  <el-option v-for="r in datosDe(row)?.requerimientos || []" :key="r.id" :value="r.id" :label="`${r.numero} (ítem ${r.item})`">
+                    <span>{{ r.numero }} (ítem {{ r.item }})</span>
+                    <span class="text-xs text-gray-400 ml-2">falta pedir {{ cantidadTexto(r.por_pedir) }}</span>
+                  </el-option>
+                </el-select>
+                <div v-if="err($index, 'requerimiento_item_id')" class="msg-error">{{ err($index, 'requerimiento_item_id') }}</div>
+              </template>
+              <span v-else>{{ row.requerimiento }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column :label="conPresupuesto || !editable ? 'Partida' : 'Partida (sin presupuesto)'" min-width="230">
+            <template #default="{ row, $index }">
+              <template v-if="editable">
+                <el-select v-model="row.presupuesto_partida_id" filterable clearable :disabled="!conPresupuesto" :placeholder="conPresupuesto ? 'Busca por partida, nombre o centro de costo' : 'La obra no tiene presupuesto'" class="w-full" :class="{ 'con-error': err($index, 'presupuesto_partida_id') }" :data-partida="$index">
+                  <el-option v-for="p in partidas" :key="p.id" :value="p.id" :label="etiquetaPartida(p)">
+                    <span>{{ etiquetaPartida(p) }}</span>
+                    <span class="text-xs text-gray-400 ml-2">{{ p.unidad }} {{ cantidadTexto(p.metrado) }}</span>
+                  </el-option>
+                </el-select>
+                <div v-if="err($index, 'presupuesto_partida_id')" class="msg-error">{{ err($index, 'presupuesto_partida_id') }}</div>
+              </template>
+              <span v-else-if="row.partida_item">{{ row.centro_costo ? row.centro_costo + ' · ' : '' }}{{ row.partida_item }} {{ row.partida_descripcion }}</span>
+              <span v-else class="text-gray-400">—</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="Cantidad" width="110" align="right">
+            <template #default="{ row, $index }">
+              <template v-if="editable">
+                <el-input v-model="row.cantidad" inputmode="decimal" :class="{ 'con-error': err($index, 'cantidad') }" :data-cantidad="$index" />
+                <div v-if="err($index, 'cantidad')" class="msg-error text-left">{{ err($index, 'cantidad') }}</div>
+              </template>
+              <span v-else>{{ cantidadTexto(row.cantidad) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="vale && !editable" label="Entregado" width="90" align="right">
+            <template #default="{ row }">{{ cantidadTexto(row.cantidad_entregada) }}</template>
+          </el-table-column>
+          <el-table-column label="Observaciones" min-width="150">
+            <template #default="{ row, $index }">
+              <el-input v-if="editable" v-model="row.observaciones" maxlength="300" :class="{ 'con-error': err($index, 'observaciones') }" />
+              <span v-else>{{ row.observaciones }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="editable" label="" width="55" align="center">
+            <template #default="{ $index }">
+              <el-button size="small" type="danger" plain :icon="Delete" :data-quitar="$index" @click="filas.splice($index, 1)" />
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <template v-if="editable">
+            <el-button type="primary" plain :icon="Plus" :disabled="!almacenId" data-boton="agregar-stock" @click="eligiendo = true">Agregar material del stock</el-button>
+            <div class="flex-1" />
+            <el-button v-if="vale" type="danger" plain :icon="Delete" data-boton="borrar" @click="borrar">Borrar</el-button>
+            <el-button :icon="Document" :loading="guardando" :disabled="!almacenId" data-boton="guardar" @click="enviar(false)">Guardar</el-button>
+            <el-button v-if="!esDigitador" type="success" :icon="Check" :loading="guardando" :disabled="!almacenId" data-boton="solicitar" @click="enviar(true)">Solicitar vale</el-button>
+          </template>
+          <template v-else-if="vale?.puede?.anular">
+            <div class="flex-1" />
+            <el-button type="danger" plain :icon="CircleClose" data-boton="anular" @click="anular">Anular vale</el-button>
+          </template>
+        </div>
+      </template>
+    </div>
+
+    <!-- Elegir del stock -->
+    <el-dialog v-model="eligiendo" title="Material en stock que puedes pedir" width="900px" data-dialogo="stock">
+      <div class="flex items-center gap-3 mb-3">
+        <el-input v-model="buscar" :prefix-icon="Search" clearable placeholder="Buscar por código, descripción, ubicación o código de inventario" data-buscar-stock />
+      </div>
+      <el-table :data="visibles" border size="small" max-height="420" empty-text="No hay material disponible para tu área en este almacén.">
+        <el-table-column label="Código" width="90">
+          <template #default="{ row }">{{ row.codigo || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="Descripción" min-width="220" prop="descripcion" />
+        <el-table-column label="U.M." width="60" prop="unidad" />
+        <el-table-column label="Ubicación" width="85">
+          <template #default="{ row }">{{ row.ubicacion || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="Origen" width="150">
+          <template #default="{ row }">
+            <el-tag v-if="row.sin_requerimiento" size="small" type="info">Inventario inicial</el-tag>
+            <span v-else class="text-xs">Requerimiento de {{ row.area }}</span>
+            <div v-if="row.codigo_inventario" class="text-xs text-gray-500">Cód. {{ row.codigo_inventario }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="Disponible" width="90" align="right">
+          <template #default="{ row }"><strong>{{ cantidadTexto(row.disponible) }}</strong></template>
+        </el-table-column>
+        <el-table-column label="" width="110" align="center">
+          <template #default="{ row }">
+            <el-button size="small" type="primary" :data-agregar="row.descripcion" @click="agregar(row)">{{ yaAgregado(row) ? `Agregar otro` : 'Agregar' }}</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button type="primary" @click="eligiendo = false">Listo</el-button>
+      </template>
+    </el-dialog>
+  </EmpleadoLayout>
+</template>

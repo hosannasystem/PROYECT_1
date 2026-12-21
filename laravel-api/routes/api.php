@@ -69,6 +69,7 @@ use App\Http\Controllers\TrasladoAlmacenController;
 use App\Http\Controllers\TrasladoConsultaController;
 use App\Http\Controllers\TrasladoIngresoController;
 use App\Http\Controllers\TrasladoSalidaController;
+use App\Http\Controllers\ValeSalidaController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\UnidadMedidaController;
 use App\Http\Controllers\UserController;
@@ -799,6 +800,19 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administ
     Route::get('/opciones', [PresupuestoController::class, 'opciones']);
     Route::get('/{proyecto}', [PresupuestoController::class, 'show'])->whereNumber('proyecto');
     Route::get('/{proyecto}/excel', [PresupuestoController::class, 'excel'])->whereNumber('proyecto');
+});
+
+// «Vales de salida» que pide cada área de un proyecto al almacén de ese
+// proyecto (el modelo ValeSalida revisa quién y qué puede pedir).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/vales-salida')->group(function () {
+    Route::get('/opciones', [ValeSalidaController::class, 'opciones']);
+    Route::get('/disponibles', [ValeSalidaController::class, 'disponibles']);
+    Route::get('/', [ValeSalidaController::class, 'index']);
+    Route::post('/', [ValeSalidaController::class, 'store']);
+    Route::get('/{vale}', [ValeSalidaController::class, 'show'])->whereNumber('vale');
+    Route::put('/{vale}', [ValeSalidaController::class, 'update'])->whereNumber('vale');
+    Route::delete('/{vale}', [ValeSalidaController::class, 'destroy'])->whereNumber('vale');
+    Route::post('/{vale}/anular', [ValeSalidaController::class, 'anular'])->whereNumber('vale');
 });
 
 // «Trabajadores de obra» (obreros) de cada proyecto: los registra el área con
