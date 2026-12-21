@@ -182,6 +182,13 @@ export default [
     meta: { actor: 'empleado', perfil: 'pide_vales', menu: '/empleado/vales-entrada' },
   },
   {
+    // «Consulta de vales» (fase 13): residente, administradores y logístico; solo ver.
+    path: '/empleado/vales-consulta',
+    name: 'empleado-vales-consulta',
+    component: () => import('@/views/empleado/ConsultaVales.vue'),
+    meta: { actor: 'empleado', perfil: 've_vales' },
+  },
+  {
     // «Herramientas por devolver» del área, por trabajador (fase 12).
     path: '/empleado/herramientas-por-devolver',
     name: 'empleado-herramientas-por-devolver',

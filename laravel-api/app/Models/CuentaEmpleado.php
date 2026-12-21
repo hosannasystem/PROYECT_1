@@ -138,7 +138,9 @@ class CuentaEmpleado extends Authenticatable
             // «Comprobantes recibidos»: Logística, Contabilidad y los administradores (de obra: solo sus proyectos).
             've_comprobantes' => $modulos->contains(fn ($m) => in_array($m['valor'], ['logistica', 'contabilidad'], true)) || $administrador,
             // «Stock de materiales» (solo ver): residente, administrador de obra y administrador corporativo.
-            've_stock' => AlcanceStock::puedeConsultar($this),
+            've_stock' => $veStock = AlcanceStock::puedeConsultar($this),
+            // «Consulta de vales» (solo ver): los de «Stock de materiales» y el logístico.
+            've_vales' => $veStock || $modulos->contains(fn ($m) => $m['valor'] === 'logistica'),
             // «Stock de mi área»: solo si lo que pidió su área tiene stock en algún almacén.
             'stock_mi_area' => AlcanceStock::de($this, 'area')?->tieneStock() ?? false,
             // «Presupuesto de obra»: residente de obra y administrador corporativo.

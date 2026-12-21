@@ -2,23 +2,27 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Search, Refresh } from '@element-plus/icons-vue'
+import { Search, Refresh, Download } from '@element-plus/icons-vue'
 import { porDevolverArea } from '@/api/valesSalida'
 import { porDevolverAlmacen } from '@/api/valesDespacho'
 import { porDevolverTrabajador } from '@/api/trabajadores'
 import { fechaCorta } from '@/utils/requerimiento'
+import { descargarArchivo } from '@/utils/descargarArchivo'
 
 /**
  * «Herramientas por devolver», por trabajador: lo que cada uno tiene en su
  * poder de los vales de salida RETORNABLES (entregado menos lo ya recibido
  * de vuelta), con lo que está en trámite y los días de atraso.
  * quien: 'area' (sus vales; puede hacer el vale de entrada), 'almacen'
- * (sus almacenes), 'rrhh' / 'staff' (un trabajador: prop trabajadorId).
+ * (sus almacenes), 'rrhh' / 'staff' (un trabajador: prop trabajadorId),
+ * 'consulta' (solo ver: cargarFn trae los datos y excelFn el Excel).
  */
 const props = defineProps({
   quien: { type: String, default: 'area' },
   trabajadorId: { type: Number, default: null },
   almacenes: { type: Array, default: () => [] },
+  cargarFn: { type: Function, default: null },
+  excelFn: { type: Function, default: null },
 })
 const router = useRouter()
 
@@ -35,13 +39,28 @@ const abiertos = computed(() => (unTrabajador.value || grupos.value.length <= 5 
 
 const num = (n) => Number(n || 0).toLocaleString('es-PE', { maximumFractionDigits: 3 })
 
+const filtros = () => ({ buscar: buscar.value.trim() || undefined, vencidas: vencidas.value ? 1 : undefined, almacen_id: almacenId.value || undefined })
+
+const descargando = ref(false)
+async function descargar() {
+  descargando.value = true
+  try {
+    descargarArchivo(await props.excelFn(filtros()), 'herramientas-por-devolver.xlsx')
+  } catch {
+    ElMessage.error('No se pudo descargar el Excel.')
+  } finally {
+    descargando.value = false
+  }
+}
+
 async function cargar() {
   cargando.value = true
-  const params = { buscar: buscar.value.trim() || undefined, vencidas: vencidas.value ? 1 : undefined, almacen_id: almacenId.value || undefined }
+  const params = filtros()
   try {
-    const r = props.quien === 'almacen' ? await porDevolverAlmacen(params)
-      : props.trabajadorId ? await porDevolverTrabajador(props.quien === 'staff' ? 'staff' : 'empleado', props.trabajadorId, params)
-        : await porDevolverArea(params)
+    const r = props.cargarFn ? await props.cargarFn(params)
+      : props.quien === 'almacen' ? await porDevolverAlmacen(params)
+        : props.trabajadorId ? await porDevolverTrabajador(props.quien === 'staff' ? 'staff' : 'empleado', props.trabajadorId, params)
+          : await porDevolverArea(params)
     grupos.value = r.data
     totales.value = r.totales
     hoy.value = r.hoy
@@ -68,12 +87,13 @@ onMounted(cargar)
   <div data-por-devolver-vista>
     <div class="flex flex-wrap items-center gap-3 mb-3">
       <el-input v-if="!unTrabajador" v-model="buscar" :prefix-icon="Search" clearable placeholder="Trabajador, herramienta, código o N.° de vale" style="width: 300px" data-buscar-pendiente />
-      <el-select v-if="almacenes.length > 1" v-model="almacenId" clearable placeholder="Todos mis almacenes" style="width: 200px" data-filtro-almacen>
+      <el-select v-if="almacenes.length > 1" v-model="almacenId" clearable :placeholder="quien === 'consulta' ? 'Todos los almacenes' : 'Todos mis almacenes'" style="width: 200px" data-filtro-almacen>
         <el-option v-for="a in almacenes" :key="a.id" :value="a.id" :label="`${a.codigo} — ${a.nombre}`" />
       </el-select>
       <el-checkbox v-model="vencidas" data-solo-vencidas>Solo vencidas</el-checkbox>
       <div class="flex-1" />
       <el-button :icon="Refresh" :loading="cargando" @click="cargar">Actualizar</el-button>
+      <el-button v-if="excelFn" :icon="Download" :loading="descargando" :disabled="!grupos.length" data-boton="excel-por-devolver" @click="descargar">Excel</el-button>
     </div>
 
     <div class="flex flex-wrap gap-2 mb-3 text-sm" data-totales>

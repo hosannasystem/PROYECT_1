@@ -105,6 +105,8 @@ const NAV = computed(() => {
   if (authStore.empleado?.ve_stock && !opciones.some((o) => o.to === '/empleado/traslados-almacen')) {
     opciones.push({ to: '/empleado/traslados-consulta', label: 'Movimiento entre almacenes', icon: Switch })
   }
+  // «Consulta de vales» solo para ver: residente, administradores y logístico.
+  if (authStore.empleado?.ve_vales) opciones.push({ to: '/empleado/vales-consulta', label: 'Consulta de vales', icon: Tickets })
   // «Presupuesto base»: residente de obra y administrador corporativo.
   if (authStore.empleado?.edita_presupuesto) opciones.push({ to: '/empleado/presupuesto', label: 'Presupuesto base', icon: Wallet })
   // «Flujo de vales»: solo el administrador corporativo.

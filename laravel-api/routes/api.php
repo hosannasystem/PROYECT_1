@@ -73,6 +73,7 @@ use App\Http\Controllers\ValeAutorizacionController;
 use App\Http\Controllers\ValeEntradaAutorizacionController;
 use App\Http\Controllers\ValeEntradaController;
 use App\Http\Controllers\ValeRecepcionController;
+use App\Http\Controllers\ValeConsultaController;
 use App\Http\Controllers\ValeDespachoController;
 use App\Http\Controllers\ValeSalidaController;
 use App\Http\Controllers\UbigeoController;
@@ -821,6 +822,23 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/vales-sa
     Route::post('/{vale}/anular', [ValeSalidaController::class, 'anular'])->whereNumber('vale');
     Route::get('/{vale}/salidas/{numero}/pdf', [ValeSalidaController::class, 'pdf'])->whereNumber(['vale', 'numero']);
 });
+
+// «Consulta de vales» (fase 13), solo ver con Excel y PDF: residente y
+// administradores (los almacenes de su proyecto; el corporativo, todos), el
+// logístico (todos los de su empresa) y el gerente. El controlador decide qué ve cada uno.
+foreach ([['empleado/vales-consulta', ['auth:sanctum', 'actor:empleado']], ['staff/vales-consulta', ['auth:sanctum', 'actor:staff', 'permission:almacenes.administrar']]] as [$prefijo, $middleware]) {
+    Route::middleware($middleware)->prefix($prefijo)->group(function () {
+        Route::get('/opciones', [ValeConsultaController::class, 'opciones']);
+        Route::get('/salidas', [ValeConsultaController::class, 'salidas']);
+        Route::get('/salidas/excel', [ValeConsultaController::class, 'salidasExcel']);
+        Route::get('/salidas/{vale}/salidas/{numero}/pdf', [ValeConsultaController::class, 'salidaPdf'])->whereNumber(['vale', 'numero']);
+        Route::get('/entradas', [ValeConsultaController::class, 'entradas']);
+        Route::get('/entradas/excel', [ValeConsultaController::class, 'entradasExcel']);
+        Route::get('/entradas/{vale}/pdf', [ValeConsultaController::class, 'entradaPdf'])->whereNumber('vale');
+        Route::get('/por-devolver', [ValeConsultaController::class, 'porDevolver']);
+        Route::get('/por-devolver/excel', [ValeConsultaController::class, 'porDevolverExcel']);
+    });
+}
 
 // «Vales por despachar»: el almacenero de obra entrega los vales de salida (fase 9).
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix('empleado/vales-despacho')->group(function () {

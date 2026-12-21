@@ -49,6 +49,7 @@ const NAV = [
   { to: '/staff/traslados-consulta', label: 'Movimiento entre almacenes', icon: Switch, permission: 'almacenes.administrar' },
   { to: '/staff/flujo-vales', label: 'Flujo de vales', icon: Share, permission: 'almacenes.administrar' },
   { to: '/staff/formato-vales', label: 'Formato de vales', icon: Printer, permission: 'almacenes.administrar' },
+  { to: '/staff/vales-consulta', label: 'Consulta de vales', icon: Tickets, permission: 'almacenes.administrar' },
   { to: '/staff/tipos-orden', label: 'Tipos de orden', icon: Tickets, permission: 'tipos_orden.administrar' },
   { to: '/staff/tipos-comprobante', label: 'Tipos de comprobante', icon: Document, permission: 'tipos_comprobante.administrar' },
   { to: '/staff/monedas', label: 'Monedas', icon: Coin, permission: 'monedas.administrar' },
