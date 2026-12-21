@@ -39,6 +39,7 @@ const NAV = [
   { to: '/staff/areas', label: 'Áreas', icon: Grid, permission: 'areas.administrar' },
   { to: '/staff/empleados', label: 'Empleados corporativos', icon: UserFilled, permission: 'empleados.administrar' },
   { to: '/staff/empleados-proyecto', label: 'Empleados por proyecto', icon: Avatar, permission: 'empleados.administrar' },
+  { to: '/staff/trabajadores', label: 'Trabajadores de obra', icon: User, permission: 'empleados.administrar' },
   { to: '/staff/almacenes-proyecto', label: 'Almacén de proyecto', icon: Box, permission: 'almacenes.administrar' },
   { to: '/staff/almacenes-sede-central', label: 'Almacén sede central', icon: Shop, permission: 'almacenes.administrar' },
   { to: '/staff/almacenes-transito', label: 'Almacén de tránsito', icon: Van, permission: 'almacenes.administrar' },

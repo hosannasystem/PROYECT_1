@@ -64,6 +64,7 @@ use App\Http\Controllers\TipoCompraController;
 use App\Http\Controllers\TipoComprobanteController;
 use App\Http\Controllers\TipoOrdenController;
 use App\Http\Controllers\TipoRequerimientoController;
+use App\Http\Controllers\TrabajadorController;
 use App\Http\Controllers\TrasladoAlmacenController;
 use App\Http\Controllers\TrasladoConsultaController;
 use App\Http\Controllers\TrasladoIngresoController;
@@ -798,6 +799,25 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administ
     Route::get('/opciones', [PresupuestoController::class, 'opciones']);
     Route::get('/{proyecto}', [PresupuestoController::class, 'show'])->whereNumber('proyecto');
     Route::get('/{proyecto}/excel', [PresupuestoController::class, 'excel'])->whereNumber('proyecto');
+});
+
+// «Trabajadores de obra» (obreros) de cada proyecto: los registra el área con
+// el módulo Recursos Humanos (la de ese proyecto, o una corporativa: todos);
+// el gerente solo los ve. Los adicionales usan la lista de su proyecto.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:recursos_humanos'])->prefix('empleado/trabajadores')->group(function () {
+    Route::get('/opciones', [TrabajadorController::class, 'opciones']);
+    Route::get('/modelo', [TrabajadorController::class, 'modelo']);
+    Route::get('/excel', [TrabajadorController::class, 'excel']);
+    Route::post('/importar', [TrabajadorController::class, 'importar']);
+    Route::get('/', [TrabajadorController::class, 'index']);
+    Route::post('/', [TrabajadorController::class, 'store']);
+    Route::put('/{trabajador}', [TrabajadorController::class, 'update'])->whereNumber('trabajador');
+    Route::delete('/{trabajador}', [TrabajadorController::class, 'destroy'])->whereNumber('trabajador');
+});
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administrar'])->prefix('staff/trabajadores')->group(function () {
+    Route::get('/opciones', [TrabajadorController::class, 'opciones']);
+    Route::get('/excel', [TrabajadorController::class, 'excel']);
+    Route::get('/', [TrabajadorController::class, 'index']);
 });
 
 // Configuración de los vales de almacén. «Flujo de vales»: el administrador

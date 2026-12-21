@@ -144,6 +144,13 @@ export default [
     meta: { actor: 'empleado' },
   },
   {
+    // «Trabajadores de obra»: áreas con el módulo Recursos Humanos.
+    path: '/empleado/trabajadores',
+    name: 'empleado-trabajadores',
+    component: () => import('@/views/empleado/Trabajadores.vue'),
+    meta: { actor: 'empleado', modulo: 'recursos_humanos' },
+  },
+  {
     // «Flujo de vales»: solo el administrador corporativo.
     path: '/empleado/flujo-vales',
     name: 'empleado-flujo-vales',

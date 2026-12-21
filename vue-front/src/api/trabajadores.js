@@ -1,0 +1,47 @@
+import request from '@/utils/request'
+
+// «Trabajadores de obra» (obreros) de cada proyecto.
+// quien: 'empleado' (Recursos Humanos: registra) | 'staff' (gerente: solo ve).
+// Los adicionales usan la lista de su proyecto.
+const base = (quien) => (quien === 'staff' ? '/staff/trabajadores' : '/empleado/trabajadores')
+
+/** { proyectos: [{ id, codigo, nombre, adicionales: [códigos], total, activos }], puede_editar } */
+export function opcionesTrabajadores(quien) {
+  return request({ url: `${base(quien)}/opciones`, method: 'get' })
+}
+
+/** { proyecto, data: [{ id, codigo, nombre_completo, dni, cargo, activo, actualizado_nombre, actualizado_en }], siguiente_codigo } */
+export function listarTrabajadores(quien, proyectoId) {
+  return request({ url: base(quien), method: 'get', params: { proyecto_id: proyectoId } })
+}
+
+/** datos: { proyecto_id, codigo?, nombre_completo, dni?, cargo? } */
+export function crearTrabajador(datos) {
+  return request({ url: '/empleado/trabajadores', method: 'post', data: datos })
+}
+
+/** datos: { codigo, nombre_completo, dni, cargo, activo } */
+export function guardarTrabajador(id, datos) {
+  return request({ url: `/empleado/trabajadores/${id}`, method: 'put', data: datos })
+}
+
+export function borrarTrabajador(id) {
+  return request({ url: `/empleado/trabajadores/${id}`, method: 'delete' })
+}
+
+/** Revisa (guardar = false) o guarda (guardar = true) los trabajadores del Excel. */
+export function importarTrabajadores(proyectoId, archivo, guardar = false) {
+  const datos = new FormData()
+  datos.append('archivo', archivo)
+  datos.append('proyecto_id', proyectoId)
+  if (guardar) datos.append('guardar', '1')
+  return request({ url: '/empleado/trabajadores/importar', method: 'post', data: datos, timeout: 120000 })
+}
+
+export function excelTrabajadores(quien, proyectoId) {
+  return request({ url: `${base(quien)}/excel`, method: 'get', params: { proyecto_id: proyectoId }, responseType: 'blob', timeout: 60000 })
+}
+
+export function modeloTrabajadores() {
+  return request({ url: '/empleado/trabajadores/modelo', method: 'get', responseType: 'blob', timeout: 60000 })
+}
