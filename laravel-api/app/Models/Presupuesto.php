@@ -108,6 +108,13 @@ class Presupuesto extends Model
         return $query->orderByRaw('COALESCE(proyecto_padre_id, id)')->orderByRaw('proyecto_padre_id IS NOT NULL')->orderBy('codigo')->get();
     }
 
+    /** ¿Puede modificar algún presupuesto? (para el menú). */
+    public static function editaAlguno(CuentaEmpleado $cuenta): bool
+    {
+        return AprobacionPrecios::administradoresCorporativos($cuenta->empresa_id)->where('cuenta_empleado_id', $cuenta->id)->exists()
+            || self::residentes($cuenta)->exists();
+    }
+
     /** Registros activos de esa cuenta como «Residente de obra». */
     private static function residentes(CuentaEmpleado $cuenta)
     {
@@ -168,7 +175,7 @@ class Presupuesto extends Model
                 if ($f['id'] !== null) {
                     $partida = $porId->get($f['id']);
                     if (! $partida) {
-                        throw ValidationException::withMessages(["filas.{$f['fila']}.id" => "Fila {$f['fila']} (ítem {$f['item']}): esa partida no es de este presupuesto."]);
+                        throw ValidationException::withMessages(["filas.{$f['pos']}.id" => "Fila {$f['fila']} (ítem {$f['item']}): esa partida no es de este presupuesto."]);
                     }
                 } else {
                     $partida = $porItem->get($f['item']);
@@ -178,7 +185,7 @@ class Presupuesto extends Model
                 }
                 $partida ??= new PresupuestoPartida;
                 if (isset($usadas[$partida->id ?? 0])) {
-                    throw ValidationException::withMessages(["filas.{$f['fila']}.id" => "Fila {$f['fila']} (ítem {$f['item']}): esa partida está repetida."]);
+                    throw ValidationException::withMessages(["filas.{$f['pos']}.id" => "Fila {$f['fila']} (ítem {$f['item']}): esa partida está repetida."]);
                 }
                 $partida->presupuesto_id = $presupuesto->id;
                 $partida->orden = $n + 1;
@@ -198,6 +205,21 @@ class Presupuesto extends Model
 
             return $presupuesto->fresh();
         });
+    }
+
+    /**
+     * Revisa sin guardar (vista previa del Excel): la cabecera y las filas
+     * limpias, ordenadas, con nivel, título y parcial, y el total. Lanza los
+     * mismos errores que guardar().
+     *
+     * @return array{cabecera: array<string, ?string>, filas: array<int, array<string, mixed>>, total: string}
+     */
+    public static function revisar(array $cabecera, array $filas): array
+    {
+        $cab = self::limpiarCabecera($cabecera);
+        $limpias = self::limpiarFilas($filas);
+
+        return ['cabecera' => $cab, 'filas' => $limpias, 'total' => self::total($limpias)];
     }
 
     /**
@@ -241,13 +263,15 @@ class Presupuesto extends Model
         $items = [];
         $centros = [];
         foreach (array_values($filas) as $i => $f) {
-            $n = $i + 1;
+            $pos = $i + 1;
             $f = is_array($f) ? $f : [];
+            // «fila»: el número que ve la persona (la fila del Excel); si no viene, la posición.
+            $n = isset($f['fila']) && ctype_digit((string) $f['fila']) ? (int) $f['fila'] : $pos;
             // El S10 y el Excel a veces dejan un apóstrofo o acento grave delante del ítem.
             $item = preg_replace('/\s+/', '', ltrim((string) ($f['item'] ?? ''), "'`´ "));
             $donde = $item === '' ? "Fila $n" : "Fila $n (ítem $item)";
-            $error = function (string $campo, string $mensaje) use (&$errores, $n, $donde) {
-                $errores["filas.$n.$campo"] ??= "$donde: $mensaje";
+            $error = function (string $campo, string $mensaje) use (&$errores, $pos, $donde) {
+                $errores["filas.$pos.$campo"] ??= "$donde: $mensaje";
             };
 
             if ($item === '') {
@@ -292,6 +316,7 @@ class Presupuesto extends Model
             }
 
             $limpias[] = [
+                'pos' => $pos,
                 'fila' => $n,
                 'id' => $id === null || $id === '' ? null : (int) $id,
                 'item' => $item,
@@ -311,7 +336,7 @@ class Presupuesto extends Model
         foreach ($limpias as &$f) {
             $padre = self::padre($f['item']);
             if ($padre !== null && ! isset($items[$padre])) {
-                $errores["filas.{$f['fila']}.item"] = "Fila {$f['fila']} (ítem {$f['item']}): falta la fila de su título, el ítem $padre.";
+                $errores["filas.{$f['pos']}.item"] = "Fila {$f['fila']} (ítem {$f['item']}): falta la fila de su título, el ítem $padre.";
             }
             $f['es_titulo'] = false;
         }
@@ -326,7 +351,7 @@ class Presupuesto extends Model
             if (isset($titulos[$f['item']])) {
                 $f['es_titulo'] = true;
                 if ($f['unidad'] !== null || $f['metrado'] !== null || $f['precio'] !== null) {
-                    $errores["filas.{$f['fila']}.unidad"] = "Fila {$f['fila']} (ítem {$f['item']}): es un título (tiene partidas debajo), no lleva unidad, metrado ni precio.";
+                    $errores["filas.{$f['pos']}.unidad"] = "Fila {$f['fila']} (ítem {$f['item']}): es un título (tiene partidas debajo), no lleva unidad, metrado ni precio.";
                 }
             }
         }

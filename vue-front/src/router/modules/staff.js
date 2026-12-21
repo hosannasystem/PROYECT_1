@@ -33,6 +33,12 @@ export default [
     meta: { actor: 'staff', permission: 'proyectos.administrar' },
   },
   {
+    path: '/staff/presupuesto',
+    name: 'staff-presupuesto',
+    component: () => import('@/views/staff/Presupuesto.vue'),
+    meta: { actor: 'staff', permission: 'proyectos.administrar' },
+  },
+  {
     path: '/staff/areas',
     name: 'staff-areas',
     component: () => import('@/views/staff/Areas.vue'),

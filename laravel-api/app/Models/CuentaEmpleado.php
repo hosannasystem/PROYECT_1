@@ -141,6 +141,8 @@ class CuentaEmpleado extends Authenticatable
             've_stock' => AlcanceStock::puedeConsultar($this),
             // «Stock de mi área»: solo si lo que pidió su área tiene stock en algún almacén.
             'stock_mi_area' => AlcanceStock::de($this, 'area')?->tieneStock() ?? false,
+            // «Presupuesto de obra»: residente de obra y administrador corporativo.
+            'edita_presupuesto' => Presupuesto::editaAlguno($this),
         ];
     }
 

@@ -137,6 +137,13 @@ export default [
     meta: { actor: 'empleado', perfil: 've_stock' },
   },
   {
+    // «Presupuesto base»: residente de obra y administrador corporativo.
+    path: '/empleado/presupuesto',
+    name: 'empleado-presupuesto',
+    component: () => import('@/views/empleado/Presupuesto.vue'),
+    meta: { actor: 'empleado', perfil: 'edita_presupuesto' },
+  },
+  {
     // «Movimiento entre almacenes» solo para ver (residente y administradores).
     path: '/empleado/traslados-consulta',
     name: 'empleado-traslados-consulta',

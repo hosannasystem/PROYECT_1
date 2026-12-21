@@ -43,6 +43,7 @@ use App\Http\Controllers\OrdenController;
 use App\Http\Controllers\OrdenesProveedorController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\PreciosCotizarController;
+use App\Http\Controllers\PresupuestoController;
 use App\Http\Controllers\PreciosProveedorController;
 use App\Http\Controllers\ProveedorController;
 use App\Http\Controllers\ProyectoController;
@@ -778,3 +779,21 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,contabili
         Route::get('/{comprobante}', [ComprobantesRecibidosController::class, 'show'])->whereNumber('comprobante');
         Route::get('/{comprobante}/orden-pdf', [ComprobantesRecibidosController::class, 'ordenPdf'])->whereNumber('comprobante');
     });
+
+// «Presupuesto base» (formato S10) de cada proyecto y adicional. Empleados:
+// el residente de obra (su proyecto y sus adicionales) y el administrador
+// corporativo (todos) lo importan desde Excel, lo modifican y lo descargan;
+// el controlador revisa quién puede. El gerente solo ve y descarga.
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/presupuestos')->group(function () {
+    Route::get('/opciones', [PresupuestoController::class, 'opciones']);
+    Route::get('/modelo', [PresupuestoController::class, 'modelo']);
+    Route::get('/{proyecto}', [PresupuestoController::class, 'show'])->whereNumber('proyecto');
+    Route::put('/{proyecto}', [PresupuestoController::class, 'update'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/excel', [PresupuestoController::class, 'excel'])->whereNumber('proyecto');
+    Route::post('/{proyecto}/importar', [PresupuestoController::class, 'importar'])->whereNumber('proyecto');
+});
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->prefix('staff/presupuestos')->group(function () {
+    Route::get('/opciones', [PresupuestoController::class, 'opciones']);
+    Route::get('/{proyecto}', [PresupuestoController::class, 'show'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/excel', [PresupuestoController::class, 'excel'])->whereNumber('proyecto');
+});
