@@ -69,6 +69,7 @@ use App\Http\Controllers\TrasladoAlmacenController;
 use App\Http\Controllers\TrasladoConsultaController;
 use App\Http\Controllers\TrasladoIngresoController;
 use App\Http\Controllers\TrasladoSalidaController;
+use App\Http\Controllers\ValeAutorizacionController;
 use App\Http\Controllers\ValeSalidaController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\UnidadMedidaController;
@@ -813,6 +814,13 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/vales-sa
     Route::put('/{vale}', [ValeSalidaController::class, 'update'])->whereNumber('vale');
     Route::delete('/{vale}', [ValeSalidaController::class, 'destroy'])->whereNumber('vale');
     Route::post('/{vale}/anular', [ValeSalidaController::class, 'anular'])->whereNumber('vale');
+});
+// «Autorizar vales»: el área elegida en «Flujo de vales» (el modelo revisa quién).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/autorizar-vales')->group(function () {
+    Route::get('/', [ValeAutorizacionController::class, 'bandeja']);
+    Route::get('/{vale}', [ValeAutorizacionController::class, 'ver'])->whereNumber('vale');
+    Route::post('/{vale}/autorizar', [ValeAutorizacionController::class, 'autorizar'])->whereNumber('vale');
+    Route::post('/{vale}/rechazar', [ValeAutorizacionController::class, 'rechazar'])->whereNumber('vale');
 });
 
 // «Trabajadores de obra» (obreros) de cada proyecto: los registra el área con

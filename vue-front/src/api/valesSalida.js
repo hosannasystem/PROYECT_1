@@ -38,3 +38,23 @@ export function borrarVale(id) {
 export function anularVale(id, motivo) {
   return request({ url: `${BASE}/${id}/anular`, method: 'post', data: { motivo } })
 }
+
+// «Autorizar vales»: el área elegida en «Flujo de vales».
+const AUT = '/empleado/autorizar-vales'
+
+/** vista: 'pendientes' | 'todos' → { data, pendientes } */
+export function bandejaAutorizar(vista) {
+  return request({ url: AUT, method: 'get', params: { vista } })
+}
+
+export function verParaAutorizar(id) {
+  return request({ url: `${AUT}/${id}`, method: 'get' })
+}
+
+export function autorizarVale(id) {
+  return request({ url: `${AUT}/${id}/autorizar`, method: 'post' })
+}
+
+export function rechazarVale(id, motivo) {
+  return request({ url: `${AUT}/${id}/rechazar`, method: 'post', data: { motivo } })
+}

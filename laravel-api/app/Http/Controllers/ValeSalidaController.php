@@ -169,7 +169,7 @@ class ValeSalidaController extends Controller
         };
     }
 
-    private function resumen(ValeSalida $v): array
+    protected function resumen(ValeSalida $v): array
     {
         return [
             'id' => $v->id,
@@ -189,7 +189,7 @@ class ValeSalidaController extends Controller
         ];
     }
 
-    private function detalle(CuentaEmpleado $cuenta, ValeSalida $v): array
+    protected function detalle(CuentaEmpleado $cuenta, ValeSalida $v): array
     {
         $v->load(['items.unidadMedida:id,nombre,abreviatura', 'items.material:id,codigo', 'items.requerimientoItem.requerimiento', 'autorizaArea:id,nombre', 'area:id,nombre', 'proyecto:id,codigo,nombre', 'almacen:id,codigo,nombre', 'creador:id,nombre_completo,digitador']);
         $lugares = $this->lugares($cuenta);
@@ -262,7 +262,7 @@ class ValeSalidaController extends Controller
     }
 
     /** @return Collection<int, Empleado> */
-    private function lugares(CuentaEmpleado $cuenta): Collection
+    protected function lugares(CuentaEmpleado $cuenta): Collection
     {
         return $cuenta->empleadosActivos()->with(['area:id,nombre,tipo', 'proyecto:id,codigo,nombre'])->orderBy('proyecto_id')->orderBy('id')->get();
     }
@@ -294,7 +294,7 @@ class ValeSalidaController extends Controller
         return $l;
     }
 
-    private function cuenta(Request $request): CuentaEmpleado
+    protected function cuenta(Request $request): CuentaEmpleado
     {
         $cuenta = $request->user();
         abort_unless($cuenta instanceof CuentaEmpleado, 403);

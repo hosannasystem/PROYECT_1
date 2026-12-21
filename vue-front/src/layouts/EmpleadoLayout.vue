@@ -117,6 +117,7 @@ const NAV = computed(() => {
     : []
   // «Vales de salida»: las áreas de una obra con almacén piden material del stock.
   const vales = authStore.empleado?.pide_vales ? [{ to: '/empleado/vales-salida', label: 'Vales de salida', icon: Tickets }] : []
+  if (authStore.empleado?.autoriza_vales) vales.push({ to: '/empleado/autorizar-vales', label: 'Autorizar vales', icon: Stamp })
   return [{ to: '/empleado', label: 'Inicio', icon: House }, { to: '/empleado/mis-requerimientos', label: 'Mis requerimientos', icon: Document }, ...guardados, ...vales, ...stockArea, ...aprobar, ...new Set(opciones)]
 })
 </script>

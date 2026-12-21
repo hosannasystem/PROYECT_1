@@ -163,6 +163,13 @@ export default [
     meta: { actor: 'empleado', perfil: 'pide_vales', menu: '/empleado/vales-salida' },
   },
   {
+    // «Autorizar vales»: el área elegida en «Flujo de vales» (el servidor revisa).
+    path: '/empleado/autorizar-vales',
+    name: 'empleado-autorizar-vales',
+    component: () => import('@/views/empleado/AutorizarVales.vue'),
+    meta: { actor: 'empleado', perfil: 'autoriza_vales' },
+  },
+  {
     // «Trabajadores de obra»: áreas con el módulo Recursos Humanos.
     path: '/empleado/trabajadores',
     name: 'empleado-trabajadores',

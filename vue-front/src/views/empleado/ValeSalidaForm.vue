@@ -253,9 +253,9 @@ onMounted(cargar)
         <el-alert v-if="editable && esDigitador" type="warning" show-icon :closable="false" data-aviso="digitador"
           :title="lugar?.jefes?.length ? `En este lugar eres DIGITADOR: solo guardas el vale; lo solicita ${lugar.jefes.join(' o ')}.` : 'En este lugar eres DIGITADOR, pero nadie más de tu área puede solicitarlo. Avisa al gerente.'" />
         <el-alert v-if="vale?.estado === 'por_autorizar'" type="info" show-icon :closable="false" :title="`Espera la autorización de ${vale.autoriza_area}.`" />
-        <el-alert v-if="vale?.estado === 'por_despachar'" type="success" show-icon :closable="false" title="Solicitado: el almacén ya lo ve y lo entregará." />
+        <el-alert v-if="vale?.estado === 'por_despachar'" type="success" show-icon :closable="false" data-aviso="por-despachar" :title="vale.autorizado_nombre ? `Autorizado por ${vale.autorizado_nombre}: el almacén ya lo ve y lo entregará.` : 'Solicitado: el almacén ya lo ve y lo entregará.'" />
         <el-alert v-if="vale?.estado === 'anulado'" type="info" show-icon :closable="false" data-aviso="anulado" :title="`Anulado por ${vale.anulado_nombre}: ${vale.motivo_anulacion}`" />
-        <el-alert v-if="vale?.estado === 'rechazado'" type="error" show-icon :closable="false" :title="`Rechazado por ${vale.rechazado_nombre}: ${vale.motivo_rechazo}`" />
+        <el-alert v-if="vale?.estado === 'rechazado'" data-aviso="rechazado" type="error" show-icon :closable="false" :title="`Rechazado por ${vale.rechazado_nombre}: ${vale.motivo_rechazo}`" />
 
         <!-- Cabecera -->
         <section class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4 grid grid-cols-1 md:grid-cols-4 gap-3 text-sm">

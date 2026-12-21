@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\PerteneceAEmpresa;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -531,6 +532,88 @@ class ValeSalida extends Model
         }
 
         return $limpios;
+    }
+
+    // ───────────────────────── Autorizar ─────────────────────────
+
+    /**
+     * ¿Ese lugar autoriza este vale? Es del área que autoriza (la que quedó
+     * en el vale al solicitarlo), no es digitador, y es de ese proyecto (o de
+     * su proyecto padre, si el vale es de un adicional); si el área es
+     * corporativa, de la oficina central.
+     */
+    public function puedeAutorizar(Empleado $lugar): bool
+    {
+        if ($this->autoriza_area_id === null || ! $lugar->activo || $lugar->digitador
+            || $lugar->empresa_id !== $this->empresa_id || $lugar->area_id !== $this->autoriza_area_id) {
+            return false;
+        }
+        // Se leen completos (las relaciones cargadas pueden venir con pocas columnas).
+        $area = Area::find($this->autoriza_area_id);
+        $proyecto = Proyecto::find($this->proyecto_id);
+
+        return ValeFlujo::empleadosDelArea($area, $proyecto)->whereKey($lugar->id)->exists();
+    }
+
+    /** Vales que esa cuenta puede autorizar (de cualquier estado: luego se filtra). */
+    public static function paraAutorizar(CuentaEmpleado $cuenta): Builder
+    {
+        $lugares = $cuenta->empleadosActivos()->where('digitador', false)->with('area:id,tipo')->get();
+        $q = self::where('vales_salida.empresa_id', $cuenta->empresa_id)->whereNotNull('autoriza_area_id');
+        if ($lugares->isEmpty()) {
+            return $q->whereRaw('1 = 0');
+        }
+
+        return $q->where(function (Builder $q) use ($lugares) {
+            foreach ($lugares as $l) {
+                $q->orWhere(function (Builder $w) use ($l) {
+                    $w->where('autoriza_area_id', $l->area_id);
+                    if ($l->area?->tipo === Area::TIPO_CORPORATIVO) {
+                        $l->proyecto_id === null ? $w->whereRaw('1 = 1') : $w->whereRaw('1 = 0');
+                    } elseif ($l->proyecto_id === null) {
+                        $w->whereRaw('1 = 0');
+                    } else {
+                        $w->where(fn ($p) => $p->where('proyecto_id', $l->proyecto_id)
+                            ->orWhereIn('proyecto_id', Proyecto::where('proyecto_padre_id', $l->proyecto_id)->select('id')));
+                    }
+                });
+            }
+        });
+    }
+
+    /** Autoriza: pasa al almacén. */
+    public function autorizar(Empleado $lugar): void
+    {
+        $this->decidir($lugar, true, null);
+    }
+
+    /** Rechaza con motivo: no sale nada y se libera lo apartado del stock. */
+    public function rechazar(Empleado $lugar, ?string $motivo): void
+    {
+        $motivo = self::mayus($motivo);
+        if ($motivo === null || mb_strlen($motivo) > 300) {
+            throw ValidationException::withMessages(['motivo' => 'Escribe el motivo del rechazo (hasta 300 letras).']);
+        }
+        $this->decidir($lugar, false, $motivo);
+    }
+
+    private function decidir(Empleado $lugar, bool $autoriza, ?string $motivo): void
+    {
+        DB::transaction(function () use ($lugar, $autoriza, $motivo) {
+            $v = self::whereKey($this->id)->lockForUpdate()->firstOrFail();
+            if ($v->estado !== self::POR_AUTORIZAR) {
+                throw ValidationException::withMessages(['vale' => 'Este vale ya no está por autorizar ('.mb_strtolower(self::ESTADOS[$v->estado] ?? $v->estado).').']);
+            }
+            if (! $v->puedeAutorizar($lugar)) {
+                throw ValidationException::withMessages(['vale' => 'Solo el área que autoriza los vales de este proyecto puede hacerlo.']);
+            }
+            $nombre = mb_strtoupper(trim($lugar->nombre_completo));
+            $v->forceFill($autoriza
+                ? ['estado' => self::POR_DESPACHAR, 'autorizado_por' => $lugar->id, 'autorizado_nombre' => $nombre, 'autorizado_en' => now()]
+                : ['estado' => self::RECHAZADO, 'rechazado_por' => $lugar->id, 'rechazado_nombre' => $nombre, 'rechazado_en' => now(), 'motivo_rechazo' => $motivo]
+            )->save();
+            $this->setRawAttributes($v->getAttributes(), true);
+        });
     }
 
     // ───────────────────────── Anular y borrar ─────────────────────────
