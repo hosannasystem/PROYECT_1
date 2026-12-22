@@ -1,0 +1,413 @@
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Edit, Brush, Delete, Check, Close, Calendar, Lock } from '@element-plus/icons-vue'
+import TablaTareo from './TablaTareo.vue'
+import { opcionesTareo, abrirTareo, guardarTareo, roosterTareo } from '@/api/tareos'
+import { colorDe, MESES, fechaDe, horasEntre, horasTexto } from '@/utils/tareo'
+import { errorDe } from '@/utils/trasladoAlmacen'
+
+/**
+ * «Tareo» de Recursos Humanos: uno por proyecto, mes y régimen.
+ * Se elige el proyecto, el régimen y el mes, y se abre. Con «Editar tareo»
+ * se marcan las casillas (con un pincel de letra, o pulsando una casilla
+ * para el detalle); los cambios quedan pendientes hasta «Guardar tareo».
+ */
+const cargando = ref(true)
+const opciones = ref(null)
+const proyectoId = ref(null)
+const regimen = ref('construccion_civil')
+const mesElegido = ref('') // «2026-12»
+const abriendo = ref(false)
+const datos = ref(null)
+
+const vista = ref('actual') // actual | anterior
+const desde = ref(1)
+const hasta = ref(31)
+
+const editando = ref(false)
+const pincel = ref(null) // id de la leyenda, 'vaciar' o null (abre el detalle)
+const pendientes = ref({})
+const guardando = ref(false)
+const cantidadPendientes = computed(() => Object.keys(pendientes.value).length)
+
+onMounted(async () => {
+  try {
+    opciones.value = await opcionesTareo()
+    proyectoId.value = opciones.value.proyectos[0]?.id ?? null
+    mesElegido.value = opciones.value.hoy.slice(0, 7)
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudo cargar el tareo.'))
+  } finally {
+    cargando.value = false
+  }
+})
+
+const sinGuardar = () => cantidadPendientes.value > 0
+async function confirmarDescartar() {
+  if (!sinGuardar()) return true
+  try {
+    await ElMessageBox.confirm(`Tienes ${cantidadPendientes.value} casilla(s) sin guardar. ¿Descartarlas?`, 'Cambios sin guardar', { confirmButtonText: 'Descartar', cancelButtonText: 'Seguir editando', type: 'warning' })
+    return true
+  } catch {
+    return false
+  }
+}
+onBeforeRouteLeave(() => confirmarDescartar())
+
+const mesFuturo = (d) => {
+  const hoy = opciones.value?.hoy
+  if (!hoy) return false
+  const m = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+  return m > hoy.slice(0, 7)
+}
+
+async function abrir() {
+  if (!proyectoId.value || !mesElegido.value) return ElMessage.warning('Elige el proyecto y el mes.')
+  if (!(await confirmarDescartar())) return
+  abriendo.value = true
+  try {
+    const [anio, mes] = mesElegido.value.split('-').map(Number)
+    mostrar(await abrirTareo(proyectoId.value, anio, mes, regimen.value), true)
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudo abrir el tareo.'))
+  } finally {
+    abriendo.value = false
+  }
+}
+
+/** Pone el tareo en pantalla; al abrir uno nuevo elige la vista de fechas. */
+function mostrar(t, nuevo = false) {
+  datos.value = t
+  pendientes.value = {}
+  if (!nuevo) return
+  editando.value = false
+  pincel.value = null
+  const mesActual = t.hoy.slice(0, 7) === fechaDe(t.anio, t.mes, 1).slice(0, 7)
+  vista.value = mesActual ? 'actual' : 'anterior'
+  desde.value = 1
+  hasta.value = mesActual ? Number(t.hoy.slice(8, 10)) : t.dias_mes
+}
+
+/** Último día del mes que ya pasó (o es hoy): los demás aún no se tarean. */
+const ultimoTareable = computed(() => {
+  const t = datos.value
+  if (!t) return 31
+  const mes = fechaDe(t.anio, t.mes, 1).slice(0, 7)
+  return t.hoy.slice(0, 7) === mes ? Number(t.hoy.slice(8, 10)) : t.dias_mes
+})
+const esMesActual = computed(() => datos.value && datos.value.hoy.slice(0, 7) === fechaDe(datos.value.anio, datos.value.mes, 1).slice(0, 7))
+const rango = computed(() => {
+  if (vista.value === 'actual' && esMesActual.value) {
+    const d = Number(datos.value.hoy.slice(8, 10))
+    return [d, d]
+  }
+  return [Math.min(desde.value, hasta.value), Math.max(desde.value, hasta.value)]
+})
+
+const leyendaActiva = computed(() => (datos.value?.leyenda || []).filter((l) => l.activo))
+const leyendaPorId = computed(() => Object.fromEntries((datos.value?.leyenda || []).map((l) => [l.id, l])))
+const rcc = computed(() => datos.value?.regimen === 'construccion_civil')
+
+// ── Editar ──
+
+function empezarEdicion() {
+  editando.value = true
+  pincel.value = null
+}
+async function cancelarEdicion() {
+  if (!(await confirmarDescartar())) return
+  pendientes.value = {}
+  editando.value = false
+  pincel.value = null
+}
+
+const casillaGuardada = (fila, fecha) => fila.dias[fecha]
+
+function poner(fila, fecha, cambio) {
+  const clave = `${fila.id}|${fecha}`
+  const guardada = casillaGuardada(fila, fecha)
+  const copia = { ...pendientes.value }
+  if (!cambio.leyenda_id && !guardada) delete copia[clave] // vaciar lo que ya está vacío: nada que hacer
+  else copia[clave] = { tareo_trabajador_id: fila.id, fecha, ...cambio }
+  pendientes.value = copia
+}
+
+function pulsarCelda(fila, fecha) {
+  if (!editando.value) return
+  if (casillaGuardada(fila, fecha)?.bloqueado) {
+    return ElMessage.warning('Esa casilla tiene una falta declarada improcedente: ya no se cambia.')
+  }
+  if (pincel.value === 'vaciar') return poner(fila, fecha, { leyenda_id: null })
+  if (pincel.value) return poner(fila, fecha, { leyenda_id: pincel.value, motivo: '', hora_entrada: null, hora_salida: null, horas: null })
+  abrirDetalle(fila, fecha)
+}
+
+// Detalle de una casilla
+const detalle = ref(null)
+function abrirDetalle(fila, fecha) {
+  const p = pendientes.value[`${fila.id}|${fecha}`]
+  const g = casillaGuardada(fila, fecha)
+  const actual = p || (g ? { leyenda_id: g.leyenda_id, motivo: g.motivo, hora_entrada: g.hora_entrada, hora_salida: g.hora_salida, horas: g.horas_manual ? g.horas : null } : null)
+  detalle.value = {
+    fila,
+    fecha,
+    dia: Number(fecha.slice(8, 10)),
+    leyenda_id: actual?.leyenda_id ?? leyendaActiva.value[0]?.id ?? null,
+    dias: 1,
+    motivo: actual?.motivo || '',
+    hora_entrada: actual?.hora_entrada || '',
+    hora_salida: actual?.hora_salida || '',
+    horas: actual?.horas ?? null,
+    tenia: !!(g || (p && p.leyenda_id)),
+  }
+}
+const maxDiasSeguidos = computed(() => (detalle.value ? ultimoTareable.value - detalle.value.dia + 1 : 1))
+const horasDetalle = computed(() => {
+  const d = detalle.value
+  if (!d) return null
+  if (d.horas !== null && d.horas !== undefined && d.horas !== '') return Number(d.horas)
+  if (d.hora_entrada && d.hora_salida) return horasEntre(d.hora_entrada, d.hora_salida, d.fila.turno)
+  const l = leyendaPorId.value[d.leyenda_id]
+  return l ? Number(rcc.value ? l.horas_rcc : l.horas_comun) : null
+})
+const origenHoras = computed(() => {
+  const d = detalle.value
+  if (!d) return ''
+  if (d.horas !== null && d.horas !== undefined && d.horas !== '') return 'puestas a mano'
+  if (d.hora_entrada && d.hora_salida) return d.fila.turno ? `de la entrada a la salida, sin las pausas del turno «${d.fila.turno.nombre}»` : 'de la entrada a la salida (sin turno asignado)'
+  return 'de la leyenda'
+})
+const horasHueco = computed(() => (detalle.value?.fila.turno ? `${detalle.value.fila.turno.ingreso} a ${detalle.value.fila.turno.salida}` : ''))
+
+function aceptarDetalle() {
+  const d = detalle.value
+  if (!d.leyenda_id) return ElMessage.warning('Elige la letra.')
+  if (!d.hora_entrada !== !d.hora_salida) return ElMessage.warning('Pon la hora de entrada y la de salida (o ninguna).')
+  const fechas = []
+  for (let i = 0; i < d.dias; i++) fechas.push(fechaDe(datos.value.anio, datos.value.mes, d.dia + i))
+  const bloqueada = fechas.find((f) => casillaGuardada(d.fila, f)?.bloqueado)
+  if (bloqueada) return ElMessage.warning(`El día ${Number(bloqueada.slice(8, 10))} tiene una falta declarada improcedente: esa casilla ya no se cambia.`)
+  const cambio = {
+    leyenda_id: d.leyenda_id,
+    motivo: d.motivo.trim(),
+    hora_entrada: d.hora_entrada || null,
+    hora_salida: d.hora_salida || null,
+    horas: d.horas === '' ? null : d.horas,
+  }
+  for (const f of fechas) poner(d.fila, f, cambio)
+  detalle.value = null
+}
+function vaciarDetalle() {
+  poner(detalle.value.fila, detalle.value.fecha, { leyenda_id: null })
+  detalle.value = null
+}
+
+async function guardar() {
+  if (!sinGuardar()) return ElMessage.info('No hay cambios por guardar.')
+  guardando.value = true
+  try {
+    const cambios = Object.values(pendientes.value).map((c) => (c.leyenda_id ? c : { tareo_trabajador_id: c.tareo_trabajador_id, fecha: c.fecha, leyenda_id: null }))
+    const r = await guardarTareo(datos.value.id, cambios)
+    mostrar(r)
+    ElMessage.success(r.message)
+  } catch (e) {
+    ElMessage.error({ message: errorDe(e, 'No se pudo guardar el tareo.'), duration: 6000 })
+  } finally {
+    guardando.value = false
+  }
+}
+
+// ── Rooster ──
+const roosterDialogo = ref(false)
+const roosterLeyenda = ref(null)
+const poniendoRooster = ref(false)
+function abrirRooster() {
+  if (sinGuardar()) return ElMessage.warning('Primero guarda (o cancela) los cambios pendientes.')
+  roosterLeyenda.value = leyendaActiva.value.find((l) => l.abreviatura === 'DL')?.id ?? leyendaActiva.value[0]?.id ?? null
+  roosterDialogo.value = true
+}
+async function ponerRooster() {
+  if (!roosterLeyenda.value) return ElMessage.warning('Elige la letra del día libre.')
+  poniendoRooster.value = true
+  try {
+    const r = await roosterTareo(datos.value.id, roosterLeyenda.value)
+    mostrar(r)
+    roosterDialogo.value = false
+    ElMessage.success(r.message)
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudieron poner los días libres.'))
+  } finally {
+    poniendoRooster.value = false
+  }
+}
+
+const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger', cerrado: 'success' }
+</script>
+
+<template>
+  <div class="space-y-4" data-pantalla-tareo>
+    <div>
+      <h1 class="text-xl font-semibold text-gray-800 dark:text-gray-100">Tareo</h1>
+      <p class="text-sm text-gray-500">Un tareo por proyecto, mes y régimen. Las horas salen de la leyenda (o de la entrada y salida) y se pueden corregir a mano.</p>
+    </div>
+
+    <div v-if="cargando" class="text-gray-500">Cargando…</div>
+
+    <template v-else-if="opciones">
+      <!-- Elegir el tareo -->
+      <div class="flex flex-wrap items-end gap-3 bg-white dark:bg-gray-900 p-3 rounded border border-gray-200 dark:border-gray-700">
+        <div>
+          <div class="text-xs text-gray-500 mb-1">Proyecto</div>
+          <el-select v-model="proyectoId" filterable style="width: 300px" data-campo="proyecto">
+            <el-option v-for="p in opciones.proyectos" :key="p.id" :value="p.id" :label="`${p.codigo} — ${p.nombre}`" />
+          </el-select>
+        </div>
+        <div>
+          <div class="text-xs text-gray-500 mb-1">Régimen</div>
+          <el-radio-group v-model="regimen" data-campo="regimen">
+            <el-radio-button v-for="r in opciones.regimenes" :key="r.valor" :value="r.valor" :data-regimen="r.valor">{{ r.texto }}</el-radio-button>
+          </el-radio-group>
+        </div>
+        <div>
+          <div class="text-xs text-gray-500 mb-1">Mes</div>
+          <div data-campo="mes">
+            <el-date-picker v-model="mesElegido" type="month" value-format="YYYY-MM" format="MMMM YYYY" :clearable="false" :disabled-date="mesFuturo" style="width: 170px" />
+          </div>
+        </div>
+        <el-button type="primary" :icon="Calendar" :loading="abriendo" data-boton="abrir-tareo" @click="abrir">Abrir tareo</el-button>
+      </div>
+
+      <template v-if="datos">
+        <!-- Cabecera del tareo -->
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="font-semibold text-gray-800 dark:text-gray-100" data-titulo-tareo>
+            {{ datos.proyecto.codigo }} — {{ datos.proyecto.nombre }} · {{ datos.regimen_texto }} · {{ MESES[datos.mes - 1] }} {{ datos.anio }}
+          </div>
+          <el-tag :type="tipoEstado[datos.estado]" data-estado-tareo>{{ datos.estado_texto }}</el-tag>
+          <span class="text-sm text-gray-500">Horas proyectadas al mes: <b>{{ horasTexto(datos.horas_mes) }}</b></span>
+        </div>
+
+        <el-alert v-if="datos.sin_regimen > 0" type="warning" :closable="false" show-icon data-aviso-sin-regimen
+          :title="`${datos.sin_regimen} trabajador(es) activo(s) del proyecto no tienen régimen: no salen en ningún tareo. Pónselo en «Trabajadores de obra».`" />
+        <el-alert v-if="!datos.puede_editar" type="info" :closable="false" show-icon data-aviso-no-editable
+          :title="`El tareo está ${datos.estado_texto.toLowerCase()}: solo se puede ver.`" />
+
+        <!-- Fechas -->
+        <div class="flex flex-wrap items-center gap-3">
+          <span class="text-sm text-gray-600 dark:text-gray-300">Fecha:</span>
+          <el-radio-group v-model="vista" size="small" data-campo="vista">
+            <el-radio-button value="actual" :disabled="!esMesActual" data-vista="actual">Actual (hoy)</el-radio-button>
+            <el-radio-button value="anterior" data-vista="anterior">Anterior</el-radio-button>
+          </el-radio-group>
+          <template v-if="vista === 'anterior' || !esMesActual">
+            <span class="text-sm">del día</span>
+            <el-input-number v-model="desde" :min="1" :max="datos.dias_mes" size="small" controls-position="right" style="width: 90px" data-campo="desde" />
+            <span class="text-sm">al</span>
+            <el-input-number v-model="hasta" :min="1" :max="datos.dias_mes" size="small" controls-position="right" style="width: 90px" data-campo="hasta" />
+            <el-button size="small" link type="primary" @click="desde = 1; hasta = datos.dias_mes">Todo el mes</el-button>
+          </template>
+        </div>
+
+        <!-- Barra de edición -->
+        <div v-if="datos.puede_editar" class="flex flex-wrap items-center gap-2">
+          <template v-if="!editando">
+            <el-button type="primary" :icon="Edit" data-boton="editar-tareo" @click="empezarEdicion">Editar tareo</el-button>
+            <el-button :icon="Calendar" data-boton="rooster" @click="abrirRooster">Poner días libres del rooster</el-button>
+          </template>
+          <template v-else>
+            <el-button type="success" :icon="Check" :loading="guardando" data-boton="guardar-tareo" @click="guardar">
+              Guardar tareo{{ cantidadPendientes ? ` (${cantidadPendientes})` : "" }}
+            </el-button>
+            <el-button :icon="Close" data-boton="cancelar-tareo" @click="cancelarEdicion">Cancelar</el-button>
+          </template>
+        </div>
+
+        <!-- Pinceles -->
+        <div v-if="editando" class="flex flex-wrap items-center gap-2 bg-indigo-50 dark:bg-gray-800 p-2 rounded" data-pinceles>
+          <span class="text-sm text-gray-600 dark:text-gray-300 flex items-center gap-1"><el-icon><Brush /></el-icon> Pincel:</span>
+          <button type="button" class="pincel" :class="{ activo: pincel === null }" data-pincel="detalle" @click="pincel = null">Detalle (pulsar la casilla)</button>
+          <button v-for="l in leyendaActiva" :key="l.id" type="button" class="pincel" :class="{ activo: pincel === l.id }" :style="colorDe(l.abreviatura)" :title="`${l.descripcion} · ${horasTexto(rcc ? l.horas_rcc : l.horas_comun)} h`" :data-pincel="l.abreviatura" @click="pincel = l.id">{{ l.abreviatura }}</button>
+          <button type="button" class="pincel" :class="{ activo: pincel === 'vaciar' }" data-pincel="vaciar" @click="pincel = 'vaciar'"><el-icon><Delete /></el-icon> Vaciar</button>
+          <span class="text-xs text-gray-500">Las casillas cambiadas se ven con borde naranja hasta que guardes. Los días que aún no pasan no se marcan.</span>
+        </div>
+
+        <TablaTareo :datos="datos" :pendientes="pendientes" :desde="rango[0]" :hasta="rango[1]" :editando="editando" @celda="pulsarCelda" />
+
+        <!-- Leyenda -->
+        <div class="flex flex-wrap gap-2 text-xs" data-leyenda-tareo>
+          <span v-for="l in datos.leyenda.filter((x) => x.activo)" :key="l.id" class="flex items-center gap-1">
+            <span class="inline-block px-1.5 py-0.5 rounded font-bold border border-gray-300" :style="colorDe(l.abreviatura)">{{ l.abreviatura }}</span>{{ l.descripcion }}
+          </span>
+          <span class="flex items-center gap-1"><el-icon><Lock /></el-icon> borde oscuro: falta improcedente (bloqueada)</span>
+        </div>
+      </template>
+    </template>
+    <el-empty v-else description="No manejas la lista de trabajadores de ningún proyecto: el tareo lo hace Recursos Humanos del proyecto." data-sin-acceso />
+
+    <!-- Detalle de una casilla -->
+    <el-dialog :model-value="!!detalle" width="480px" :title="detalle ? `${detalle.fila.codigo} ${detalle.fila.nombre_completo} — día ${detalle.dia}` : ''" data-dialogo="detalle-casilla" @close="detalle = null">
+      <div v-if="detalle" class="space-y-3">
+        <div>
+          <div class="text-sm mb-1">Letra</div>
+          <div class="flex flex-wrap gap-1" data-campo="letra">
+            <button v-for="l in leyendaActiva" :key="l.id" type="button" class="pincel" :class="{ activo: detalle.leyenda_id === l.id }" :style="colorDe(l.abreviatura)" :title="l.descripcion" :data-letra="l.abreviatura" @click="detalle.leyenda_id = l.id">{{ l.abreviatura }}</button>
+          </div>
+          <div class="text-xs text-gray-500 mt-1">{{ leyendaPorId[detalle.leyenda_id]?.descripcion }}</div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-sm">Días seguidos</span>
+          <el-input-number v-model="detalle.dias" :min="1" :max="maxDiasSeguidos" size="small" style="width: 120px" data-campo="dias" />
+          <span class="text-xs text-gray-500">del día {{ detalle.dia }} al {{ detalle.dia + detalle.dias - 1 }}</span>
+        </div>
+        <div>
+          <div class="text-sm mb-1">Motivo (opcional)</div>
+          <el-input v-model="detalle.motivo" type="textarea" :rows="2" maxlength="500" data-campo="motivo" />
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-sm">Entrada</span>
+          <el-input v-model="detalle.hora_entrada" type="time" size="small" style="width: 120px" data-campo="hora_entrada" />
+          <span class="text-sm">Salida</span>
+          <el-input v-model="detalle.hora_salida" type="time" size="small" style="width: 120px" data-campo="hora_salida" />
+          <span v-if="horasHueco" class="text-xs text-gray-500">turno: {{ horasHueco }}</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-sm">Horas a mano</span>
+          <el-input-number v-model="detalle.horas" :min="0" :max="24" :step="0.5" :precision="2" size="small" style="width: 130px" data-campo="horas" />
+          <el-button v-if="detalle.horas !== null" size="small" link @click="detalle.horas = null">quitar</el-button>
+        </div>
+        <div class="text-sm bg-gray-50 dark:bg-gray-800 p-2 rounded" data-horas-detalle>
+          Horas del día: <b>{{ horasTexto(horasDetalle) }}</b> <span class="text-gray-500">({{ origenHoras }})</span>
+        </div>
+      </div>
+      <template #footer>
+        <div class="flex justify-between">
+          <el-button v-if="detalle?.tenia" type="danger" plain :icon="Delete" data-boton="vaciar-casilla" @click="vaciarDetalle">Vaciar</el-button>
+          <span v-else />
+          <div>
+            <el-button @click="detalle = null">Cancelar</el-button>
+            <el-button type="primary" data-boton="poner-casilla" @click="aceptarDetalle">Poner</el-button>
+          </div>
+        </div>
+      </template>
+    </el-dialog>
+
+    <!-- Rooster -->
+    <el-dialog v-model="roosterDialogo" width="460px" title="Poner días libres del rooster" data-dialogo="rooster">
+      <p class="text-sm mb-3">Se pone esta letra en las casillas <b>vacías</b> de los días que el rooster de cada trabajador marca como libres (hasta hoy). No cambia lo que ya está marcado.</p>
+      <div class="flex flex-wrap gap-1" data-campo="letra-rooster">
+        <button v-for="l in leyendaActiva" :key="l.id" type="button" class="pincel" :class="{ activo: roosterLeyenda === l.id }" :style="colorDe(l.abreviatura)" :title="l.descripcion" :data-letra="l.abreviatura" @click="roosterLeyenda = l.id">{{ l.abreviatura }}</button>
+      </div>
+      <template #footer>
+        <el-button @click="roosterDialogo = false">Cancelar</el-button>
+        <el-button type="primary" :loading="poniendoRooster" data-boton="poner-rooster" @click="ponerRooster">Poner días libres</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.pincel { border: 1px solid #94a3b8; border-radius: 4px; padding: 2px 8px; font-size: 12px; font-weight: 700; background: #fff; display: inline-flex; align-items: center; gap: 4px; }
+.pincel.activo { outline: 3px solid #4f46e5; outline-offset: 1px; }
+</style>

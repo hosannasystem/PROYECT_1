@@ -64,6 +64,7 @@ use App\Http\Controllers\RoboConsultaController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\SalidaRoboController;
 use App\Http\Controllers\StockMaterialesController;
+use App\Http\Controllers\TareoController;
 use App\Http\Controllers\TerminoOrdenController;
 use App\Http\Controllers\TipoCambioController;
 use App\Http\Controllers\TipoCompraController;
@@ -994,6 +995,17 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administ
     Route::get('/staff/rrhh-configuracion', [ConfiguracionRrhhController::class, 'index']);
     Route::get('/staff/rrhh-configuracion/turnos', [ConfiguracionRrhhController::class, 'turnos']);
 });
+
+// «Tareo» de Recursos Humanos: uno por proyecto + mes + régimen. Lo llena el
+// RRHH que maneja la lista de trabajadores de ese proyecto (el controlador revisa).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/tareos')->group(function () {
+    Route::get('/opciones', [TareoController::class, 'opciones']);
+    Route::post('/abrir', [TareoController::class, 'abrir']);
+    Route::get('/{tareo}', [TareoController::class, 'ver'])->whereNumber('tareo');
+    Route::put('/{tareo}/dias', [TareoController::class, 'guardar'])->whereNumber('tareo');
+    Route::post('/{tareo}/rooster', [TareoController::class, 'rooster'])->whereNumber('tareo');
+});
+
 
 // Configuración de los vales de almacén. «Flujo de vales»: el administrador
 // corporativo decide por proyecto si cada tipo de vale necesita autorización

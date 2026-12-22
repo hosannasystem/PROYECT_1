@@ -1,0 +1,173 @@
+<script setup>
+import { computed } from 'vue'
+import { colorDe, MESES, INICIAL_DIA, fechaDe, diaSemana, horasTexto, horasEntre } from '@/utils/tareo'
+
+/**
+ * La tabla del tareo, como el modelo: ítem, código, nombres, DNI, cargo,
+ * (categoría en construcción civil), tipo de trabajador, un día por columna
+ * con la letra y su color, conteo de días por letra y horas trabajadas,
+ * proyectadas y sobrantes.
+ *
+ * - datos: el tareo (resumen del servidor).
+ * - pendientes: { 'ttId|fecha': cambio } aún sin guardar (se ven con borde
+ *   naranja y ya cuentan en los totales).
+ * - desde / hasta: días del mes que se muestran (los totales son del mes).
+ * - editando: las casillas se pueden pulsar para marcar.
+ * Emite «celda» (fila, fecha) al pulsar una casilla.
+ */
+const props = defineProps({
+  datos: { type: Object, required: true },
+  pendientes: { type: Object, default: () => ({}) },
+  desde: { type: Number, default: 1 },
+  hasta: { type: Number, default: 31 },
+  editando: { type: Boolean, default: false },
+})
+const emit = defineEmits(['celda'])
+
+const leyenda = computed(() => Object.fromEntries(props.datos.leyenda.map((l) => [l.id, l])))
+const rcc = computed(() => props.datos.regimen === 'construccion_civil')
+const hoy = computed(() => props.datos.hoy)
+
+const dias = computed(() => {
+  const r = []
+  for (let d = Math.max(1, props.desde); d <= Math.min(props.datos.dias_mes, props.hasta); d++) {
+    const s = diaSemana(props.datos.anio, props.datos.mes, d)
+    r.push({ dia: d, fecha: fechaDe(props.datos.anio, props.datos.mes, d), inicial: INICIAL_DIA[s], domingo: s === 0 })
+  }
+  return r
+})
+
+/** Horas que cuenta un cambio pendiente: a mano, entre entrada y salida, o las de la leyenda según el régimen. */
+function horasDe(c, turno) {
+  if (c.horas !== null && c.horas !== undefined && c.horas !== '') return Number(c.horas)
+  if (c.hora_entrada && c.hora_salida) return horasEntre(c.hora_entrada, c.hora_salida, turno)
+  const l = leyenda.value[c.leyenda_id]
+  return l ? Number(rcc.value ? l.horas_rcc : l.horas_comun) : 0
+}
+
+/** Cada trabajador con sus casillas ya mezcladas con lo pendiente, y sus totales del mes. */
+const filas = computed(() => props.datos.trabajadores.map((t) => {
+  const casillas = { ...t.dias }
+  const vaciadas = {} // casillas con letra que se vaciarán al guardar
+  for (const [clave, c] of Object.entries(props.pendientes)) {
+    const [id, fecha] = clave.split('|')
+    if (Number(id) !== t.id) continue
+    if (!c.leyenda_id) {
+      if (casillas[fecha]) vaciadas[fecha] = true
+      delete casillas[fecha]
+    }
+    else casillas[fecha] = { ...(t.dias[fecha] || {}), leyenda_id: c.leyenda_id, abreviatura: leyenda.value[c.leyenda_id]?.abreviatura, horas: horasDe(c, t.turno), motivo: c.motivo, hora_entrada: c.hora_entrada, hora_salida: c.hora_salida, pendiente: true }
+  }
+  const conteo = {}
+  let horas = 0
+  for (const c of Object.values(casillas)) {
+    conteo[c.leyenda_id] = (conteo[c.leyenda_id] || 0) + 1
+    horas += Number(c.horas || 0)
+  }
+  horas = Math.round(horas * 100) / 100
+  return { ...t, casillas, vaciadas, conteo, horas, sobrantes: Math.round((props.datos.horas_mes - horas) * 100) / 100 }
+}))
+
+/** Columnas del conteo: las letras activas y las que ya se usaron en el mes. */
+const columnasConteo = computed(() => props.datos.leyenda.filter((l) => l.activo || filas.value.some((f) => f.conteo[l.id])))
+
+function titulo(vaciada, c) {
+  if (!c) return vaciada ? 'Se vaciará al guardar' : 'Vacía'
+  const l = leyenda.value[c.leyenda_id]
+  const partes = [l?.descripcion || c.abreviatura, `${horasTexto(c.horas)} h`]
+  if (c.hora_entrada) partes.push(`${c.hora_entrada} a ${c.hora_salida}`)
+  if (c.motivo) partes.push(`Motivo: ${c.motivo}`)
+  if (c.bloqueado) partes.push('BLOQUEADA: falta improcedente')
+  if (c.pendiente) partes.push('(sin guardar)')
+  return partes.join(' · ')
+}
+const futura = (fecha) => fecha > hoy.value
+</script>
+
+<template>
+  <div class="overflow-auto border border-gray-300 dark:border-gray-700 rounded max-h-[70vh]" data-tabla-tareo>
+    <table class="tareo text-xs border-collapse">
+      <thead>
+        <tr>
+          <th :colspan="rcc ? 7 : 6" class="titulo-modelo">MODELO DE TAREO PARA {{ rcc ? 'RÉGIMEN CONSTRUCCIÓN CIVIL' : 'RÉGIMEN COMÚN' }}</th>
+          <th :colspan="dias.length || 1" class="mes">MES: {{ MESES[datos.mes - 1] }} {{ datos.anio }}</th>
+          <th :colspan="columnasConteo.length" class="conteo">CONTEO DE DÍAS</th>
+          <th colspan="3" class="horas">HORAS</th>
+        </tr>
+        <tr>
+          <th class="fijo c-item">ÍTEM</th>
+          <th class="fijo c-codigo">CÓDIGO</th>
+          <th class="fijo c-nombre">NOMBRES Y APELLIDOS</th>
+          <th>DNI</th>
+          <th>CARGO</th>
+          <th v-if="rcc">CATEGORÍA</th>
+          <th>TIPO DE TRABAJADOR</th>
+          <th v-for="d in dias" :key="d.dia" class="dia" :class="{ domingo: d.domingo, hoy: d.fecha === hoy }" :data-dia="d.dia">
+            <div>{{ d.dia }}</div><div class="font-normal opacity-70">{{ d.inicial }}</div>
+          </th>
+          <th v-if="!dias.length" class="dia">—</th>
+          <th v-for="l in columnasConteo" :key="l.id" class="conteo" :title="l.descripcion">{{ l.descripcion }}<div class="font-normal">({{ l.abreviatura }})</div></th>
+          <th class="horas">TRABAJADAS</th>
+          <th class="horas">PROYECTADAS AL MES</th>
+          <th class="horas">SOBRANTES</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="f in filas" :key="f.id" :data-fila="f.codigo">
+          <td class="fijo c-item text-center">{{ f.item }}</td>
+          <td class="fijo c-codigo font-semibold">{{ f.codigo }}</td>
+          <td class="fijo c-nombre whitespace-nowrap">{{ f.nombre_completo }}</td>
+          <td>{{ f.dni || '' }}</td>
+          <td class="whitespace-nowrap">{{ f.cargo || '' }}</td>
+          <td v-if="rcc" class="whitespace-nowrap">{{ f.categoria || '' }}</td>
+          <td>{{ f.tipo_trabajador ? f.tipo_trabajador.toUpperCase() : '' }}</td>
+          <td v-for="d in dias" :key="d.dia" class="casilla"
+            :class="{ pendiente: f.casillas[d.fecha]?.pendiente || f.vaciadas[d.fecha], futura: futura(d.fecha), pulsable: !futura(d.fecha), bloqueada: f.casillas[d.fecha]?.bloqueado, domingo: d.domingo && !f.casillas[d.fecha] }"
+            :style="f.casillas[d.fecha] ? colorDe(f.casillas[d.fecha].abreviatura) : null"
+            :title="titulo(f.vaciadas[d.fecha], f.casillas[d.fecha])"
+            :data-celda="`${f.codigo}-${d.dia}`"
+            @click="!futura(d.fecha) && emit('celda', f, d.fecha)">
+            {{ f.casillas[d.fecha]?.abreviatura || '' }}<span v-if="f.casillas[d.fecha]?.motivo" class="marca-motivo" />
+          </td>
+          <td v-if="!dias.length" />
+          <td v-for="l in columnasConteo" :key="l.id" class="text-center" :data-conteo="`${f.codigo}-${l.abreviatura}`">{{ f.conteo[l.id] || 0 }}</td>
+          <td class="text-center font-semibold" :data-horas-trabajadas="f.codigo">{{ horasTexto(f.horas) }}</td>
+          <td class="text-center">{{ horasTexto(datos.horas_mes) }}</td>
+          <td class="text-center" :class="{ 'text-red-600': f.sobrantes < 0 }" :data-horas-sobrantes="f.codigo">{{ horasTexto(f.sobrantes) }}</td>
+        </tr>
+        <tr v-if="!filas.length">
+          <td :colspan="(rcc ? 7 : 6) + (dias.length || 1) + columnasConteo.length + 3" class="text-center text-gray-500 py-6" data-sin-trabajadores>
+            No hay trabajadores activos de este régimen en el proyecto. Ponles el régimen en «Trabajadores de obra».
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</template>
+
+<style scoped>
+.tareo th,
+.tareo td { border: 1px solid #cbd5e1; padding: 3px 6px; }
+.tareo thead th { background: #0b1f5c; color: #fff; font-weight: 600; text-align: center; position: sticky; top: 0; z-index: 2; }
+.tareo thead tr:nth-child(2) th { top: 26px; }
+.tareo th.titulo-modelo { background: #dc2626; }
+.tareo th.mes, .tareo th.dia { background: #f59e0b; color: #111827; }
+.tareo th.dia.domingo { background: #fcd34d; }
+.tareo th.dia.hoy { background: #16a34a; color: #fff; }
+.tareo th.horas { background: #fbbf24; color: #111827; }
+.tareo th.conteo { min-width: 64px; font-size: 10px; }
+.tareo .fijo { position: sticky; background: #fff; z-index: 1; }
+.tareo thead .fijo { z-index: 3; background: #0b1f5c; }
+.tareo .c-item { left: 0; min-width: 40px; }
+.tareo .c-codigo { left: 40px; min-width: 56px; }
+.tareo .c-nombre { left: 96px; min-width: 200px; }
+.tareo td.casilla { min-width: 30px; height: 26px; text-align: center; font-weight: 700; position: relative; user-select: none; }
+.tareo td.casilla.pulsable { cursor: pointer; }
+.tareo td.casilla.pulsable:hover { outline: 2px solid #6366f1; outline-offset: -2px; }
+.tareo td.casilla.futura { background: repeating-linear-gradient(45deg, #f3f4f6, #f3f4f6 4px, #e5e7eb 4px, #e5e7eb 8px); }
+.tareo td.casilla.domingo { background: #fef3c7; }
+.tareo td.casilla.pendiente { outline: 2px dashed #ea580c; outline-offset: -3px; }
+.tareo td.casilla.bloqueada { box-shadow: inset 0 0 0 2px #7f1d1d; }
+.tareo .marca-motivo { position: absolute; top: 2px; right: 2px; width: 5px; height: 5px; border-radius: 9999px; background: #1f2937; }
+:global(.dark) .tareo .fijo { background: #111827; }
+</style>
