@@ -1,9 +1,9 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
-import { View, Download, Document } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { View, Download, Document, CircleCheck, Back } from '@element-plus/icons-vue'
 import TablaTareo from './TablaTareo.vue'
-import { opcionesVerTareo, buscarTareo, excelTareo, pdfTareo } from '@/api/tareos'
+import { opcionesVerTareo, buscarTareo, excelTareo, pdfTareo, aprobarTareo, devolverTareo, comentarTareo } from '@/api/tareos'
 import { colorDe, MESES, fechaDe, horasTexto } from '@/utils/tareo'
 import { errorDe } from '@/utils/trasladoAlmacen'
 import { descargarArchivo } from '@/utils/descargarArchivo'
@@ -99,6 +99,63 @@ async function verPdf() {
   }
 }
 
+// ── Residente: aprobar o devolver ──
+const trabajando = ref(false)
+async function aprobar() {
+  try {
+    await ElMessageBox.confirm('Al aprobarlo el tareo queda cerrado: ya nadie lo podrá cambiar. ¿Aprobar?', 'Aprobar tareo', { confirmButtonText: 'Aprobar', cancelButtonText: 'Cancelar', type: 'warning' })
+  } catch {
+    return
+  }
+  trabajando.value = true
+  try {
+    const r = await aprobarTareo(datos.value.id)
+    datos.value = r
+    ElMessage.success(r.message)
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudo aprobar.'))
+  } finally {
+    trabajando.value = false
+  }
+}
+const devolucion = ref(null) // { motivo }
+async function devolver() {
+  if (!devolucion.value.motivo.trim()) return ElMessage.warning('Escribe por qué lo devuelves.')
+  trabajando.value = true
+  try {
+    const r = await devolverTareo(datos.value.id, devolucion.value.motivo)
+    datos.value = r
+    devolucion.value = null
+    ElMessage.success(r.message)
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudo devolver.'))
+  } finally {
+    trabajando.value = false
+  }
+}
+
+// ── Comentarios (Producción y Residente) ──
+const TIPO_TEXTO = { produccion: 'Producción', residente: 'Residente de obra' }
+const comentario = ref(null) // { fila, tipo, texto }
+function abrirComentario(fila, tipo) {
+  comentario.value = { fila, tipo, texto: fila.comentarios?.[tipo]?.texto || '', tenia: !!fila.comentarios?.[tipo] }
+}
+async function guardarComentario(quitar = false) {
+  trabajando.value = true
+  try {
+    const c = comentario.value
+    const r = await comentarTareo(datos.value.id, c.fila.id, c.tipo, quitar ? '' : c.texto)
+    datos.value = r
+    comentario.value = null
+    ElMessage.success(r.message)
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudo guardar el comentario.'))
+  } finally {
+    trabajando.value = false
+  }
+}
+const fechaHora = (en) => new Date(en).toLocaleString('es-PE', { timeZone: 'America/Lima', dateStyle: 'short', timeStyle: 'short' })
+
 const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger', cerrado: 'success' }
 </script>
 
@@ -150,6 +207,21 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
           </div>
         </div>
 
+        <!-- Estado del tareo -->
+        <el-alert v-if="datos.puede_aprobar" type="warning" :closable="false" show-icon data-aviso-por-aprobar
+          :title="`Recursos Humanos te envió este tareo${datos.elaborado ? ` (${datos.elaborado.nombre}, ${fechaHora(datos.elaborado.en)})` : ''}: revísalo y apruébalo o devuélvelo con el motivo.`">
+          <div class="flex gap-2 mt-2">
+            <el-button type="success" size="small" :icon="CircleCheck" :loading="trabajando" data-boton="aprobar-tareo" @click="aprobar">Aprobar</el-button>
+            <el-button type="danger" size="small" plain :icon="Back" data-boton="devolver-tareo" @click="devolucion = { motivo: '' }">Devolver</el-button>
+          </div>
+        </el-alert>
+        <el-alert v-else-if="datos.estado === 'enviado'" type="info" :closable="false" show-icon data-aviso-enviado title="Enviado al residente de obra: espera su aprobación." />
+        <el-alert v-if="datos.estado === 'devuelto' && datos.devuelto" type="error" :closable="false" show-icon data-aviso-devuelto
+          :title="`Devuelto por ${datos.devuelto.nombre} el ${fechaHora(datos.devuelto.en)}: ${datos.devuelto.motivo}`" description="Recursos Humanos lo corrige y lo vuelve a enviar." />
+        <div v-if="datos.comenta_como.length" class="text-xs text-gray-500" data-aviso-comentar>
+          Puedes comentar como {{ datos.comenta_como.map((t) => TIPO_TEXTO[t]).join(' y ') }}: pulsa la columna COMENTARIOS del trabajador (al final de la tabla).
+        </div>
+
         <div class="flex flex-wrap items-center gap-3">
           <span class="text-sm text-gray-600 dark:text-gray-300">Fecha:</span>
           <el-radio-group v-model="vista" size="small" data-campo="vista">
@@ -166,7 +238,7 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
           <span class="text-xs text-gray-500">Pasa el mouse sobre una casilla para ver su descripción, horas y motivo.</span>
         </div>
 
-        <TablaTareo :datos="datos" :desde="rango[0]" :hasta="rango[1]" />
+        <TablaTareo :datos="datos" :desde="rango[0]" :hasta="rango[1]" :comenta-como="datos.comenta_como" @comentar="abrirComentario" />
 
         <div class="flex flex-wrap gap-2 text-xs" data-leyenda-tareo>
           <span v-for="l in datos.leyenda.filter((x) => x.activo)" :key="l.id" class="flex items-center gap-1">
@@ -186,5 +258,32 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
         </div>
       </template>
     </template>
+
+    <!-- Devolver -->
+    <el-dialog :model-value="!!devolucion" width="460px" title="Devolver el tareo a Recursos Humanos" data-dialogo="devolver-tareo" @close="devolucion = null">
+      <div v-if="devolucion">
+        <div class="text-sm mb-1">¿Por qué lo devuelves? (Recursos Humanos lo verá)</div>
+        <el-input v-model="devolucion.motivo" type="textarea" :rows="3" maxlength="500" show-word-limit data-campo="motivo-devolucion" />
+      </div>
+      <template #footer>
+        <el-button @click="devolucion = null">Cancelar</el-button>
+        <el-button type="danger" :loading="trabajando" data-boton="confirmar-devolver" @click="devolver">Devolver</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- Comentario -->
+    <el-dialog :model-value="!!comentario" width="460px" :title="comentario ? `Comentario de ${TIPO_TEXTO[comentario.tipo]} — ${comentario.fila.codigo} ${comentario.fila.nombre_completo}` : ''" data-dialogo="comentario-tareo" @close="comentario = null">
+      <el-input v-if="comentario" v-model="comentario.texto" type="textarea" :rows="4" maxlength="1000" show-word-limit data-campo="texto-comentario" />
+      <template #footer>
+        <div class="flex justify-between">
+          <el-button v-if="comentario?.tenia" type="danger" plain :loading="trabajando" data-boton="quitar-comentario" @click="guardarComentario(true)">Quitar</el-button>
+          <span v-else />
+          <div>
+            <el-button @click="comentario = null">Cancelar</el-button>
+            <el-button type="primary" :loading="trabajando" data-boton="guardar-comentario" @click="guardarComentario()">Guardar</el-button>
+          </div>
+        </div>
+      </template>
+    </el-dialog>
   </div>
 </template>

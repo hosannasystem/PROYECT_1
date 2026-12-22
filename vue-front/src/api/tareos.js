@@ -56,3 +56,23 @@ export function excelTareo(quien, id) {
 export function pdfTareo(quien, id) {
   return request({ url: `${baseVer(quien)}/${id}/pdf`, method: 'get', responseType: 'blob', timeout: 120000 })
 }
+
+/** RRHH lo envía al Residente de obra. */
+export function enviarTareo(id) {
+  return request({ url: `/empleado/tareos/${id}/enviar`, method: 'post' })
+}
+
+/** El Residente lo aprueba (queda cerrado). */
+export function aprobarTareo(id) {
+  return request({ url: `/empleado/ver-tareo/${id}/aprobar`, method: 'post' })
+}
+
+/** El Residente lo devuelve con un motivo. */
+export function devolverTareo(id, motivo) {
+  return request({ url: `/empleado/ver-tareo/${id}/devolver`, method: 'post', data: { motivo } })
+}
+
+/** Producción o el Residente comentan un trabajador (texto vacío = quitar). */
+export function comentarTareo(id, tareoTrabajadorId, tipo, texto) {
+  return request({ url: `/empleado/ver-tareo/${id}/comentarios`, method: 'put', data: { tareo_trabajador_id: tareoTrabajadorId, tipo, texto } })
+}

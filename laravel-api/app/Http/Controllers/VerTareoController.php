@@ -2,12 +2,15 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Empleado;
 use App\Models\Proyecto;
 use App\Models\Tareo;
+use App\Models\TareoTrabajador;
 use App\Models\Trabajador;
 use App\Services\AccesoTareo;
 use App\Services\TareoDocumento;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * «Ver tareo»: solo ver y descargar (PDF y Excel). Lo usan el residente, el
@@ -39,14 +42,14 @@ class VerTareoController extends Controller
         $t = Tareo::where('proyecto_id', $lista->id)->where('anio', (int) $request->query('anio'))
             ->where('mes', (int) $request->query('mes'))->where('regimen', (string) $request->query('regimen'))->first();
 
-        return response()->json(['tareo' => $t ? $this->respuesta($t) : null]);
+        return response()->json(['tareo' => $t ? $this->respuesta($t, $request) : null]);
     }
 
     public function ver(Request $request, Tareo $tareo)
     {
         $this->revisar($request, $tareo);
 
-        return response()->json($this->respuesta($tareo));
+        return response()->json($this->respuesta($tareo, $request));
     }
 
     public function excel(Request $request, Tareo $tareo, TareoDocumento $documento)
@@ -69,14 +72,65 @@ class VerTareoController extends Controller
         abort_unless(AccesoTareo::puedeVer($request->user(), $tareo->proyecto_id), 403, 'No tienes acceso al tareo de ese proyecto.');
     }
 
-    private function respuesta(Tareo $t): array
+    private function respuesta(Tareo $t, Request $request): array
     {
         $p = Proyecto::find($t->proyecto_id);
+        $actor = $request->user();
+        $residente = AccesoTareo::lugarEn($actor, $t->proyecto_id, AccesoTareo::AREA_RESIDENTE) !== null;
 
         return $t->resumen() + [
             'proyecto' => ['id' => $p->id, 'codigo' => $p->codigo, 'nombre' => $p->nombre],
             'hoy' => Tareo::hoy()->toDateString(),
             'puede_editar' => false,
+            // El Residente de obra de ese proyecto aprueba o devuelve el tareo enviado.
+            'es_residente' => $residente,
+            'puede_aprobar' => $residente && $t->estado === 'enviado',
+            // Producción y el Residente comentan mientras no esté cerrado.
+            'comenta_como' => $t->estado === 'cerrado' ? [] : AccesoTareo::comentaComo($actor, $t->proyecto_id),
         ];
+    }
+
+    // ── Residente: aprobar o devolver; Producción y Residente: comentar ──
+
+    public function aprobar(Request $request, Tareo $tareo)
+    {
+        $this->revisar($request, $tareo);
+        $quien = $this->residente($request, $tareo);
+        DB::transaction(fn () => Tareo::lockForUpdate()->findOrFail($tareo->id)->aprobar($quien));
+
+        return response()->json($this->respuesta($tareo->fresh(), $request) + ['message' => 'Tareo aprobado y cerrado.']);
+    }
+
+    public function devolver(Request $request, Tareo $tareo)
+    {
+        $this->revisar($request, $tareo);
+        $quien = $this->residente($request, $tareo);
+        DB::transaction(fn () => Tareo::lockForUpdate()->findOrFail($tareo->id)->devolver($quien, $request->input('motivo')));
+
+        return response()->json($this->respuesta($tareo->fresh(), $request) + ['message' => 'Tareo devuelto a Recursos Humanos.']);
+    }
+
+    /** {tareo_trabajador_id, tipo? ('produccion' | 'residente'), texto} — texto vacío quita el comentario. */
+    public function comentar(Request $request, Tareo $tareo)
+    {
+        $this->revisar($request, $tareo);
+        $puede = AccesoTareo::comentaComo($request->user(), $tareo->proyecto_id);
+        abort_if($puede === [], 403, 'Solo Producción y el Residente de obra del proyecto comentan el tareo.');
+        $tipo = $request->input('tipo') ?: (count($puede) === 1 ? $puede[0] : null);
+        abort_unless(in_array($tipo, $puede, true), 422, 'Elige si comentas como Producción o como Residente.');
+        $tt = TareoTrabajador::where('tareo_id', $tareo->id)->find((int) $request->input('tareo_trabajador_id'));
+        abort_unless($tt, 404, 'Ese trabajador no está en el tareo.');
+        $quien = AccesoTareo::lugarEn($request->user(), $tareo->proyecto_id, AccesoTareo::COMENTAN[$tipo]);
+        $c = $tareo->comentar($tt, $tipo, $request->input('texto'), $quien);
+
+        return response()->json($this->respuesta($tareo->fresh(), $request) + ['message' => $c ? 'Comentario guardado.' : 'Comentario quitado.']);
+    }
+
+    private function residente(Request $request, Tareo $tareo): Empleado
+    {
+        $e = AccesoTareo::lugarEn($request->user(), $tareo->proyecto_id, AccesoTareo::AREA_RESIDENTE);
+        abort_unless($e, 403, 'Solo el Residente de obra del proyecto aprueba o devuelve el tareo.');
+
+        return $e;
     }
 }

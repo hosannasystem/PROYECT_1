@@ -2,9 +2,9 @@
 import { ref, computed, onMounted } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Edit, Brush, Delete, Check, Close, Calendar, Lock, Upload, Download, Document } from '@element-plus/icons-vue'
+import { Edit, Brush, Delete, Check, Close, Calendar, Lock, Upload, Download, Document, Promotion } from '@element-plus/icons-vue'
 import TablaTareo from './TablaTareo.vue'
-import { opcionesTareo, abrirTareo, guardarTareo, roosterTareo, importarTareo, excelTareo, pdfTareo } from '@/api/tareos'
+import { opcionesTareo, abrirTareo, guardarTareo, roosterTareo, importarTareo, excelTareo, pdfTareo, enviarTareo } from '@/api/tareos'
 import { colorDe, MESES, fechaDe, horasEntre, horasTexto } from '@/utils/tareo'
 import { errorDe } from '@/utils/trasladoAlmacen'
 import { descargarArchivo } from '@/utils/descargarArchivo'
@@ -303,6 +303,29 @@ async function confirmarImportar() {
   }
 }
 
+// ── Enviar al residente ──
+const enviando = ref(false)
+async function enviar() {
+  if (sinGuardar()) return ElMessage.warning('Primero guarda (o cancela) los cambios pendientes.')
+  try {
+    await ElMessageBox.confirm('Se envía al residente de obra para que lo apruebe. Mientras tanto ya no se puede cambiar (salvo que lo devuelva). ¿Enviar?', 'Enviar tareo', { confirmButtonText: 'Enviar', cancelButtonText: 'Cancelar', type: 'warning' })
+  } catch {
+    return
+  }
+  enviando.value = true
+  try {
+    const r = await enviarTareo(datos.value.id)
+    mostrar(r)
+    ElMessage.success(r.message)
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudo enviar el tareo.'))
+  } finally {
+    enviando.value = false
+  }
+}
+const fechaHora = (en) => new Date(en).toLocaleString('es-PE', { timeZone: 'America/Lima', dateStyle: 'short', timeStyle: 'short' })
+const firma = (q) => (q ? `${q.nombre}${q.cargo ? ` (${q.cargo})` : ''} · ${fechaHora(q.en)}` : '—')
+
 const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger', cerrado: 'success' }
 </script>
 
@@ -351,8 +374,16 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
 
         <el-alert v-if="datos.sin_regimen > 0" type="warning" :closable="false" show-icon data-aviso-sin-regimen
           :title="`${datos.sin_regimen} trabajador(es) activo(s) del proyecto no tienen régimen: no salen en ningún tareo. Pónselo en «Trabajadores de obra».`" />
-        <el-alert v-if="!datos.puede_editar" type="info" :closable="false" show-icon data-aviso-no-editable
-          :title="`El tareo está ${datos.estado_texto.toLowerCase()}: solo se puede ver.`" />
+        <el-alert v-if="datos.estado === 'enviado'" type="info" :closable="false" show-icon data-aviso-no-editable
+          :title="`Enviado al residente de obra el ${datos.elaborado ? fechaHora(datos.elaborado.en) : ''}: espera que lo apruebe o lo devuelva. Mientras tanto solo se puede ver.`" />
+        <el-alert v-else-if="datos.estado === 'cerrado'" type="success" :closable="false" show-icon data-aviso-no-editable
+          :title="`Aprobado y cerrado por ${datos.aprobado?.nombre || ''}: ya no se puede cambiar.`" />
+        <el-alert v-if="datos.estado === 'devuelto' && datos.devuelto" type="error" :closable="false" show-icon data-aviso-devuelto
+          :title="`Devuelto por ${datos.devuelto.nombre} el ${fechaHora(datos.devuelto.en)}: ${datos.devuelto.motivo}`" description="Corrige lo que haga falta y vuelve a enviarlo." />
+        <div class="text-xs text-gray-500 flex flex-wrap gap-4" data-firmas>
+          <span>ELABORADO POR: <b>{{ firma(datos.elaborado) }}</b></span>
+          <span>APROBADO POR: <b>{{ firma(datos.aprobado) }}</b></span>
+        </div>
 
         <!-- Fechas -->
         <div class="flex flex-wrap items-center gap-3">
@@ -376,6 +407,7 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
             <el-button type="primary" :icon="Edit" data-boton="editar-tareo" @click="empezarEdicion">Editar tareo</el-button>
             <el-button :icon="Calendar" data-boton="rooster" @click="abrirRooster">Poner días libres del rooster</el-button>
             <el-button :icon="Upload" data-boton="importar-tareo" @click="abrirImportar">Importar Excel</el-button>
+            <el-button type="warning" :icon="Promotion" :loading="enviando" data-boton="enviar-tareo" @click="enviar">Enviar al residente</el-button>
           </template>
           <template v-else-if="editando">
             <el-button type="success" :icon="Check" :loading="guardando" data-boton="guardar-tareo" @click="guardar">

@@ -113,6 +113,16 @@ class TareoController extends Controller
         ]);
     }
 
+    /** Lo envía al Residente de obra para que lo apruebe (queda firmado como «Elaborado por»). */
+    public function enviar(Request $request, Tareo $tareo)
+    {
+        $p = $this->revisar($request, $tareo);
+        $quien = $this->quien($request, $p);
+        DB::transaction(fn () => Tareo::lockForUpdate()->findOrFail($tareo->id)->enviar($quien));
+
+        return response()->json($this->respuesta($tareo->fresh()) + ['message' => 'Tareo enviado al residente de obra.']);
+    }
+
     /**
      * «Importar Excel»: el mismo Excel que se descarga (o uno con las mismas
      * columnas). Se leen el CÓDIGO (o el DNI) y las columnas cuyo título es

@@ -13,7 +13,9 @@ import { colorDe, MESES, INICIAL_DIA, fechaDe, diaSemana, horasTexto, horasEntre
  *   naranja y ya cuentan en los totales).
  * - desde / hasta: días del mes que se muestran (los totales son del mes).
  * - editando: las casillas se pueden pulsar para marcar.
- * Emite «celda» (fila, fecha) al pulsar una casilla.
+ * - comentaComo: tipos de comentario que puede dejar quien mira
+ *   ('produccion', 'residente'); su columna se puede pulsar.
+ * Emite «celda» (fila, fecha) al pulsar una casilla y «comentar» (fila, tipo).
  */
 const props = defineProps({
   datos: { type: Object, required: true },
@@ -21,8 +23,10 @@ const props = defineProps({
   desde: { type: Number, default: 1 },
   hasta: { type: Number, default: 31 },
   editando: { type: Boolean, default: false },
+  comentaComo: { type: Array, default: () => [] },
 })
-const emit = defineEmits(['celda'])
+const emit = defineEmits(['celda', 'comentar'])
+const TIPOS_COMENTARIO = [['produccion', 'PRODUCCIÓN'], ['residente', 'RESIDENTE DE OBRA']]
 
 const leyenda = computed(() => Object.fromEntries(props.datos.leyenda.map((l) => [l.id, l])))
 const rcc = computed(() => props.datos.regimen === 'construccion_civil')
@@ -93,6 +97,7 @@ const futura = (fecha) => fecha > hoy.value
           <th :colspan="dias.length || 1" class="mes">MES: {{ MESES[datos.mes - 1] }} {{ datos.anio }}</th>
           <th :colspan="columnasConteo.length" class="conteo">CONTEO DE DÍAS</th>
           <th colspan="3" class="horas">HORAS</th>
+          <th colspan="2" class="comentarios">COMENTARIOS</th>
         </tr>
         <tr>
           <th class="fijo c-item">ÍTEM</th>
@@ -110,6 +115,7 @@ const futura = (fecha) => fecha > hoy.value
           <th class="horas">TRABAJADAS</th>
           <th class="horas">PROYECTADAS AL MES</th>
           <th class="horas">SOBRANTES</th>
+          <th v-for="[tipo, titulo] in TIPOS_COMENTARIO" :key="tipo" class="comentarios">{{ titulo }}</th>
         </tr>
       </thead>
       <tbody>
@@ -134,9 +140,15 @@ const futura = (fecha) => fecha > hoy.value
           <td class="text-center font-semibold" :data-horas-trabajadas="f.codigo">{{ horasTexto(f.horas) }}</td>
           <td class="text-center">{{ horasTexto(datos.horas_mes) }}</td>
           <td class="text-center" :class="{ 'text-red-600': f.sobrantes < 0 }" :data-horas-sobrantes="f.codigo">{{ horasTexto(f.sobrantes) }}</td>
+          <td v-for="[tipo] in TIPOS_COMENTARIO" :key="tipo" class="comentario" :class="{ pulsable: comentaComo.includes(tipo) }"
+            :title="f.comentarios?.[tipo] ? `${f.comentarios[tipo].texto} — ${f.comentarios[tipo].autor || ''}` : ''"
+            :data-comentario="`${f.codigo}-${tipo}`" @click="comentaComo.includes(tipo) && emit('comentar', f, tipo)">
+            <span v-if="f.comentarios?.[tipo]">{{ f.comentarios[tipo].texto }}</span>
+            <span v-else-if="comentaComo.includes(tipo)" class="text-indigo-500">+ comentar</span>
+          </td>
         </tr>
         <tr v-if="!filas.length">
-          <td :colspan="(rcc ? 7 : 6) + (dias.length || 1) + columnasConteo.length + 3" class="text-center text-gray-500 py-6" data-sin-trabajadores>
+          <td :colspan="(rcc ? 7 : 6) + (dias.length || 1) + columnasConteo.length + 5" class="text-center text-gray-500 py-6" data-sin-trabajadores>
             No hay trabajadores activos de este régimen en el proyecto. Ponles el régimen en «Trabajadores de obra».
           </td>
         </tr>
@@ -155,6 +167,10 @@ const futura = (fecha) => fecha > hoy.value
 .tareo th.dia.domingo { background: #fcd34d; }
 .tareo th.dia.hoy { background: #16a34a; color: #fff; }
 .tareo th.horas { background: #fbbf24; color: #111827; }
+.tareo th.comentarios { background: #475569; min-width: 150px; }
+.tareo td.comentario { max-width: 220px; min-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tareo td.comentario.pulsable { cursor: pointer; }
+.tareo td.comentario.pulsable:hover { background: #eef2ff; }
 .tareo th.conteo { min-width: 64px; font-size: 10px; }
 .tareo .fijo { position: sticky; background: #fff; z-index: 1; }
 .tareo thead .fijo { z-index: 3; background: #0b1f5c; }

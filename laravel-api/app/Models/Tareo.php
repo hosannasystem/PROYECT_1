@@ -418,6 +418,105 @@ class Tareo extends Model
         ];
     }
 
+    // ── Enviar, aprobar, devolver ──
+
+    /** Cargo que se firma: el nombre del área del lugar (p. ej. «Recursos humanos»). */
+    private static function cargoDe(?Empleado $e): ?string
+    {
+        return $e?->area?->nombre;
+    }
+
+    /**
+     * RRHH lo envía al Residente de obra (abierto o devuelto → enviado).
+     * Queda firmado como «Elaborado por» y ya no se cambia hasta que lo devuelvan.
+     */
+    public function enviar(?Empleado $quien): void
+    {
+        $this->exigirEditable();
+        if (! TareoTrabajador::where('tareo_id', $this->id)->exists()) {
+            throw ValidationException::withMessages(['tareo' => 'El tareo no tiene trabajadores: no hay nada que enviar.']);
+        }
+        $this->estado = 'enviado';
+        $this->elaborado_por = $quien?->id;
+        $this->elaborado_nombre = $quien?->nombre_completo;
+        $this->elaborado_cargo = self::cargoDe($quien);
+        $this->elaborado_en = now();
+        $this->save();
+    }
+
+    private function exigirEnviado(): void
+    {
+        if ($this->estado !== 'enviado') {
+            abort(422, $this->estado === 'cerrado' ? 'El tareo ya está aprobado y cerrado.' : 'Recursos Humanos todavía no envía el tareo.');
+        }
+    }
+
+    /**
+     * El Residente lo aprueba (enviado → cerrado): queda firmado como
+     * «Aprobado por», se fijan las horas proyectadas del mes y ya nadie lo cambia.
+     */
+    public function aprobar(Empleado $quien): void
+    {
+        $this->exigirEnviado();
+        $this->horas_mes = $this->horasMes();
+        $this->estado = 'cerrado';
+        $this->aprobado_por = $quien->id;
+        $this->aprobado_nombre = $quien->nombre_completo;
+        $this->aprobado_cargo = self::cargoDe($quien);
+        $this->aprobado_en = now();
+        $this->save();
+    }
+
+    /** El Residente lo devuelve con un motivo (enviado → devuelto): RRHH corrige y vuelve a enviar. */
+    public function devolver(Empleado $quien, $motivo): void
+    {
+        $this->exigirEnviado();
+        $motivo = trim(preg_replace('/\s+/u', ' ', (string) $motivo));
+        if ($motivo === '') {
+            throw ValidationException::withMessages(['motivo' => 'Escribe por qué lo devuelves.']);
+        }
+        if (mb_strlen($motivo) > 500) {
+            throw ValidationException::withMessages(['motivo' => 'El motivo es muy largo (hasta 500 letras).']);
+        }
+        $this->estado = 'devuelto';
+        $this->devuelto_nombre = $quien->nombre_completo;
+        $this->devuelto_en = now();
+        $this->motivo_devolucion = $motivo;
+        $this->save();
+    }
+
+    // ── Comentarios de Producción y del Residente ──
+
+    /**
+     * Deja (o cambia) el comentario de Producción o del Residente sobre un
+     * trabajador. Texto vacío = se quita. Se puede hasta que el tareo se cierra.
+     */
+    public function comentar(TareoTrabajador $tt, string $tipo, $texto, Empleado $quien): ?TareoComentario
+    {
+        abort_unless($tt->tareo_id === $this->id, 404);
+        abort_unless(isset(TareoComentario::TIPOS[$tipo]), 422, 'Tipo de comentario no válido.');
+        abort_if($this->estado === 'cerrado', 422, 'El tareo ya está aprobado y cerrado: no se puede comentar.');
+        $texto = trim(preg_replace('/[ \t]+/u', ' ', (string) $texto));
+        if (mb_strlen($texto) > 1000) {
+            throw ValidationException::withMessages(['texto' => 'El comentario es muy largo (hasta 1000 letras).']);
+        }
+        $c = TareoComentario::where('tareo_trabajador_id', $tt->id)->where('tipo', $tipo)->first();
+        if ($texto === '') {
+            $c?->delete();
+
+            return null;
+        }
+        $c ??= new TareoComentario;
+        $c->tareo_trabajador_id = $tt->id;
+        $c->tipo = $tipo;
+        $c->texto = $texto;
+        $c->autor_empleado_id = $quien->id;
+        $c->autor_nombre = $quien->nombre_completo;
+        $c->save();
+
+        return $c;
+    }
+
     // ── Plazo para justificar una falta ──
 
     /**
