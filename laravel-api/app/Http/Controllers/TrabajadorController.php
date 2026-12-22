@@ -77,6 +77,7 @@ class TrabajadorController extends Controller
                 'por_devolver' => $pend[$t->id]['tiene'] ?? 0,
                 'herramientas_vencidas' => $pend[$t->id]['vencidas'] ?? 0,
                 'ficha' => FichaTrabajador::estadoDe($t->dni ? ($fichas[$t->dni] ?? null) : null, (bool) $t->dni),
+                'revision' => $t->dni ? ($fichas[$t->dni]->revision_estado ?? null) : null,
             ])->values(),
             'siguiente_codigo' => Trabajador::siguienteCodigo($lista->id),
             'puede_editar' => AccesoTrabajadores::de($request->user())->puedeEditar($lista),

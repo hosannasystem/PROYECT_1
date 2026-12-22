@@ -15,6 +15,12 @@ export default [
     meta: { actor: 'trabajador' },
   },
   {
+    path: '/trabajador/mis-requisitos',
+    name: 'trabajador-mis-requisitos',
+    component: () => import('@/views/trabajador/MisRequisitos.vue'),
+    meta: { actor: 'trabajador' },
+  },
+  {
     path: '/trabajador/mensajes',
     name: 'trabajador-mensajes',
     component: () => import('@/views/trabajador/Mensajes.vue'),

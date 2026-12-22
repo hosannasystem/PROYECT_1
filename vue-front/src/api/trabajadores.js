@@ -76,3 +76,27 @@ export function pdfFichaTrabajador(quien, trabajadorId, tipo) {
   const url = quien === 'trabajador' ? `/trabajador/ficha/pdf/${tipo}` : `${base(quien)}/${trabajadorId}/ficha/pdf/${tipo}`
   return request({ url, method: 'get', responseType: 'blob', timeout: 60000 })
 }
+
+// ── Requisitos y conformidad (Recursos Humanos) ──
+
+/** → { revision, requisitos, falta, ficha_estado, puede_editar, puede_conformidad } */
+export function requisitosTrabajador(quien, trabajadorId) {
+  return request({ url: `${base(quien)}/${trabajadorId}/requisitos`, method: 'get' })
+}
+
+/** Marca (o desmarca) un requisito como entregado en físico. */
+export function marcarRequisitoTrabajador(trabajadorId, requisitoId, recibido) {
+  return request({ url: `/empleado/trabajadores/${trabajadorId}/requisitos/${requisitoId}`, method: 'put', data: { recibido } })
+}
+
+export function observarFichaTrabajador(trabajadorId, observacion) {
+  return request({ url: `/empleado/trabajadores/${trabajadorId}/observar`, method: 'post', data: { observacion } })
+}
+
+export function darConformidadTrabajador(trabajadorId) {
+  return request({ url: `/empleado/trabajadores/${trabajadorId}/conformidad`, method: 'post' })
+}
+
+export function quitarConformidadTrabajador(trabajadorId, motivo) {
+  return request({ url: `/empleado/trabajadores/${trabajadorId}/quitar-conformidad`, method: 'post', data: { motivo } })
+}

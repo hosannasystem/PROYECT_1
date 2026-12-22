@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, ChatLineSquare, Lock, Document } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, ChatLineSquare, Lock, Document, Checked } from '@element-plus/icons-vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 
@@ -25,6 +25,7 @@ const iniciales = computed(() => (t.value?.nombre_completo || '').split(' ').map
 const NAV = [
   { to: '/trabajador', label: 'Inicio', icon: House },
   { to: '/trabajador/mi-ficha', label: 'Mi ficha', icon: Document },
+  { to: '/trabajador/mis-requisitos', label: 'Mis requisitos', icon: Checked },
   { to: '/trabajador/mensajes', label: 'Mensajes de RRHH', icon: ChatLineSquare },
 ]
 

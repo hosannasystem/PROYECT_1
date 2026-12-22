@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\CuentaTrabajador;
 use App\Models\FichaTrabajador;
+use App\Models\RrhhConfiguracion;
 use App\Models\Trabajador;
 use App\Services\FichaTrabajadorPdf;
 use Illuminate\Http\Request;
@@ -42,6 +43,8 @@ class MiFichaTrabajadorController extends Controller
             // Sin $rrhh: lo que solo pone Recursos Humanos se queda como estaba.
             $f = FichaTrabajador::guardar($ficha, $cuenta->empresa_id, $datos, false);
             $f->actualizado_nombre = $f->nombreCompleto().' (trabajador)';
+            // Si RRHH la había observado, al corregirla vuelve a «pendiente» de revisión.
+            $f->corregidaPorTrabajador();
             $f->save();
         });
 
@@ -63,6 +66,26 @@ class MiFichaTrabajadorController extends Controller
 
         // Nunca con la remuneración: esa la ve solo Recursos Humanos.
         return $pdf->generar($ficha, $this->enLista($cuenta), $tipo, false);
+    }
+
+    /**
+     * «Mis requisitos»: qué requisitos ya entregó en físico (los marca RRHH)
+     * y cómo va su revisión (pendiente, observado con lo que debe corregir,
+     * o conforme).
+     */
+    public function requisitos(Request $request)
+    {
+        $cuenta = $request->user();
+        $ficha = $this->ficha($cuenta);
+        // Sin ficha todavía: los requisitos activos, ninguno entregado.
+        $requisitos = $ficha ? $ficha->requisitos() : collect(RrhhConfiguracion::requisitos($cuenta->empresa_id, true))
+            ->map(fn ($r) => $r + ['recibido' => false, 'recibido_nombre' => null, 'recibido_en' => null])->all();
+
+        return response()->json(['data' => [
+            'requisitos' => collect($requisitos)->map(fn ($r) => collect($r)->except('recibido_nombre')->all())->values(),
+            'revision' => $ficha?->revision() ?? ['estado' => 'pendiente', 'estado_texto' => 'Pendiente', 'observacion' => null, 'revisado_nombre' => null, 'revisado_en' => null],
+            'ficha_estado' => FichaTrabajador::estadoDe($ficha),
+        ]]);
     }
 
     private function ficha(CuentaTrabajador $cuenta): ?FichaTrabajador
@@ -107,6 +130,7 @@ class MiFichaTrabajadorController extends Controller
             'ficha' => $datos,
             'estado' => $estado,
             'cerrada' => $cerrada,
+            'revision' => $ficha?->revision(),
             'puede_editar' => ! $cerrada,
             'puede_descargar' => $estado === 'completa',
             've_remuneracion' => false,

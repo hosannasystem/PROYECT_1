@@ -89,3 +89,8 @@ export function mensajesTrabajador() {
 export function aceptarMensajesTrabajador(version) {
   return request({ url: '/trabajador/mensajes/aceptar', method: 'post', data: { version } })
 }
+
+/** «Mis requisitos» del trabajador → { data: { requisitos, revision, ficha_estado } } */
+export function misRequisitosTrabajador() {
+  return request({ url: '/trabajador/requisitos', method: 'get' })
+}

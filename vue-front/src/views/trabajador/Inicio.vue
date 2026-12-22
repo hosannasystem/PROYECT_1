@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { ChatLineSquare, Document } from '@element-plus/icons-vue'
+import { ChatLineSquare, Document, Checked } from '@element-plus/icons-vue'
 import TrabajadorLayout from '@/layouts/TrabajadorLayout.vue'
 import { useAuthStore } from '@/stores/AuthStore'
 
@@ -51,6 +51,13 @@ onMounted(async () => {
           <div>
             <div class="font-medium">Mi ficha y mis formatos</div>
             <div class="text-xs text-gray-500">Llena tu ficha y, cuando esté completa, descarga tus formatos para firmarlos.</div>
+          </div>
+        </router-link>
+        <router-link to="/trabajador/mis-requisitos" class="bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-5 flex gap-3 hover:ring-brand-primary/40" data-tarjeta="mis-requisitos">
+          <el-icon :size="24" class="text-brand-primary"><Checked /></el-icon>
+          <div>
+            <div class="font-medium">Mis requisitos</div>
+            <div class="text-xs text-gray-500">Mira qué copias ya entregaste y cómo va la revisión de Recursos Humanos.</div>
           </div>
         </router-link>
       </div>

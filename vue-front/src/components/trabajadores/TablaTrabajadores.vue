@@ -202,8 +202,12 @@ const num = (n) => Number(n || 0).toLocaleString('es-PE', { maximumFractionDigit
 const verFicha = ref(null) // trabajador elegido
 const ESTADO_FICHA = { sin_dni: ['info', 'Sin DNI'], sin_ficha: ['danger', 'Sin ficha'], incompleta: ['warning', 'Incompleta'], completa: ['success', 'Completa'] }
 function fichaGuardada(estado) {
-  if (verFicha.value) verFicha.value.ficha = estado
+  if (!verFicha.value) return
+  verFicha.value.ficha = estado
+  verFicha.value.revision ??= 'pendiente' // ficha recién creada
 }
+// Revisión de Recursos Humanos (requisitos y conformidad).
+const REVISION = { pendiente: ['warning', 'Pendiente'], observado: ['danger', 'Observado'], conforme: ['success', 'Conforme'] }
 
 const fecha = (iso) => (iso ? new Date(iso).toLocaleDateString('es-PE') : '')
 
@@ -269,6 +273,12 @@ onMounted(cargarOpciones)
             <el-button size="small" :type="ESTADO_FICHA[row.ficha][0]" plain :icon="Document" :data-ficha="row.codigo" @click="verFicha = row">{{ ESTADO_FICHA[row.ficha][1] }}</el-button>
           </template>
         </el-table-column>
+        <el-table-column label="Revisión RRHH" width="120" align="center">
+          <template #default="{ row }">
+            <el-tag v-if="row.revision" :type="REVISION[row.revision][0]" size="small" :data-revision="row.codigo">{{ REVISION[row.revision][1] }}</el-tag>
+            <span v-else class="text-xs text-gray-400">—</span>
+          </template>
+        </el-table-column>
         <el-table-column label="Por devolver" width="130" align="center">
           <template #default="{ row }">
             <el-button v-if="row.por_devolver > 0" size="small" :type="row.herramientas_vencidas ? 'danger' : 'warning'" plain :data-por-devolver="row.codigo" @click="verHerramientas = row">
@@ -315,7 +325,7 @@ onMounted(cargarOpciones)
 
     <!-- Ficha del trabajador -->
     <el-dialog :model-value="!!verFicha" :title="verFicha ? `Ficha de ${verFicha.codigo} ${verFicha.nombre_completo}` : ''" width="1180px" top="4vh" destroy-on-close data-dialogo="ficha" @close="verFicha = null">
-      <FichaTrabajador v-if="verFicha" :quien="quien === 'staff' ? 'staff' : 'empleado'" :trabajador-id="verFicha.id" @guardada="fichaGuardada" />
+      <FichaTrabajador v-if="verFicha" :quien="quien === 'staff' ? 'staff' : 'empleado'" :trabajador-id="verFicha.id" @guardada="fichaGuardada" @revision="(r) => verFicha && (verFicha.revision = r)" />
     </el-dialog>
 
     <!-- Herramientas que tiene en su poder -->

@@ -223,7 +223,9 @@ class RrhhConfiguracion extends Model
             // Primero se apartan los nombres para que reordenar/renombrar no choque con el índice único.
             RrhhRequisito::where('empresa_id', $empresaId)->whereIn('id', $quedan)->update(['nombre' => DB::raw("'~' || id")]);
             foreach ($limpias as $i => $f) {
-                $r = $f['id'] ? $existentes[$f['id']] : new RrhhRequisito;
+                // Se lee de nuevo de la base: el objeto de antes no sabe que su nombre
+                // quedó apartado («~id») y, si el nombre no cambió, no lo volvería a guardar.
+                $r = $f['id'] ? RrhhRequisito::find($f['id']) : new RrhhRequisito;
                 $r->empresa_id = $empresaId;
                 $r->orden = $i + 1;
                 $r->nombre = $f['nombre'];
@@ -235,12 +237,12 @@ class RrhhConfiguracion extends Model
     }
 
     /**
-     * ¿Ya se usó en la revisión de algún trabajador? Entonces no se borra.
-     * (La revisión de requisitos llega en la fase 8; hoy ninguno se usa.)
+     * ¿Ya se marcó como entregado a algún trabajador? Entonces no se borra:
+     * se desactiva (así no se pierde lo que entregó cada uno).
      */
     public static function requisitoEnUso(RrhhRequisito $r): bool
     {
-        return false;
+        return FichaRequisito::where('rrhh_requisito_id', $r->id)->exists();
     }
 
     /**

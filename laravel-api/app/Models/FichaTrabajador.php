@@ -5,7 +5,9 @@ namespace App\Models;
 use App\Models\Concerns\PerteneceAEmpresa;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 
@@ -125,6 +127,7 @@ class FichaTrabajador extends Model
             'disponible_viajar' => 'boolean',
             'estado_cuenta_por_correo' => 'boolean',
             'quinta_ingresos' => 'boolean',
+            'revision_en' => 'datetime',
         ];
         foreach (array_keys(self::LISTAS) as $lista) {
             $c[$lista] = 'array';
@@ -141,6 +144,12 @@ class FichaTrabajador extends Model
     public function domicilioDistrito(): BelongsTo
     {
         return $this->belongsTo(Distrito::class, 'domicilio_distrito_id');
+    }
+
+    /** Requisitos que ya entregó en físico (los marca Recursos Humanos). */
+    public function requisitosRecibidos(): HasMany
+    {
+        return $this->hasMany(FichaRequisito::class, 'ficha_trabajador_id');
     }
 
     /** «APELLIDO PATERNO APELLIDO MATERNO NOMBRES». */
@@ -186,12 +195,149 @@ class FichaTrabajador extends Model
     /**
      * ¿El trabajador ya NO puede cambiar su ficha? Decisión del usuario: la
      * cambia hasta que Recursos Humanos le dé la conformidad; después solo
-     * RRHH la corrige. La conformidad llega en la fase 8: hasta entonces
-     * siempre está abierta.
+     * RRHH la corrige (y RRHH puede quitar la conformidad con un motivo).
      */
     public function cerradaParaTrabajador(): bool
     {
-        return false;
+        return $this->revision_estado === 'conforme';
+    }
+
+    // ── Requisitos y conformidad (fase 8) ──
+
+    public const REVISIONES = ['pendiente' => 'Pendiente', 'observado' => 'Observado', 'conforme' => 'Conforme'];
+
+    /**
+     * Los requisitos de la empresa con lo que ya entregó: todos los activos
+     * y, de los desactivados, solo los que ya había entregado.
+     */
+    public function requisitos(): array
+    {
+        $recibidos = $this->requisitosRecibidos()->get()->keyBy('rrhh_requisito_id');
+
+        return RrhhRequisito::where('empresa_id', $this->empresa_id)->orderBy('orden')->orderBy('id')->get()
+            ->filter(fn ($r) => $r->activo || $recibidos->has($r->id))
+            ->values()
+            ->map(fn ($r, $i) => [
+                'id' => $r->id,
+                'numero' => $i + 1,
+                'nombre' => $r->nombre,
+                'activo' => $r->activo,
+                'recibido' => $recibidos->has($r->id),
+                'recibido_nombre' => $recibidos[$r->id]->recibido_nombre ?? null,
+                'recibido_en' => isset($recibidos[$r->id]) ? $recibidos[$r->id]->recibido_en->toIso8601String() : null,
+            ])->all();
+    }
+
+    /** Lo que falta para dar la conformidad (vacío = se puede): ficha completa y todos los requisitos activos entregados. */
+    public function faltaParaConformidad(): array
+    {
+        $falta = [];
+        if ($this->faltantes() !== []) {
+            $falta[] = 'Completar la ficha (falta: '.implode(', ', $this->faltantes()).')';
+        }
+        foreach ($this->requisitos() as $r) {
+            if ($r['activo'] && ! $r['recibido']) {
+                $falta[] = "Recibir «{$r['nombre']}»";
+            }
+        }
+
+        return $falta;
+    }
+
+    /** La revisión de Recursos Humanos, para las pantallas. */
+    public function revision(): array
+    {
+        return [
+            'estado' => $this->revision_estado ?? 'pendiente',
+            'estado_texto' => self::REVISIONES[$this->revision_estado ?? 'pendiente'],
+            'observacion' => $this->revision_observacion,
+            'revisado_nombre' => $this->revision_nombre,
+            'revisado_en' => $this->revision_en?->toIso8601String(),
+        ];
+    }
+
+    private function noConforme(string $que): void
+    {
+        abort_if($this->revision_estado === 'conforme', 422, "La ficha ya tiene la conformidad: para {$que}, quita primero la conformidad.");
+    }
+
+    /** Marca (o desmarca) un requisito como entregado en físico. */
+    public function marcarRequisito(RrhhRequisito $r, bool $recibido, ?Empleado $quien): void
+    {
+        abort_unless($r->empresa_id === $this->empresa_id, 404);
+        $this->noConforme('cambiar los requisitos');
+        $fila = $this->requisitosRecibidos()->where('rrhh_requisito_id', $r->id)->first();
+        if (! $recibido) {
+            $fila?->delete();
+
+            return;
+        }
+        if ($fila) {
+            return; // ya estaba entregado
+        }
+        abort_unless($r->activo, 422, 'Ese requisito está desactivado en «Configuración de RRHH».');
+        $fila = new FichaRequisito;
+        $fila->ficha_trabajador_id = $this->id;
+        $fila->rrhh_requisito_id = $r->id;
+        $fila->recibido_por = $quien?->id;
+        $fila->recibido_nombre = $quien?->nombre_completo ?? 'Gerente';
+        $fila->recibido_en = now();
+        $fila->save();
+    }
+
+    /** RRHH le pide corregir algo (el trabajador lo ve). */
+    public function observar(?string $texto, ?Empleado $quien): void
+    {
+        $this->noConforme('observarla');
+        $this->cambiarRevision('observado', $this->textoRevision($texto, 'observacion', 'Escribe qué debe corregir (hasta 500 letras): el trabajador lo verá.'), $quien);
+    }
+
+    /** Conformidad: solo con la ficha completa y todos los requisitos activos entregados. */
+    public function darConformidad(?Empleado $quien): void
+    {
+        $this->noConforme('darla otra vez');
+        $falta = $this->faltaParaConformidad();
+        if ($falta) {
+            throw ValidationException::withMessages(['conformidad' => ['Aún no se puede dar la conformidad. Falta: '.implode('; ', $falta).'.']]);
+        }
+        $this->cambiarRevision('conforme', null, $quien);
+    }
+
+    /** Quitar la conformidad con un motivo: la ficha se vuelve a abrir para el trabajador, que ve el motivo. */
+    public function quitarConformidad(?string $motivo, ?Empleado $quien): void
+    {
+        abort_unless($this->revision_estado === 'conforme', 422, 'La ficha no tiene la conformidad.');
+        $this->cambiarRevision('observado', $this->textoRevision($motivo, 'motivo', 'Escribe el motivo (hasta 500 letras): el trabajador lo verá.'), $quien);
+    }
+
+    /** El trabajador corrigió su ficha observada: vuelve a «pendiente» de revisión (la observación queda a la vista de RRHH). */
+    public function corregidaPorTrabajador(): void
+    {
+        if ($this->revision_estado === 'observado') {
+            $this->revision_estado = 'pendiente';
+            $this->save();
+        }
+    }
+
+    private function textoRevision(?string $texto, string $campo, string $error): string
+    {
+        $texto = trim(preg_replace('/[ \t]+/u', ' ', str_replace("\r", '', (string) $texto)));
+        if ($texto === '' || mb_strlen($texto) > 500) {
+            throw ValidationException::withMessages([$campo => [$error]]);
+        }
+
+        return $texto;
+    }
+
+    private function cambiarRevision(string $estado, ?string $observacion, ?Empleado $quien): void
+    {
+        DB::transaction(function () use ($estado, $observacion, $quien) {
+            $this->revision_estado = $estado;
+            $this->revision_observacion = $observacion;
+            $this->revision_nombre = $quien?->nombre_completo ?? 'Gerente';
+            $this->revision_en = now();
+            $this->save();
+        });
     }
 
     /** Lo que falta llenar para que la ficha esté completa (vacío = completa). */
@@ -560,7 +706,7 @@ class FichaTrabajador extends Model
     {
         $datos = [];
         foreach ($this->getAttributes() as $campo => $v) {
-            if (in_array($campo, ['empresa_id', 'created_at', 'updated_at', 'actualizado_por'], true)) {
+            if (in_array($campo, ['empresa_id', 'created_at', 'updated_at', 'actualizado_por', 'revision_estado', 'revision_observacion', 'revision_nombre', 'revision_en'], true)) {
                 continue;
             }
             $datos[$campo] = $this->{$campo};

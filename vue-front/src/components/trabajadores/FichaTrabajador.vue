@@ -7,6 +7,7 @@ import { verFichaTrabajador, guardarFichaTrabajador, pdfFichaTrabajador } from '
 import { descargarArchivo } from '@/utils/descargarArchivo'
 import SelectorLugar from '@/components/SelectorLugar.vue'
 import EditorLista from '@/components/trabajadores/EditorLista.vue'
+import RequisitosConformidad from '@/components/trabajadores/RequisitosConformidad.vue'
 
 /**
  * Ficha del trabajador (formato «Registro de datos del colaborador») por
@@ -22,7 +23,7 @@ const props = defineProps({
   quien: { type: String, default: 'empleado' },
   trabajadorId: { type: Number, default: null },
 })
-const emit = defineEmits(['guardada'])
+const emit = defineEmits(['guardada', 'revision'])
 const esTrabajador = props.quien === 'trabajador'
 // En el celular las secciones van arriba (en la PC, a la izquierda).
 const angosta = useMediaQuery('(max-width: 767px)')
@@ -121,7 +122,16 @@ const erroresDe = (s) => Object.keys(errores.value).filter((k) => SECCION_DE(k) 
 const SECCIONES = [
   ['generales', '1. Datos generales'], ['domicilio', '2. Domicilio y contacto'], ['pensiones', '3. Pensiones y cuentas'], ['estudios', '4. Estudios'],
   ['experiencia', '5. Experiencia y referencias'], ['maquinas', '6. Máquinas que opera'], ['familiares', '7. Familiares'], ['otros', '8. Otros y declaraciones'], ['rrhh', '9. Datos de RRHH'],
-].filter(([k]) => !(esTrabajador && k === 'rrhh'))
+  ['requisitos', '10. Requisitos y conformidad'],
+].filter(([k]) => !(esTrabajador && (k === 'rrhh' || k === 'requisitos')))
+// «Requisitos y conformidad» aparece cuando ya hay ficha.
+const secciones = computed(() => SECCIONES.filter(([k]) => k !== 'requisitos' || !sinFicha.value))
+// Revisión de RRHH (pendiente | observado | conforme); la sección de requisitos la actualiza.
+const REVISION = { pendiente: ['warning', 'Revisión pendiente'], observado: ['danger', 'Observada'], conforme: ['success', 'Conforme'] }
+function revisionCambio(rev) {
+  if (datos.value) datos.value.revision = rev
+  emit('revision', rev?.estado)
+}
 // Descargar: RRHH siempre que haya ficha; el trabajador solo con la ficha completa.
 const puedeDescargar = computed(() => datos.value?.puede_descargar ?? true)
 const err = (c) => errores.value[c]?.[0]
@@ -184,6 +194,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
           <div v-else class="text-xs text-gray-500">{{ t.codigo }} · DNI {{ t.dni || '—' }} · {{ t.cargo || 'sin cargo' }} · Proyecto {{ t.proyecto }}</div>
         </div>
         <el-tag :type="ESTADO[datos.estado][0]" data-ficha-estado>{{ ESTADO[datos.estado][1] }}</el-tag>
+        <el-tag v-if="datos.revision" :type="REVISION[datos.revision.estado][0]" effect="plain" data-ficha-revision>{{ REVISION[datos.revision.estado][1] }}</el-tag>
         <div class="flex-1" />
         <el-tooltip v-if="datos.ficha && !puedeDescargar" content="Completa tu ficha para descargar tus formatos." placement="bottom">
           <span><el-button :icon="Download" disabled data-boton="descargar-formatos">Descargar formatos</el-button></span>
@@ -212,6 +223,8 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
       <template v-else>
         <el-alert v-if="datos.cerrada" type="success" :closable="false" show-icon class="!mb-3" data-aviso="cerrada"
           title="Recursos Humanos ya revisó tu ficha y te dio la conformidad." description="Ya no puedes cambiarla. Si hay que corregir algo, comunícate con Recursos Humanos." />
+        <el-alert v-if="datos.revision?.estado === 'observado'" type="error" :closable="false" show-icon class="!mb-3" data-aviso="observada"
+          :title="esTrabajador ? 'Recursos Humanos observó tu ficha. Corrige esto y guarda:' : 'Ficha observada por Recursos Humanos:'" :description="datos.revision.observacion" />
         <el-alert v-if="sinFicha" type="info" :closable="false" show-icon class="!mb-3"
           :title="esTrabajador ? 'Todavía no tienes ficha: llénala y pulsa «Crear ficha».' : 'Todavía no tiene ficha: llénala y pulsa «Crear ficha».'" />
         <el-alert v-else-if="datos.ficha?.faltantes?.length" type="warning" :closable="false" show-icon class="!mb-3" data-faltantes
@@ -222,7 +235,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
 
         <el-form label-position="top" :disabled="!puedeEditar" size="default" @submit.prevent>
           <el-tabs v-model="seccion" :tab-position="angosta ? 'top' : 'left'" class="ficha-tabs" style="min-height: 460px">
-            <el-tab-pane v-for="[k, txt] in SECCIONES" :key="k" :name="k">
+            <el-tab-pane v-for="[k, txt] in secciones" :key="k" :name="k">
               <template #label>
                 <span :data-seccion="k">{{ txt }}</span>
                 <el-badge v-if="erroresDe(k)" :value="erroresDe(k)" type="danger" class="ml-2" />
@@ -365,11 +378,16 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
                 </el-form-item>
                 <div v-else class="text-xs text-gray-400 self-center" data-sin-remuneracion>La remuneración solo la ve Recursos Humanos corporativo.</div>
               </div>
+
+              <!-- 10. Requisitos y conformidad (no se guarda con «Guardar ficha»: cada acción se guarda sola) -->
+              <div v-else-if="k === 'requisitos'">
+                <RequisitosConformidad :key="datos.ficha?.actualizado_en" :quien="quien" :trabajador-id="trabajadorId" @cambio="revisionCambio" />
+              </div>
             </el-tab-pane>
           </el-tabs>
         </el-form>
 
-        <div v-if="puedeEditar" class="flex justify-end gap-2 mt-3 pt-3 border-t border-gray-200 dark:border-gray-700">
+        <div v-if="puedeEditar && seccion !== 'requisitos'" class="flex justify-end gap-2 mt-3 pt-3 border-t border-gray-200 dark:border-gray-700">
           <el-button type="primary" :icon="Check" :loading="guardando" data-boton="guardar-ficha" @click="guardar">{{ sinFicha ? 'Crear ficha' : 'Guardar ficha' }}</el-button>
         </div>
       </template>

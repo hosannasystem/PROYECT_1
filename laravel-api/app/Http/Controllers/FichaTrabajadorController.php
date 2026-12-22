@@ -6,6 +6,7 @@ use App\Models\CuentaEmpleado;
 use App\Models\Empleado;
 use App\Models\FichaTrabajador;
 use App\Models\Proyecto;
+use App\Models\RrhhRequisito;
 use App\Models\Trabajador;
 use App\Services\AccesoTrabajadores;
 use App\Services\FichaTrabajadorPdf;
@@ -71,6 +72,79 @@ class FichaTrabajadorController extends Controller
         return $pdf->generar($ficha, $trabajador, $tipo, AccesoTrabajadores::de($request->user())->veRemuneracion);
     }
 
+    // ── Requisitos y conformidad (fase 8) ──
+    // Recursos Humanos marca los requisitos entregados en físico, observa la
+    // ficha, da la conformidad (ficha completa + todos los requisitos activos)
+    // o la quita con un motivo. Administradores y gerente solo ven.
+
+    public function requisitos(Request $request, Trabajador $trabajador)
+    {
+        [$ficha, $lista] = $this->fichaDe($request, $trabajador, false);
+
+        return response()->json($this->revisionRespuesta($request, $ficha, $lista));
+    }
+
+    public function marcarRequisito(Request $request, Trabajador $trabajador, RrhhRequisito $requisito)
+    {
+        [$ficha, $lista] = $this->fichaDe($request, $trabajador, true);
+        $request->validate(['recibido' => ['required', 'boolean']]);
+        $ficha->marcarRequisito($requisito, $request->boolean('recibido'), $this->quien($request, $lista));
+
+        return response()->json($this->revisionRespuesta($request, $ficha->fresh(), $lista) + [
+            'message' => $request->boolean('recibido') ? "«{$requisito->nombre}» recibido." : "«{$requisito->nombre}» quedó como no entregado.",
+        ]);
+    }
+
+    public function observar(Request $request, Trabajador $trabajador)
+    {
+        [$ficha, $lista] = $this->fichaDe($request, $trabajador, true);
+        $ficha->observar($request->input('observacion'), $this->quien($request, $lista));
+
+        return response()->json($this->revisionRespuesta($request, $ficha->fresh(), $lista) + ['message' => 'Ficha observada: el trabajador verá lo que debe corregir.']);
+    }
+
+    public function darConformidad(Request $request, Trabajador $trabajador)
+    {
+        [$ficha, $lista] = $this->fichaDe($request, $trabajador, true);
+        $ficha->darConformidad($this->quien($request, $lista));
+
+        return response()->json($this->revisionRespuesta($request, $ficha->fresh(), $lista) + ['message' => 'Conformidad dada. El trabajador ya no puede cambiar su ficha.']);
+    }
+
+    public function quitarConformidad(Request $request, Trabajador $trabajador)
+    {
+        [$ficha, $lista] = $this->fichaDe($request, $trabajador, true);
+        $ficha->quitarConformidad($request->input('motivo'), $this->quien($request, $lista));
+
+        return response()->json($this->revisionRespuesta($request, $ficha->fresh(), $lista) + ['message' => 'Conformidad quitada. El trabajador puede volver a corregir su ficha y verá el motivo.']);
+    }
+
+    /** @return array{0: FichaTrabajador, 1: Proyecto} */
+    private function fichaDe(Request $request, Trabajador $t, bool $editar): array
+    {
+        abort_unless($t->empresa_id === $request->user()->empresa_id, 404);
+        $lista = AccesoTrabajadores::lista($request->user(), $t->proyecto_id, $editar);
+        abort_unless($t->dni, 422, 'Este trabajador no tiene DNI en la lista: no tiene ficha.');
+        $ficha = FichaTrabajador::deDocumento($t->empresa_id, $t->dni);
+        abort_unless($ficha, 422, 'Todavía no tiene ficha: créala primero.');
+
+        return [$ficha, $lista];
+    }
+
+    private function revisionRespuesta(Request $request, FichaTrabajador $ficha, Proyecto $lista): array
+    {
+        $falta = $ficha->faltaParaConformidad();
+
+        return [
+            'revision' => $ficha->revision(),
+            'requisitos' => $ficha->requisitos(),
+            'falta' => $falta,
+            'ficha_estado' => FichaTrabajador::estadoDe($ficha),
+            'puede_editar' => AccesoTrabajadores::de($request->user())->puedeEditar($lista),
+            'puede_conformidad' => $falta === [] && $ficha->revision_estado !== 'conforme',
+        ];
+    }
+
     private function respuesta(Request $request, Trabajador $t, Proyecto $lista): array
     {
         $acceso = AccesoTrabajadores::de($request->user());
@@ -91,6 +165,7 @@ class FichaTrabajadorController extends Controller
             ],
             'ficha' => $datos,
             'estado' => FichaTrabajador::estadoDe($ficha, (bool) $t->dni),
+            'revision' => $ficha?->revision(),
             'puede_editar' => $acceso->puedeEditar($lista),
             've_remuneracion' => $acceso->veRemuneracion,
             'edita_remuneracion' => $acceso->editaRemuneracion,
