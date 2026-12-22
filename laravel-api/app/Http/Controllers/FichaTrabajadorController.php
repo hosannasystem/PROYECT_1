@@ -119,6 +119,36 @@ class FichaTrabajadorController extends Controller
         return response()->json($this->revisionRespuesta($request, $ficha->fresh(), $lista) + ['message' => 'Conformidad quitada. El trabajador puede volver a corregir su ficha y verá el motivo.']);
     }
 
+    // ── Inducción con fechas (fase 9) ──
+    // Recursos Humanos pone la fecha de cada área (una por área); las firmas
+    // van a mano en el PDF. Es aparte de la conformidad: se llena antes o
+    // después. Administradores y gerente solo ven.
+
+    public function induccion(Request $request, Trabajador $trabajador)
+    {
+        [$ficha, $lista] = $this->fichaDe($request, $trabajador, false);
+
+        return response()->json($this->induccionRespuesta($request, $ficha, $lista));
+    }
+
+    public function guardarInduccion(Request $request, Trabajador $trabajador)
+    {
+        [$ficha, $lista] = $this->fichaDe($request, $trabajador, true);
+        $request->validate(['fechas' => ['required', 'array']]);
+        $ficha->guardarInduccion($request->input('fechas'), $this->quien($request, $lista));
+
+        return response()->json($this->induccionRespuesta($request, $ficha, $lista) + ['message' => 'Fechas de inducción guardadas.']);
+    }
+
+    private function induccionRespuesta(Request $request, FichaTrabajador $ficha, Proyecto $lista): array
+    {
+        return [
+            'induccion' => $ficha->induccion(),
+            'avance' => $ficha->avanceInduccion(),
+            'puede_editar' => AccesoTrabajadores::de($request->user())->puedeEditar($lista),
+        ];
+    }
+
     /** @return array{0: FichaTrabajador, 1: Proyecto} */
     private function fichaDe(Request $request, Trabajador $t, bool $editar): array
     {

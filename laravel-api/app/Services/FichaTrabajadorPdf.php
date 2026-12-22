@@ -83,6 +83,7 @@ class FichaTrabajadorPdf
             'logo' => ReporteListadoPdf::logoEnLinea($empresa),
             'formatos' => collect(array_keys(self::TIPOS))->mapWithKeys(fn ($t) => [$t => $this->control($ficha->empresa_id, $t)])->all(),
             'induccion' => self::INDUCCION,
+            'induccionFechas' => $ficha->fechasInduccionPdf(),
             'niveles' => FichaTrabajador::NIVELES,
             'afps' => FichaTrabajador::AFPS,
         ])->render();

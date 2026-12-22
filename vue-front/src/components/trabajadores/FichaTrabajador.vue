@@ -8,6 +8,7 @@ import { descargarArchivo } from '@/utils/descargarArchivo'
 import SelectorLugar from '@/components/SelectorLugar.vue'
 import EditorLista from '@/components/trabajadores/EditorLista.vue'
 import RequisitosConformidad from '@/components/trabajadores/RequisitosConformidad.vue'
+import InduccionTrabajador from '@/components/trabajadores/InduccionTrabajador.vue'
 
 /**
  * Ficha del trabajador (formato «Registro de datos del colaborador») por
@@ -23,7 +24,7 @@ const props = defineProps({
   quien: { type: String, default: 'empleado' },
   trabajadorId: { type: Number, default: null },
 })
-const emit = defineEmits(['guardada', 'revision'])
+const emit = defineEmits(['guardada', 'revision', 'induccion'])
 const esTrabajador = props.quien === 'trabajador'
 // En el celular las secciones van arriba (en la PC, a la izquierda).
 const angosta = useMediaQuery('(max-width: 767px)')
@@ -122,10 +123,10 @@ const erroresDe = (s) => Object.keys(errores.value).filter((k) => SECCION_DE(k) 
 const SECCIONES = [
   ['generales', '1. Datos generales'], ['domicilio', '2. Domicilio y contacto'], ['pensiones', '3. Pensiones y cuentas'], ['estudios', '4. Estudios'],
   ['experiencia', '5. Experiencia y referencias'], ['maquinas', '6. Máquinas que opera'], ['familiares', '7. Familiares'], ['otros', '8. Otros y declaraciones'], ['rrhh', '9. Datos de RRHH'],
-  ['requisitos', '10. Requisitos y conformidad'],
-].filter(([k]) => !(esTrabajador && (k === 'rrhh' || k === 'requisitos')))
-// «Requisitos y conformidad» aparece cuando ya hay ficha.
-const secciones = computed(() => SECCIONES.filter(([k]) => k !== 'requisitos' || !sinFicha.value))
+  ['requisitos', '10. Requisitos y conformidad'], ['induccion', '11. Inducción'],
+].filter(([k]) => !(esTrabajador && ['rrhh', 'requisitos', 'induccion'].includes(k)))
+// «Requisitos y conformidad» e «Inducción» aparecen cuando ya hay ficha.
+const secciones = computed(() => SECCIONES.filter(([k]) => !['requisitos', 'induccion'].includes(k) || !sinFicha.value))
 // Revisión de RRHH (pendiente | observado | conforme); la sección de requisitos la actualiza.
 const REVISION = { pendiente: ['warning', 'Revisión pendiente'], observado: ['danger', 'Observada'], conforme: ['success', 'Conforme'] }
 function revisionCambio(rev) {
@@ -383,11 +384,16 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
               <div v-else-if="k === 'requisitos'">
                 <RequisitosConformidad :key="datos.ficha?.actualizado_en" :quien="quien" :trabajador-id="trabajadorId" @cambio="revisionCambio" />
               </div>
+
+              <!-- 11. Inducción: una fecha por área (cada guardado es aparte de «Guardar ficha») -->
+              <div v-else-if="k === 'induccion'">
+                <InduccionTrabajador :quien="quien" :trabajador-id="trabajadorId" @cambio="(n) => emit('induccion', n)" />
+              </div>
             </el-tab-pane>
           </el-tabs>
         </el-form>
 
-        <div v-if="puedeEditar && seccion !== 'requisitos'" class="flex justify-end gap-2 mt-3 pt-3 border-t border-gray-200 dark:border-gray-700">
+        <div v-if="puedeEditar && !['requisitos', 'induccion'].includes(seccion)" class="flex justify-end gap-2 mt-3 pt-3 border-t border-gray-200 dark:border-gray-700">
           <el-button type="primary" :icon="Check" :loading="guardando" data-boton="guardar-ficha" @click="guardar">{{ sinFicha ? 'Crear ficha' : 'Guardar ficha' }}</el-button>
         </div>
       </template>

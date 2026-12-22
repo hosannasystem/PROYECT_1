@@ -57,7 +57,7 @@ onMounted(async () => {
           <el-icon :size="24" class="text-brand-primary"><Checked /></el-icon>
           <div>
             <div class="font-medium">Mis requisitos</div>
-            <div class="text-xs text-gray-500">Mira qué copias ya entregaste y cómo va la revisión de Recursos Humanos.</div>
+            <div class="text-xs text-gray-500">Mira qué copias ya entregaste, tu inducción y cómo va la revisión de Recursos Humanos.</div>
           </div>
         </router-link>
       </div>

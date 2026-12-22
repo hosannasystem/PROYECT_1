@@ -7,12 +7,13 @@ import { misRequisitosTrabajador } from '@/api/auth'
 
 /**
  * «Mis requisitos»: los requisitos que pide Recursos Humanos (las copias se
- * entregan en físico) con cuáles ya entregó, y cómo va su revisión:
+ * entregan en físico) con cuáles ya entregó, su inducción por áreas y cómo va su revisión:
  * pendiente, observada (con lo que debe corregir) o conforme.
  */
 const cargando = ref(true)
 const d = ref(null)
 const TIPO = { pendiente: 'warning', observado: 'danger', conforme: 'success' }
+const fechaCorta = (f) => f.split('-').reverse().join('/')
 const fecha = (iso) => (iso ? new Date(iso).toLocaleDateString('es-PE', { timeZone: 'America/Lima', day: '2-digit', month: '2-digit', year: 'numeric' }) : '')
 
 onMounted(async () => {
@@ -60,6 +61,19 @@ onMounted(async () => {
             <el-tag v-else type="info" size="small"><el-icon class="mr-1"><Clock /></el-icon>Por entregar</el-tag>
           </li>
         </ul>
+
+        <!-- Inducción: fechas por área que pone Recursos Humanos -->
+        <template v-if="d.induccion?.length">
+          <h2 class="text-base font-semibold text-brand-primary dark:text-white mt-7 mb-1">Mi inducción</h2>
+          <p class="text-sm text-gray-500 mb-3">Recursos Humanos anota el día en que recibiste la inducción de cada área. Al final firmas el registro impreso.</p>
+          <ul class="space-y-2" data-lista="mi-induccion">
+            <li v-for="a in d.induccion" :key="a.area" class="flex items-center gap-3 rounded-xl ring-1 ring-gray-200/70 dark:ring-gray-800 p-3" :data-mi-induccion="a.area">
+              <span class="flex-1 text-sm">{{ a.nombre }}<span class="block text-xs text-gray-400">{{ a.temas.length }} {{ a.temas.length === 1 ? 'tema' : 'temas' }}</span></span>
+              <el-tag v-if="a.fecha" type="success" size="small"><el-icon class="mr-1"><CircleCheckFilled /></el-icon>Recibida {{ fechaCorta(a.fecha) }}</el-tag>
+              <el-tag v-else type="info" size="small"><el-icon class="mr-1"><Clock /></el-icon>Pendiente</el-tag>
+            </li>
+          </ul>
+        </template>
       </template>
     </div>
   </TrabajadorLayout>

@@ -100,3 +100,13 @@ export function darConformidadTrabajador(trabajadorId) {
 export function quitarConformidadTrabajador(trabajadorId, motivo) {
   return request({ url: `/empleado/trabajadores/${trabajadorId}/quitar-conformidad`, method: 'post', data: { motivo } })
 }
+
+// ── Inducción con fechas (fase 9): una fecha por área; solo RRHH las pone ──
+export function induccionTrabajador(quien, trabajadorId) {
+  return request({ url: `${base(quien)}/${trabajadorId}/induccion`, method: 'get' })
+}
+
+/** fechas: { rrhh: 'aaaa-mm-dd' | '', ssomac: …, … } (vacío = quitar la fecha) */
+export function guardarInduccionTrabajador(trabajadorId, fechas) {
+  return request({ url: `/empleado/trabajadores/${trabajadorId}/induccion`, method: 'put', data: { fechas } })
+}

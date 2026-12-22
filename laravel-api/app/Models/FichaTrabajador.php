@@ -152,6 +152,116 @@ class FichaTrabajador extends Model
         return $this->hasMany(FichaRequisito::class, 'ficha_trabajador_id');
     }
 
+    public function fechasInduccion(): HasMany
+    {
+        return $this->hasMany(FichaInduccion::class, 'ficha_trabajador_id');
+    }
+
+    // ── Inducción con fechas (fase 9) ──
+    // Decisiones del usuario: una fecha por ÁREA (como el formato), áreas y
+    // temas FIJOS (los de FichaTrabajadorPdf::INDUCCION) y la inducción NO
+    // influye en la conformidad: se puede llenar antes o después.
+
+    /** Clave => nombre del área, en el orden del formato (los nombres son las claves de FichaTrabajadorPdf::INDUCCION). */
+    public const AREAS_INDUCCION = [
+        'rrhh' => 'Recursos Humanos',
+        'ssomac' => 'SSOMAC',
+        'logistica' => 'Logística',
+        'contabilidad' => 'Contabilidad/Caja',
+        'jefe_area' => 'Jefe de Área',
+    ];
+
+    /** Las 5 áreas con sus temas y la fecha (si ya la tiene). */
+    public function induccion(): array
+    {
+        // Sin ficha guardada todavía: las 5 áreas sin fecha.
+        $fechas = $this->exists ? $this->fechasInduccion()->get()->keyBy('area') : collect();
+
+        return collect(self::AREAS_INDUCCION)->map(fn ($nombre, $area) => [
+            'area' => $area,
+            'nombre' => $nombre,
+            'temas' => \App\Services\FichaTrabajadorPdf::INDUCCION[$nombre] ?? [],
+            'fecha' => isset($fechas[$area]) ? $fechas[$area]->fecha->toDateString() : null,
+            'registrado_nombre' => $fechas[$area]->registrado_nombre ?? null,
+            'registrado_en' => isset($fechas[$area]) ? $fechas[$area]->updated_at->toIso8601String() : null,
+        ])->values()->all();
+    }
+
+    /** Cuántas áreas ya tienen fecha (de 5). */
+    public function avanceInduccion(): array
+    {
+        return ['hechas' => $this->fechasInduccion()->count(), 'total' => count(self::AREAS_INDUCCION)];
+    }
+
+    /** Fechas para el PDF: nombre del área => «dd/mm/aaaa». */
+    public function fechasInduccionPdf(): array
+    {
+        return $this->fechasInduccion()->get()
+            ->mapWithKeys(fn ($f) => [self::AREAS_INDUCCION[$f->area] => $f->fecha->format('d/m/Y')])->all();
+    }
+
+    /**
+     * Guarda las fechas de la inducción. $fechas: área => «aaaa-mm-dd» o
+     * vacío (vacío = quitar la fecha). Las áreas que no vienen no se tocan.
+     * No pueden ser futuras (la inducción ya se dio) ni antes del año 2000.
+     *
+     * @param  array<string, mixed>  $fechas
+     */
+    public function guardarInduccion(array $fechas, ?Empleado $quien): void
+    {
+        $err = [];
+        $limpias = [];
+        $hoy = Carbon::now('America/Lima')->toDateString();
+        foreach ($fechas as $area => $v) {
+            if (! isset(self::AREAS_INDUCCION[$area])) {
+                $err['induccion'] = 'Esa área no está en el registro de inducción.';
+
+                continue;
+            }
+            $nombre = self::AREAS_INDUCCION[$area];
+            $v = trim((string) ($v ?? ''));
+            if ($v === '') {
+                $limpias[$area] = null;
+
+                continue;
+            }
+            if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) || ! checkdate((int) substr($v, 5, 2), (int) substr($v, 8, 2), (int) substr($v, 0, 4))) {
+                $err["induccion.$area"] = "La fecha de «{$nombre}» no es válida.";
+            } elseif ($v > $hoy) {
+                $err["induccion.$area"] = "La fecha de «{$nombre}» no puede ser futura: pon el día en que se dio la inducción.";
+            } elseif ($v < '2000-01-01') {
+                $err["induccion.$area"] = "La fecha de «{$nombre}» es muy antigua.";
+            } else {
+                $limpias[$area] = $v;
+            }
+        }
+        if ($err) {
+            throw ValidationException::withMessages($err);
+        }
+
+        DB::transaction(function () use ($limpias, $quien) {
+            $actuales = $this->fechasInduccion()->get()->keyBy('area');
+            foreach ($limpias as $area => $fecha) {
+                $fila = $actuales[$area] ?? null;
+                if ($fecha === null) {
+                    $fila?->delete();
+
+                    continue;
+                }
+                if ($fila && $fila->fecha->toDateString() === $fecha) {
+                    continue; // sin cambios: se queda quien la puso
+                }
+                $fila ??= new FichaInduccion;
+                $fila->ficha_trabajador_id = $this->id;
+                $fila->area = $area;
+                $fila->fecha = $fecha;
+                $fila->registrado_por = $quien?->id;
+                $fila->registrado_nombre = $quien?->nombre_completo ?? 'Gerente';
+                $fila->save();
+            }
+        });
+    }
+
     /** «APELLIDO PATERNO APELLIDO MATERNO NOMBRES». */
     public function nombreCompleto(): string
     {

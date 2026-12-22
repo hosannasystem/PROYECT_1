@@ -938,6 +938,8 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/trabajad
     Route::post('/{trabajador}/observar', [FichaTrabajadorController::class, 'observar'])->whereNumber('trabajador');
     Route::post('/{trabajador}/conformidad', [FichaTrabajadorController::class, 'darConformidad'])->whereNumber('trabajador');
     Route::post('/{trabajador}/quitar-conformidad', [FichaTrabajadorController::class, 'quitarConformidad'])->whereNumber('trabajador');
+    Route::get('/{trabajador}/induccion', [FichaTrabajadorController::class, 'induccion'])->whereNumber('trabajador');
+    Route::put('/{trabajador}/induccion', [FichaTrabajadorController::class, 'guardarInduccion'])->whereNumber('trabajador');
     Route::get('/opciones', [TrabajadorController::class, 'opciones']);
     Route::get('/modelo', [TrabajadorController::class, 'modelo']);
     Route::get('/excel', [TrabajadorController::class, 'excel']);
@@ -956,6 +958,7 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administ
     Route::get('/{trabajador}/ficha', [FichaTrabajadorController::class, 'ver'])->whereNumber('trabajador');
     Route::get('/{trabajador}/ficha/pdf/{tipo}', [FichaTrabajadorController::class, 'pdf'])->whereNumber('trabajador')->whereIn('tipo', ['ficha', 'induccion', 'pensionario', 'domicilio', 'quinta', 'todos']);
     Route::get('/{trabajador}/requisitos', [FichaTrabajadorController::class, 'requisitos'])->whereNumber('trabajador');
+    Route::get('/{trabajador}/induccion', [FichaTrabajadorController::class, 'induccion'])->whereNumber('trabajador');
 });
 
 // «Ingreso de trabajadores»: links de registro por proyecto y aprobación de

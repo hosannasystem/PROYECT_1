@@ -69,7 +69,7 @@ class TrabajadorController extends Controller
         // Herramientas que cada uno tiene en su poder (vales de salida retornables).
         $pend = PendientesTrabajador::totalesPorTrabajador($lista->empresa_id, $trabajadores->pluck('id')->all());
         // Estado de la ficha de cada uno (se une por DNI).
-        $fichas = FichaTrabajador::where('empresa_id', $lista->empresa_id)->whereIn('numero_documento', $trabajadores->pluck('dni')->filter())->get()->keyBy('numero_documento');
+        $fichas = FichaTrabajador::where('empresa_id', $lista->empresa_id)->whereIn('numero_documento', $trabajadores->pluck('dni')->filter())->withCount('fechasInduccion')->get()->keyBy('numero_documento');
 
         return response()->json([
             'proyecto' => ['id' => $lista->id, 'codigo' => $lista->codigo, 'nombre' => $lista->nombre],
@@ -78,6 +78,8 @@ class TrabajadorController extends Controller
                 'herramientas_vencidas' => $pend[$t->id]['vencidas'] ?? 0,
                 'ficha' => FichaTrabajador::estadoDe($t->dni ? ($fichas[$t->dni] ?? null) : null, (bool) $t->dni),
                 'revision' => $t->dni ? ($fichas[$t->dni]->revision_estado ?? null) : null,
+                // Inducción: cuántas áreas ya tienen fecha (de 5); sin ficha = null.
+                'induccion' => $t->dni && isset($fichas[$t->dni]) ? $fichas[$t->dni]->fechas_induccion_count : null,
             ])->values(),
             'siguiente_codigo' => Trabajador::siguienteCodigo($lista->id),
             'puede_editar' => AccesoTrabajadores::de($request->user())->puedeEditar($lista),

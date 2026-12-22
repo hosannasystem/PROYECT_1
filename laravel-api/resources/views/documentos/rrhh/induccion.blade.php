@@ -1,4 +1,4 @@
-{{-- «Registro de inducción de ingreso del colaborador». Las fechas del recorrido las pondrá RRHH (fase 9); las firmas, a mano. --}}
+{{-- «Registro de inducción de ingreso del colaborador». Las fechas del recorrido las pone RRHH (una por área, fase 9); las firmas, a mano. --}}
 @include('documentos.rrhh._cabecera', ['titulo' => 'REGISTRO DE INDUCCIÓN DE INGRESO DEL COLABORADOR'])
 <table class="t" style="font-size: 8px;">
     <colgroup><col style="width: 20%"><col style="width: 30%"><col style="width: 20%"><col style="width: 30%"></colgroup>
@@ -14,7 +14,7 @@
     @foreach ($induccion as $area => $temas)
         <tr>
             <td style="vertical-align: middle; text-align: center; height: {{ max(60, count($temas) * 17 + 14) }}px;">{{ $area }}</td>
-            <td></td>
+            <td style="vertical-align: middle; text-align: center;">{{ $induccionFechas[$area] ?? '' }}</td>
             <td style="line-height: 2.1;">@foreach ($temas as $i => $tema){{ $i + 1 }}. {{ $tema }}<br>@endforeach</td>
             <td></td>
         </tr>

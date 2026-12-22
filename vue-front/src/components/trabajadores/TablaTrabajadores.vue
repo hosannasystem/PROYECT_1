@@ -205,6 +205,7 @@ function fichaGuardada(estado) {
   if (!verFicha.value) return
   verFicha.value.ficha = estado
   verFicha.value.revision ??= 'pendiente' // ficha recién creada
+  verFicha.value.induccion ??= 0
 }
 // Revisión de Recursos Humanos (requisitos y conformidad).
 const REVISION = { pendiente: ['warning', 'Pendiente'], observado: ['danger', 'Observado'], conforme: ['success', 'Conforme'] }
@@ -279,6 +280,12 @@ onMounted(cargarOpciones)
             <span v-else class="text-xs text-gray-400">—</span>
           </template>
         </el-table-column>
+        <el-table-column label="Inducción" width="100" align="center">
+          <template #default="{ row }">
+            <el-tag v-if="row.induccion !== null && row.induccion !== undefined" :type="row.induccion === 5 ? 'success' : 'info'" size="small" :data-induccion="row.codigo">{{ row.induccion }} de 5</el-tag>
+            <span v-else class="text-xs text-gray-400">—</span>
+          </template>
+        </el-table-column>
         <el-table-column label="Por devolver" width="130" align="center">
           <template #default="{ row }">
             <el-button v-if="row.por_devolver > 0" size="small" :type="row.herramientas_vencidas ? 'danger' : 'warning'" plain :data-por-devolver="row.codigo" @click="verHerramientas = row">
@@ -325,7 +332,7 @@ onMounted(cargarOpciones)
 
     <!-- Ficha del trabajador -->
     <el-dialog :model-value="!!verFicha" :title="verFicha ? `Ficha de ${verFicha.codigo} ${verFicha.nombre_completo}` : ''" width="1180px" top="4vh" destroy-on-close data-dialogo="ficha" @close="verFicha = null">
-      <FichaTrabajador v-if="verFicha" :quien="quien === 'staff' ? 'staff' : 'empleado'" :trabajador-id="verFicha.id" @guardada="fichaGuardada" @revision="(r) => verFicha && (verFicha.revision = r)" />
+      <FichaTrabajador v-if="verFicha" :quien="quien === 'staff' ? 'staff' : 'empleado'" :trabajador-id="verFicha.id" @guardada="fichaGuardada" @revision="(r) => verFicha && (verFicha.revision = r)" @induccion="(n) => verFicha && (verFicha.induccion = n)" />
     </el-dialog>
 
     <!-- Herramientas que tiene en su poder -->

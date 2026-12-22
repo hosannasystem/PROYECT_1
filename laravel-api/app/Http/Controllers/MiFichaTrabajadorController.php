@@ -85,6 +85,8 @@ class MiFichaTrabajadorController extends Controller
             'requisitos' => collect($requisitos)->map(fn ($r) => collect($r)->except('recibido_nombre')->all())->values(),
             'revision' => $ficha?->revision() ?? ['estado' => 'pendiente', 'estado_texto' => 'Pendiente', 'observacion' => null, 'revisado_nombre' => null, 'revisado_en' => null],
             'ficha_estado' => FichaTrabajador::estadoDe($ficha),
+            // Su inducción (fechas por área), sin quién las registró.
+            'induccion' => collect($ficha ? $ficha->induccion() : (new FichaTrabajador)->induccion())->map(fn ($a) => collect($a)->except('registrado_nombre', 'registrado_en')->all())->all(),
         ]]);
     }
 
