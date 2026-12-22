@@ -38,6 +38,11 @@ export function guardarLeyendaRrhh(leyenda, horasMes) {
   return request({ url: '/empleado/rrhh-configuracion/leyenda', method: 'put', data: { leyenda, horas_mes: horasMes } })
 }
 
+/** Leyenda del rooster (completa, en orden): [{ id?, descripcion, abreviatura, color, cuenta, activo }] */
+export function guardarLeyendaRoosterRrhh(leyendaRooster) {
+  return request({ url: '/empleado/rrhh-configuracion/leyenda-rooster', method: 'put', data: { leyenda_rooster: leyendaRooster } })
+}
+
 // ── Tareo: categorías, roosters, plazo y feriados, horario de trabajo ──
 
 /** categorias: [{ id?, nombre, activo }] (en orden) */

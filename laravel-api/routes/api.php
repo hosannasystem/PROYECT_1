@@ -992,6 +992,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:recursos_humanos'])
     Route::put('/requisitos', [ConfiguracionRrhhController::class, 'guardarRequisitos']);
     Route::put('/formatos', [ConfiguracionRrhhController::class, 'guardarFormatos']);
     Route::put('/leyenda', [ConfiguracionRrhhController::class, 'guardarLeyenda']);
+    Route::put('/leyenda-rooster', [ConfiguracionRrhhController::class, 'guardarLeyendaRooster']);
     Route::put('/categorias', [ConfiguracionRrhhController::class, 'guardarCategorias']);
     Route::put('/roosters', [ConfiguracionRrhhController::class, 'guardarRoosters']);
     Route::put('/plazo', [ConfiguracionRrhhController::class, 'guardarPlazo']);
