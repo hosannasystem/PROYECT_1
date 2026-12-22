@@ -29,6 +29,7 @@ use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\EnvioAlmacenController;
 use App\Http\Controllers\EnvioRequerimientoController;
 use App\Http\Controllers\FaseProyectoController;
+use App\Http\Controllers\FichaTrabajadorController;
 use App\Http\Controllers\FlujoAprobacionController;
 use App\Http\Controllers\GrupoMaterialController;
 use App\Http\Controllers\InventarioAlmacenController;
@@ -414,11 +415,13 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group
 });
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
-Route::middleware(['auth:sanctum', 'actor:staff'])->prefix('ubigeo')->group(function () {
-    Route::get('/departamentos', [UbigeoController::class, 'departamentos']);
-    Route::get('/departamentos/{departamento}/provincias', [UbigeoController::class, 'provincias']);
-    Route::get('/provincias/{provincia}/distritos', [UbigeoController::class, 'distritos']);
-});
+foreach (['staff' => 'ubigeo', 'empleado' => 'empleado/ubigeo'] as $actor => $prefijo) {
+    Route::middleware(['auth:sanctum', "actor:$actor"])->prefix($prefijo)->group(function () {
+        Route::get('/departamentos', [UbigeoController::class, 'departamentos']);
+        Route::get('/departamentos/{departamento}/provincias', [UbigeoController::class, 'provincias']);
+        Route::get('/provincias/{provincia}/distritos', [UbigeoController::class, 'distritos']);
+    });
+}
 
 // Aprobación de requerimientos (Bloque C): el gerente configura quién
 // aprueba (flujo de 1 a 3 niveles) y los reemplazos por ausencia.
@@ -891,10 +894,14 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix(
     Route::post('/{vale}/items/{item}/reponer', [ValeRecepcionController::class, 'reponer'])->whereNumber(['vale', 'item']);
 });
 
-// «Trabajadores de obra» (obreros) de cada proyecto: los registra el área con
-// el módulo Recursos Humanos (la de ese proyecto, o una corporativa: todos);
-// el gerente solo los ve. Los adicionales usan la lista de su proyecto.
-Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:recursos_humanos'])->prefix('empleado/trabajadores')->group(function () {
+// «Trabajadores de obra» (obreros) de cada proyecto y su FICHA: los registra
+// el área con el módulo Recursos Humanos (la de ese proyecto, o una
+// corporativa: todos); los administradores (de obra: su proyecto;
+// corporativo: todos) y el gerente solo los ven (AccesoTrabajadores). Los
+// adicionales usan la lista de su proyecto.
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/trabajadores')->group(function () {
+    Route::get('/{trabajador}/ficha', [FichaTrabajadorController::class, 'ver'])->whereNumber('trabajador');
+    Route::put('/{trabajador}/ficha', [FichaTrabajadorController::class, 'guardar'])->whereNumber('trabajador');
     Route::get('/opciones', [TrabajadorController::class, 'opciones']);
     Route::get('/modelo', [TrabajadorController::class, 'modelo']);
     Route::get('/excel', [TrabajadorController::class, 'excel']);
@@ -910,6 +917,7 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administ
     Route::get('/excel', [TrabajadorController::class, 'excel']);
     Route::get('/', [TrabajadorController::class, 'index']);
     Route::get('/{trabajador}/por-devolver', [TrabajadorController::class, 'porDevolver'])->whereNumber('trabajador');
+    Route::get('/{trabajador}/ficha', [FichaTrabajadorController::class, 'ver'])->whereNumber('trabajador');
 });
 
 // «Configuración de RRHH» (mensajes de condiciones, requisitos de ingreso y

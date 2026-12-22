@@ -2,15 +2,18 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, EditPen, Delete, Download, Upload, Search } from '@element-plus/icons-vue'
+import { Plus, EditPen, Delete, Download, Upload, Search, Document } from '@element-plus/icons-vue'
 import { opcionesTrabajadores, listarTrabajadores, crearTrabajador, guardarTrabajador, borrarTrabajador, importarTrabajadores, excelTrabajadores, modeloTrabajadores } from '@/api/trabajadores'
 import { descargarArchivo } from '@/utils/descargarArchivo'
 import HerramientasPorDevolver from '@/components/vales/HerramientasPorDevolver.vue'
+import FichaTrabajador from '@/components/trabajadores/FichaTrabajador.vue'
 
 /**
  * «Trabajadores de obra» de un proyecto (obreros que luego se eligen como
  * responsables en los vales). Recursos Humanos los registra, corrige, pasa
- * a inactivo o borra y sube Excel; el gerente solo ve y descarga.
+ * a inactivo o borra y sube Excel; el gerente y los administradores solo ven
+ * y descargan. RRHH de obra maneja los de su proyecto; el corporativo, todos.
+ * Cada trabajador tiene su ficha (se une por el DNI).
  * Los adicionales usan la lista de su proyecto.
  */
 const props = defineProps({ quien: { type: String, default: 'empleado' } })
@@ -18,7 +21,8 @@ const route = useRoute()
 const router = useRouter()
 
 const proyectos = ref([])
-const puedeEditar = ref(false)
+const editaAlguno = ref(false) // ¿maneja la lista de algún proyecto?
+const puedeEditar = ref(false) // ¿maneja la del proyecto elegido?
 const proyectoId = ref(null)
 const filas = ref([])
 const siguiente = ref('N01')
@@ -38,7 +42,7 @@ async function cargarOpciones() {
   try {
     const r = await opcionesTrabajadores(props.quien)
     proyectos.value = r.proyectos
-    puedeEditar.value = r.puede_editar
+    editaAlguno.value = r.puede_editar
     const desdeUrl = Number(route.query.proyecto)
     proyectoId.value = proyectos.value.some((p) => p.id === desdeUrl) ? desdeUrl : proyectos.value[0]?.id ?? null
     if (!proyectoId.value) cargando.value = false
@@ -55,6 +59,7 @@ async function cargar() {
     const r = await listarTrabajadores(props.quien, proyectoId.value)
     filas.value = r.data
     siguiente.value = r.siguiente_codigo
+    puedeEditar.value = !!r.puede_editar
   } catch (e) {
     ElMessage.error(e?.response?.data?.message || 'No se pudo cargar la lista.')
   } finally {
@@ -193,6 +198,13 @@ async function confirmarImportar() {
 const verHerramientas = ref(null) // trabajador elegido
 const num = (n) => Number(n || 0).toLocaleString('es-PE', { maximumFractionDigits: 3 })
 
+// ── Ficha del trabajador ──
+const verFicha = ref(null) // trabajador elegido
+const ESTADO_FICHA = { sin_dni: ['info', 'Sin DNI'], sin_ficha: ['danger', 'Sin ficha'], incompleta: ['warning', 'Incompleta'], completa: ['success', 'Completa'] }
+function fichaGuardada(estado) {
+  if (verFicha.value) verFicha.value.ficha = estado
+}
+
 const fecha = (iso) => (iso ? new Date(iso).toLocaleDateString('es-PE') : '')
 
 onMounted(cargarOpciones)
@@ -205,7 +217,8 @@ onMounted(cargarOpciones)
       <p class="text-sm text-gray-500">
         Obreros de cada proyecto, con su código (N01, N02…). En los vales retornables se eligen como responsables.
         Los adicionales usan la lista de su proyecto.
-        <span v-if="!puedeEditar"> Los registra el área de Recursos Humanos.</span>
+        Con «Ficha» se ven y llenan sus datos personales (se une por el DNI).
+        <span v-if="!puedeEditar" data-solo-ver> Los registra y corrige el área de Recursos Humanos{{ editaAlguno ? ' de este proyecto' : '' }}; tú solo los ves.</span>
       </p>
     </div>
 
@@ -251,6 +264,11 @@ onMounted(cargarOpciones)
             <el-tag v-else :type="row.activo ? 'success' : 'info'" size="small">{{ row.activo ? 'Activo' : 'Inactivo' }}</el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="Ficha" width="125" align="center">
+          <template #default="{ row }">
+            <el-button size="small" :type="ESTADO_FICHA[row.ficha][0]" plain :icon="Document" :data-ficha="row.codigo" @click="verFicha = row">{{ ESTADO_FICHA[row.ficha][1] }}</el-button>
+          </template>
+        </el-table-column>
         <el-table-column label="Por devolver" width="130" align="center">
           <template #default="{ row }">
             <el-button v-if="row.por_devolver > 0" size="small" :type="row.herramientas_vencidas ? 'danger' : 'warning'" plain :data-por-devolver="row.codigo" @click="verHerramientas = row">
@@ -293,6 +311,11 @@ onMounted(cargarOpciones)
         <el-button @click="dialogo = false">Cancelar</el-button>
         <el-button type="primary" :loading="guardando" data-boton="guardar-trabajador" @click="guardar">Guardar</el-button>
       </template>
+    </el-dialog>
+
+    <!-- Ficha del trabajador -->
+    <el-dialog :model-value="!!verFicha" :title="verFicha ? `Ficha de ${verFicha.codigo} ${verFicha.nombre_completo}` : ''" width="1180px" top="4vh" destroy-on-close data-dialogo="ficha" @close="verFicha = null">
+      <FichaTrabajador v-if="verFicha" :quien="quien === 'staff' ? 'staff' : 'empleado'" :trabajador-id="verFicha.id" @guardada="fichaGuardada" />
     </el-dialog>
 
     <!-- Herramientas que tiene en su poder -->

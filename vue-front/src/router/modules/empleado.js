@@ -203,11 +203,11 @@ export default [
     meta: { actor: 'empleado', perfil: 'autoriza_vales' },
   },
   {
-    // «Trabajadores de obra»: áreas con el módulo Recursos Humanos.
+    // «Trabajadores de obra» y sus fichas: Recursos Humanos (edita) y administradores (solo ven).
     path: '/empleado/trabajadores',
     name: 'empleado-trabajadores',
     component: () => import('@/views/empleado/Trabajadores.vue'),
-    meta: { actor: 'empleado', modulo: 'recursos_humanos' },
+    meta: { actor: 'empleado', perfil: 've_trabajadores' },
   },
   {
     // «Configuración de RRHH»: mensajes, requisitos y formatos (Recursos Humanos).

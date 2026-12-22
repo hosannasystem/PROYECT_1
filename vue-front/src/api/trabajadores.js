@@ -50,3 +50,17 @@ export function modeloTrabajadores() {
 export function porDevolverTrabajador(quien, id, params) {
   return request({ url: `${base(quien)}/${id}/por-devolver`, method: 'get', params })
 }
+
+/**
+ * Ficha del trabajador (se busca por su DNI).
+ * { trabajador, ficha (null si no tiene), estado: sin_dni|sin_ficha|incompleta|completa,
+ *   puede_editar, ve_remuneracion, edita_remuneracion, opciones }
+ */
+export function verFichaTrabajador(quien, trabajadorId) {
+  return request({ url: `${base(quien)}/${trabajadorId}/ficha`, method: 'get' })
+}
+
+/** datos: todos los campos de la ficha (lo mismo que llega en «ficha») */
+export function guardarFichaTrabajador(trabajadorId, datos) {
+  return request({ url: `/empleado/trabajadores/${trabajadorId}/ficha`, method: 'put', data: datos })
+}

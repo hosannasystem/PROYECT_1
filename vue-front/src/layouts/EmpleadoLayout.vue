@@ -106,6 +106,8 @@ const NAV = computed(() => {
     opciones.push({ to: '/empleado/traslados-consulta', label: 'Movimiento entre almacenes', icon: Switch })
   }
   // «Consulta de vales» solo para ver: residente, administradores y logístico.
+  // «Trabajadores de obra» para los administradores (solo ver); Recursos Humanos ya lo tiene por su módulo.
+  if (authStore.empleado?.ve_trabajadores && !opciones.some((o) => o.to === '/empleado/trabajadores')) opciones.push({ to: '/empleado/trabajadores', label: 'Trabajadores de obra', icon: User })
   if (authStore.empleado?.ve_vales) opciones.push({ to: '/empleado/vales-consulta', label: 'Consulta de vales', icon: Tickets })
   // «Presupuesto base»: residente de obra y administrador corporativo.
   if (authStore.empleado?.edita_presupuesto) opciones.push({ to: '/empleado/presupuesto', label: 'Presupuesto base', icon: Wallet })

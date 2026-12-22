@@ -1,0 +1,97 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\CuentaEmpleado;
+use App\Models\Empleado;
+use App\Models\FichaTrabajador;
+use App\Models\Proyecto;
+use App\Models\Trabajador;
+use App\Services\AccesoTrabajadores;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Ficha del trabajador vista desde «Trabajadores de obra»
+ * (/empleado/trabajadores/{t}/ficha y /staff/trabajadores/{t}/ficha).
+ * La ficha se busca por el DNI del trabajador: es la misma desde cualquier
+ * proyecto donde esté. Recursos Humanos la llena y corrige; los
+ * administradores y el gerente solo la ven. La remuneración solo la ven
+ * Recursos Humanos corporativo (que la edita) y el gerente.
+ */
+class FichaTrabajadorController extends Controller
+{
+    public function ver(Request $request, Trabajador $trabajador)
+    {
+        abort_unless($trabajador->empresa_id === $request->user()->empresa_id, 404);
+        $lista = AccesoTrabajadores::lista($request->user(), $trabajador->proyecto_id);
+
+        return response()->json($this->respuesta($request, $trabajador, $lista));
+    }
+
+    public function guardar(Request $request, Trabajador $trabajador)
+    {
+        abort_unless($trabajador->empresa_id === $request->user()->empresa_id, 404);
+        $lista = AccesoTrabajadores::lista($request->user(), $trabajador->proyecto_id, true);
+        abort_unless($trabajador->dni, 422, 'Este trabajador no tiene DNI en la lista: pónselo primero (con «Corregir») para poder llenar su ficha.');
+        $acceso = AccesoTrabajadores::de($request->user());
+        $ficha = FichaTrabajador::deDocumento($trabajador->empresa_id, $trabajador->dni);
+
+        $datos = $request->all();
+        // El documento es el DNI de la lista (así la ficha queda unida a él).
+        $datos['tipo_documento'] = 'dni';
+        $datos['numero_documento'] = $trabajador->dni;
+        // La remuneración solo la cambia Recursos Humanos corporativo.
+        if (! $acceso->editaRemuneracion) {
+            $datos['remuneracion'] = $ficha?->remuneracion;
+        }
+        $nueva = ! $ficha;
+        DB::transaction(fn () => FichaTrabajador::guardar($ficha, $trabajador->empresa_id, $datos, true, $this->quien($request, $lista)));
+
+        return response()->json($this->respuesta($request, $trabajador, $lista) + [
+            'message' => $nueva ? 'Ficha creada.' : 'Ficha guardada.',
+        ]);
+    }
+
+    private function respuesta(Request $request, Trabajador $t, Proyecto $lista): array
+    {
+        $acceso = AccesoTrabajadores::de($request->user());
+        $ficha = $t->dni ? FichaTrabajador::deDocumento($t->empresa_id, $t->dni) : null;
+        $datos = $ficha?->paraFicha();
+        if ($datos && ! $acceso->veRemuneracion) {
+            unset($datos['remuneracion']);
+        }
+
+        return [
+            'trabajador' => [
+                'id' => $t->id,
+                'codigo' => $t->codigo,
+                'nombre_completo' => $t->nombre_completo,
+                'dni' => $t->dni,
+                'cargo' => $t->cargo,
+                'proyecto' => $lista->codigo,
+            ],
+            'ficha' => $datos,
+            'estado' => FichaTrabajador::estadoDe($ficha, (bool) $t->dni),
+            'puede_editar' => $acceso->puedeEditar($lista),
+            've_remuneracion' => $acceso->veRemuneracion,
+            'edita_remuneracion' => $acceso->editaRemuneracion,
+            'opciones' => FichaTrabajador::opciones(),
+        ];
+    }
+
+    /** Con qué lugar de Recursos Humanos lo hizo (el de ese proyecto o el corporativo). */
+    private function quien(Request $request, Proyecto $lista): ?Empleado
+    {
+        $cuenta = $request->user();
+        if (! $cuenta instanceof CuentaEmpleado) {
+            return null;
+        }
+        $lugares = $cuenta->empleadosActivos()->whereHas('area', fn ($q) => $q->whereJsonContains('modulos', Trabajador::MODULO))->get();
+        $adicionales = Proyecto::where('proyecto_padre_id', $lista->id)->pluck('id');
+
+        return $lugares->first(fn ($e) => $e->proyecto_id === $lista->id)
+            ?? $lugares->first(fn ($e) => $adicionales->contains($e->proyecto_id))
+            ?? $lugares->first();
+    }
+}

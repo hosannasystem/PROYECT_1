@@ -167,6 +167,22 @@ class FichaTrabajador extends Model
         return self::where('empresa_id', $empresaId)->where('numero_documento', trim($numero))->first();
     }
 
+    /**
+     * Estado de la ficha para la lista de trabajadores: sin_dni (no se
+     * puede unir), sin_ficha, incompleta o completa.
+     */
+    public static function estadoDe(?self $ficha, bool $tieneDni = true): string
+    {
+        if (! $tieneDni) {
+            return 'sin_dni';
+        }
+        if (! $ficha) {
+            return 'sin_ficha';
+        }
+
+        return $ficha->faltantes() === [] ? 'completa' : 'incompleta';
+    }
+
     /** Lo que falta llenar para que la ficha esté completa (vacío = completa). */
     public function faltantes(): array
     {

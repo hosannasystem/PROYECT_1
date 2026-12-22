@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\CuentaEmpleado;
+use App\Models\FichaTrabajador;
 use App\Models\Proyecto;
 use App\Models\Trabajador;
 use App\Models\ValeSalida;
+use App\Services\AccesoTrabajadores;
 use App\Services\PendientesTrabajador;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -34,7 +36,10 @@ class TrabajadorController extends Controller
 {
     public function opciones(Request $request)
     {
-        $proyectos = $this->proyectos($request);
+        $acceso = AccesoTrabajadores::de($request->user());
+        $proyectos = $acceso->ver;
+        // Los empleados sin Recursos Humanos ni Administración no entran (el gerente siempre).
+        abort_if($proyectos->isEmpty() && ! $request->user() instanceof \App\Models\User, 403, 'Esta pantalla es de Recursos Humanos y de los administradores.');
         $cuentas = Trabajador::whereIn('proyecto_id', $proyectos->pluck('id'))
             ->selectRaw('proyecto_id, COUNT(*) AS total, COUNT(*) FILTER (WHERE activo) AS activos')
             ->groupBy('proyecto_id')->get()->keyBy('proyecto_id');
@@ -48,8 +53,11 @@ class TrabajadorController extends Controller
                 'adicionales' => ($adicionales[$p->id] ?? collect())->pluck('codigo')->values(),
                 'total' => (int) ($cuentas[$p->id]->total ?? 0),
                 'activos' => (int) ($cuentas[$p->id]->activos ?? 0),
+                'puede_editar' => $acceso->puedeEditar($p),
             ])->values(),
-            'puede_editar' => $request->user() instanceof CuentaEmpleado,
+            // Edita la lista de algún proyecto (los administradores y el gerente solo ven).
+            'puede_editar' => $acceso->editaAlguno(),
+            've_remuneracion' => $acceso->veRemuneracion,
         ]);
     }
 
@@ -60,14 +68,18 @@ class TrabajadorController extends Controller
             ->orderByRaw("CASE WHEN codigo ~ '^N[0-9]+$' THEN CAST(SUBSTRING(codigo FROM 2) AS INTEGER) END")->orderBy('codigo')->get();
         // Herramientas que cada uno tiene en su poder (vales de salida retornables).
         $pend = PendientesTrabajador::totalesPorTrabajador($lista->empresa_id, $trabajadores->pluck('id')->all());
+        // Estado de la ficha de cada uno (se une por DNI).
+        $fichas = FichaTrabajador::where('empresa_id', $lista->empresa_id)->whereIn('numero_documento', $trabajadores->pluck('dni')->filter())->get()->keyBy('numero_documento');
 
         return response()->json([
             'proyecto' => ['id' => $lista->id, 'codigo' => $lista->codigo, 'nombre' => $lista->nombre],
             'data' => $trabajadores->map(fn (Trabajador $t) => $t->paraLista() + [
                 'por_devolver' => $pend[$t->id]['tiene'] ?? 0,
                 'herramientas_vencidas' => $pend[$t->id]['vencidas'] ?? 0,
+                'ficha' => FichaTrabajador::estadoDe($t->dni ? ($fichas[$t->dni] ?? null) : null, (bool) $t->dni),
             ])->values(),
             'siguiente_codigo' => Trabajador::siguienteCodigo($lista->id),
+            'puede_editar' => AccesoTrabajadores::de($request->user())->puedeEditar($lista),
         ]);
     }
 
@@ -330,31 +342,13 @@ class TrabajadorController extends Controller
     /** @return Collection<int, Proyecto> */
     private function proyectos(Request $request): Collection
     {
-        $actor = $request->user();
-        if ($actor instanceof CuentaEmpleado) {
-            return Trabajador::proyectosDe($actor);
-        }
-
-        return Proyecto::visiblesPara($actor)->whereNull('proyecto_padre_id')->orderBy('codigo')->get();
+        return AccesoTrabajadores::de($request->user())->ver;
     }
 
     /** El proyecto (principal) de la lista, revisando que pueda verla o cambiarla. */
     private function lista(Request $request, int $proyectoId, bool $editar = false): Proyecto
     {
-        $actor = $request->user();
-        $p = Proyecto::where('empresa_id', $actor->empresa_id)->find($proyectoId);
-        if (! $p) {
-            throw ValidationException::withMessages(['proyecto_id' => ['Elige el proyecto.']]);
-        }
-        $lista = Trabajador::proyectoDeLista($p);
-        if ($actor instanceof CuentaEmpleado) {
-            abort_unless(Trabajador::maneja($actor, $lista), 403, 'Solo Recursos Humanos de ese proyecto (o el corporativo) maneja sus trabajadores.');
-        } else {
-            abort_if($editar, 403, 'El gerente solo puede ver los trabajadores: los registra Recursos Humanos.');
-            abort_unless($lista->esVisiblePara($actor), 404);
-        }
-
-        return $lista;
+        return AccesoTrabajadores::lista($request->user(), $proyectoId, $editar);
     }
 
     /** Con qué lugar de trabajo lo hizo (el de RR. HH. de ese proyecto o el corporativo). */
