@@ -29,3 +29,30 @@ export function roosterTareo(id, leyendaId) {
   return request({ url: `/empleado/tareos/${id}/rooster`, method: 'post', data: { leyenda_id: leyendaId } })
 }
 
+/** «Importar Excel»: sin guardar devuelve la revisión; con guardar, cambia las casillas. */
+export function importarTareo(id, archivo, guardar = false) {
+  const datos = new FormData()
+  datos.append('archivo', archivo)
+  if (guardar) datos.append('guardar', '1')
+  return request({ url: `/empleado/tareos/${id}/importar`, method: 'post', data: datos, timeout: 120000 })
+}
+
+// «Ver tareo» (solo ver y descargar). quien: 'empleado' | 'staff'.
+const baseVer = (quien) => `/${quien}/ver-tareo`
+
+export function opcionesVerTareo(quien) {
+  return request({ url: `${baseVer(quien)}/opciones`, method: 'get' })
+}
+
+/** { tareo: {...} | null } — aquí no se crea el tareo. */
+export function buscarTareo(quien, proyectoId, anio, mes, regimen) {
+  return request({ url: `${baseVer(quien)}/buscar`, method: 'get', params: { proyecto_id: proyectoId, anio, mes, regimen } })
+}
+
+export function excelTareo(quien, id) {
+  return request({ url: `${baseVer(quien)}/${id}/excel`, method: 'get', responseType: 'blob', timeout: 60000 })
+}
+
+export function pdfTareo(quien, id) {
+  return request({ url: `${baseVer(quien)}/${id}/pdf`, method: 'get', responseType: 'blob', timeout: 120000 })
+}

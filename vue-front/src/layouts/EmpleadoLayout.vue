@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { UserFilled, Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled, Wallet, Share, User, Clock, Setting, Calendar } from '@element-plus/icons-vue'
+import { UserFilled, Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled, Wallet, Share, User, Clock, Setting, Calendar, View } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 
@@ -110,6 +110,8 @@ const NAV = computed(() => {
   if (authStore.empleado?.ve_trabajadores && !opciones.some((o) => o.to === '/empleado/trabajadores')) {
     opciones.push({ to: '/empleado/trabajadores', label: 'Trabajadores de obra', icon: User }, { to: '/empleado/ingreso-trabajadores', label: 'Ingreso de trabajadores', icon: UserFilled })
   }
+  // «Ver tareo» (solo ver): residente, administradores, contador, planillero pagador y RRHH.
+  if (authStore.empleado?.ve_tareo) opciones.push({ to: '/empleado/ver-tareo', label: 'Ver tareo', icon: View })
   if (authStore.empleado?.ve_vales) opciones.push({ to: '/empleado/vales-consulta', label: 'Consulta de vales', icon: Tickets })
   // «Presupuesto base»: residente de obra y administrador corporativo.
   if (authStore.empleado?.edita_presupuesto) opciones.push({ to: '/empleado/presupuesto', label: 'Presupuesto base', icon: Wallet })

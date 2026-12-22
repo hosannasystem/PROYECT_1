@@ -2,11 +2,13 @@
 import { ref, computed, onMounted } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Edit, Brush, Delete, Check, Close, Calendar, Lock } from '@element-plus/icons-vue'
+import { Edit, Brush, Delete, Check, Close, Calendar, Lock, Upload, Download, Document } from '@element-plus/icons-vue'
 import TablaTareo from './TablaTareo.vue'
-import { opcionesTareo, abrirTareo, guardarTareo, roosterTareo } from '@/api/tareos'
+import { opcionesTareo, abrirTareo, guardarTareo, roosterTareo, importarTareo, excelTareo, pdfTareo } from '@/api/tareos'
 import { colorDe, MESES, fechaDe, horasEntre, horasTexto } from '@/utils/tareo'
 import { errorDe } from '@/utils/trasladoAlmacen'
+import { descargarArchivo } from '@/utils/descargarArchivo'
+import { abrirPdf } from '@/utils/abrirPdf'
 
 /**
  * «Tareo» de Recursos Humanos: uno por proyecto, mes y régimen.
@@ -243,6 +245,64 @@ async function ponerRooster() {
   }
 }
 
+// ── Descargas (PDF y Excel, de ÍTEM al conteo de días) ──
+const descargando = ref('')
+const nombreArchivo = computed(() => (datos.value ? `tareo-${datos.value.proyecto.codigo}-${datos.value.anio}-${String(datos.value.mes).padStart(2, '0')}` : 'tareo'))
+async function descargarExcel() {
+  if (sinGuardar()) ElMessage.info('El Excel trae lo guardado: tus cambios pendientes no salen.')
+  descargando.value = 'excel'
+  try {
+    descargarArchivo(await excelTareo('empleado', datos.value.id), `${nombreArchivo.value}.xlsx`)
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudo descargar el Excel.'))
+  } finally {
+    descargando.value = ''
+  }
+}
+async function verPdf() {
+  descargando.value = 'pdf'
+  try {
+    await abrirPdf(() => pdfTareo('empleado', datos.value.id), `${nombreArchivo.value}.pdf`)
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudo generar el PDF.'))
+  } finally {
+    descargando.value = ''
+  }
+}
+
+// ── Importar Excel: primero la revisión, luego «Importar» ──
+const importar = ref(null) // { archivo, revision, cargando }
+function abrirImportar() {
+  if (sinGuardar()) return ElMessage.warning('Primero guarda (o cancela) los cambios pendientes.')
+  importar.value = { archivo: null, revision: null, cargando: false }
+}
+async function elegirArchivo(ev) {
+  const archivo = ev.target.files?.[0]
+  ev.target.value = ''
+  if (!archivo) return
+  importar.value = { archivo, revision: null, cargando: true }
+  try {
+    importar.value.revision = await importarTareo(datos.value.id, archivo)
+  } catch (e) {
+    importar.value.archivo = null
+    ElMessage.error({ message: errorDe(e, 'No se pudo leer el Excel.'), duration: 6000 })
+  } finally {
+    importar.value.cargando = false
+  }
+}
+async function confirmarImportar() {
+  importar.value.cargando = true
+  try {
+    const r = await importarTareo(datos.value.id, importar.value.archivo, true)
+    mostrar(r)
+    importar.value = null
+    ElMessage.success(r.message)
+  } catch (e) {
+    ElMessage.error({ message: errorDe(e, 'No se pudo importar.'), duration: 6000 })
+    importar.value.cargando = false
+  }
+}
+
 const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger', cerrado: 'success' }
 </script>
 
@@ -310,18 +370,23 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
           </template>
         </div>
 
-        <!-- Barra de edición -->
-        <div v-if="datos.puede_editar" class="flex flex-wrap items-center gap-2">
-          <template v-if="!editando">
+        <!-- Barra de edición y descargas -->
+        <div class="flex flex-wrap items-center gap-2">
+          <template v-if="datos.puede_editar && !editando">
             <el-button type="primary" :icon="Edit" data-boton="editar-tareo" @click="empezarEdicion">Editar tareo</el-button>
             <el-button :icon="Calendar" data-boton="rooster" @click="abrirRooster">Poner días libres del rooster</el-button>
+            <el-button :icon="Upload" data-boton="importar-tareo" @click="abrirImportar">Importar Excel</el-button>
           </template>
-          <template v-else>
+          <template v-else-if="editando">
             <el-button type="success" :icon="Check" :loading="guardando" data-boton="guardar-tareo" @click="guardar">
               Guardar tareo{{ cantidadPendientes ? ` (${cantidadPendientes})` : "" }}
             </el-button>
             <el-button :icon="Close" data-boton="cancelar-tareo" @click="cancelarEdicion">Cancelar</el-button>
           </template>
+          <div class="ml-auto flex gap-2">
+            <el-button :icon="Document" :loading="descargando === 'pdf'" data-boton="pdf-tareo" @click="verPdf">Descargar PDF</el-button>
+            <el-button :icon="Download" :loading="descargando === 'excel'" data-boton="excel-tareo" @click="descargarExcel">Descargar Excel</el-button>
+          </div>
         </div>
 
         <!-- Pinceles -->
@@ -390,6 +455,38 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
             <el-button type="primary" data-boton="poner-casilla" @click="aceptarDetalle">Poner</el-button>
           </div>
         </div>
+      </template>
+    </el-dialog>
+
+    <!-- Importar Excel -->
+    <el-dialog :model-value="!!importar" width="640px" title="Importar Excel" data-dialogo="importar-tareo" @close="importar = null">
+      <div v-if="importar" class="space-y-3 text-sm">
+        <p>Usa el Excel que se descarga con «Descargar Excel»: se leen el <b>CÓDIGO</b> (o el DNI) y las columnas de los <b>días</b>. En cada casilla va la abreviatura de la leyenda (A, F, DL…). Las casillas vacías no cambian nada y las horas salen de la leyenda.</p>
+        <label class="inline-flex items-center gap-2 cursor-pointer text-indigo-600">
+          <el-icon><Upload /></el-icon> <span>{{ importar.archivo ? importar.archivo.name : 'Elegir archivo Excel' }}</span>
+          <input type="file" accept=".xlsx,.xls" class="hidden" data-campo="archivo-tareo" @change="elegirArchivo">
+        </label>
+        <div v-if="importar.cargando" class="text-gray-500">Revisando…</div>
+        <template v-if="importar.revision">
+          <div data-revision-tareo>
+            <b>{{ importar.revision.cambios }}</b> casilla(s) por cambiar · {{ importar.revision.iguales }} ya estaban igual
+          </div>
+          <el-alert v-if="importar.revision.total_errores" type="error" :closable="false" show-icon :title="`${importar.revision.total_errores} error(es): corrige el Excel y vuelve a subirlo.`">
+            <ul class="list-disc pl-4 max-h-40 overflow-auto" data-errores-tareo>
+              <li v-for="(e, i) in importar.revision.errores" :key="i">{{ e }}</li>
+            </ul>
+          </el-alert>
+          <el-table :data="importar.revision.filas" size="small" max-height="220" data-tabla="importar-tareo">
+            <el-table-column prop="fila" label="Fila" width="60" />
+            <el-table-column prop="codigo" label="Código" width="80" />
+            <el-table-column prop="nombre_completo" label="Nombres y apellidos" />
+            <el-table-column prop="cambios" label="Cambios" width="90" />
+          </el-table>
+        </template>
+      </div>
+      <template #footer>
+        <el-button @click="importar = null">Cancelar</el-button>
+        <el-button type="primary" :disabled="!importar?.revision || importar.revision.total_errores > 0 || importar.revision.cambios === 0" :loading="importar?.cargando" data-boton="confirmar-importar" @click="confirmarImportar">Importar</el-button>
       </template>
     </el-dialog>
 

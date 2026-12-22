@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Models\Concerns\PerteneceAEmpresa;
+use App\Services\AccesoTareo;
+use App\Services\AccesoTrabajadores;
 use App\Services\AlcanceStock;
 use App\Services\AprobacionOrdenes;
 use App\Services\AprobacionPrecios;
@@ -142,7 +144,9 @@ class CuentaEmpleado extends Authenticatable
             // «Consulta de vales» (solo ver): los de «Stock de materiales» y el logístico.
             've_vales' => $veStock || $modulos->contains(fn ($m) => $m['valor'] === 'logistica'),
             // «Trabajadores de obra» (y sus fichas): Recursos Humanos (edita) y los administradores (solo ven).
-            've_trabajadores' => \App\Services\AccesoTrabajadores::veAlgo($this),
+            've_trabajadores' => AccesoTrabajadores::veAlgo($this),
+            // «Ver tareo» (solo ver): residente, administradores, contador, planillero pagador y RRHH.
+            've_tareo' => AccesoTareo::veAlgo($this),
             // «Stock de mi área»: solo si lo que pidió su área tiene stock en algún almacén.
             'stock_mi_area' => AlcanceStock::de($this, 'area')?->tieneStock() ?? false,
             // «Presupuesto de obra»: residente de obra y administrador corporativo.

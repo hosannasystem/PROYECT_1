@@ -9,9 +9,14 @@ use App\Models\RrhhTurno;
 use App\Models\Tareo;
 use App\Models\TareoTrabajador;
 use App\Models\Trabajador;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use Throwable;
 
 /**
  * «Tareo» de Recursos Humanos (/empleado/tareos): RRHH abre el tareo del
@@ -106,6 +111,154 @@ class TareoController extends Controller
         return response()->json($this->respuesta($tareo->fresh()) + [
             'message' => $n ? "Se pusieron $n día(s) libre(s) según el rooster." : 'No había días libres del rooster por poner (revisa el rooster y el primer día del ciclo de cada trabajador).',
         ]);
+    }
+
+    /**
+     * «Importar Excel»: el mismo Excel que se descarga (o uno con las mismas
+     * columnas). Se leen el CÓDIGO (o el DNI) y las columnas cuyo título es
+     * el número del día; en cada casilla, la abreviatura de la leyenda. Una
+     * casilla vacía no cambia nada; las horas salen de la leyenda. Sin
+     * guardar=1 solo devuelve la revisión; con errores no guarda nada.
+     */
+    public function importar(Request $request, Tareo $tareo)
+    {
+        $p = $this->revisar($request, $tareo);
+        $request->validate([
+            'archivo' => ['required', 'file', 'mimes:xlsx,xls', 'max:5120'],
+            'guardar' => ['nullable', 'boolean'],
+        ], ['archivo.required' => 'Elige el archivo Excel.', 'archivo.mimes' => 'El archivo debe ser Excel (.xlsx o .xls).']);
+        abort_unless($tareo->editable(), 422, 'El tareo está '.mb_strtolower(Tareo::ESTADOS[$tareo->estado]).': ya no se cambia.');
+        $tareo->sincronizar();
+
+        $leidas = $this->leerExcel($request->file('archivo')->getRealPath(), $tareo->ultimoDia()->day);
+        $resumen = $tareo->resumen();
+        $porCodigo = collect($resumen['trabajadores'])->keyBy(fn ($f) => mb_strtoupper($f['codigo']));
+        $porDni = collect($resumen['trabajadores'])->filter(fn ($f) => $f['dni'])->keyBy('dni');
+        $leyenda = collect($resumen['leyenda'])->keyBy(fn ($l) => mb_strtoupper($l['abreviatura']));
+        $hoy = Tareo::hoy()->toDateString();
+        $errores = [];
+        $cambios = [];
+        $filas = [];
+        $iguales = 0;
+        $vistos = [];
+        foreach ($leidas as $l) {
+            $pre = "Fila {$l['fila']}";
+            $f = $porCodigo->get(mb_strtoupper($l['codigo'])) ?? ($l['dni'] !== '' ? $porDni->get($l['dni']) : null);
+            if (! $f) {
+                $errores[] = "$pre: el trabajador {$l['codigo']} no está en este tareo.";
+
+                continue;
+            }
+            if (isset($vistos[$f['id']])) {
+                $errores[] = "$pre: {$f['codigo']} ya está en la fila {$vistos[$f['id']]}.";
+
+                continue;
+            }
+            $vistos[$f['id']] = $l['fila'];
+            $n = 0;
+            foreach ($l['dias'] as $dia => $valor) {
+                $fecha = CarbonImmutable::create($tareo->anio, $tareo->mes, $dia)->toDateString();
+                $donde = "$pre ({$f['codigo']}), día $dia";
+                $letra = $leyenda->get($valor);
+                $actual = $f['dias'][$fecha] ?? null;
+                if (! $letra) {
+                    $errores[] = "$donde: «{$valor}» no está en la leyenda.";
+                } elseif (! $letra['activo']) {
+                    $errores[] = "$donde: «{$letra['descripcion']}» está desactivado en la leyenda.";
+                } elseif ($fecha > $hoy) {
+                    $errores[] = "$donde: ese día todavía no pasa.";
+                } elseif ($actual && $actual['leyenda_id'] === $letra['id']) {
+                    $iguales++;
+                } elseif ($actual && $actual['bloqueado']) {
+                    $errores[] = "$donde: tiene una falta declarada improcedente; esa casilla ya no se cambia.";
+                } else {
+                    $cambios[] = ['tareo_trabajador_id' => $f['id'], 'fecha' => $fecha, 'leyenda_id' => $letra['id']];
+                    $n++;
+                }
+            }
+            $filas[] = ['fila' => $l['fila'], 'codigo' => $f['codigo'], 'nombre_completo' => $f['nombre_completo'], 'cambios' => $n];
+        }
+        $respuesta = [
+            'filas' => $filas,
+            'errores' => array_slice($errores, 0, 100),
+            'total_errores' => count($errores),
+            'cambios' => count($cambios),
+            'iguales' => $iguales,
+        ];
+        if (! $request->boolean('guardar')) {
+            return response()->json($respuesta);
+        }
+        if ($errores) {
+            throw ValidationException::withMessages(['archivo' => array_slice($errores, 0, 100)]);
+        }
+        $quien = $this->quien($request, $p);
+        $tts = TareoTrabajador::where('tareo_id', $tareo->id)->with('trabajador')->get()->keyBy('id');
+        DB::transaction(function () use ($cambios, $tareo, $tts, $quien) {
+            foreach ($cambios as $c) {
+                $tareo->marcar($tts->get($c['tareo_trabajador_id']), $c, $quien);
+            }
+        });
+
+        return response()->json($this->respuesta($tareo->fresh()) + ['importado' => $respuesta, 'message' => "Listo: {$respuesta['cambios']} casilla(s) cambiada(s)."]);
+    }
+
+    /** @return array<int, array{fila: int, codigo: string, dni: string, dias: array<int, string>}> */
+    private function leerExcel(string $ruta, int $diasMes): array
+    {
+        try {
+            $hoja = IOFactory::load($ruta)->getSheet(0);
+        } catch (Throwable) {
+            throw ValidationException::withMessages(['archivo' => ['No se pudo leer el archivo. ¿Es un Excel válido?']]);
+        }
+        $ultimaFila = min($hoja->getHighestDataRow(), 2000);
+        $ultimaColumna = min(Coordinate::columnIndexFromString($hoja->getHighestDataColumn()), 80);
+        $texto = fn ($c, $f) => trim(preg_replace('/\s+/u', ' ', (string) $hoja->getCell(Coordinate::stringFromColumnIndex($c).$f)->getFormattedValue()));
+
+        // La fila de títulos: la que tiene CÓDIGO y los números de los días.
+        $colCodigo = $colDni = $filaTitulos = null;
+        $colDias = [];
+        for ($f = 1; $f <= min(20, $ultimaFila) && $filaTitulos === null; $f++) {
+            $codigo = $dni = null;
+            $dias = [];
+            for ($i = 1; $i <= $ultimaColumna; $i++) {
+                $t = mb_strtoupper(Str::ascii($texto($i, $f)));
+                if (str_starts_with($t, 'COD')) {
+                    $codigo ??= $i;
+                } elseif ($t === 'DNI') {
+                    $dni ??= $i;
+                } elseif (preg_match('/^\d{1,2}$/', $t) && (int) $t >= 1 && (int) $t <= $diasMes) {
+                    $dias[(int) $t] ??= $i;
+                }
+            }
+            if ($codigo && $dias) {
+                [$colCodigo, $colDni, $colDias, $filaTitulos] = [$codigo, $dni, $dias, $f];
+            }
+        }
+        if ($filaTitulos === null) {
+            throw ValidationException::withMessages(['archivo' => ['No encontré la fila de títulos: debe tener la columna CÓDIGO y los días del mes (1, 2, 3…). Usa el Excel que se descarga del tareo.']]);
+        }
+
+        $leidas = [];
+        for ($f = $filaTitulos + 1; $f <= $ultimaFila; $f++) {
+            $codigo = str_replace(' ', '', $texto($colCodigo, $f));
+            $dni = $colDni ? $texto($colDni, $f) : '';
+            if ($codigo === '' && $dni === '') {
+                continue;
+            }
+            $dias = [];
+            foreach ($colDias as $dia => $c) {
+                $v = mb_strtoupper(str_replace(' ', '', $texto($c, $f)));
+                if ($v !== '') {
+                    $dias[$dia] = $v;
+                }
+            }
+            $leidas[] = ['fila' => $f, 'codigo' => $codigo, 'dni' => $dni, 'dias' => $dias];
+        }
+        if (! $leidas) {
+            throw ValidationException::withMessages(['archivo' => ['El Excel no tiene trabajadores debajo de los títulos.']]);
+        }
+
+        return $leidas;
     }
 
     // ── Ayudas ──

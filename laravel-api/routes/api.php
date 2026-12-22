@@ -87,6 +87,7 @@ use App\Http\Controllers\ValeEntradaAutorizacionController;
 use App\Http\Controllers\ValeEntradaController;
 use App\Http\Controllers\ValeRecepcionController;
 use App\Http\Controllers\ValeSalidaController;
+use App\Http\Controllers\VerTareoController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/ping', fn () => response()->json(['data' => 'pong']));
@@ -1004,8 +1005,20 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/tareos')
     Route::get('/{tareo}', [TareoController::class, 'ver'])->whereNumber('tareo');
     Route::put('/{tareo}/dias', [TareoController::class, 'guardar'])->whereNumber('tareo');
     Route::post('/{tareo}/rooster', [TareoController::class, 'rooster'])->whereNumber('tareo');
+    Route::post('/{tareo}/importar', [TareoController::class, 'importar'])->whereNumber('tareo');
 });
 
+// «Ver tareo»: solo ver y descargar (residente, administradores, contador,
+// planillero pagador y Recursos Humanos; el controlador revisa) y el gerente.
+foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sanctum', 'actor:staff', 'permission:empleados.administrar']] as $actor => $mw) {
+    Route::middleware($mw)->prefix("$actor/ver-tareo")->group(function () {
+        Route::get('/opciones', [VerTareoController::class, 'opciones']);
+        Route::get('/buscar', [VerTareoController::class, 'buscar']);
+        Route::get('/{tareo}', [VerTareoController::class, 'ver'])->whereNumber('tareo');
+        Route::get('/{tareo}/excel', [VerTareoController::class, 'excel'])->whereNumber('tareo');
+        Route::get('/{tareo}/pdf', [VerTareoController::class, 'pdf'])->whereNumber('tareo');
+    });
+}
 
 // Configuración de los vales de almacén. «Flujo de vales»: el administrador
 // corporativo decide por proyecto si cada tipo de vale necesita autorización

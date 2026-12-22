@@ -231,6 +231,13 @@ export default [
     meta: { actor: 'empleado', modulo: 'recursos_humanos' },
   },
   {
+    // «Ver tareo»: solo ver y descargar.
+    path: '/empleado/ver-tareo',
+    name: 'empleado-ver-tareo',
+    component: () => import('@/views/empleado/VerTareo.vue'),
+    meta: { actor: 'empleado', perfil: 've_tareo' },
+  },
+  {
     // «Flujo de vales»: solo el administrador corporativo.
     path: '/empleado/flujo-vales',
     name: 'empleado-flujo-vales',
