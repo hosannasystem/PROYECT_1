@@ -6,6 +6,7 @@ use App\Models\CuentaEmpleado;
 use App\Models\CuentaTrabajador;
 use App\Models\Empleado;
 use App\Models\EnlaceTrabajador;
+use App\Models\FichaTrabajador;
 use App\Models\Proyecto;
 use App\Models\Trabajador;
 use App\Services\AccesoTrabajadores;
@@ -42,7 +43,7 @@ class IngresoTrabajadoresController extends Controller
     {
         $lista = AccesoTrabajadores::lista($request->user(), (int) $request->input('proyecto_id'), true);
         $nombre = $this->nombreEnlace($request->input('nombre'));
-        $e = EnlaceTrabajador::crear($lista, $nombre, $request->user(), $this->quien($request, $lista)?->nombre_completo);
+        $e = EnlaceTrabajador::crear($lista, $nombre, $request->user(), $this->quien($request, $lista)?->nombre_completo, $this->regimen($request->input('regimen')));
 
         return response()->json(['message' => 'Link creado: cópialo y envíalo a los trabajadores.', 'data' => $this->paraEnlace($e->loadCount('cuentas'))], 201);
     }
@@ -53,6 +54,9 @@ class IngresoTrabajadoresController extends Controller
         $request->validate(['activo' => ['sometimes', 'boolean']]);
         if ($request->has('nombre')) {
             $enlace->nombre = $this->nombreEnlace($request->input('nombre'));
+        }
+        if ($request->has('regimen')) {
+            $enlace->regimen = $this->regimen($request->input('regimen'));
         }
         if ($request->has('activo')) {
             $enlace->activo = $request->boolean('activo');
@@ -81,7 +85,7 @@ class IngresoTrabajadoresController extends Controller
         $t = $r['trabajador'];
 
         return response()->json([
-            'message' => "Aprobado. ".($r['nuevo'] ? "Se agregó a la lista de {$lista->codigo} como {$t->codigo}" : "Ya estaba en la lista de {$lista->codigo} como {$t->codigo}")
+            'message' => 'Aprobado. '.($r['nuevo'] ? "Se agregó a la lista de {$lista->codigo} como {$t->codigo}" : "Ya estaba en la lista de {$lista->codigo} como {$t->codigo}")
                 .($r['ficha_nueva'] ? ' y se creó su ficha.' : '; ya tenía ficha.'),
             'data' => $cuenta->fresh('enlace')->paraLista(),
         ]);
@@ -144,6 +148,16 @@ class IngresoTrabajadoresController extends Controller
         return $nombre ?: null;
     }
 
+    /** Régimen del link: obligatorio (común o construcción civil). */
+    private function regimen($v): string
+    {
+        if (! is_string($v) || ! isset(FichaTrabajador::REGIMENES[$v])) {
+            throw ValidationException::withMessages(['regimen' => ['Elige el régimen de los trabajadores que entrarán con este link.']]);
+        }
+
+        return $v;
+    }
+
     private function paraEnlace(EnlaceTrabajador $e): array
     {
         return [
@@ -151,6 +165,8 @@ class IngresoTrabajadoresController extends Controller
             'nombre' => $e->nombre,
             'url' => $e->url(),
             'activo' => $e->activo,
+            'regimen' => $e->regimen,
+            'regimen_texto' => $e->regimen ? FichaTrabajador::REGIMENES[$e->regimen] : null,
             'registros' => $e->cuentas_count ?? 0,
             'creado_nombre' => $e->creado_nombre,
             'created_at' => $e->created_at?->toIso8601String(),

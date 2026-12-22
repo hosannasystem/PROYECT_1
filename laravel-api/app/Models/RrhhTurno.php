@@ -84,6 +84,12 @@ class RrhhTurno extends Model
         return self::horasEntre(substr($this->ingreso, 0, 5), substr($this->salida, 0, 5), $this);
     }
 
+    /** ¿Algún trabajador lo tiene? Entonces no se borra: se desactiva. */
+    public function enUso(): bool
+    {
+        return Trabajador::where('rrhh_turno_id', $this->id)->exists();
+    }
+
     public function paraLista(): array
     {
         $h = fn ($v) => $v ? substr($v, 0, 5) : null;

@@ -107,6 +107,11 @@ class RrhhConfiguracion extends Model
             'formatos' => collect(array_keys(self::FORMATOS))->map(fn ($t) => self::formato($empresaId, $t))->all(),
             'leyenda' => self::leyenda($empresaId),
             'horas_mes' => self::horasMes($empresaId),
+            'categorias' => self::categorias($empresaId),
+            'roosters' => self::roosters($empresaId),
+            'plazo_justificacion' => (int) ($c?->plazo_justificacion ?? 3),
+            'feriados' => self::feriados($empresaId),
+            'dias_semana' => collect(RrhhRooster::DIAS_SEMANA)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values()->all(),
             'actualizado_nombre' => $c?->actualizado_nombre,
             'actualizado_en' => $c?->updated_at?->toIso8601String(),
         ];
@@ -469,6 +474,319 @@ class RrhhConfiguracion extends Model
             $c->horas_mes_rcc = $mesRcc;
             $c->save();
             self::marcar($empresaId, $quien);
+        });
+    }
+
+    // ── Tareo: categorías, roosters, plazo y feriados, turnos ──
+
+    public const MAX_CATEGORIAS = 40;
+
+    public const MAX_ROOSTERS = 20;
+
+    public const MAX_FERIADOS = 100;
+
+    public const MAX_TURNOS = 10;
+
+    public static function categorias(int $empresaId, bool $soloActivas = false): array
+    {
+        return RrhhCategoria::where('empresa_id', $empresaId)->when($soloActivas, fn ($q) => $q->where('activo', true))
+            ->orderBy('orden')->orderBy('id')->get()->map(fn ($c) => $c->paraLista())->all();
+    }
+
+    public static function roosters(int $empresaId, bool $soloActivos = false): array
+    {
+        return RrhhRooster::where('empresa_id', $empresaId)->when($soloActivos, fn ($q) => $q->where('activo', true))
+            ->orderBy('orden')->orderBy('id')->get()->map(fn ($r) => $r->paraLista())->all();
+    }
+
+    public static function feriados(int $empresaId): array
+    {
+        return RrhhFeriado::where('empresa_id', $empresaId)->orderBy('fecha')->get()->map(fn ($f) => $f->paraLista())->all();
+    }
+
+    public static function plazoJustificacion(int $empresaId): int
+    {
+        return (int) (self::where('empresa_id', $empresaId)->value('plazo_justificacion') ?? 3);
+    }
+
+    /** Turnos de un proyecto (principal). */
+    public static function turnos(int $proyectoId, bool $soloActivos = false): array
+    {
+        return RrhhTurno::where('proyecto_id', $proyectoId)->when($soloActivos, fn ($q) => $q->where('activo', true))
+            ->orderBy('orden')->orderBy('id')->get()->map(fn ($t) => $t->paraLista())->all();
+    }
+
+    /**
+     * Ayuda común de las listas: lee filas {id?, ...}, revisa que el id sea
+     * de la lista y devuelve [limpias, existentes]. $revisar($f, $n, $i,
+     * &$err) devuelve los campos limpios de una fila.
+     */
+    private static function leerLista(string $clave, $filas, $existentes, int $max, string $texto, callable $revisar): array
+    {
+        if (! is_array($filas)) {
+            throw ValidationException::withMessages([$clave => "Envía la lista de $texto."]);
+        }
+        $err = [];
+        $limpias = [];
+        foreach (array_values($filas) as $i => $f) {
+            $f = is_array($f) ? $f : [];
+            $n = $i + 1;
+            $id = isset($f['id']) && $f['id'] !== '' && $f['id'] !== null ? (int) $f['id'] : null;
+            if ($id !== null && ! $existentes->has($id)) {
+                $err["$clave.$i.id"] = "Fila $n: ya no existe (recarga la página).";
+            }
+            $limpias[] = ['id' => $id, 'activo' => array_key_exists('activo', $f) ? filter_var($f['activo'], FILTER_VALIDATE_BOOLEAN) : true]
+                + $revisar($f, $n, $i, $err);
+        }
+        if (count($limpias) > $max) {
+            $err[$clave] = "Puedes tener hasta $max $texto.";
+        }
+        if ($err) {
+            throw ValidationException::withMessages($err);
+        }
+
+        return $limpias;
+    }
+
+    /** Nombre en MAYÚSCULAS sin espacios de más. */
+    private static function nombreLimpio($v): string
+    {
+        return mb_strtoupper(trim(preg_replace('/\s+/u', ' ', (string) ($v ?? ''))));
+    }
+
+    /**
+     * Guarda las filas de una lista en el orden en que vienen: con id se
+     * corrige, sin id es nuevo; la que no viene se borra o, si está en uso,
+     * se desactiva. Los nombres se apartan primero para poder intercambiarlos.
+     */
+    private static function sincronizarLista(string $clase, $existentes, array $limpias, array $campos, array $fijos): void
+    {
+        $quedan = collect($limpias)->pluck('id')->filter();
+        $extra = 0;
+        foreach ($existentes as $r) {
+            if ($quedan->contains($r->id)) {
+                continue;
+            }
+            if ($r->enUso()) {
+                $r->activo = false;
+                $r->orden = 1000 + (++$extra);
+                $r->save();
+            } else {
+                $r->delete();
+            }
+        }
+        if ($quedan->isNotEmpty()) {
+            $clase::whereIn('id', $quedan)->update(['nombre' => DB::raw("'~' || id")]);
+        }
+        foreach ($limpias as $i => $f) {
+            $r = $f['id'] ? $clase::find($f['id']) : new $clase;
+            foreach ($fijos as $k => $v) {
+                $r->$k = $v;
+            }
+            $r->orden = $i + 1;
+            $r->activo = $f['activo'];
+            foreach ($campos as $k) {
+                $r->$k = $f[$k];
+            }
+            $r->save();
+        }
+    }
+
+    /** @param  array<int, mixed>  $filas  [{id?, nombre, activo?}] */
+    public static function guardarCategorias(int $empresaId, $filas, ?string $quien): void
+    {
+        $existentes = RrhhCategoria::where('empresa_id', $empresaId)->get()->keyBy('id');
+        $vistos = [];
+        $limpias = self::leerLista('categorias', $filas, $existentes, self::MAX_CATEGORIAS, 'categorías', function ($f, $n, $i, &$err) use (&$vistos) {
+            $nombre = self::nombreLimpio($f['nombre'] ?? '');
+            if ($nombre === '') {
+                $err["categorias.$i.nombre"] = "Categoría $n: escribe el nombre (o quítala).";
+            } elseif (mb_strlen($nombre) > 40) {
+                $err["categorias.$i.nombre"] = "Categoría $n: el nombre es muy largo (hasta 40).";
+            } elseif (isset($vistos[$nombre])) {
+                $err["categorias.$i.nombre"] = "Categoría $n: «{$nombre}» está repetida.";
+            }
+            $vistos[$nombre] = true;
+
+            return ['nombre' => $nombre];
+        });
+        DB::transaction(function () use ($empresaId, $existentes, $limpias, $quien) {
+            self::sincronizarLista(RrhhCategoria::class, $existentes, $limpias, ['nombre'], ['empresa_id' => $empresaId]);
+            self::marcar($empresaId, $quien);
+        });
+    }
+
+    /** @param  array<int, mixed>  $filas  [{id?, nombre, dias_trabajo, dias_libres, dia_salida?, dia_retorno?, activo?}] */
+    public static function guardarRoosters(int $empresaId, $filas, ?string $quien): void
+    {
+        $existentes = RrhhRooster::where('empresa_id', $empresaId)->get()->keyBy('id');
+        $vistos = [];
+        $entero = fn ($v, $min, $max) => is_numeric($v) && (int) $v == $v && (int) $v >= $min && (int) $v <= $max ? (int) $v : null;
+        $limpias = self::leerLista('roosters', $filas, $existentes, self::MAX_ROOSTERS, 'roosters', function ($f, $n, $i, &$err) use (&$vistos, $entero) {
+            $trabajo = $entero($f['dias_trabajo'] ?? null, 1, 90);
+            $libres = $entero($f['dias_libres'] ?? null, 0, 90);
+            $nombre = self::nombreLimpio($f['nombre'] ?? '');
+            if ($nombre === '' && $trabajo !== null && $libres !== null) {
+                $nombre = $trabajo.'X'.$libres;
+            }
+            if ($nombre === '') {
+                $err["roosters.$i.nombre"] = "Rooster $n: escribe el nombre (ejemplo: 14X7).";
+            } elseif (mb_strlen($nombre) > 20) {
+                $err["roosters.$i.nombre"] = "Rooster $n: el nombre es muy largo (hasta 20).";
+            } elseif (isset($vistos[$nombre])) {
+                $err["roosters.$i.nombre"] = "Rooster $n: «{$nombre}» está repetido.";
+            }
+            $vistos[$nombre] = true;
+            if ($trabajo === null) {
+                $err["roosters.$i.dias_trabajo"] = "Rooster $n: los días de trabajo van de 1 a 90.";
+            }
+            if ($libres === null) {
+                $err["roosters.$i.dias_libres"] = "Rooster $n: los días libres van de 0 a 90.";
+            }
+            $dia = function ($campo, $texto) use ($f, $n, $i, &$err, $entero) {
+                $v = $f[$campo] ?? null;
+                if ($v === null || $v === '') {
+                    return null;
+                }
+                $d = $entero($v, 1, 7);
+                if ($d === null) {
+                    $err["roosters.$i.$campo"] = "Rooster $n: elige el día de $texto.";
+                }
+
+                return $d;
+            };
+
+            return ['nombre' => $nombre, 'dias_trabajo' => $trabajo, 'dias_libres' => $libres, 'dia_salida' => $dia('dia_salida', 'salida'), 'dia_retorno' => $dia('dia_retorno', 'retorno')];
+        });
+        DB::transaction(function () use ($empresaId, $existentes, $limpias, $quien) {
+            self::sincronizarLista(RrhhRooster::class, $existentes, $limpias, ['nombre', 'dias_trabajo', 'dias_libres', 'dia_salida', 'dia_retorno'], ['empresa_id' => $empresaId]);
+            self::marcar($empresaId, $quien);
+        });
+    }
+
+    /**
+     * Plazo (días hábiles) para que el trabajador justifique una falta y la
+     * lista de feriados (reemplaza la anterior).
+     *
+     * @param  array<int, mixed>  $feriados  [{fecha, descripcion}]
+     */
+    public static function guardarPlazoFeriados(int $empresaId, $plazo, $feriados, ?string $quien): void
+    {
+        $err = [];
+        if (! is_numeric($plazo) || (int) $plazo != $plazo || (int) $plazo < 1 || (int) $plazo > 30) {
+            $err['plazo_justificacion'] = 'El plazo va de 1 a 30 días hábiles.';
+        }
+        if (! is_array($feriados)) {
+            $err['feriados'] = 'Envía la lista de feriados.';
+            $feriados = [];
+        }
+        $limpias = [];
+        foreach (array_values($feriados) as $i => $f) {
+            $f = is_array($f) ? $f : [];
+            $n = $i + 1;
+            $fecha = trim((string) ($f['fecha'] ?? ''));
+            $desc = self::nombreLimpio($f['descripcion'] ?? '');
+            if (! preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $fecha, $m) || ! checkdate((int) $m[2], (int) $m[3], (int) $m[1]) || (int) $m[1] < 2000 || (int) $m[1] > 2100) {
+                $err["feriados.$i.fecha"] = "Feriado $n: la fecha no es válida.";
+            } elseif (isset($limpias[$fecha])) {
+                $err["feriados.$i.fecha"] = "Feriado $n: la fecha ".date('d/m/Y', strtotime($fecha)).' está repetida.';
+            }
+            if ($desc === '') {
+                $err["feriados.$i.descripcion"] = "Feriado $n: escribe qué se celebra.";
+            } elseif (mb_strlen($desc) > 100) {
+                $err["feriados.$i.descripcion"] = "Feriado $n: la descripción es muy larga (hasta 100).";
+            }
+            $limpias[$fecha] = $desc;
+        }
+        if (count($limpias) > self::MAX_FERIADOS) {
+            $err['feriados'] = 'Puedes tener hasta '.self::MAX_FERIADOS.' feriados.';
+        }
+        if ($err) {
+            throw ValidationException::withMessages($err);
+        }
+        DB::transaction(function () use ($empresaId, $plazo, $limpias, $quien) {
+            RrhhFeriado::where('empresa_id', $empresaId)->delete();
+            ksort($limpias);
+            foreach ($limpias as $fecha => $desc) {
+                $r = new RrhhFeriado;
+                $r->empresa_id = $empresaId;
+                $r->fecha = $fecha;
+                $r->descripcion = $desc;
+                $r->save();
+            }
+            $c = self::de($empresaId);
+            $c->plazo_justificacion = (int) $plazo;
+            $c->save();
+            self::marcar($empresaId, $quien);
+        });
+    }
+
+    /**
+     * Turnos (horario de trabajo) de un proyecto principal.
+     *
+     * @param  array<int, mixed>  $filas  [{id?, nombre, ingreso, salida, refrigerio_inicio?, refrigerio_fin?, almuerzo_inicio?, almuerzo_fin?, activo?}]
+     */
+    public static function guardarTurnos(Proyecto $proyecto, $filas, ?string $quien): void
+    {
+        $existentes = RrhhTurno::where('proyecto_id', $proyecto->id)->get()->keyBy('id');
+        $vistos = [];
+        $hora = function ($v) {
+            $v = trim((string) ($v ?? ''));
+            if ($v === '') {
+                return '';
+            }
+            if (! preg_match('/^(\d{1,2}):(\d{2})(:\d{2})?$/', $v, $m) || (int) $m[1] > 23 || (int) $m[2] > 59) {
+                return null;
+            }
+
+            return str_pad($m[1], 2, '0', STR_PAD_LEFT).':'.$m[2];
+        };
+        $limpias = self::leerLista('turnos', $filas, $existentes, self::MAX_TURNOS, 'turnos', function ($f, $n, $i, &$err) use (&$vistos, $hora) {
+            $nombre = self::nombreLimpio($f['nombre'] ?? '');
+            if ($nombre === '') {
+                $err["turnos.$i.nombre"] = "Turno $n: escribe el nombre (ejemplo: DÍA).";
+            } elseif (mb_strlen($nombre) > 30) {
+                $err["turnos.$i.nombre"] = "Turno $n: el nombre es muy largo (hasta 30).";
+            } elseif (isset($vistos[$nombre])) {
+                $err["turnos.$i.nombre"] = "Turno $n: «{$nombre}» está repetido.";
+            }
+            $vistos[$nombre] = true;
+            $r = ['nombre' => $nombre];
+            foreach (['ingreso' => 'el ingreso', 'salida' => 'la salida'] as $k => $texto) {
+                $h = $hora($f[$k] ?? null);
+                if ($h === null || $h === '') {
+                    $err["turnos.$i.$k"] = "Turno $n: pon la hora de $texto (ejemplo: 07:00).";
+                }
+                $r[$k] = $h ?: null;
+            }
+            if ($r['ingreso'] && $r['ingreso'] === $r['salida']) {
+                $err["turnos.$i.salida"] = "Turno $n: la salida no puede ser igual al ingreso.";
+            }
+            foreach (['refrigerio' => 'del refrigerio', 'almuerzo' => 'del almuerzo'] as $k => $texto) {
+                $a = $hora($f[$k.'_inicio'] ?? null);
+                $b = $hora($f[$k.'_fin'] ?? null);
+                if ($a === null) {
+                    $err["turnos.$i.{$k}_inicio"] = "Turno $n: la hora de inicio $texto no es válida.";
+                }
+                if ($b === null) {
+                    $err["turnos.$i.{$k}_fin"] = "Turno $n: la hora de fin $texto no es válida.";
+                }
+                if ($a !== null && $b !== null && ($a === '') !== ($b === '')) {
+                    $err["turnos.$i.".($a === '' ? $k.'_inicio' : $k.'_fin')] = "Turno $n: pon el inicio y el fin $texto (o ninguno).";
+                } elseif ($a && $a === $b) {
+                    $err["turnos.$i.{$k}_fin"] = "Turno $n: el fin $texto no puede ser igual al inicio.";
+                }
+                $r[$k.'_inicio'] = $a ?: null;
+                $r[$k.'_fin'] = $b ?: null;
+            }
+
+            return $r;
+        });
+        DB::transaction(function () use ($proyecto, $existentes, $limpias, $quien) {
+            self::sincronizarLista(RrhhTurno::class, $existentes, $limpias,
+                ['nombre', 'ingreso', 'salida', 'refrigerio_inicio', 'refrigerio_fin', 'almuerzo_inicio', 'almuerzo_fin'],
+                ['empresa_id' => $proyecto->empresa_id, 'proyecto_id' => $proyecto->id]);
+            self::marcar($proyecto->empresa_id, $quien);
         });
     }
 

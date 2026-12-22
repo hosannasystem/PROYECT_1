@@ -64,16 +64,20 @@ onMounted(cargarOpciones)
 
 // ── Links ──
 const nuevoNombre = ref('')
+const nuevoRegimen = ref(null)
+const REGIMENES = [{ valor: 'regimen_comun', texto: 'Régimen común' }, { valor: 'construccion_civil', texto: 'Construcción civil' }]
 const creando = ref(false)
 async function crearEnlace() {
   creando.value = true
   try {
-    const r = await crearEnlaceTrabajador(proyectoId.value, nuevoNombre.value)
+    const r = await crearEnlaceTrabajador(proyectoId.value, nuevoNombre.value, nuevoRegimen.value)
     ElMessage.success(r.message)
     nuevoNombre.value = ''
+    nuevoRegimen.value = null
     await cargar()
   } catch (e) {
-    ElMessage.error(e?.response?.data?.errors?.nombre?.[0] || e?.response?.data?.message || 'No se pudo crear el link.')
+    const errs = e?.response?.data?.errors
+    ElMessage.error(errs?.regimen?.[0] || errs?.nombre?.[0] || e?.response?.data?.message || 'No se pudo crear el link.')
   } finally {
     creando.value = false
   }
@@ -286,7 +290,10 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
           <template #label><span data-pestana="enlaces">Links de registro ({{ datos.enlaces.length }})</span></template>
           <div v-if="puedeEditar" class="flex flex-wrap items-center gap-2 mb-3">
             <el-input v-model="nuevoNombre" maxlength="100" placeholder="Nombre del link (opcional). Ej.: OBREROS ENERO" style="width: 340px" data-campo="nombre-enlace" />
-            <el-button type="primary" :icon="Plus" :loading="creando" :disabled="!proyectoId" data-boton="crear-enlace" @click="crearEnlace">Crear link</el-button>
+            <el-select v-model="nuevoRegimen" placeholder="Régimen de los trabajadores" style="width: 230px" data-campo="regimen-enlace">
+              <el-option v-for="o in REGIMENES" :key="o.valor" :value="o.valor" :label="o.texto" />
+            </el-select>
+            <el-button type="primary" :icon="Plus" :loading="creando" :disabled="!proyectoId || !nuevoRegimen" data-boton="crear-enlace" :title="nuevoRegimen ? '' : 'Elige primero el régimen'" @click="crearEnlace">Crear link</el-button>
           </div>
           <el-table :data="datos.enlaces" border size="small" empty-text="Todavía no hay links para este proyecto." data-tabla="enlaces">
             <el-table-column label="Nombre" width="180"><template #default="{ row }">{{ row.nombre || '—' }}</template></el-table-column>
@@ -296,6 +303,12 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
                   <span class="text-xs break-all" :class="row.activo ? '' : 'line-through text-gray-400'" data-url>{{ row.url }}</span>
                   <el-button size="small" :icon="CopyDocument" title="Copiar link" data-copiar @click="copiar(row.url)" />
                 </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="Régimen" width="150">
+              <template #default="{ row }">
+                <el-tag v-if="row.regimen" size="small" :type="row.regimen === 'construccion_civil' ? 'warning' : 'primary'" :data-regimen-enlace="row.regimen">{{ row.regimen_texto }}</el-tag>
+                <span v-else class="text-xs text-gray-400">Sin régimen</span>
               </template>
             </el-table-column>
             <el-table-column label="Registros" prop="registros" width="90" align="center" />
