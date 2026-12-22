@@ -43,6 +43,7 @@ use App\Http\Controllers\MiFichaTrabajadorController;
 use App\Http\Controllers\MisAlmacenesController;
 use App\Http\Controllers\MisDatosProveedorController;
 use App\Http\Controllers\MisRequerimientosController;
+use App\Http\Controllers\MiTareoController;
 use App\Http\Controllers\MonedaController;
 use App\Http\Controllers\OrdenController;
 use App\Http\Controllers\OrdenesProveedorController;
@@ -140,6 +141,11 @@ Route::middleware(['auth:sanctum', 'actor:trabajador'])->prefix('trabajador')->g
     Route::get('/ficha', [MiFichaTrabajadorController::class, 'ver']);
     Route::put('/ficha', [MiFichaTrabajadorController::class, 'guardar']);
     Route::get('/requisitos', [MiFichaTrabajadorController::class, 'requisitos']);
+    // «Mi tareo»: ve su fila de cada mes y justifica sus faltas dentro del plazo.
+    Route::get('/tareo', [MiTareoController::class, 'index']);
+    Route::get('/tareo/{tareo}', [MiTareoController::class, 'ver'])->whereNumber('tareo');
+    Route::post('/tareo/{tareo}/justificar', [MiTareoController::class, 'justificar'])->whereNumber('tareo');
+    Route::post('/justificaciones/{justificacion}/mensajes', [MiTareoController::class, 'escribir'])->whereNumber('justificacion');
     Route::get('/ficha/pdf/{tipo}', [MiFichaTrabajadorController::class, 'pdf'])->whereIn('tipo', ['ficha', 'induccion', 'pensionario', 'domicilio', 'quinta', 'todos']);
 });
 
@@ -1007,6 +1013,8 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/tareos')
     Route::post('/{tareo}/rooster', [TareoController::class, 'rooster'])->whereNumber('tareo');
     Route::post('/{tareo}/importar', [TareoController::class, 'importar'])->whereNumber('tareo');
     Route::post('/{tareo}/enviar', [TareoController::class, 'enviar'])->whereNumber('tareo');
+    Route::get('/{tareo}/justificaciones', [TareoController::class, 'justificaciones'])->whereNumber('tareo');
+    Route::post('/{tareo}/justificaciones/{justificacion}', [TareoController::class, 'responder'])->whereNumber(['tareo', 'justificacion']);
 });
 
 // «Ver tareo»: solo ver y descargar (residente, administradores, contador,

@@ -76,3 +76,13 @@ export function devolverTareo(id, motivo) {
 export function comentarTareo(id, tareoTrabajadorId, tipo, texto) {
   return request({ url: `/empleado/ver-tareo/${id}/comentarios`, method: 'put', data: { tareo_trabajador_id: tareoTrabajadorId, tipo, texto } })
 }
+
+/** Justificaciones de faltas de los trabajadores de este tareo. */
+export function justificacionesTareo(id) {
+  return request({ url: `/empleado/tareos/${id}/justificaciones`, method: 'get' })
+}
+
+/** RRHH responde: accion 'mensaje' | 'aceptar' | 'improcedente'. */
+export function responderJustificacion(id, justificacionId, accion, texto) {
+  return request({ url: `/empleado/tareos/${id}/justificaciones/${justificacionId}`, method: 'post', data: { accion, texto } })
+}

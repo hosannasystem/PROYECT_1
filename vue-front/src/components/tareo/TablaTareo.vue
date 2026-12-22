@@ -81,6 +81,7 @@ function titulo(vaciada, c) {
   const partes = [l?.descripcion || c.abreviatura, `${horasTexto(c.horas)} h`]
   if (c.hora_entrada) partes.push(`${c.hora_entrada} a ${c.hora_salida}`)
   if (c.motivo) partes.push(`Motivo: ${c.motivo}`)
+  if (c.justificacion) partes.push(`Justificación del trabajador: ${{ abierta: 'por responder', aceptada: 'aceptada', improcedente: 'improcedente' }[c.justificacion]}`)
   if (c.bloqueado) partes.push('BLOQUEADA: falta improcedente')
   if (c.pendiente) partes.push('(sin guardar)')
   return partes.join(' · ')
@@ -128,7 +129,7 @@ const futura = (fecha) => fecha > hoy.value
           <td v-if="rcc" class="whitespace-nowrap">{{ f.categoria || '' }}</td>
           <td>{{ f.tipo_trabajador ? f.tipo_trabajador.toUpperCase() : '' }}</td>
           <td v-for="d in dias" :key="d.dia" class="casilla"
-            :class="{ pendiente: f.casillas[d.fecha]?.pendiente || f.vaciadas[d.fecha], futura: futura(d.fecha), pulsable: !futura(d.fecha), bloqueada: f.casillas[d.fecha]?.bloqueado, domingo: d.domingo && !f.casillas[d.fecha] }"
+            :class="{ pendiente: f.casillas[d.fecha]?.pendiente || f.vaciadas[d.fecha], futura: futura(d.fecha), pulsable: !futura(d.fecha), bloqueada: f.casillas[d.fecha]?.bloqueado, justificada: f.casillas[d.fecha]?.justificacion === 'abierta', domingo: d.domingo && !f.casillas[d.fecha] }"
             :style="f.casillas[d.fecha] ? colorDe(f.casillas[d.fecha].abreviatura) : null"
             :title="titulo(f.vaciadas[d.fecha], f.casillas[d.fecha])"
             :data-celda="`${f.codigo}-${d.dia}`"
@@ -184,6 +185,7 @@ const futura = (fecha) => fecha > hoy.value
 .tareo td.casilla.domingo { background: #fef3c7; }
 .tareo td.casilla.pendiente { outline: 2px dashed #ea580c; outline-offset: -3px; }
 .tareo td.casilla.bloqueada { box-shadow: inset 0 0 0 2px #7f1d1d; }
+.tareo td.casilla.justificada::before { content: ''; position: absolute; top: 0; left: 0; border-top: 9px solid #f97316; border-right: 9px solid transparent; }
 .tareo .marca-motivo { position: absolute; top: 2px; right: 2px; width: 5px; height: 5px; border-radius: 9999px; background: #1f2937; }
 :global(.dark) .tareo .fijo { background: #111827; }
 </style>

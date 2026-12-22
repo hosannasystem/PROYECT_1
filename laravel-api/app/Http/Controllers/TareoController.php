@@ -7,6 +7,8 @@ use App\Models\Proyecto;
 use App\Models\RrhhConfiguracion;
 use App\Models\RrhhTurno;
 use App\Models\Tareo;
+use App\Models\TareoDia;
+use App\Models\TareoJustificacion;
 use App\Models\TareoTrabajador;
 use App\Models\Trabajador;
 use Carbon\CarbonImmutable;
@@ -111,6 +113,38 @@ class TareoController extends Controller
         return response()->json($this->respuesta($tareo->fresh()) + [
             'message' => $n ? "Se pusieron $n día(s) libre(s) según el rooster." : 'No había días libres del rooster por poner (revisa el rooster y el primer día del ciclo de cada trabajador).',
         ]);
+    }
+
+    /** Las justificaciones de faltas de los trabajadores de este tareo (las por responder primero). */
+    public function justificaciones(Request $request, Tareo $tareo)
+    {
+        $this->revisar($request, $tareo);
+
+        return response()->json(['justificaciones' => $this->listaJustificaciones($tareo)]);
+    }
+
+    /**
+     * Responde una justificación: {accion: mensaje | aceptar | improcedente, texto}.
+     * Aceptada: luego se cambia la letra a mano. Improcedente: la casilla queda bloqueada.
+     */
+    public function responder(Request $request, Tareo $tareo, TareoJustificacion $justificacion)
+    {
+        $p = $this->revisar($request, $tareo);
+        abort_unless(TareoTrabajador::whereKey(TareoDia::whereKey($justificacion->tareo_dia_id)->value('tareo_trabajador_id'))->value('tareo_id') === $tareo->id, 404);
+        $accion = (string) $request->input('accion');
+        DB::transaction(fn () => TareoJustificacion::lockForUpdate()->findOrFail($justificacion->id)->responder($accion, $request->input('texto'), $this->quien($request, $p)));
+        $mensaje = ['mensaje' => 'Mensaje enviado al trabajador.', 'aceptar' => 'Justificación aceptada: cámbiale la letra a ese día si corresponde.', 'improcedente' => 'Falta declarada improcedente: la casilla queda bloqueada.'][$accion];
+
+        return response()->json($this->respuesta($tareo->fresh()) + ['justificaciones' => $this->listaJustificaciones($tareo), 'message' => $mensaje]);
+    }
+
+    private function listaJustificaciones(Tareo $tareo): array
+    {
+        $filas = TareoTrabajador::where('tareo_id', $tareo->id)->get()->keyBy('id');
+
+        return TareoJustificacion::whereHas('dia', fn ($q) => $q->whereIn('tareo_trabajador_id', $filas->keys()))->with(['dia', 'mensajes'])->get()
+            ->map(fn ($j) => $j->paraLista() + ['codigo' => $filas[$j->dia->tareo_trabajador_id]->codigo, 'nombre_completo' => $filas[$j->dia->tareo_trabajador_id]->nombre_completo])
+            ->sortBy(fn ($j) => [$j['estado'] === 'abierta' ? 0 : 1, $j['fecha'], $j['codigo']])->values()->all();
     }
 
     /** Lo envía al Residente de obra para que lo apruebe (queda firmado como «Elaborado por»). */
@@ -292,6 +326,10 @@ class TareoController extends Controller
             // Trabajadores activos de la lista que aún no tienen régimen (no salen en ningún tareo): para avisar.
             'sin_regimen' => Trabajador::where('proyecto_id', $t->proyecto_id)->where('activo', true)->whereNull('regimen')->count(),
             'puede_editar' => $t->editable(),
+            // Justificaciones de faltas que esperan respuesta de RRHH.
+            'justificaciones_abiertas' => TareoJustificacion::where('estado', 'abierta')
+                ->whereHas('dia.tareoTrabajador', fn ($q) => $q->where('tareo_id', $t->id))->with('mensajes')->get()
+                ->filter(fn ($j) => $j->mensajes->last()?->autor !== 'rrhh')->count(),
         ];
     }
 

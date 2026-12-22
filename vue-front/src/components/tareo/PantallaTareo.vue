@@ -2,9 +2,9 @@
 import { ref, computed, onMounted } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Edit, Brush, Delete, Check, Close, Calendar, Lock, Upload, Download, Document, Promotion } from '@element-plus/icons-vue'
+import { Edit, Brush, Delete, Check, Close, Calendar, Lock, Upload, Download, Document, Promotion, ChatDotRound } from '@element-plus/icons-vue'
 import TablaTareo from './TablaTareo.vue'
-import { opcionesTareo, abrirTareo, guardarTareo, roosterTareo, importarTareo, excelTareo, pdfTareo, enviarTareo } from '@/api/tareos'
+import { opcionesTareo, abrirTareo, guardarTareo, roosterTareo, importarTareo, excelTareo, pdfTareo, enviarTareo, justificacionesTareo, responderJustificacion } from '@/api/tareos'
 import { colorDe, MESES, fechaDe, horasEntre, horasTexto } from '@/utils/tareo'
 import { errorDe } from '@/utils/trasladoAlmacen'
 import { descargarArchivo } from '@/utils/descargarArchivo'
@@ -326,6 +326,50 @@ async function enviar() {
 const fechaHora = (en) => new Date(en).toLocaleString('es-PE', { timeZone: 'America/Lima', dateStyle: 'short', timeStyle: 'short' })
 const firma = (q) => (q ? `${q.nombre}${q.cargo ? ` (${q.cargo})` : ''} · ${fechaHora(q.en)}` : '—')
 
+// ── Justificaciones de faltas (el trabajador las pide desde «Mi tareo») ──
+const panelJust = ref(false)
+const justificaciones = ref([])
+const cargandoJust = ref(false)
+const respuestas = ref({}) // id → texto
+const TIPO_JUST = { abierta: 'warning', aceptada: 'success', improcedente: 'danger' }
+async function abrirJustificaciones() {
+  panelJust.value = true
+  cargandoJust.value = true
+  try {
+    justificaciones.value = (await justificacionesTareo(datos.value.id)).justificaciones
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudieron cargar las justificaciones.'))
+  } finally {
+    cargandoJust.value = false
+  }
+}
+async function responder(j, accion) {
+  const textoR = (respuestas.value[j.id] || '').trim()
+  if (accion === 'mensaje' && !textoR) return ElMessage.warning('Escribe el mensaje para el trabajador.')
+  if (accion !== 'mensaje') {
+    const pregunta = accion === 'aceptar'
+      ? 'Se acepta la justificación. Después cámbiale la letra a ese día si corresponde (por ejemplo, descanso médico). ¿Aceptar?'
+      : 'La falta queda y la casilla se BLOQUEA: ya no se podrá cambiar. ¿Declararla improcedente?'
+    try {
+      await ElMessageBox.confirm(pregunta, accion === 'aceptar' ? 'Aceptar justificación' : 'Falta improcedente', { confirmButtonText: accion === 'aceptar' ? 'Aceptar' : 'Improcedente', cancelButtonText: 'Cancelar', type: 'warning' })
+    } catch {
+      return
+    }
+  }
+  cargandoJust.value = true
+  try {
+    const r = await responderJustificacion(datos.value.id, j.id, accion, textoR)
+    justificaciones.value = r.justificaciones
+    respuestas.value[j.id] = ''
+    mostrar(r)
+    ElMessage.success(r.message)
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudo responder.'))
+  } finally {
+    cargandoJust.value = false
+  }
+}
+
 const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger', cerrado: 'success' }
 </script>
 
@@ -416,6 +460,9 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
             <el-button :icon="Close" data-boton="cancelar-tareo" @click="cancelarEdicion">Cancelar</el-button>
           </template>
           <div class="ml-auto flex gap-2">
+            <el-badge :value="datos.justificaciones_abiertas" :hidden="!datos.justificaciones_abiertas" type="danger">
+              <el-button :icon="ChatDotRound" data-boton="justificaciones" @click="abrirJustificaciones">Justificaciones</el-button>
+            </el-badge>
             <el-button :icon="Document" :loading="descargando === 'pdf'" data-boton="pdf-tareo" @click="verPdf">Descargar PDF</el-button>
             <el-button :icon="Download" :loading="descargando === 'excel'" data-boton="excel-tareo" @click="descargarExcel">Descargar Excel</el-button>
           </div>
@@ -521,6 +568,38 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
         <el-button type="primary" :disabled="!importar?.revision || importar.revision.total_errores > 0 || importar.revision.cambios === 0" :loading="importar?.cargando" data-boton="confirmar-importar" @click="confirmarImportar">Importar</el-button>
       </template>
     </el-dialog>
+
+    <!-- Justificaciones -->
+    <el-drawer v-model="panelJust" title="Justificaciones de faltas" size="520px" data-panel="justificaciones">
+      <div v-loading="cargandoJust" class="space-y-4">
+        <p class="text-sm text-gray-500">El trabajador justifica sus faltas desde «Mi tareo» dentro del plazo. Puedes preguntarle algo, aceptarla (y luego cambiar la letra) o declararla improcedente (la casilla queda bloqueada).</p>
+        <el-empty v-if="!justificaciones.length" description="No hay justificaciones en este tareo." :image-size="60" />
+        <div v-for="j in justificaciones" :key="j.id" class="rounded-lg border border-gray-200 dark:border-gray-700 p-3 space-y-2" :data-justificacion="`${j.codigo}-${Number(j.fecha.slice(8, 10))}`">
+          <div class="flex flex-wrap items-center gap-2 text-sm">
+            <b>{{ j.codigo }} {{ j.nombre_completo }}</b>
+            <span>· día {{ Number(j.fecha.slice(8, 10)) }}</span>
+            <span class="inline-block px-1.5 rounded font-bold border border-gray-300" :style="colorDe(j.letra)">{{ j.letra }}</span>
+            <el-tag :type="TIPO_JUST[j.estado]" size="small">{{ j.estado_texto }}</el-tag>
+            <span v-if="j.espera_a === 'trabajador'" class="text-xs text-gray-500">(esperando respuesta del trabajador)</span>
+          </div>
+          <ul class="space-y-1">
+            <li v-for="(m, i) in j.mensajes" :key="i" class="rounded p-2 text-sm" :class="m.autor === 'rrhh' ? 'bg-indigo-50 dark:bg-indigo-900/30 ml-6' : 'bg-gray-100 dark:bg-gray-800 mr-6'">
+              <div class="text-xs text-gray-500">{{ m.autor === 'rrhh' ? `Recursos Humanos (${m.autor_nombre || ''})` : 'Trabajador' }} · {{ fechaHora(m.en) }}</div>
+              <div class="whitespace-pre-line">{{ m.texto }}</div>
+            </li>
+          </ul>
+          <div v-if="j.respondido" class="text-xs text-gray-500">Respondida por {{ j.respondido.nombre }} el {{ fechaHora(j.respondido.en) }}</div>
+          <template v-if="j.estado === 'abierta' && datos.estado !== 'cerrado'">
+            <el-input v-model="respuestas[j.id]" type="textarea" :rows="2" maxlength="1000" placeholder="Mensaje para el trabajador (opcional al aceptar o declarar improcedente)" data-campo="respuesta-justificacion" />
+            <div class="flex flex-wrap gap-2">
+              <el-button size="small" :disabled="!j.puede_escribir" data-boton="mensaje-justificacion" @click="responder(j, 'mensaje')">Enviar mensaje</el-button>
+              <el-button size="small" type="success" data-boton="aceptar-justificacion" @click="responder(j, 'aceptar')">Aceptar</el-button>
+              <el-button size="small" type="danger" plain data-boton="improcedente-justificacion" @click="responder(j, 'improcedente')">Improcedente</el-button>
+            </div>
+          </template>
+        </div>
+      </div>
+    </el-drawer>
 
     <!-- Rooster -->
     <el-dialog v-model="roosterDialogo" width="460px" title="Poner días libres del rooster" data-dialogo="rooster">
