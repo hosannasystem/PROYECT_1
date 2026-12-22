@@ -8,7 +8,9 @@ use App\Models\Rooster;
 use App\Models\RrhhConfiguracion;
 use App\Models\Tareo;
 use App\Models\Trabajador;
+use App\Services\RoosterDocumento;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 /**
  * «Rooster» de Recursos Humanos (/empleado/roosters): RRHH crea el rooster
@@ -104,6 +106,97 @@ class RoosterController extends Controller
 
         return response()->json($this->respuesta($rooster->fresh()) + [
             'message' => 'Rooster cerrado: ya no se puede cambiar.'.($faltan ? ' No lo aceptaron: '.implode(', ', $faltan).'.' : ''),
+        ]);
+    }
+
+    /** «Bajar Excel»: el rooster como la hoja modelo (sirve para llenarlo y subirlo). */
+    public function excel(Request $request, Rooster $rooster, RoosterDocumento $documento)
+    {
+        $this->revisar($request, $rooster);
+
+        return $documento->excel($rooster);
+    }
+
+    /**
+     * «Subir Excel» lleno. Sin guardar devuelve la revisión (filas, errores,
+     * cuántas casillas cambian); con guardar=1 cambia las casillas (todo o
+     * nada). Las casillas vacías del Excel no cambian nada.
+     */
+    public function importar(Request $request, Rooster $rooster, RoosterDocumento $documento)
+    {
+        $p = $this->revisar($request, $rooster);
+        $request->validate([
+            'archivo' => ['required', 'file', 'mimes:xlsx,xls', 'max:5120'],
+            'guardar' => ['nullable', 'boolean'],
+        ], ['archivo.required' => 'Elige el archivo Excel.', 'archivo.mimes' => 'El archivo debe ser Excel (.xlsx o .xls).']);
+        abort_unless($rooster->editable(), 422, 'El rooster ya está cerrado: no se puede cambiar.');
+        $rooster->sincronizar();
+
+        $leidas = $documento->leer($request->file('archivo')->getRealPath(), $rooster->fechas());
+        $resumen = $rooster->resumen();
+        $porCodigo = collect($resumen['trabajadores'])->keyBy(fn ($f) => mb_strtoupper($f['codigo']));
+        $porDni = collect($resumen['trabajadores'])->filter(fn ($f) => $f['dni'])->keyBy('dni');
+        $leyenda = collect($resumen['leyenda'])->keyBy(fn ($l) => mb_strtoupper($l['abreviatura']));
+        $errores = [];
+        $cambios = [];
+        $filas = [];
+        $iguales = 0;
+        $vistos = [];
+        foreach ($leidas as $l) {
+            $pre = "Fila {$l['fila']}";
+            $f = $porCodigo->get(mb_strtoupper($l['codigo'])) ?? ($l['dni'] !== '' ? $porDni->get($l['dni']) : null);
+            if (! $f) {
+                $errores[] = "$pre: el trabajador {$l['codigo']} no está en este rooster.";
+
+                continue;
+            }
+            if (isset($vistos[$f['id']])) {
+                $errores[] = "$pre: {$f['codigo']} ya está en la fila {$vistos[$f['id']]}.";
+
+                continue;
+            }
+            $vistos[$f['id']] = $l['fila'];
+            $n = 0;
+            foreach ($l['dias'] as $fecha => $valor) {
+                $donde = "$pre ({$f['codigo']}), día ".(int) substr($fecha, 8, 2);
+                $letra = $leyenda->get($valor);
+                $actual = $f['dias'][$fecha] ?? null;
+                if (! $letra) {
+                    $errores[] = "$donde: «{$valor}» no está en la leyenda del rooster.";
+                } elseif (! $letra['activo']) {
+                    $errores[] = "$donde: «{$letra['descripcion']}» está desactivado en la leyenda.";
+                } elseif ($actual && $actual['leyenda_id'] === $letra['id']) {
+                    $iguales++;
+                } else {
+                    $cambios[] = ['rooster_trabajador_id' => $f['id'], 'fecha' => $fecha, 'leyenda_id' => $letra['id']];
+                    $n++;
+                }
+            }
+            $filas[] = ['fila' => $l['fila'], 'codigo' => $f['codigo'], 'nombre_completo' => $f['nombre_completo'], 'cambios' => $n];
+        }
+        $revision = [
+            'filas' => $filas,
+            'errores' => array_slice($errores, 0, 100),
+            'total_errores' => count($errores),
+            'cambios' => count($cambios),
+            'iguales' => $iguales,
+            // En revisión, subir cambios lo deja «modificado» hasta que el residente apruebe.
+            'quedara_modificado' => $rooster->estado === 'revision' && $cambios !== [],
+        ];
+        if (! $request->boolean('guardar')) {
+            return response()->json($revision);
+        }
+        if ($errores) {
+            throw ValidationException::withMessages(['archivo' => array_slice($errores, 0, 100)]);
+        }
+        if ($cambios) {
+            $rooster->cambiar($cambios, $this->quien($request, $p));
+        }
+        $r = $rooster->fresh();
+
+        return response()->json($this->respuesta($r) + [
+            'importado' => $revision,
+            'message' => $cambios ? "Listo: {$revision['cambios']} casilla(s) cambiada(s)".($r->modificado && $r->estado === 'revision' ? '; el rooster queda modificado hasta que el residente lo apruebe.' : '.') : 'No había nada que cambiar.',
         ]);
     }
 

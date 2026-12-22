@@ -42,3 +42,16 @@ export function cerrarRooster(id) {
 export function eliminarRooster(id) {
   return request({ url: `/empleado/roosters/${id}`, method: 'delete' })
 }
+
+/** «Bajar Excel»: el rooster como la hoja modelo (Blob). */
+export function excelRooster(id) {
+  return request({ url: `/empleado/roosters/${id}/excel`, method: 'get', responseType: 'blob', timeout: 60000 })
+}
+
+/** «Subir Excel» lleno: sin guardar devuelve la revisión; con guardar, cambia las casillas. */
+export function importarRooster(id, archivo, guardar = false) {
+  const datos = new FormData()
+  datos.append('archivo', archivo)
+  if (guardar) datos.append('guardar', '1')
+  return request({ url: `/empleado/roosters/${id}/importar`, method: 'post', data: datos, timeout: 120000 })
+}

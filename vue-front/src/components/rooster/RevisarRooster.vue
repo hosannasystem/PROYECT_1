@@ -2,12 +2,13 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Edit, Brush, Delete, Check, Close, FolderOpened, Back, Select, CircleCheck } from '@element-plus/icons-vue'
+import { Edit, Brush, Delete, Check, Close, FolderOpened, Back, Select, CircleCheck, Download } from '@element-plus/icons-vue'
 import TablaRooster from './TablaRooster.vue'
 import EstadoAreas from './EstadoAreas.vue'
-import { opcionesRevisarRooster, listaRevisarRooster, verRevisarRooster, modificarRooster, aceptarRooster, aprobarRooster } from '@/api/revisarRooster'
+import { opcionesRevisarRooster, listaRevisarRooster, verRevisarRooster, modificarRooster, aceptarRooster, aprobarRooster, excelRevisarRooster } from '@/api/revisarRooster'
 import { estiloLetra, fechaCorta, TIPO_ESTADO } from '@/utils/rooster'
 import { errorDe } from '@/utils/trasladoAlmacen'
+import { descargarArchivo } from '@/utils/descargarArchivo'
 
 /**
  * «Revisar rooster»: las áreas del proyecto (Producción, Residente,
@@ -27,6 +28,18 @@ const pincel = ref(null)
 const pendientes = ref({})
 const ocupado = ref('')
 const cantidadPendientes = computed(() => Object.keys(pendientes.value).length)
+
+async function bajarExcel() {
+  ocupado.value = 'excel'
+  try {
+    const d = datos.value
+    descargarArchivo(await excelRevisarRooster(d.id), `rooster-${d.proyecto.codigo}-${d.regimen === 'construccion_civil' ? 'rcc' : 'comun'}-${d.desde}-al-${d.hasta}`.toLowerCase() + '.xlsx')
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudo bajar el Excel.'))
+  } finally {
+    ocupado.value = ''
+  }
+}
 
 onMounted(async () => {
   try {
@@ -199,6 +212,7 @@ async function aprobar() {
             <el-button v-if="datos.puede_aceptar" type="success" :icon="Select" :loading="ocupado === 'aceptar'" data-boton="aceptar-rooster" @click="aceptar">Aceptar</el-button>
             <el-button v-if="datos.puede_modificar" type="primary" plain :icon="Edit" data-boton="modificar-rooster" @click="empezarEdicion">Modificar</el-button>
             <el-button v-if="datos.puede_aprobar" type="warning" :icon="CircleCheck" :loading="ocupado === 'aprobar'" data-boton="aprobar-rooster" @click="aprobar">Aprobar cambios</el-button>
+            <el-button :icon="Download" :loading="ocupado === 'excel'" data-boton="bajar-excel" @click="bajarExcel">Bajar Excel</el-button>
           </template>
           <template v-else>
             <el-button type="success" :icon="Check" :loading="ocupado === 'guardar'" data-boton="guardar-rooster" @click="guardar">Guardar{{ cantidadPendientes ? ` (${cantidadPendientes})` : '' }}</el-button>

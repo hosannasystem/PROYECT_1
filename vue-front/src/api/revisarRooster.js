@@ -28,3 +28,8 @@ export function aceptarRooster(id) {
 export function aprobarRooster(id) {
   return request({ url: `/empleado/revisar-rooster/${id}/aprobar`, method: 'post' })
 }
+
+/** «Bajar Excel» del rooster (Blob). */
+export function excelRevisarRooster(id) {
+  return request({ url: `/empleado/revisar-rooster/${id}/excel`, method: 'get', responseType: 'blob', timeout: 60000 })
+}

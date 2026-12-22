@@ -2,12 +2,13 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Edit, Brush, Delete, Check, Close, Plus, Promotion, MagicStick, FolderOpened, Back, Lock } from '@element-plus/icons-vue'
+import { Edit, Brush, Delete, Check, Close, Plus, Promotion, MagicStick, FolderOpened, Back, Lock, Download, Upload } from '@element-plus/icons-vue'
 import TablaRooster from './TablaRooster.vue'
 import EstadoAreas from './EstadoAreas.vue'
-import { opcionesRooster, listaRoosters, crearRooster, verRooster, guardarRooster, cicloRooster, enviarRooster, eliminarRooster, cerrarRooster } from '@/api/roosters'
+import { opcionesRooster, listaRoosters, crearRooster, verRooster, guardarRooster, cicloRooster, enviarRooster, eliminarRooster, cerrarRooster, excelRooster, importarRooster } from '@/api/roosters'
 import { estiloLetra, fechaCorta, TIPO_ESTADO } from '@/utils/rooster'
 import { errorDe } from '@/utils/trasladoAlmacen'
+import { descargarArchivo } from '@/utils/descargarArchivo'
 
 /**
  * «Rooster» de Recursos Humanos (hoja «11. ROOSTER»): se elige el proyecto y
@@ -261,6 +262,52 @@ async function eliminar() {
   }
 }
 
+// ── Excel: bajar el rooster y subirlo lleno (primero la revisión, luego «Subir») ──
+const bajando = ref(false)
+const nombreArchivo = computed(() => datos.value ? `rooster-${datos.value.proyecto.codigo}-${datos.value.regimen === 'construccion_civil' ? 'rcc' : 'comun'}-${datos.value.desde}-al-${datos.value.hasta}`.toLowerCase() : 'rooster')
+async function bajarExcel() {
+  if (!(await confirmarDescartar())) return
+  bajando.value = true
+  try {
+    descargarArchivo(await excelRooster(datos.value.id), `${nombreArchivo.value}.xlsx`)
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudo bajar el Excel.'))
+  } finally {
+    bajando.value = false
+  }
+}
+const subir = ref(null) // { archivo, revision, cargando }
+function abrirSubir() {
+  subir.value = { archivo: null, revision: null, cargando: false }
+}
+async function elegirArchivo(ev) {
+  const archivo = ev.target.files?.[0]
+  ev.target.value = ''
+  if (!archivo) return
+  subir.value = { archivo, revision: null, cargando: true }
+  try {
+    subir.value.revision = await importarRooster(datos.value.id, archivo)
+  } catch (e) {
+    ElMessage.error({ message: errorDe(e, 'No se pudo revisar el Excel.'), duration: 6000 })
+    subir.value.archivo = null
+  } finally {
+    subir.value.cargando = false
+  }
+}
+async function confirmarSubir() {
+  subir.value.cargando = true
+  try {
+    const r = await importarRooster(datos.value.id, subir.value.archivo, true)
+    datos.value = r
+    subir.value = null
+    ElMessage.success({ message: r.message, duration: 5000 })
+    cargarLista()
+  } catch (e) {
+    ElMessage.error({ message: errorDe(e, 'No se pudo subir el Excel.'), duration: 6000 })
+    subir.value.cargando = false
+  }
+}
+
 const fechaHora = (en) => new Date(en).toLocaleString('es-PE', { timeZone: 'America/Lima', dateStyle: 'short', timeStyle: 'short' })
 const textoCuenta = { guardia: 'cuenta como guardia', libre: 'cuenta como libre', nada: 'no cuenta' }
 </script>
@@ -337,6 +384,7 @@ const textoCuenta = { guardia: 'cuenta como guardia', libre: 'cuenta como libre'
             <el-button :icon="MagicStick" data-boton="llenar-ciclo" @click="abrirCiclo">Llenar con el ciclo</el-button>
             <el-button v-if="datos.estado === 'borrador'" type="warning" :icon="Promotion" :loading="enviando" data-boton="enviar-rooster" @click="enviar">Enviar a las áreas</el-button>
             <el-button v-if="datos.estado === 'borrador'" type="danger" plain :icon="Delete" data-boton="eliminar-rooster" @click="eliminar">Eliminar</el-button>
+            <el-button :icon="Upload" data-boton="subir-excel" @click="abrirSubir">Subir Excel</el-button>
             <el-button v-if="datos.estado === 'revision'" type="success" :icon="Lock" :disabled="datos.modificado" :title="datos.modificado ? 'Falta que el residente apruebe los cambios' : ''" :loading="cerrando" data-boton="cerrar-rooster" @click="cerrarRoosterRrhh">Cerrar rooster</el-button>
           </template>
           <template v-else-if="editando">
@@ -345,6 +393,7 @@ const textoCuenta = { guardia: 'cuenta como guardia', libre: 'cuenta como libre'
             </el-button>
             <el-button :icon="Close" data-boton="cancelar-rooster" @click="cancelarEdicion">Cancelar</el-button>
           </template>
+          <el-button v-if="!editando" :icon="Download" :loading="bajando" data-boton="bajar-excel" @click="bajarExcel">Bajar Excel</el-button>
         </div>
 
         <!-- Pinceles -->
@@ -367,6 +416,38 @@ const textoCuenta = { guardia: 'cuenta como guardia', libre: 'cuenta como libre'
       </template>
     </template>
     <el-empty v-else description="No manejas la lista de trabajadores de ningún proyecto: el rooster lo hace Recursos Humanos del proyecto." data-sin-acceso />
+
+    <!-- Subir Excel -->
+    <el-dialog :model-value="!!subir" width="640px" title="Subir Excel" data-dialogo="subir-excel" @close="subir = null">
+      <div v-if="subir" class="space-y-3 text-sm">
+        <p>Usa el Excel que se baja con «Bajar Excel» de <b>este</b> rooster: se leen el <b>CÓDIGO</b> (o el DNI) y las columnas de los <b>días</b>. En cada casilla va la abreviatura de la leyenda del rooster ({{ datos.leyenda.filter((l) => l.activo).map((l) => l.abreviatura).join(', ') }}). Las casillas vacías no cambian nada.</p>
+        <label class="inline-flex items-center gap-2 cursor-pointer text-indigo-600">
+          <el-icon><Upload /></el-icon> <span>{{ subir.archivo ? subir.archivo.name : 'Elegir archivo Excel' }}</span>
+          <input type="file" accept=".xlsx,.xls" class="hidden" data-campo="archivo-rooster" @change="elegirArchivo">
+        </label>
+        <div v-if="subir.cargando" class="text-gray-500">Revisando…</div>
+        <template v-if="subir.revision">
+          <div data-revision-rooster><b>{{ subir.revision.cambios }}</b> casilla(s) por cambiar · {{ subir.revision.iguales }} ya estaban igual</div>
+          <el-alert v-if="subir.revision.quedara_modificado && !subir.revision.total_errores" type="warning" :closable="false" show-icon data-aviso-quedara-modificado
+            title="El rooster ya fue enviado: con estos cambios queda «modificado» hasta que el residente de obra lo apruebe." />
+          <el-alert v-if="subir.revision.total_errores" type="error" :closable="false" show-icon :title="`${subir.revision.total_errores} error(es): corrige el Excel y vuelve a subirlo.`">
+            <ul class="list-disc pl-4 max-h-40 overflow-auto" data-errores-rooster>
+              <li v-for="(e, i) in subir.revision.errores" :key="i">{{ e }}</li>
+            </ul>
+          </el-alert>
+          <el-table :data="subir.revision.filas" size="small" max-height="220" data-tabla="subir-rooster">
+            <el-table-column prop="fila" label="Fila" width="60" />
+            <el-table-column prop="codigo" label="Código" width="90" />
+            <el-table-column prop="nombre_completo" label="Nombres y apellidos" />
+            <el-table-column prop="cambios" label="Cambios" width="90" />
+          </el-table>
+        </template>
+      </div>
+      <template #footer>
+        <el-button @click="subir = null">Cancelar</el-button>
+        <el-button type="primary" :disabled="!subir?.revision || subir.revision.total_errores > 0 || subir.revision.cambios === 0" :loading="subir?.cargando" data-boton="confirmar-subir" @click="confirmarSubir">Subir</el-button>
+      </template>
+    </el-dialog>
 
     <!-- Crear rooster -->
     <el-dialog :model-value="!!nuevo" width="480px" title="Crear rooster" data-dialogo="crear-rooster" @close="nuevo = null">

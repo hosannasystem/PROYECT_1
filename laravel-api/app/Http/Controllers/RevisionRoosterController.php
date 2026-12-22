@@ -7,6 +7,7 @@ use App\Models\Proyecto;
 use App\Models\Rooster;
 use App\Models\Tareo;
 use App\Services\AccesoRooster;
+use App\Services\RoosterDocumento;
 use Illuminate\Http\Request;
 
 /**
@@ -60,6 +61,14 @@ class RevisionRoosterController extends Controller
         $lugar = $this->revisar($request, $rooster);
 
         return response()->json($this->respuesta($rooster, $lugar));
+    }
+
+    /** «Bajar Excel»: el rooster como la hoja modelo. */
+    public function excel(Request $request, Rooster $rooster, RoosterDocumento $documento)
+    {
+        $this->revisar($request, $rooster);
+
+        return $documento->excel($rooster);
     }
 
     /** cambios: [{rooster_trabajador_id, fecha, leyenda_id (null = vaciar)}] — queda modificado. */
