@@ -44,7 +44,7 @@ class PendientesTrabajador
                 'en_tramite' => round($filas->sum('en_tramite'), 3),
                 'vencidas' => $filas->where('dias_atraso', '>', 0)->count(),
             ],
-            'hoy' => now()->toDateString(),
+            'hoy' => now()->setTimezone(\App\Models\Requerimiento::ZONA)->toDateString(),
         ];
     }
 

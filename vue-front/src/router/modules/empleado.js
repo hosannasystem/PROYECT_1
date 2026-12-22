@@ -210,6 +210,13 @@ export default [
     meta: { actor: 'empleado', modulo: 'recursos_humanos' },
   },
   {
+    // «Configuración de RRHH»: mensajes, requisitos y formatos (Recursos Humanos).
+    path: '/empleado/rrhh-configuracion',
+    name: 'empleado-rrhh-configuracion',
+    component: () => import('@/views/empleado/ConfiguracionRrhh.vue'),
+    meta: { actor: 'empleado', modulo: 'recursos_humanos' },
+  },
+  {
     // «Flujo de vales»: solo el administrador corporativo.
     path: '/empleado/flujo-vales',
     name: 'empleado-flujo-vales',

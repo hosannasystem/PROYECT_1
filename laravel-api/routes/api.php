@@ -79,6 +79,7 @@ use App\Http\Controllers\ValeSalidaController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\UnidadMedidaController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\ConfiguracionRrhhController;
 use App\Http\Controllers\ValeConfigController;
 use Illuminate\Support\Facades\Route;
 
@@ -910,6 +911,17 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administ
     Route::get('/', [TrabajadorController::class, 'index']);
     Route::get('/{trabajador}/por-devolver', [TrabajadorController::class, 'porDevolver'])->whereNumber('trabajador');
 });
+
+// «Configuración de RRHH» (mensajes de condiciones, requisitos de ingreso y
+// formatos impresos): la edita Recursos Humanos; el gerente solo la ve.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:recursos_humanos'])->prefix('empleado/rrhh-configuracion')->group(function () {
+    Route::get('/', [ConfiguracionRrhhController::class, 'index']);
+    Route::put('/mensajes', [ConfiguracionRrhhController::class, 'guardarMensajes']);
+    Route::put('/requisitos', [ConfiguracionRrhhController::class, 'guardarRequisitos']);
+    Route::put('/formatos', [ConfiguracionRrhhController::class, 'guardarFormatos']);
+});
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administrar'])
+    ->get('/staff/rrhh-configuracion', [ConfiguracionRrhhController::class, 'index']);
 
 // Configuración de los vales de almacén. «Flujo de vales»: el administrador
 // corporativo decide por proyecto si cada tipo de vale necesita autorización
