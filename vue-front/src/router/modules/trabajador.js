@@ -21,6 +21,12 @@ export default [
     meta: { actor: 'trabajador' },
   },
   {
+    path: '/trabajador/mi-tareo',
+    name: 'trabajador-mi-tareo',
+    component: () => import('@/views/trabajador/MiTareo.vue'),
+    meta: { actor: 'trabajador' },
+  },
+  {
     path: '/trabajador/mensajes',
     name: 'trabajador-mensajes',
     component: () => import('@/views/trabajador/Mensajes.vue'),

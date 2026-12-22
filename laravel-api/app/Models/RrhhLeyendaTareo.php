@@ -67,13 +67,11 @@ class RrhhLeyendaTareo extends Model
     }
 
     /**
-     * ¿Ya se usó en algún tareo? Entonces no se borra, se desactiva. El
-     * tareo todavía no existe (llega con la fuerza laboral): por ahora
-     * ningún ítem está en uso.
+     * ¿Ya se usó en algún tareo? Entonces no se borra, se desactiva.
      */
     public function enUso(): bool
     {
-        return false;
+        return TareoDia::where('rrhh_leyenda_tareo_id', $this->id)->exists();
     }
 
     public function paraLista(): array

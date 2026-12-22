@@ -224,6 +224,20 @@ export default [
     meta: { actor: 'empleado', modulo: 'recursos_humanos' },
   },
   {
+    // «Tareo» del mes por proyecto y régimen (Recursos Humanos).
+    path: '/empleado/tareo',
+    name: 'empleado-tareo',
+    component: () => import('@/views/empleado/Tareo.vue'),
+    meta: { actor: 'empleado', modulo: 'recursos_humanos' },
+  },
+  {
+    // «Ver tareo»: solo ver y descargar.
+    path: '/empleado/ver-tareo',
+    name: 'empleado-ver-tareo',
+    component: () => import('@/views/empleado/VerTareo.vue'),
+    meta: { actor: 'empleado', perfil: 've_tareo' },
+  },
+  {
     // «Flujo de vales»: solo el administrador corporativo.
     path: '/empleado/flujo-vales',
     name: 'empleado-flujo-vales',

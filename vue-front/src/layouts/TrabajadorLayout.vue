@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, ChatLineSquare, Lock, Document, Checked } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, ChatLineSquare, Lock, Document, Checked, Calendar } from '@element-plus/icons-vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 
@@ -26,6 +26,7 @@ const NAV = [
   { to: '/trabajador', label: 'Inicio', corto: 'Inicio', icon: House },
   { to: '/trabajador/mi-ficha', label: 'Mi ficha', corto: 'Mi ficha', icon: Document },
   { to: '/trabajador/mis-requisitos', label: 'Mis requisitos', corto: 'Requisitos', icon: Checked },
+  { to: '/trabajador/mi-tareo', label: 'Mi tareo', corto: 'Tareo', icon: Calendar },
   { to: '/trabajador/mensajes', label: 'Mensajes de RRHH', corto: 'Mensajes', icon: ChatLineSquare },
 ]
 

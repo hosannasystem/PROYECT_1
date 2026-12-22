@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\Area;
 use App\Models\CondicionPago;
+use App\Models\RrhhCategoria;
 use App\Models\RrhhLeyendaTareo;
+use App\Models\RrhhRooster;
 use App\Models\Empresa;
 use App\Models\FaseProyecto;
 use App\Models\Moneda;
@@ -81,6 +83,8 @@ class EmpresaController extends Controller
                 FlujoAprobacion::crearIniciales($empresa->id);
                 CondicionPago::crearIniciales($empresa->id);
                 RrhhLeyendaTareo::crearIniciales($empresa->id);
+                RrhhCategoria::crearIniciales($empresa->id);
+                RrhhRooster::crearIniciales($empresa->id);
 
                 return [$empresa, $gerente, $passwordTemporal];
             });

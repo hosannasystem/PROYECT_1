@@ -9,8 +9,9 @@ export function listarIngreso(quien, proyectoId) {
   return request({ url: base(quien), method: 'get', params: { proyecto_id: proyectoId } })
 }
 
-export function crearEnlaceTrabajador(proyectoId, nombre) {
-  return request({ url: `${E}/enlaces`, method: 'post', data: { proyecto_id: proyectoId, nombre } })
+/** regimen: 'regimen_comun' | 'construccion_civil' (obligatorio: los que entren por el link quedan con ese régimen). */
+export function crearEnlaceTrabajador(proyectoId, nombre, regimen) {
+  return request({ url: `${E}/enlaces`, method: 'post', data: { proyecto_id: proyectoId, nombre, regimen } })
 }
 
 /** datos: { nombre?, activo? } */

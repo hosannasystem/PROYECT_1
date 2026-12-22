@@ -29,6 +29,13 @@ const siguiente = ref('N01')
 const cargando = ref(false)
 const buscar = ref('')
 const verInactivos = ref(true)
+// Listas para los datos del tareo (régimen, tipo, categoría, rooster) y turnos del proyecto.
+const listas = ref({ regimenes: [], tipos: [], categorias: [], roosters: [] })
+const turnos = ref([])
+const TIPO = { empleado: 'Empleado', obrero: 'Obrero' }
+const nombreDe = (lista, id) => (id ? lista.find((x) => x.id === id)?.nombre : '')
+// Lo activo, más lo que ya tenía elegido (aunque esté desactivado).
+const opcionesDe = (lista, actual) => lista.filter((x) => x.activo || x.id === actual)
 
 const proyecto = computed(() => proyectos.value.find((p) => p.id === proyectoId.value))
 const visibles = computed(() => {
@@ -43,6 +50,7 @@ async function cargarOpciones() {
     const r = await opcionesTrabajadores(props.quien)
     proyectos.value = r.proyectos
     editaAlguno.value = r.puede_editar
+    listas.value = { regimenes: r.regimenes || [], tipos: r.tipos || [], categorias: r.categorias || [], roosters: r.roosters || [] }
     const desdeUrl = Number(route.query.proyecto)
     proyectoId.value = proyectos.value.some((p) => p.id === desdeUrl) ? desdeUrl : proyectos.value[0]?.id ?? null
     if (!proyectoId.value) cargando.value = false
@@ -59,6 +67,7 @@ async function cargar() {
     const r = await listarTrabajadores(props.quien, proyectoId.value)
     filas.value = r.data
     siguiente.value = r.siguiente_codigo
+    turnos.value = r.turnos || []
     puedeEditar.value = !!r.puede_editar
   } catch (e) {
     ElMessage.error(e?.response?.data?.message || 'No se pudo cargar la lista.')
@@ -80,9 +89,10 @@ const guardando = ref(false)
 
 function abrir(fila = null) {
   editado.value = fila
+  const tareo = (f) => ({ regimen: f?.regimen ?? null, tipo_trabajador: f?.tipo_trabajador ?? null, rrhh_categoria_id: f?.rrhh_categoria_id ?? null, rrhh_turno_id: f?.rrhh_turno_id ?? null, rrhh_rooster_id: f?.rrhh_rooster_id ?? null, rooster_inicio: f?.rooster_inicio ?? null })
   form.value = fila
-    ? { codigo: fila.codigo, nombre_completo: fila.nombre_completo, dni: fila.dni || '', cargo: fila.cargo || '', activo: fila.activo }
-    : { codigo: siguiente.value, nombre_completo: '', dni: '', cargo: '', activo: true }
+    ? { codigo: fila.codigo, nombre_completo: fila.nombre_completo, dni: fila.dni || '', cargo: fila.cargo || '', activo: fila.activo, ...tareo(fila) }
+    : { codigo: siguiente.value, nombre_completo: '', dni: '', cargo: '', activo: true, ...tareo(null) }
   errores.value = {}
   dialogo.value = true
 }
@@ -223,6 +233,7 @@ onMounted(cargarOpciones)
         Obreros de cada proyecto, con su código (N01, N02…). En los vales retornables se eligen como responsables.
         Los adicionales usan la lista de su proyecto.
         Con «Ficha» se ven y llenan sus datos personales (se une por el DNI).
+        Para el tareo, cada trabajador necesita su régimen (y, si corresponde, tipo, categoría, turno y rooster).
         <span v-if="!puedeEditar" data-solo-ver> Los registra y corrige el área de Recursos Humanos{{ editaAlguno ? ' de este proyecto' : '' }}; tú solo los ves.</span>
       </p>
     </div>
@@ -263,6 +274,16 @@ onMounted(cargarOpciones)
         <el-table-column label="Nombres y apellidos" prop="nombre_completo" min-width="240" />
         <el-table-column label="DNI" prop="dni" width="100" />
         <el-table-column label="Cargo" prop="cargo" min-width="140" />
+        <el-table-column label="Para el tareo" min-width="190">
+          <template #default="{ row }">
+            <div v-if="row.regimen || row.tipo_trabajador" class="text-xs leading-5" :data-tareo="row.codigo">
+              <el-tag v-if="row.regimen" size="small" :type="row.regimen === 'construccion_civil' ? 'warning' : 'primary'" class="mr-1">{{ row.regimen === 'construccion_civil' ? 'Constr. civil' : 'Rég. común' }}</el-tag>
+              <span>{{ [TIPO[row.tipo_trabajador], nombreDe(listas.categorias, row.rrhh_categoria_id)].filter(Boolean).join(' · ') }}</span>
+              <div class="text-gray-500">{{ [nombreDe(turnos, row.rrhh_turno_id), nombreDe(listas.roosters, row.rrhh_rooster_id)].filter(Boolean).join(' · ') }}</div>
+            </div>
+            <span v-else class="text-xs text-red-400" :data-sin-regimen="row.codigo">Sin régimen</span>
+          </template>
+        </el-table-column>
         <el-table-column label="Estado" width="120" align="center">
           <template #default="{ row }">
             <el-switch v-if="puedeEditar" :model-value="row.activo" inline-prompt active-text="Activo" inactive-text="Inactivo" style="--el-switch-off-color: #9ca3af" :data-activo="row.codigo" @change="(v) => cambiarActivo(row, v)" />
@@ -307,7 +328,7 @@ onMounted(cargarOpciones)
     </template>
 
     <!-- Agregar / corregir -->
-    <el-dialog v-model="dialogo" :title="editado ? `Corregir ${editado.codigo}` : 'Agregar trabajador'" width="460px" data-dialogo="trabajador">
+    <el-dialog v-model="dialogo" :title="editado ? `Corregir ${editado.codigo}` : 'Agregar trabajador'" width="620px" data-dialogo="trabajador">
       <el-form label-position="top" @submit.prevent="guardar">
         <el-form-item label="Código" :error="errores.codigo">
           <el-input v-model="form.codigo" maxlength="10" placeholder="Vacío = el siguiente (N01, N02…)" data-campo="codigo" />
@@ -322,6 +343,40 @@ onMounted(cargarOpciones)
           <el-form-item label="Cargo (opcional)" :error="errores.cargo">
             <el-input v-model="form.cargo" maxlength="100" placeholder="Operario, oficial, peón…" data-campo="cargo" />
           </el-form-item>
+        </div>
+        <div class="border-t border-gray-200 dark:border-gray-700 pt-3 mt-1">
+          <div class="text-sm font-semibold mb-2">Para el tareo</div>
+          <div class="grid grid-cols-2 gap-3">
+            <el-form-item label="Régimen" :error="errores.regimen">
+              <el-radio-group v-model="form.regimen" data-campo="regimen" @change="(v) => v !== 'construccion_civil' && (form.rrhh_categoria_id = null)">
+                <el-radio v-for="o in listas.regimenes" :key="o.valor" :value="o.valor">{{ o.texto }}</el-radio>
+              </el-radio-group>
+            </el-form-item>
+            <el-form-item label="Tipo de trabajador" :error="errores.tipo_trabajador">
+              <el-radio-group v-model="form.tipo_trabajador" data-campo="tipo_trabajador">
+                <el-radio v-for="o in listas.tipos" :key="o.valor" :value="o.valor">{{ o.texto }}</el-radio>
+              </el-radio-group>
+            </el-form-item>
+            <el-form-item v-if="form.regimen === 'construccion_civil'" label="Categoría" :error="errores.rrhh_categoria_id">
+              <el-select v-model="form.rrhh_categoria_id" clearable placeholder="Elige" class="!w-full" data-campo="categoria">
+                <el-option v-for="c in opcionesDe(listas.categorias, form.rrhh_categoria_id)" :key="c.id" :value="c.id" :label="c.nombre" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="Turno (horario de trabajo)" :error="errores.rrhh_turno_id">
+              <el-select v-model="form.rrhh_turno_id" clearable :placeholder="turnos.length ? 'Elige' : 'El proyecto no tiene turnos'" class="!w-full" data-campo="turno">
+                <el-option v-for="t in opcionesDe(turnos, form.rrhh_turno_id)" :key="t.id" :value="t.id" :label="`${t.nombre} (${t.ingreso} a ${t.salida})`" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="Rooster" :error="errores.rrhh_rooster_id">
+              <el-select v-model="form.rrhh_rooster_id" clearable placeholder="Sin rooster" class="!w-full" data-campo="rooster">
+                <el-option v-for="r in opcionesDe(listas.roosters, form.rrhh_rooster_id)" :key="r.id" :value="r.id" :label="`${r.nombre} (${r.dias_trabajo} de trabajo, ${r.dias_libres} libres)`" />
+              </el-select>
+            </el-form-item>
+            <el-form-item v-if="form.rrhh_rooster_id" label="Primer día de trabajo de su ciclo" :error="errores.rooster_inicio">
+              <div class="w-full" data-campo="rooster_inicio"><el-date-picker v-model="form.rooster_inicio" type="date" value-format="YYYY-MM-DD" format="DD/MM/YYYY" placeholder="Fecha" class="!w-full" /></div>
+            </el-form-item>
+          </div>
+          <div class="text-xs text-gray-400">El turno sirve para calcular las horas cuando cambian la entrada o la salida; con el rooster, el tareo propone sus días libres (DL).</div>
         </div>
       </el-form>
       <template #footer>
@@ -357,6 +412,9 @@ onMounted(cargarOpciones)
           <el-table-column label="Nombres y apellidos" prop="nombre_completo" min-width="200" />
           <el-table-column label="DNI" prop="dni" width="95" />
           <el-table-column label="Cargo" prop="cargo" min-width="110" />
+          <el-table-column label="Régimen" width="110">
+            <template #default="{ row }">{{ row.regimen ? (row.regimen === 'construccion_civil' ? 'Constr. civil' : 'Rég. común') : '' }}</template>
+          </el-table-column>
           <el-table-column label="" width="110" align="center">
             <template #default="{ row }"><el-tag :type="ACCION[row.accion][0]" size="small">{{ ACCION[row.accion][1] }}</el-tag></template>
           </el-table-column>

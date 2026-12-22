@@ -15,6 +15,7 @@ use App\Http\Controllers\CodificacionAlmacenController;
 use App\Http\Controllers\ComprobantesProveedorController;
 use App\Http\Controllers\ComprobantesRecibidosController;
 use App\Http\Controllers\CondicionPagoController;
+use App\Http\Controllers\ConfiguracionRrhhController;
 use App\Http\Controllers\ConformidadAlmacenController;
 use App\Http\Controllers\ConformidadProveedorController;
 use App\Http\Controllers\CorreoEnvioController;
@@ -31,10 +32,9 @@ use App\Http\Controllers\EnvioAlmacenController;
 use App\Http\Controllers\EnvioRequerimientoController;
 use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\FichaTrabajadorController;
-use App\Http\Controllers\IngresoTrabajadoresController;
-use App\Http\Controllers\RegistroTrabajadorController;
 use App\Http\Controllers\FlujoAprobacionController;
 use App\Http\Controllers\GrupoMaterialController;
+use App\Http\Controllers\IngresoTrabajadoresController;
 use App\Http\Controllers\InventarioAlmacenController;
 use App\Http\Controllers\InventarioFinalController;
 use App\Http\Controllers\MaterialController;
@@ -43,18 +43,20 @@ use App\Http\Controllers\MiFichaTrabajadorController;
 use App\Http\Controllers\MisAlmacenesController;
 use App\Http\Controllers\MisDatosProveedorController;
 use App\Http\Controllers\MisRequerimientosController;
+use App\Http\Controllers\MiTareoController;
 use App\Http\Controllers\MonedaController;
 use App\Http\Controllers\OrdenController;
 use App\Http\Controllers\OrdenesProveedorController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\PreciosCotizarController;
-use App\Http\Controllers\PresupuestoController;
 use App\Http\Controllers\PreciosProveedorController;
+use App\Http\Controllers\PresupuestoController;
 use App\Http\Controllers\ProveedorController;
 use App\Http\Controllers\ProyectoController;
 use App\Http\Controllers\RecepcionAlmacenController;
 use App\Http\Controllers\ReemplazoAprobacionController;
 use App\Http\Controllers\RegistroProveedorController;
+use App\Http\Controllers\RegistroTrabajadorController;
 use App\Http\Controllers\RequerimientoAlmacenController;
 use App\Http\Controllers\RequerimientoBorradorController;
 use App\Http\Controllers\RequerimientoController;
@@ -63,6 +65,7 @@ use App\Http\Controllers\RoboConsultaController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\SalidaRoboController;
 use App\Http\Controllers\StockMaterialesController;
+use App\Http\Controllers\TareoController;
 use App\Http\Controllers\TerminoOrdenController;
 use App\Http\Controllers\TipoCambioController;
 use App\Http\Controllers\TipoCompraController;
@@ -74,18 +77,18 @@ use App\Http\Controllers\TrasladoAlmacenController;
 use App\Http\Controllers\TrasladoConsultaController;
 use App\Http\Controllers\TrasladoIngresoController;
 use App\Http\Controllers\TrasladoSalidaController;
-use App\Http\Controllers\ValeAutorizacionController;
-use App\Http\Controllers\ValeEntradaAutorizacionController;
-use App\Http\Controllers\ValeEntradaController;
-use App\Http\Controllers\ValeRecepcionController;
-use App\Http\Controllers\ValeConsultaController;
-use App\Http\Controllers\ValeDespachoController;
-use App\Http\Controllers\ValeSalidaController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\UnidadMedidaController;
 use App\Http\Controllers\UserController;
-use App\Http\Controllers\ConfiguracionRrhhController;
+use App\Http\Controllers\ValeAutorizacionController;
 use App\Http\Controllers\ValeConfigController;
+use App\Http\Controllers\ValeConsultaController;
+use App\Http\Controllers\ValeDespachoController;
+use App\Http\Controllers\ValeEntradaAutorizacionController;
+use App\Http\Controllers\ValeEntradaController;
+use App\Http\Controllers\ValeRecepcionController;
+use App\Http\Controllers\ValeSalidaController;
+use App\Http\Controllers\VerTareoController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/ping', fn () => response()->json(['data' => 'pong']));
@@ -138,6 +141,11 @@ Route::middleware(['auth:sanctum', 'actor:trabajador'])->prefix('trabajador')->g
     Route::get('/ficha', [MiFichaTrabajadorController::class, 'ver']);
     Route::put('/ficha', [MiFichaTrabajadorController::class, 'guardar']);
     Route::get('/requisitos', [MiFichaTrabajadorController::class, 'requisitos']);
+    // «Mi tareo»: ve su fila de cada mes y justifica sus faltas dentro del plazo.
+    Route::get('/tareo', [MiTareoController::class, 'index']);
+    Route::get('/tareo/{tareo}', [MiTareoController::class, 'ver'])->whereNumber('tareo');
+    Route::post('/tareo/{tareo}/justificar', [MiTareoController::class, 'justificar'])->whereNumber('tareo');
+    Route::post('/justificaciones/{justificacion}/mensajes', [MiTareoController::class, 'escribir'])->whereNumber('justificacion');
     Route::get('/ficha/pdf/{tipo}', [MiFichaTrabajadorController::class, 'pdf'])->whereIn('tipo', ['ficha', 'induccion', 'pensionario', 'domicilio', 'quinta', 'todos']);
 });
 
@@ -984,9 +992,48 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:recursos_humanos'])
     Route::put('/requisitos', [ConfiguracionRrhhController::class, 'guardarRequisitos']);
     Route::put('/formatos', [ConfiguracionRrhhController::class, 'guardarFormatos']);
     Route::put('/leyenda', [ConfiguracionRrhhController::class, 'guardarLeyenda']);
+    Route::put('/categorias', [ConfiguracionRrhhController::class, 'guardarCategorias']);
+    Route::put('/roosters', [ConfiguracionRrhhController::class, 'guardarRoosters']);
+    Route::put('/plazo', [ConfiguracionRrhhController::class, 'guardarPlazo']);
+    Route::get('/turnos', [ConfiguracionRrhhController::class, 'turnos']);
+    Route::put('/turnos', [ConfiguracionRrhhController::class, 'guardarTurnos']);
 });
-Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administrar'])
-    ->get('/staff/rrhh-configuracion', [ConfiguracionRrhhController::class, 'index']);
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administrar'])->group(function () {
+    Route::get('/staff/rrhh-configuracion', [ConfiguracionRrhhController::class, 'index']);
+    Route::get('/staff/rrhh-configuracion/turnos', [ConfiguracionRrhhController::class, 'turnos']);
+});
+
+// «Tareo» de Recursos Humanos: uno por proyecto + mes + régimen. Lo llena el
+// RRHH que maneja la lista de trabajadores de ese proyecto (el controlador revisa).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/tareos')->group(function () {
+    Route::get('/opciones', [TareoController::class, 'opciones']);
+    Route::post('/abrir', [TareoController::class, 'abrir']);
+    Route::get('/{tareo}', [TareoController::class, 'ver'])->whereNumber('tareo');
+    Route::put('/{tareo}/dias', [TareoController::class, 'guardar'])->whereNumber('tareo');
+    Route::post('/{tareo}/rooster', [TareoController::class, 'rooster'])->whereNumber('tareo');
+    Route::post('/{tareo}/importar', [TareoController::class, 'importar'])->whereNumber('tareo');
+    Route::post('/{tareo}/enviar', [TareoController::class, 'enviar'])->whereNumber('tareo');
+    Route::get('/{tareo}/justificaciones', [TareoController::class, 'justificaciones'])->whereNumber('tareo');
+    Route::post('/{tareo}/justificaciones/{justificacion}', [TareoController::class, 'responder'])->whereNumber(['tareo', 'justificacion']);
+});
+
+// «Ver tareo»: solo ver y descargar (residente, administradores, contador,
+// planillero pagador y Recursos Humanos; el controlador revisa) y el gerente.
+foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sanctum', 'actor:staff', 'permission:empleados.administrar']] as $actor => $mw) {
+    Route::middleware($mw)->prefix("$actor/ver-tareo")->group(function () {
+        Route::get('/opciones', [VerTareoController::class, 'opciones']);
+        Route::get('/buscar', [VerTareoController::class, 'buscar']);
+        Route::get('/{tareo}', [VerTareoController::class, 'ver'])->whereNumber('tareo');
+        Route::get('/{tareo}/excel', [VerTareoController::class, 'excel'])->whereNumber('tareo');
+        Route::get('/{tareo}/pdf', [VerTareoController::class, 'pdf'])->whereNumber('tareo');
+    });
+}
+// El Residente aprueba o devuelve; Producción y el Residente comentan (el controlador revisa).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/ver-tareo')->group(function () {
+    Route::post('/{tareo}/aprobar', [VerTareoController::class, 'aprobar'])->whereNumber('tareo');
+    Route::post('/{tareo}/devolver', [VerTareoController::class, 'devolver'])->whereNumber('tareo');
+    Route::put('/{tareo}/comentarios', [VerTareoController::class, 'comentar'])->whereNumber('tareo');
+});
 
 // Configuración de los vales de almacén. «Flujo de vales»: el administrador
 // corporativo decide por proyecto si cada tipo de vale necesita autorización

@@ -367,9 +367,8 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
               <div v-else-if="k === 'rrhh'" class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 max-w-2xl">
                 <el-alert type="info" :closable="false" class="!mb-3 sm:col-span-2" title="Todos son opcionales: si quedan vacíos salen en blanco en los formatos impresos para llenarlos a mano." />
                 <el-form-item label="Código del trabajador (en la ficha impresa)" :error="err('codigo_trabajador')"><el-input v-model="f.codigo_trabajador" maxlength="20" data-campo="codigo_trabajador" /></el-form-item>
-                <el-form-item label="Régimen" :error="err('regimen')">
-                  <el-radio-group v-model="f.regimen" data-campo="regimen"><el-radio v-for="o in op.regimenes" :key="o.valor" :value="o.valor">{{ o.texto }}</el-radio></el-radio-group>
-                </el-form-item>
+                <!-- El régimen se pone en «Trabajadores de obra» (lo usa el tareo de cada proyecto). -->
+                <div class="text-xs text-gray-500 sm:col-span-2 mb-3" data-aviso-regimen>El <b>régimen</b> (común o construcción civil) se pone en «Trabajadores de obra», junto al tipo, la categoría, el turno y el rooster.</div>
                 <el-form-item label="Fecha de inicio de la relación laboral" :error="err('fecha_inicio_laboral')">
                   <el-date-picker v-model="f.fecha_inicio_laboral" type="date" value-format="YYYY-MM-DD" format="DD/MM/YYYY" placeholder="Elige la fecha" class="!w-full" data-campo="fecha_inicio_laboral" />
                 </el-form-item>

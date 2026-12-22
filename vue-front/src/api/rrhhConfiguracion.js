@@ -37,3 +37,30 @@ export function guardarFormatosRrhh(formatos) {
 export function guardarLeyendaRrhh(leyenda, horasMes) {
   return request({ url: '/empleado/rrhh-configuracion/leyenda', method: 'put', data: { leyenda, horas_mes: horasMes } })
 }
+
+// ── Tareo: categorías, roosters, plazo y feriados, horario de trabajo ──
+
+/** categorias: [{ id?, nombre, activo }] (en orden) */
+export function guardarCategoriasRrhh(categorias) {
+  return request({ url: '/empleado/rrhh-configuracion/categorias', method: 'put', data: { categorias } })
+}
+
+/** roosters: [{ id?, nombre, dias_trabajo, dias_libres, dia_salida, dia_retorno, activo }] */
+export function guardarRoostersRrhh(roosters) {
+  return request({ url: '/empleado/rrhh-configuracion/roosters', method: 'put', data: { roosters } })
+}
+
+/** plazo: días hábiles para justificar una falta; feriados: [{ fecha, descripcion }] */
+export function guardarPlazoRrhh(plazo, feriados) {
+  return request({ url: '/empleado/rrhh-configuracion/plazo', method: 'put', data: { plazo_justificacion: plazo, feriados } })
+}
+
+/** { proyectos: [{ id, codigo, nombre }], proyecto_id, turnos: [...], puede_editar } */
+export function verTurnosRrhh(quien, proyectoId) {
+  return request({ url: quien === 'staff' ? '/staff/rrhh-configuracion/turnos' : '/empleado/rrhh-configuracion/turnos', method: 'get', params: proyectoId ? { proyecto_id: proyectoId } : {} })
+}
+
+/** turnos: [{ id?, nombre, ingreso, salida, refrigerio_inicio, refrigerio_fin, almuerzo_inicio, almuerzo_fin, activo }] */
+export function guardarTurnosRrhh(proyectoId, turnos) {
+  return request({ url: '/empleado/rrhh-configuracion/turnos', method: 'put', data: { proyecto_id: proyectoId, turnos } })
+}

@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\CuentaEmpleado;
 use App\Models\FichaTrabajador;
 use App\Models\Proyecto;
+use App\Models\RrhhCategoria;
+use App\Models\RrhhConfiguracion;
 use App\Models\Trabajador;
+use App\Models\User;
 use App\Models\ValeSalida;
 use App\Services\AccesoTrabajadores;
 use App\Services\PendientesTrabajador;
@@ -39,7 +41,7 @@ class TrabajadorController extends Controller
         $acceso = AccesoTrabajadores::de($request->user());
         $proyectos = $acceso->ver;
         // Los empleados sin Recursos Humanos ni Administración no entran (el gerente siempre).
-        abort_if($proyectos->isEmpty() && ! $request->user() instanceof \App\Models\User, 403, 'Esta pantalla es de Recursos Humanos y de los administradores.');
+        abort_if($proyectos->isEmpty() && ! $request->user() instanceof User, 403, 'Esta pantalla es de Recursos Humanos y de los administradores.');
         $cuentas = Trabajador::whereIn('proyecto_id', $proyectos->pluck('id'))
             ->selectRaw('proyecto_id, COUNT(*) AS total, COUNT(*) FILTER (WHERE activo) AS activos')
             ->groupBy('proyecto_id')->get()->keyBy('proyecto_id');
@@ -58,6 +60,11 @@ class TrabajadorController extends Controller
             // Edita la lista de algún proyecto (los administradores y el gerente solo ven).
             'puede_editar' => $acceso->editaAlguno(),
             've_remuneracion' => $acceso->veRemuneracion,
+            // Listas para los datos del tareo (los turnos vienen con cada proyecto en index).
+            'regimenes' => collect(FichaTrabajador::REGIMENES)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
+            'tipos' => collect(Trabajador::TIPOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
+            'categorias' => RrhhConfiguracion::categorias($request->user()->empresa_id),
+            'roosters' => RrhhConfiguracion::roosters($request->user()->empresa_id),
         ]);
     }
 
@@ -82,6 +89,7 @@ class TrabajadorController extends Controller
                 'induccion' => $t->dni && isset($fichas[$t->dni]) ? $fichas[$t->dni]->fechas_induccion_count : null,
             ])->values(),
             'siguiente_codigo' => Trabajador::siguienteCodigo($lista->id),
+            'turnos' => RrhhConfiguracion::turnos($lista->id),
             'puede_editar' => AccesoTrabajadores::de($request->user())->puedeEditar($lista),
         ]);
     }
@@ -89,7 +97,7 @@ class TrabajadorController extends Controller
     public function store(Request $request)
     {
         $lista = $this->lista($request, (int) $request->input('proyecto_id'), true);
-        $t = DB::transaction(fn () => Trabajador::guardar(null, $lista, $request->only(['codigo', 'nombre_completo', 'dni', 'cargo']), $this->quien($request, $lista)));
+        $t = DB::transaction(fn () => Trabajador::guardar(null, $lista, $request->only(['codigo', 'nombre_completo', 'dni', 'cargo', ...Trabajador::CAMPOS_TAREO]), $this->quien($request, $lista)));
 
         return response()->json(['message' => "Trabajador {$t->codigo} registrado.", 'data' => $t->paraLista()], 201);
     }
@@ -99,7 +107,7 @@ class TrabajadorController extends Controller
         abort_unless($trabajador->empresa_id === $request->user()->empresa_id, 404);
         $lista = $this->lista($request, $trabajador->proyecto_id, true);
         $request->validate(['activo' => ['sometimes', 'boolean']]);
-        $t = DB::transaction(fn () => Trabajador::guardar($trabajador, $lista, $request->only(['codigo', 'nombre_completo', 'dni', 'cargo', 'activo']), $this->quien($request, $lista)));
+        $t = DB::transaction(fn () => Trabajador::guardar($trabajador, $lista, $request->only(['codigo', 'nombre_completo', 'dni', 'cargo', 'activo', ...Trabajador::CAMPOS_TAREO]), $this->quien($request, $lista)));
 
         // Al pasarlo a inactivo se permite, pero se avisa si aún tiene herramientas.
         $pend = PendientesTrabajador::totalesPorTrabajador($t->empresa_id, [$t->id])[$t->id] ?? [];
@@ -135,7 +143,10 @@ class TrabajadorController extends Controller
 
     // ───────────────────────── Excel ─────────────────────────
 
-    private const TITULOS = ['CÓDIGO', 'NOMBRES Y APELLIDOS', 'DNI', 'CARGO', 'ESTADO'];
+    private const TITULOS = ['CÓDIGO', 'NOMBRES Y APELLIDOS', 'DNI', 'CARGO', 'ESTADO', 'RÉGIMEN', 'TIPO DE TRABAJADOR', 'CATEGORÍA'];
+
+    /** Cómo se escribe el régimen en el Excel. */
+    private const REGIMEN_EXCEL = ['regimen_comun' => 'RÉGIMEN COMÚN', 'construccion_civil' => 'CONSTRUCCIÓN CIVIL'];
 
     public function excel(Request $request)
     {
@@ -156,13 +167,14 @@ class TrabajadorController extends Controller
         $libro = new Spreadsheet;
         $hoja = $libro->getActiveSheet();
         $hoja->setTitle('Trabajadores');
+        $categorias = RrhhCategoria::whereIn('id', $filas->pluck('rrhh_categoria_id')->filter())->pluck('nombre', 'id');
         $hoja->setCellValue('A1', $titulo);
         $hoja->getStyle('A1')->getFont()->setBold(true)->setSize(13);
         foreach (self::TITULOS as $i => $t) {
             $hoja->setCellValue(Coordinate::stringFromColumnIndex($i + 1).'3', $t);
         }
-        $hoja->getStyle('A3:E3')->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
-        $hoja->getStyle('A3:E3')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('0B1F5C');
+        $hoja->getStyle('A3:H3')->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
+        $hoja->getStyle('A3:H3')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('0B1F5C');
         $f = 3;
         foreach ($filas as $t) {
             $f++;
@@ -173,10 +185,13 @@ class TrabajadorController extends Controller
             }
             $hoja->setCellValue("D$f", $t->cargo);
             $hoja->setCellValue("E$f", $t->activo ? 'ACTIVO' : 'INACTIVO');
+            $hoja->setCellValue("F$f", self::REGIMEN_EXCEL[$t->regimen] ?? '');
+            $hoja->setCellValue("G$f", $t->tipo_trabajador ? mb_strtoupper(Trabajador::TIPOS[$t->tipo_trabajador]) : '');
+            $hoja->setCellValue("H$f", $categorias[$t->rrhh_categoria_id] ?? '');
         }
         $hoja->getStyle('A4:C'.max($f, 200))->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
-        $hoja->getStyle("A3:E$f")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
-        foreach (['A' => 10, 'B' => 45, 'C' => 12, 'D' => 25, 'E' => 12] as $col => $ancho) {
+        $hoja->getStyle("A3:H$f")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
+        foreach (['A' => 10, 'B' => 45, 'C' => 12, 'D' => 25, 'E' => 12, 'F' => 22, 'G' => 20, 'H' => 16] as $col => $ancho) {
             $hoja->getColumnDimension($col)->setWidth($ancho);
         }
         $hoja->freezePane('A4');
@@ -247,10 +262,22 @@ class TrabajadorController extends Controller
             if ($repetida) {
                 continue;
             }
+            // Régimen, tipo y categoría: vacíos = no se cambian.
+            $extra = [];
+            try {
+                $extra = $this->tareoDeExcel($l, $lista, $actual, $pre);
+            } catch (ValidationException $e) {
+                foreach ($e->errors() as $msgs) {
+                    array_push($errores, ...(array) $msgs);
+                }
+
+                continue;
+            }
             $activo = $l['estado'] === '' ? ($actual?->activo ?? true) : ! str_starts_with(mb_strtoupper(Str::ascii($l['estado'])), 'INACT');
             $igual = $actual && $actual->nombre_completo === $limpio['nombre_completo'] && $actual->dni === $limpio['dni']
-                && $actual->cargo === $limpio['cargo'] && $actual->activo === $activo;
-            $filas[] = $limpio + ['fila' => $l['fila'], 'activo' => $activo, 'id' => $actual?->id, 'accion' => ! $actual ? 'nuevo' : ($igual ? 'igual' : 'corrige')];
+                && $actual->cargo === $limpio['cargo'] && $actual->activo === $activo
+                && collect($extra)->every(fn ($v, $k) => $v == $actual->$k);
+            $filas[] = $limpio + $extra + ['fila' => $l['fila'], 'activo' => $activo, 'id' => $actual?->id, 'accion' => ! $actual ? 'nuevo' : ($igual ? 'igual' : 'corrige')];
         }
         $resumen = collect($filas)->countBy('accion');
         $respuesta = [
@@ -304,8 +331,15 @@ class TrabajadorController extends Controller
                     $c['nombre_completo'] ??= $i;
                 } elseif (str_starts_with($t, 'DNI') || str_starts_with($t, 'DOCUMENTO')) {
                     $c['dni'] ??= $i;
+                } elseif (str_starts_with($t, 'CATEGORIA') && isset($c['cargo'])) {
+                    // Con columna de CARGO aparte, CATEGORÍA es la de construcción civil.
+                    $c['categoria'] ??= $i;
                 } elseif (str_starts_with($t, 'CARGO') || str_starts_with($t, 'CATEGORIA') || str_starts_with($t, 'OCUPACION')) {
                     $c['cargo'] ??= $i;
+                } elseif (str_starts_with($t, 'REGIMEN')) {
+                    $c['regimen'] ??= $i;
+                } elseif (str_starts_with($t, 'TIPO')) {
+                    $c['tipo'] ??= $i;
                 } elseif (str_starts_with($t, 'ESTADO')) {
                     $c['estado'] ??= $i;
                 }
@@ -322,7 +356,7 @@ class TrabajadorController extends Controller
         $filas = [];
         for ($f = $filaTitulos + 1; $f <= $ultimaFila; $f++) {
             $l = ['fila' => $f];
-            foreach (['codigo', 'nombre_completo', 'dni', 'cargo', 'estado'] as $k) {
+            foreach (['codigo', 'nombre_completo', 'dni', 'cargo', 'estado', 'regimen', 'tipo', 'categoria'] as $k) {
                 $l[$k] = isset($col[$k]) ? ltrim($texto($col[$k], $f), "'`´ ") : '';
             }
             if ($l['codigo'] === '' && $l['nombre_completo'] === '' && $l['dni'] === '' && $l['cargo'] === '') {
@@ -338,6 +372,40 @@ class TrabajadorController extends Controller
         }
 
         return $filas;
+    }
+
+    /**
+     * Régimen, tipo y categoría de una fila del Excel (solo los que vienen
+     * escritos), revisados con las reglas del trabajador.
+     */
+    private function tareoDeExcel(array $l, Proyecto $lista, ?Trabajador $actual, string $pre): array
+    {
+        $d = [];
+        $err = [];
+        $ascii = fn ($v) => mb_strtoupper(Str::ascii(trim($v)));
+        if (($v = $ascii($l['regimen'] ?? '')) !== '') {
+            $d['regimen'] = str_contains($v, 'COMUN') ? 'regimen_comun' : (str_contains($v, 'CIVIL') || str_contains($v, 'CONSTRUC') || $v === 'RCC' ? 'construccion_civil' : null);
+            if (! $d['regimen']) {
+                $err[] = "$pre: el régimen es RÉGIMEN COMÚN o CONSTRUCCIÓN CIVIL.";
+            }
+        }
+        if (($v = $ascii($l['tipo'] ?? '')) !== '') {
+            $d['tipo_trabajador'] = str_starts_with($v, 'EMPLEADO') ? 'empleado' : (str_starts_with($v, 'OBRERO') ? 'obrero' : null);
+            if (! $d['tipo_trabajador']) {
+                $err[] = "$pre: el tipo de trabajador es EMPLEADO u OBRERO.";
+            }
+        }
+        if (($v = mb_strtoupper(trim($l['categoria'] ?? ''))) !== '') {
+            $d['rrhh_categoria_id'] = RrhhCategoria::where('empresa_id', $lista->empresa_id)->where('nombre', $v)->value('id');
+            if (! $d['rrhh_categoria_id']) {
+                $err[] = "$pre: la categoría «{$v}» no existe (revisa Configuración de RRHH).";
+            }
+        }
+        if ($err) {
+            throw ValidationException::withMessages(['archivo' => $err]);
+        }
+
+        return Trabajador::limpiarTareo($d, $lista->empresa_id, $lista->id, $actual, '', $pre);
     }
 
     // ───────────────────────── Ayudas ─────────────────────────

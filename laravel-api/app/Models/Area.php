@@ -61,6 +61,7 @@ class Area extends Model
         'contabilidad' => 'Contabilidad',
         'administracion' => 'Administración',
         'recursos_humanos' => 'Recursos Humanos',
+        'planillas' => 'Planillas',
     ];
 
     /** Áreas iniciales que ya vienen con módulos marcados. */
