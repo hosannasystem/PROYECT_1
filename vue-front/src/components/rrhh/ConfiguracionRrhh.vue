@@ -4,13 +4,15 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Check, Plus, Delete, Top, Bottom } from '@element-plus/icons-vue'
 import { verConfiguracionRrhh, guardarMensajesRrhh, guardarRequisitosRrhh, guardarFormatosRrhh } from '@/api/rrhhConfiguracion'
 import { errorDe } from '@/utils/trasladoAlmacen'
+import LeyendaTareo from '@/components/rrhh/LeyendaTareo.vue'
 
 /**
- * «Configuración de RRHH»: tres pestañas.
+ * «Configuración de RRHH»: cuatro pestañas.
  * - Mensajes al trabajador: lista numerada que el trabajador lee y acepta
  *   antes de seguir (si cambian, vuelve a aceptar).
  * - Requisitos de ingreso: lista que RRHH revisa por trabajador.
  * - Formatos impresos: código, versión y fecha de aprobación.
+ * - Leyenda de tareo: ítems con que se marca cada día y sus horas por régimen.
  * quien: 'empleado' (Recursos Humanos: edita) | 'staff' (gerente: solo ve).
  */
 const props = defineProps({ quien: { type: String, default: 'empleado' } })
@@ -23,6 +25,7 @@ const puedeEditar = ref(false)
 const mensajes = ref([])
 const requisitos = ref([])
 const formatos = ref([])
+const leyenda = ref({ leyenda: [], horas_mes: { comun: 240, rcc: 300 } })
 const info = ref({})
 
 function aplicar(d) {
@@ -30,6 +33,7 @@ function aplicar(d) {
   mensajes.value = d.mensajes.map((m) => ({ texto: m.texto }))
   requisitos.value = d.requisitos.map((r) => ({ id: r.id, nombre: r.nombre, activo: r.activo }))
   formatos.value = d.formatos.map((f) => ({ ...f }))
+  leyenda.value = { leyenda: d.leyenda || [], horas_mes: d.horas_mes }
   info.value = { version: d.mensajes_version, cambiados: d.mensajes_cambiados_en, nombre: d.actualizado_nombre, en: d.actualizado_en }
 }
 
@@ -90,7 +94,7 @@ const activos = computed(() => requisitos.value.filter((r) => r.activo).length)
     <div class="mb-4">
       <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Configuración de RRHH</h2>
       <p class="text-sm text-gray-500 dark:text-gray-400">
-        Mensajes que el trabajador lee y acepta al entrar, requisitos de ingreso y datos de los formatos impresos.
+        Mensajes que el trabajador lee y acepta al entrar, requisitos de ingreso, datos de los formatos impresos y leyenda de tareo.
         <span v-if="!puedeEditar && !cargando" class="text-amber-600" data-solo-ver>Solo puedes verla: la edita Recursos Humanos.</span>
       </p>
       <p v-if="info.nombre" class="text-xs text-gray-400 mt-1" data-actualizado>Último cambio: {{ info.nombre }} · {{ fechaHora(info.en) }}</p>
@@ -215,6 +219,11 @@ const activos = computed(() => requisitos.value.filter((r) => r.activo).length)
           </div>
         </div>
         <el-button v-if="puedeEditar" class="mt-4" type="primary" :icon="Check" :loading="guardando === 'formatos'" data-boton="guardar-formatos" @click="guardar('formatos')">Guardar formatos</el-button>
+      </el-tab-pane>
+
+      <!-- ───────── Leyenda de tareo ───────── -->
+      <el-tab-pane label="Leyenda de tareo" name="leyenda">
+        <LeyendaTareo :datos="leyenda" :puede-editar="puedeEditar" @guardado="aplicar" />
       </el-tab-pane>
     </el-tabs>
   </div>
