@@ -1,8 +1,9 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Check } from '@element-plus/icons-vue'
-import { verFichaTrabajador, guardarFichaTrabajador } from '@/api/trabajadores'
+import { Check, Download, ArrowDown } from '@element-plus/icons-vue'
+import { verFichaTrabajador, guardarFichaTrabajador, pdfFichaTrabajador } from '@/api/trabajadores'
+import { descargarArchivo } from '@/utils/descargarArchivo'
 import SelectorLugar from '@/components/SelectorLugar.vue'
 import EditorLista from '@/components/trabajadores/EditorLista.vue'
 
@@ -131,6 +132,28 @@ const COL = computed(() => ({
 }))
 const maxDe = (l) => op.value.listas?.[l]?.max ?? 10
 const ESTADO = { sin_dni: ['info', 'Sin DNI'], sin_ficha: ['danger', 'Sin ficha'], incompleta: ['warning', 'Incompleta'], completa: ['success', 'Completa'] }
+// ── Formatos en PDF (se arman al momento con lo último guardado; no se guardan en el servidor) ──
+const FORMATOS = [
+  ['todos', 'Los 5 formatos (un solo PDF)', 'formatos-de-ingreso'],
+  ['ficha', 'Registro de datos del colaborador', 'ficha-de-datos'],
+  ['induccion', 'Registro de inducción de ingreso', 'registro-de-induccion'],
+  ['pensionario', 'Elección del sistema pensionario', 'eleccion-sistema-pensionario'],
+  ['domicilio', 'Declaración jurada de domicilio', 'dj-domicilio'],
+  ['quinta', 'Declaración jurada de renta de quinta categoría', 'dj-renta-quinta'],
+]
+const descargando = ref(false)
+async function descargar(tipo) {
+  const [, , archivo] = FORMATOS.find((x) => x[0] === tipo)
+  descargando.value = true
+  try {
+    descargarArchivo(await pdfFichaTrabajador(props.quien, props.trabajadorId, tipo), `${archivo}-${t.value.dni}.pdf`)
+  } catch {
+    ElMessage.error('No se pudo armar el PDF.')
+  } finally {
+    descargando.value = false
+  }
+}
+
 const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZone: 'America/Lima', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
 </script>
 
@@ -145,6 +168,16 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
         </div>
         <el-tag :type="ESTADO[datos.estado][0]" data-ficha-estado>{{ ESTADO[datos.estado][1] }}</el-tag>
         <div class="flex-1" />
+        <el-dropdown v-if="datos.ficha" trigger="click" data-descargar @command="descargar">
+          <el-button :icon="Download" :loading="descargando" data-boton="descargar-formatos">
+            Descargar formatos<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-for="[k, txt] in FORMATOS" :key="k" :command="k" :divided="k === 'ficha'" :data-formato-pdf="k">{{ txt }}</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
         <span v-if="datos.ficha?.actualizado_nombre" class="text-xs text-gray-400">Último cambio: {{ datos.ficha.actualizado_nombre }} · {{ fechaHora(datos.ficha.actualizado_en) }}</span>
       </div>
       <div v-if="datos.ficha?.proyectos?.length > 1" class="text-xs text-gray-500 mb-2" data-ficha-proyectos>

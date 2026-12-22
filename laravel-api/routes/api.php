@@ -902,6 +902,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix(
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/trabajadores')->group(function () {
     Route::get('/{trabajador}/ficha', [FichaTrabajadorController::class, 'ver'])->whereNumber('trabajador');
     Route::put('/{trabajador}/ficha', [FichaTrabajadorController::class, 'guardar'])->whereNumber('trabajador');
+    Route::get('/{trabajador}/ficha/pdf/{tipo}', [FichaTrabajadorController::class, 'pdf'])->whereNumber('trabajador')->whereIn('tipo', ['ficha', 'induccion', 'pensionario', 'domicilio', 'quinta', 'todos']);
     Route::get('/opciones', [TrabajadorController::class, 'opciones']);
     Route::get('/modelo', [TrabajadorController::class, 'modelo']);
     Route::get('/excel', [TrabajadorController::class, 'excel']);
@@ -918,6 +919,7 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administ
     Route::get('/', [TrabajadorController::class, 'index']);
     Route::get('/{trabajador}/por-devolver', [TrabajadorController::class, 'porDevolver'])->whereNumber('trabajador');
     Route::get('/{trabajador}/ficha', [FichaTrabajadorController::class, 'ver'])->whereNumber('trabajador');
+    Route::get('/{trabajador}/ficha/pdf/{tipo}', [FichaTrabajadorController::class, 'pdf'])->whereNumber('trabajador')->whereIn('tipo', ['ficha', 'induccion', 'pensionario', 'domicilio', 'quinta', 'todos']);
 });
 
 // «Configuración de RRHH» (mensajes de condiciones, requisitos de ingreso y

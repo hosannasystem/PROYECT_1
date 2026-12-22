@@ -64,3 +64,11 @@ export function verFichaTrabajador(quien, trabajadorId) {
 export function guardarFichaTrabajador(trabajadorId, datos) {
   return request({ url: `/empleado/trabajadores/${trabajadorId}/ficha`, method: 'put', data: datos })
 }
+
+/**
+ * Formato de ingreso en PDF ya llenado (se arma al momento; no se guarda en el servidor).
+ * tipo: ficha | induccion | pensionario | domicilio | quinta | todos
+ */
+export function pdfFichaTrabajador(quien, trabajadorId, tipo) {
+  return request({ url: `${base(quien)}/${trabajadorId}/ficha/pdf/${tipo}`, method: 'get', responseType: 'blob', timeout: 60000 })
+}

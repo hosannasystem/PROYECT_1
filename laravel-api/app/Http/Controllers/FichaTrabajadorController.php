@@ -8,6 +8,7 @@ use App\Models\FichaTrabajador;
 use App\Models\Proyecto;
 use App\Models\Trabajador;
 use App\Services\AccesoTrabajadores;
+use App\Services\FichaTrabajadorPdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -18,6 +19,7 @@ use Illuminate\Support\Facades\DB;
  * proyecto donde esté. Recursos Humanos la llena y corrige; los
  * administradores y el gerente solo la ven. La remuneración solo la ven
  * Recursos Humanos corporativo (que la edita) y el gerente.
+ * Los formatos en PDF se arman al momento y NO se guardan en el servidor.
  */
 class FichaTrabajadorController extends Controller
 {
@@ -51,6 +53,22 @@ class FichaTrabajadorController extends Controller
         return response()->json($this->respuesta($request, $trabajador, $lista) + [
             'message' => $nueva ? 'Ficha creada.' : 'Ficha guardada.',
         ]);
+    }
+
+    /**
+     * Un formato de ingreso en PDF, ya llenado (o los 5 juntos con tipo «todos»).
+     * Lo puede pedir quien ve la ficha; la remuneración sale solo para quien puede verla.
+     */
+    public function pdf(Request $request, Trabajador $trabajador, string $tipo, FichaTrabajadorPdf $pdf)
+    {
+        abort_unless($trabajador->empresa_id === $request->user()->empresa_id, 404);
+        AccesoTrabajadores::lista($request->user(), $trabajador->proyecto_id);
+        abort_unless($trabajador->dni, 422, 'Este trabajador no tiene DNI en la lista: no tiene ficha.');
+        $ficha = FichaTrabajador::deDocumento($trabajador->empresa_id, $trabajador->dni);
+        abort_unless($ficha, 422, 'Todavía no tiene ficha: llénala primero para descargar sus formatos.');
+        $trabajador->loadMissing('proyecto:id,codigo,nombre');
+
+        return $pdf->generar($ficha, $trabajador, $tipo, AccesoTrabajadores::de($request->user())->veRemuneracion);
     }
 
     private function respuesta(Request $request, Trabajador $t, Proyecto $lista): array
