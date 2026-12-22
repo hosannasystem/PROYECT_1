@@ -23,10 +23,10 @@ const empresa = computed(() => t.value?.empresa || null)
 const iniciales = computed(() => (t.value?.nombre_completo || '').split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase() || '··')
 
 const NAV = [
-  { to: '/trabajador', label: 'Inicio', icon: House },
-  { to: '/trabajador/mi-ficha', label: 'Mi ficha', icon: Document },
-  { to: '/trabajador/mis-requisitos', label: 'Mis requisitos', icon: Checked },
-  { to: '/trabajador/mensajes', label: 'Mensajes de RRHH', icon: ChatLineSquare },
+  { to: '/trabajador', label: 'Inicio', corto: 'Inicio', icon: House },
+  { to: '/trabajador/mi-ficha', label: 'Mi ficha', corto: 'Mi ficha', icon: Document },
+  { to: '/trabajador/mis-requisitos', label: 'Mis requisitos', corto: 'Requisitos', icon: Checked },
+  { to: '/trabajador/mensajes', label: 'Mensajes de RRHH', corto: 'Mensajes', icon: ChatLineSquare },
 ]
 
 async function salir() {
@@ -61,15 +61,16 @@ async function salir() {
           </template>
         </el-dropdown>
       </div>
-      <nav v-if="!props.bloqueado" class="max-w-4xl mx-auto flex gap-1 px-2 overflow-x-auto">
+      <!-- En el celular: 4 botones del mismo ancho, ícono arriba y nombre corto; en la PC, en fila. -->
+      <nav v-if="!props.bloqueado" class="max-w-4xl mx-auto grid grid-cols-4 sm:flex sm:gap-1 px-1 sm:px-2">
         <router-link
           v-for="item in NAV"
           :key="item.to"
           :to="item.to"
-          class="flex items-center gap-1.5 px-3 py-2 text-sm whitespace-nowrap border-b-2"
+          class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-1 sm:px-3 py-1.5 sm:py-2 text-[11px] sm:text-sm whitespace-nowrap border-b-2"
           :class="route.path === item.to ? 'border-white text-white font-medium' : 'border-transparent text-white/70 hover:text-white'"
         >
-          <el-icon><component :is="item.icon" /></el-icon>{{ item.label }}
+          <el-icon class="text-lg sm:text-sm"><component :is="item.icon" /></el-icon><span class="sm:hidden">{{ item.corto }}</span><span class="hidden sm:inline">{{ item.label }}</span>
         </router-link>
       </nav>
     </header>
