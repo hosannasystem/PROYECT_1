@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, ChatLineSquare, Lock } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, ChatLineSquare, Lock, Document } from '@element-plus/icons-vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 
@@ -9,9 +9,9 @@ import { useAuthStore } from '@/stores/AuthStore'
  * Marco de las pantallas del trabajador (actor «trabajador»): arriba el logo
  * y el nombre de la empresa, su nombre y DNI; abajo un menú corto. Pensado
  * para el celular. Si aún debe cambiar la clave o aceptar los mensajes, el
- * menú no se muestra (`bloqueado`).
+ * menú no se muestra (`bloqueado`). `ancho`: más espacio (la ficha).
  */
-const props = defineProps({ bloqueado: { type: Boolean, default: false } })
+const props = defineProps({ bloqueado: { type: Boolean, default: false }, ancho: { type: Boolean, default: false } })
 
 const appStore = useAppStore()
 const authStore = useAuthStore()
@@ -24,6 +24,7 @@ const iniciales = computed(() => (t.value?.nombre_completo || '').split(' ').map
 
 const NAV = [
   { to: '/trabajador', label: 'Inicio', icon: House },
+  { to: '/trabajador/mi-ficha', label: 'Mi ficha', icon: Document },
   { to: '/trabajador/mensajes', label: 'Mensajes de RRHH', icon: ChatLineSquare },
 ]
 
@@ -72,7 +73,7 @@ async function salir() {
       </nav>
     </header>
 
-    <main class="flex-1 w-full max-w-4xl mx-auto p-4 sm:p-6">
+    <main class="flex-1 w-full mx-auto p-3 sm:p-6" :class="props.ancho ? 'max-w-7xl' : 'max-w-4xl'">
       <slot />
     </main>
   </div>

@@ -57,12 +57,15 @@ export function porDevolverTrabajador(quien, id, params) {
  *   puede_editar, ve_remuneracion, edita_remuneracion, opciones }
  */
 export function verFichaTrabajador(quien, trabajadorId) {
-  return request({ url: `${base(quien)}/${trabajadorId}/ficha`, method: 'get' })
+  // El trabajador ve SU ficha (sin id).
+  const url = quien === 'trabajador' ? '/trabajador/ficha' : `${base(quien)}/${trabajadorId}/ficha`
+  return request({ url, method: 'get' })
 }
 
 /** datos: todos los campos de la ficha (lo mismo que llega en «ficha») */
-export function guardarFichaTrabajador(trabajadorId, datos) {
-  return request({ url: `/empleado/trabajadores/${trabajadorId}/ficha`, method: 'put', data: datos })
+export function guardarFichaTrabajador(trabajadorId, datos, quien = 'empleado') {
+  const url = quien === 'trabajador' ? '/trabajador/ficha' : `/empleado/trabajadores/${trabajadorId}/ficha`
+  return request({ url, method: 'put', data: datos })
 }
 
 /**
@@ -70,5 +73,6 @@ export function guardarFichaTrabajador(trabajadorId, datos) {
  * tipo: ficha | induccion | pensionario | domicilio | quinta | todos
  */
 export function pdfFichaTrabajador(quien, trabajadorId, tipo) {
-  return request({ url: `${base(quien)}/${trabajadorId}/ficha/pdf/${tipo}`, method: 'get', responseType: 'blob', timeout: 60000 })
+  const url = quien === 'trabajador' ? `/trabajador/ficha/pdf/${tipo}` : `${base(quien)}/${trabajadorId}/ficha/pdf/${tipo}`
+  return request({ url, method: 'get', responseType: 'blob', timeout: 60000 })
 }

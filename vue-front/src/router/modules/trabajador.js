@@ -9,6 +9,12 @@ export default [
     meta: { actor: 'trabajador' },
   },
   {
+    path: '/trabajador/mi-ficha',
+    name: 'trabajador-mi-ficha',
+    component: () => import('@/views/trabajador/MiFicha.vue'),
+    meta: { actor: 'trabajador' },
+  },
+  {
     path: '/trabajador/mensajes',
     name: 'trabajador-mensajes',
     component: () => import('@/views/trabajador/Mensajes.vue'),

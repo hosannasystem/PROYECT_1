@@ -39,6 +39,7 @@ use App\Http\Controllers\InventarioAlmacenController;
 use App\Http\Controllers\InventarioFinalController;
 use App\Http\Controllers\MaterialController;
 use App\Http\Controllers\MaterialExcelController;
+use App\Http\Controllers\MiFichaTrabajadorController;
 use App\Http\Controllers\MisAlmacenesController;
 use App\Http\Controllers\MisDatosProveedorController;
 use App\Http\Controllers\MisRequerimientosController;
@@ -133,6 +134,10 @@ Route::prefix('auth/trabajador')->group(function () {
 Route::middleware(['auth:sanctum', 'actor:trabajador'])->prefix('trabajador')->group(function () {
     Route::get('/mensajes', [TrabajadorAuthController::class, 'mensajes']);
     Route::post('/mensajes/aceptar', [TrabajadorAuthController::class, 'aceptarMensajes']);
+    // «Mi ficha»: la llena hasta la conformidad de RRHH; PDF solo con la ficha completa.
+    Route::get('/ficha', [MiFichaTrabajadorController::class, 'ver']);
+    Route::put('/ficha', [MiFichaTrabajadorController::class, 'guardar']);
+    Route::get('/ficha/pdf/{tipo}', [MiFichaTrabajadorController::class, 'pdf'])->whereIn('tipo', ['ficha', 'induccion', 'pensionario', 'domicilio', 'quinta', 'todos']);
 });
 
 // Proveedores: entran con RUC + clave (una cuenta por empresa) y ven y
@@ -439,7 +444,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group
 });
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
-foreach (['staff' => 'ubigeo', 'empleado' => 'empleado/ubigeo'] as $actor => $prefijo) {
+foreach (['staff' => 'ubigeo', 'empleado' => 'empleado/ubigeo', 'trabajador' => 'trabajador/ubigeo'] as $actor => $prefijo) {
     Route::middleware(['auth:sanctum', "actor:$actor"])->prefix($prefijo)->group(function () {
         Route::get('/departamentos', [UbigeoController::class, 'departamentos']);
         Route::get('/departamentos/{departamento}/provincias', [UbigeoController::class, 'provincias']);

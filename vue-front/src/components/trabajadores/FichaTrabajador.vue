@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Check, Download, ArrowDown } from '@element-plus/icons-vue'
+import { useMediaQuery } from '@vueuse/core'
 import { verFichaTrabajador, guardarFichaTrabajador, pdfFichaTrabajador } from '@/api/trabajadores'
 import { descargarArchivo } from '@/utils/descargarArchivo'
 import SelectorLugar from '@/components/SelectorLugar.vue'
@@ -12,13 +13,19 @@ import EditorLista from '@/components/trabajadores/EditorLista.vue'
  * secciones. Recursos Humanos la llena y corrige; los administradores y el
  * gerente solo la ven. La remuneración solo la ven Recursos Humanos
  * corporativo (la edita) y el gerente.
- * quien: 'empleado' | 'staff'.
+ * quien: 'empleado' | 'staff' | 'trabajador'.
+ * Con 'trabajador' es «Mi ficha»: el propio trabajador la llena (sin la
+ * sección de RRHH), hasta que RRHH le dé la conformidad; descarga sus
+ * formatos solo con la ficha completa.
  */
 const props = defineProps({
   quien: { type: String, default: 'empleado' },
-  trabajadorId: { type: Number, required: true },
+  trabajadorId: { type: Number, default: null },
 })
 const emit = defineEmits(['guardada'])
+const esTrabajador = props.quien === 'trabajador'
+// En el celular las secciones van arriba (en la PC, a la izquierda).
+const angosta = useMediaQuery('(max-width: 767px)')
 
 const cargando = ref(true)
 const guardando = ref(false)
@@ -83,7 +90,7 @@ async function guardar() {
     // Idiomas y programas del formato sin marcar no se guardan.
     envio.idiomas = envio.idiomas.filter((x) => x.lee || x.escribe || x.comprende || !op.value.idiomas_formato.includes(x.idioma))
     envio.software = envio.software.filter((x) => x.nivel || x.centro || x.anio || !op.value.software_formato.includes(x.nombre))
-    const r = await guardarFichaTrabajador(props.trabajadorId, envio)
+    const r = await guardarFichaTrabajador(props.trabajadorId, envio, props.quien)
     aplicar(r)
     ElMessage.success(r.message)
     emit('guardada', r.estado)
@@ -114,7 +121,9 @@ const erroresDe = (s) => Object.keys(errores.value).filter((k) => SECCION_DE(k) 
 const SECCIONES = [
   ['generales', '1. Datos generales'], ['domicilio', '2. Domicilio y contacto'], ['pensiones', '3. Pensiones y cuentas'], ['estudios', '4. Estudios'],
   ['experiencia', '5. Experiencia y referencias'], ['maquinas', '6. Máquinas que opera'], ['familiares', '7. Familiares'], ['otros', '8. Otros y declaraciones'], ['rrhh', '9. Datos de RRHH'],
-]
+].filter(([k]) => !(esTrabajador && k === 'rrhh'))
+// Descargar: RRHH siempre que haya ficha; el trabajador solo con la ficha completa.
+const puedeDescargar = computed(() => datos.value?.puede_descargar ?? true)
 const err = (c) => errores.value[c]?.[0]
 
 const SI_NO = [{ valor: true, texto: 'Sí' }, { valor: false, texto: 'No' }]
@@ -147,8 +156,15 @@ async function descargar(tipo) {
   descargando.value = true
   try {
     descargarArchivo(await pdfFichaTrabajador(props.quien, props.trabajadorId, tipo), `${archivo}-${t.value.dni}.pdf`)
-  } catch {
-    ElMessage.error('No se pudo armar el PDF.')
+  } catch (e) {
+    // El error llega como archivo (blob): se lee para mostrar el motivo.
+    let msg = 'No se pudo armar el PDF.'
+    try {
+      msg = JSON.parse(await e?.response?.data?.text?.())?.message || msg
+    } catch {
+      /* sin detalle */
+    }
+    ElMessage.error(msg)
   } finally {
     descargando.value = false
   }
@@ -164,11 +180,15 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
       <div class="flex flex-wrap items-center gap-3 mb-3">
         <div>
           <div class="font-semibold text-base" data-ficha-nombre>{{ datos.ficha?.nombre_completo || t.nombre_completo }}</div>
-          <div class="text-xs text-gray-500">{{ t.codigo }} · DNI {{ t.dni || '—' }} · {{ t.cargo || 'sin cargo' }} · Proyecto {{ t.proyecto }}</div>
+          <div v-if="esTrabajador" class="text-xs text-gray-500">DNI {{ t.dni }}<template v-if="t.proyecto"> · Proyecto {{ t.proyecto }}</template></div>
+          <div v-else class="text-xs text-gray-500">{{ t.codigo }} · DNI {{ t.dni || '—' }} · {{ t.cargo || 'sin cargo' }} · Proyecto {{ t.proyecto }}</div>
         </div>
         <el-tag :type="ESTADO[datos.estado][0]" data-ficha-estado>{{ ESTADO[datos.estado][1] }}</el-tag>
         <div class="flex-1" />
-        <el-dropdown v-if="datos.ficha" trigger="click" data-descargar @command="descargar">
+        <el-tooltip v-if="datos.ficha && !puedeDescargar" content="Completa tu ficha para descargar tus formatos." placement="bottom">
+          <span><el-button :icon="Download" disabled data-boton="descargar-formatos">Descargar formatos</el-button></span>
+        </el-tooltip>
+        <el-dropdown v-else-if="datos.ficha" trigger="click" data-descargar @command="descargar">
           <el-button :icon="Download" :loading="descargando" data-boton="descargar-formatos">
             Descargar formatos<el-icon class="el-icon--right"><ArrowDown /></el-icon>
           </el-button>
@@ -190,12 +210,18 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
       <el-empty v-else-if="sinFicha && !puedeEditar" description="Todavía no tiene ficha." data-aviso="sin-ficha" />
 
       <template v-else>
-        <el-alert v-if="sinFicha" type="info" :closable="false" show-icon class="!mb-3" title="Todavía no tiene ficha: llénala y pulsa «Crear ficha»." />
+        <el-alert v-if="datos.cerrada" type="success" :closable="false" show-icon class="!mb-3" data-aviso="cerrada"
+          title="Recursos Humanos ya revisó tu ficha y te dio la conformidad." description="Ya no puedes cambiarla. Si hay que corregir algo, comunícate con Recursos Humanos." />
+        <el-alert v-if="sinFicha" type="info" :closable="false" show-icon class="!mb-3"
+          :title="esTrabajador ? 'Todavía no tienes ficha: llénala y pulsa «Crear ficha».' : 'Todavía no tiene ficha: llénala y pulsa «Crear ficha».'" />
         <el-alert v-else-if="datos.ficha?.faltantes?.length" type="warning" :closable="false" show-icon class="!mb-3" data-faltantes
-          :title="`Le falta llenar: ${datos.ficha.faltantes.join(', ')}.`" />
+          :title="`${esTrabajador ? 'Te falta llenar' : 'Le falta llenar'}: ${datos.ficha.faltantes.join(', ')}.`"
+          :description="esTrabajador ? 'Puedes guardar y seguir otro día. Cuando esté completa podrás descargar tus formatos.' : ''" />
+        <el-alert v-else-if="esTrabajador && !datos.cerrada" type="success" :closable="false" show-icon class="!mb-3" data-aviso="completa"
+          title="¡Tu ficha está completa!" description="Descarga tus formatos con el botón «Descargar formatos», imprímelos, fírmalos, pon tu huella y envíalos al correo de Recursos Humanos." />
 
         <el-form label-position="top" :disabled="!puedeEditar" size="default" @submit.prevent>
-          <el-tabs v-model="seccion" tab-position="left" class="ficha-tabs" style="min-height: 460px">
+          <el-tabs v-model="seccion" :tab-position="angosta ? 'top' : 'left'" class="ficha-tabs" style="min-height: 460px">
             <el-tab-pane v-for="[k, txt] in SECCIONES" :key="k" :name="k">
               <template #label>
                 <span :data-seccion="k">{{ txt }}</span>
@@ -203,7 +229,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
               </template>
 
               <!-- 1. Datos generales -->
-              <div v-if="k === 'generales'" class="grid grid-cols-3 gap-x-4">
+              <div v-if="k === 'generales'" class="grid grid-cols-1 sm:grid-cols-3 gap-x-4">
                 <el-form-item label="Apellido paterno" required :error="err('apellido_paterno')"><el-input v-model="f.apellido_paterno" maxlength="60" data-campo="apellido_paterno" /></el-form-item>
                 <el-form-item label="Apellido materno" :error="err('apellido_materno')"><el-input v-model="f.apellido_materno" maxlength="60" data-campo="apellido_materno" /></el-form-item>
                 <el-form-item label="Nombres" required :error="err('nombres')"><el-input v-model="f.nombres" maxlength="80" data-campo="nombres" /></el-form-item>
@@ -214,12 +240,12 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
                   <el-date-picker v-model="f.fecha_nacimiento" type="date" value-format="YYYY-MM-DD" format="DD/MM/YYYY" placeholder="Elige la fecha" class="!w-full" data-campo="fecha_nacimiento" />
                 </el-form-item>
                 <el-form-item label="Nacionalidad" :error="err('nacionalidad')"><el-input v-model="f.nacionalidad" maxlength="40" data-campo="nacionalidad" /></el-form-item>
-                <el-form-item label="Lugar de nacimiento" class="col-span-3" :error="err('nacimiento_distrito_id')">
+                <el-form-item label="Lugar de nacimiento" class="sm:col-span-3" :error="err('nacimiento_distrito_id')">
                   <SelectorLugar v-model="f.nacimiento_distrito_id" :lugar="f.nacimiento_lugar" :quien="quien" :disabled="!puedeEditar" class="w-full" data-campo="nacimiento" />
                 </el-form-item>
                 <el-form-item label="Documento de identidad">
                   <el-input :model-value="`DNI ${t.dni || ''}`" disabled />
-                  <div class="text-[11px] text-gray-400 leading-tight mt-1">Es el DNI de la lista de trabajadores.</div>
+                  <div class="text-[11px] text-gray-400 leading-tight mt-1">{{ esTrabajador ? 'Es tu DNI.' : 'Es el DNI de la lista de trabajadores.' }}</div>
                 </el-form-item>
                 <el-form-item label="Ubigeo (del DNI)" :error="err('ubigeo_dni')"><el-input v-model="f.ubigeo_dni" maxlength="6" placeholder="6 dígitos" data-campo="ubigeo_dni" /></el-form-item>
                 <el-form-item label="Correo electrónico" :error="err('correo')"><el-input v-model="f.correo" maxlength="150" data-campo="correo" /></el-form-item>
@@ -228,22 +254,22 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
               </div>
 
               <!-- 2. Domicilio -->
-              <div v-else-if="k === 'domicilio'" class="grid grid-cols-3 gap-x-4">
-                <el-form-item label="Dirección (Av., Jr., Pje., calle)" class="col-span-3" :error="err('domicilio_direccion')"><el-input v-model="f.domicilio_direccion" maxlength="200" data-campo="domicilio_direccion" /></el-form-item>
-                <el-form-item label="Departamento, provincia y distrito" class="col-span-3" :error="err('domicilio_distrito_id')">
+              <div v-else-if="k === 'domicilio'" class="grid grid-cols-1 sm:grid-cols-3 gap-x-4">
+                <el-form-item label="Dirección (Av., Jr., Pje., calle)" class="sm:col-span-3" :error="err('domicilio_direccion')"><el-input v-model="f.domicilio_direccion" maxlength="200" data-campo="domicilio_direccion" /></el-form-item>
+                <el-form-item label="Departamento, provincia y distrito" class="sm:col-span-3" :error="err('domicilio_distrito_id')">
                   <SelectorLugar v-model="f.domicilio_distrito_id" :lugar="f.domicilio_lugar" :quien="quien" :disabled="!puedeEditar" class="w-full" data-campo="domicilio" />
                 </el-form-item>
                 <el-form-item label="Teléfono de domicilio" :error="err('telefono_domicilio')"><el-input v-model="f.telefono_domicilio" maxlength="20" data-campo="telefono_domicilio" /></el-form-item>
                 <el-form-item label="Teléfono celular" :error="err('telefono_celular')"><el-input v-model="f.telefono_celular" maxlength="20" data-campo="telefono_celular" /></el-form-item>
                 <el-form-item label="Teléfono de emergencia" :error="err('telefono_emergencia')"><el-input v-model="f.telefono_emergencia" maxlength="20" data-campo="telefono_emergencia" /></el-form-item>
-                <el-form-item label="Estado civil" class="col-span-3" :error="err('estado_civil')">
+                <el-form-item label="Estado civil" class="sm:col-span-3" :error="err('estado_civil')">
                   <el-radio-group v-model="f.estado_civil" data-campo="estado_civil"><el-radio v-for="o in op.estados_civiles" :key="o.valor" :value="o.valor">{{ o.texto }}</el-radio></el-radio-group>
                 </el-form-item>
               </div>
 
               <!-- 3. Pensiones y cuentas -->
-              <div v-else-if="k === 'pensiones'" class="grid grid-cols-3 gap-x-4">
-                <el-form-item label="Sistema de pensiones" class="col-span-3" :error="err('sistema_pension')">
+              <div v-else-if="k === 'pensiones'" class="grid grid-cols-1 sm:grid-cols-3 gap-x-4">
+                <el-form-item label="Sistema de pensiones" class="sm:col-span-3" :error="err('sistema_pension')">
                   <el-radio-group v-model="f.sistema_pension" data-campo="sistema_pension"><el-radio v-for="o in op.sistemas_pension" :key="o.valor" :value="o.valor">{{ o.texto }}</el-radio></el-radio-group>
                 </el-form-item>
                 <template v-if="f.sistema_pension === 'afp'">
@@ -255,20 +281,20 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
                 <el-form-item v-if="f.sistema_pension" label="Fecha de afiliación" :error="err('fecha_afiliacion')">
                   <el-date-picker v-model="f.fecha_afiliacion" type="date" value-format="YYYY-MM-DD" format="DD/MM/YYYY" placeholder="Elige la fecha" class="!w-full" data-campo="fecha_afiliacion" />
                 </el-form-item>
-                <div class="col-span-3 font-semibold text-sm mt-2 mb-1">Cuentas bancarias</div>
+                <div class="sm:col-span-3 font-semibold text-sm mt-2 mb-1">Cuentas bancarias</div>
                 <el-form-item label="N.° de cuenta sueldo" :error="err('cuenta_sueldo_numero')"><el-input v-model="f.cuenta_sueldo_numero" maxlength="30" data-campo="cuenta_sueldo_numero" /></el-form-item>
-                <el-form-item label="Banco" class="col-span-2" :error="err('cuenta_sueldo_banco')"><el-input v-model="f.cuenta_sueldo_banco" maxlength="60" placeholder="Ej.: BCP" data-campo="cuenta_sueldo_banco" /></el-form-item>
+                <el-form-item label="Banco" class="sm:col-span-2" :error="err('cuenta_sueldo_banco')"><el-input v-model="f.cuenta_sueldo_banco" maxlength="60" placeholder="Ej.: BCP" data-campo="cuenta_sueldo_banco" /></el-form-item>
                 <el-form-item label="N.° de cuenta CTS" :error="err('cuenta_cts_numero')"><el-input v-model="f.cuenta_cts_numero" maxlength="30" data-campo="cuenta_cts_numero" /></el-form-item>
-                <el-form-item label="Banco" class="col-span-2" :error="err('cuenta_cts_banco')"><el-input v-model="f.cuenta_cts_banco" maxlength="60" data-campo="cuenta_cts_banco" /></el-form-item>
+                <el-form-item label="Banco" class="sm:col-span-2" :error="err('cuenta_cts_banco')"><el-input v-model="f.cuenta_cts_banco" maxlength="60" data-campo="cuenta_cts_banco" /></el-form-item>
               </div>
 
               <!-- 4. Estudios -->
               <div v-else-if="k === 'estudios'">
-                <div class="grid grid-cols-4 gap-x-4">
-                  <el-form-item label="Último grado de instrucción" class="col-span-4" :error="err('nivel_educativo')">
+                <div class="grid grid-cols-1 sm:grid-cols-4 gap-x-4">
+                  <el-form-item label="Último grado de instrucción" class="sm:col-span-4" :error="err('nivel_educativo')">
                     <el-radio-group v-model="f.nivel_educativo" data-campo="nivel_educativo"><el-radio v-for="o in op.niveles" :key="o.valor" :value="o.valor">{{ o.texto }}</el-radio></el-radio-group>
                   </el-form-item>
-                  <el-form-item label="Centro de estudios" class="col-span-2" :error="err('educacion_centro')"><el-input v-model="f.educacion_centro" maxlength="150" data-campo="educacion_centro" /></el-form-item>
+                  <el-form-item label="Centro de estudios" class="sm:col-span-2" :error="err('educacion_centro')"><el-input v-model="f.educacion_centro" maxlength="150" data-campo="educacion_centro" /></el-form-item>
                   <el-form-item label="Desde (año)" :error="err('educacion_desde')"><el-input v-model="f.educacion_desde" maxlength="4" data-campo="educacion_desde" /></el-form-item>
                   <el-form-item label="Hasta (año)" :error="err('educacion_hasta')"><el-input v-model="f.educacion_hasta" maxlength="4" data-campo="educacion_hasta" /></el-form-item>
                   <el-form-item label="Certificado" :error="err('educacion_certificado')"><el-input v-model="f.educacion_certificado" maxlength="40" data-campo="educacion_certificado" /></el-form-item>
@@ -298,7 +324,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
               </div>
 
               <!-- 8. Otros y declaraciones -->
-              <div v-else-if="k === 'otros'" class="grid grid-cols-2 gap-x-6">
+              <div v-else-if="k === 'otros'" class="grid grid-cols-1 sm:grid-cols-2 gap-x-6">
                 <el-form-item label="¿Pertenece a alguna comunidad de la zona de influencia del proyecto?" :error="err('comunidad_pertenece')">
                   <el-radio-group v-model="f.comunidad_pertenece" data-campo="comunidad_pertenece"><el-radio v-for="o in SI_NO" :key="String(o.valor)" :value="o.valor">{{ o.texto }}</el-radio></el-radio-group>
                 </el-form-item>
@@ -308,14 +334,14 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
                   <el-radio-group v-model="f.disponible_viajar" data-campo="disponible_viajar"><el-radio v-for="o in SI_NO" :key="String(o.valor)" :value="o.valor">{{ o.texto }}</el-radio></el-radio-group>
                 </el-form-item>
                 <div />
-                <div class="col-span-2 font-semibold text-sm mt-2 mb-1">Formato de elección del sistema pensionario</div>
+                <div class="sm:col-span-2 font-semibold text-sm mt-2 mb-1">Formato de elección del sistema pensionario</div>
                 <el-form-item label="Deseo afiliarme a" :error="err('pension_elige')">
                   <el-radio-group v-model="f.pension_elige" data-campo="pension_elige"><el-radio v-for="o in op.pension_elige" :key="o.valor" :value="o.valor">{{ o.texto }}</el-radio></el-radio-group>
                 </el-form-item>
                 <el-form-item label="Envío del estado de cuenta por correo electrónico" :error="err('estado_cuenta_por_correo')">
                   <el-radio-group v-model="f.estado_cuenta_por_correo" data-campo="estado_cuenta_por_correo"><el-radio v-for="o in SI_NO" :key="String(o.valor)" :value="o.valor">{{ o.texto }}</el-radio></el-radio-group>
                 </el-form-item>
-                <div class="col-span-2 font-semibold text-sm mt-2 mb-1">Declaraciones juradas</div>
+                <div class="sm:col-span-2 font-semibold text-sm mt-2 mb-1">Declaraciones juradas</div>
                 <el-form-item label="¿Recibió ingresos y retenciones de renta de quinta categoría este año?" :error="err('quinta_ingresos')">
                   <el-radio-group v-model="f.quinta_ingresos" data-campo="quinta_ingresos"><el-radio v-for="o in SI_NO" :key="String(o.valor)" :value="o.valor">{{ o.texto }}</el-radio></el-radio-group>
                   <div v-if="f.quinta_ingresos" class="text-[11px] text-gray-500 leading-tight mt-1 w-full">Debe entregar el certificado de renta de quinta categoría al firmar el contrato.</div>
@@ -324,8 +350,8 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
               </div>
 
               <!-- 9. Datos de RRHH -->
-              <div v-else-if="k === 'rrhh'" class="grid grid-cols-2 gap-x-6 max-w-2xl">
-                <el-alert type="info" :closable="false" class="!mb-3 col-span-2" title="Todos son opcionales: si quedan vacíos salen en blanco en los formatos impresos para llenarlos a mano." />
+              <div v-else-if="k === 'rrhh'" class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 max-w-2xl">
+                <el-alert type="info" :closable="false" class="!mb-3 sm:col-span-2" title="Todos son opcionales: si quedan vacíos salen en blanco en los formatos impresos para llenarlos a mano." />
                 <el-form-item label="Código del trabajador (en la ficha impresa)" :error="err('codigo_trabajador')"><el-input v-model="f.codigo_trabajador" maxlength="20" data-campo="codigo_trabajador" /></el-form-item>
                 <el-form-item label="Régimen" :error="err('regimen')">
                   <el-radio-group v-model="f.regimen" data-campo="regimen"><el-radio v-for="o in op.regimenes" :key="o.valor" :value="o.valor">{{ o.texto }}</el-radio></el-radio-group>
@@ -355,7 +381,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
 .ficha-tabs :deep(.el-tabs__item) {
   justify-content: flex-start;
 }
-.ficha-tabs :deep(.el-tabs__content) {
+.ficha-tabs.el-tabs--left :deep(.el-tabs__content) {
   padding-left: 16px;
 }
 </style>

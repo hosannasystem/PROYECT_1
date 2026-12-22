@@ -183,6 +183,17 @@ class FichaTrabajador extends Model
         return $ficha->faltantes() === [] ? 'completa' : 'incompleta';
     }
 
+    /**
+     * ¿El trabajador ya NO puede cambiar su ficha? Decisión del usuario: la
+     * cambia hasta que Recursos Humanos le dé la conformidad; después solo
+     * RRHH la corrige. La conformidad llega en la fase 8: hasta entonces
+     * siempre está abierta.
+     */
+    public function cerradaParaTrabajador(): bool
+    {
+        return false;
+    }
+
     /** Lo que falta llenar para que la ficha esté completa (vacío = completa). */
     public function faltantes(): array
     {

@@ -6,8 +6,8 @@ import TrabajadorLayout from '@/layouts/TrabajadorLayout.vue'
 import { useAuthStore } from '@/stores/AuthStore'
 
 /**
- * Inicio del trabajador. Por ahora saluda y muestra sus datos; en la fase 7
- * aquí llenará su ficha y descargará sus formatos en PDF.
+ * Inicio del trabajador. Saluda, muestra sus datos y lleva a «Mi ficha» (donde
+ * llena su ficha y descarga sus formatos en PDF) y a los mensajes de RRHH.
  */
 const authStore = useAuthStore()
 const router = useRouter()
@@ -46,13 +46,13 @@ onMounted(async () => {
             <div class="text-xs text-gray-500">Vuelve a leer las condiciones que aceptaste.</div>
           </div>
         </router-link>
-        <div class="bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-5 flex gap-3 opacity-70">
-          <el-icon :size="24" class="text-gray-400"><Document /></el-icon>
+        <router-link to="/trabajador/mi-ficha" class="bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-5 flex gap-3 hover:ring-brand-primary/40" data-tarjeta="mi-ficha">
+          <el-icon :size="24" class="text-brand-primary"><Document /></el-icon>
           <div>
             <div class="font-medium">Mi ficha y mis formatos</div>
-            <div class="text-xs text-gray-500">Muy pronto podrás llenar tu ficha y descargar tus formatos aquí.</div>
+            <div class="text-xs text-gray-500">Llena tu ficha y, cuando esté completa, descarga tus formatos para firmarlos.</div>
           </div>
-        </div>
+        </router-link>
       </div>
     </div>
   </TrabajadorLayout>

@@ -1,8 +1,8 @@
 import request from '@/utils/request'
 
 // Ubigeo INEI: departamento → provincias → distritos (para desplegables en cascada).
-// quien: 'staff' (por defecto) | 'empleado'.
-const base = (quien) => (quien === 'empleado' ? '/empleado/ubigeo' : '/ubigeo')
+// quien: 'staff' (por defecto) | 'empleado' | 'trabajador'.
+const base = (quien) => ({ empleado: '/empleado/ubigeo', trabajador: '/trabajador/ubigeo' })[quien] || '/ubigeo'
 
 export function listarDepartamentos(quien = 'staff') {
   return request({ url: `${base(quien)}/departamentos`, method: 'get' })
