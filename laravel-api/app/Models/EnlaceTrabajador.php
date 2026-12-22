@@ -30,9 +30,12 @@ class EnlaceTrabajador extends Model
         return ['activo' => 'boolean'];
     }
 
-    public static function crear(Proyecto $proyecto, ?string $nombre, ?CuentaEmpleado $cuenta, ?string $creadoNombre): static
+    /** $regimen: el régimen con que quedan los trabajadores que entran por este link (o null). */
+    public static function crear(Proyecto $proyecto, ?string $nombre, ?CuentaEmpleado $cuenta, ?string $creadoNombre, ?string $regimen = null): static
     {
+        abort_if($regimen !== null && ! isset(FichaTrabajador::REGIMENES[$regimen]), 422, 'El régimen no es válido.');
         $e = new static(['nombre' => $nombre]);
+        $e->regimen = $regimen;
         $e->empresa_id = $proyecto->empresa_id;
         $e->proyecto_id = $proyecto->id;
         $e->cuenta_empleado_id = $cuenta?->id;

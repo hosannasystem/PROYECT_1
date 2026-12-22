@@ -170,6 +170,12 @@ class CuentaTrabajador extends Authenticatable
                     'codigo' => $t->codigo, 'nombre_completo' => $t->nombre_completo, 'dni' => $t->dni, 'cargo' => $t->cargo ?: $cargo, 'activo' => true,
                 ], $quien);
             }
+            // El régimen del link con que se registró (si el trabajador aún no tenía uno).
+            $regimen = $this->enlace_trabajador_id ? EnlaceTrabajador::whereKey($this->enlace_trabajador_id)->value('regimen') : null;
+            if ($regimen && ! $t->regimen) {
+                $t->regimen = $regimen;
+                $t->save();
+            }
             $ficha = FichaTrabajador::deDocumento($this->empresa_id, $this->numero_documento);
             $fichaNueva = ! $ficha;
             if ($fichaNueva) {

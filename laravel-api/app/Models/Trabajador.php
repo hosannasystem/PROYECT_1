@@ -30,7 +30,7 @@ class Trabajador extends Model
 
     protected function casts(): array
     {
-        return ['activo' => 'boolean'];
+        return ['activo' => 'boolean', 'rooster_inicio' => 'date'];
     }
 
     public function proyecto(): BelongsTo
