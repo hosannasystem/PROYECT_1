@@ -40,6 +40,7 @@ const NAV = [
   { to: '/staff/empleados', label: 'Empleados corporativos', icon: UserFilled, permission: 'empleados.administrar' },
   { to: '/staff/empleados-proyecto', label: 'Empleados por proyecto', icon: Avatar, permission: 'empleados.administrar' },
   { to: '/staff/trabajadores', label: 'Trabajadores de obra', icon: User, permission: 'empleados.administrar' },
+  { to: '/staff/ingreso-trabajadores', label: 'Ingreso de trabajadores', icon: UserFilled, permission: 'empleados.administrar' },
   { to: '/staff/rrhh-configuracion', label: 'Configuración de RRHH', icon: Setting, permission: 'empleados.administrar' },
   { to: '/staff/almacenes-proyecto', label: 'Almacén de proyecto', icon: Box, permission: 'almacenes.administrar' },
   { to: '/staff/almacenes-sede-central', label: 'Almacén sede central', icon: Shop, permission: 'almacenes.administrar' },

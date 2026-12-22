@@ -28,6 +28,8 @@ class AppServiceProvider extends ServiceProvider
         // sumaban juntos.
         RateLimiter::for('ver-registro-proveedor', fn (Request $request) => Limit::perMinute(60)->by('ver-registro|'.$request->ip()));
         RateLimiter::for('registro-proveedor', fn (Request $request) => Limit::perMinute(10)->by('registro|'.$request->ip()));
+        RateLimiter::for('ver-registro-trabajador', fn (Request $request) => Limit::perMinute(60)->by('ver-registro-trab|'.$request->ip()));
+        RateLimiter::for('registro-trabajador', fn (Request $request) => Limit::perMinute(10)->by('registro-trab|'.$request->ip()));
         RateLimiter::for('login-proveedor', fn (Request $request) => Limit::perMinute(10)->by('login|'.$request->ip()));
     }
 }

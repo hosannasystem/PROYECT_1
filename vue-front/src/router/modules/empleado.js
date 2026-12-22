@@ -210,6 +210,13 @@ export default [
     meta: { actor: 'empleado', perfil: 've_trabajadores' },
   },
   {
+    // Links de registro y aprobación de los trabajadores (mismos permisos que «Trabajadores de obra»).
+    path: '/empleado/ingreso-trabajadores',
+    name: 'empleado-ingreso-trabajadores',
+    component: () => import('@/views/empleado/IngresoTrabajadores.vue'),
+    meta: { actor: 'empleado', perfil: 've_trabajadores' },
+  },
+  {
     // «Configuración de RRHH»: mensajes, requisitos y formatos (Recursos Humanos).
     path: '/empleado/rrhh-configuracion',
     name: 'empleado-rrhh-configuracion',

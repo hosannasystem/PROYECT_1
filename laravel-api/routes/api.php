@@ -30,6 +30,8 @@ use App\Http\Controllers\EnvioAlmacenController;
 use App\Http\Controllers\EnvioRequerimientoController;
 use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\FichaTrabajadorController;
+use App\Http\Controllers\IngresoTrabajadoresController;
+use App\Http\Controllers\RegistroTrabajadorController;
 use App\Http\Controllers\FlujoAprobacionController;
 use App\Http\Controllers\GrupoMaterialController;
 use App\Http\Controllers\InventarioAlmacenController;
@@ -110,6 +112,10 @@ Route::prefix('auth/empleado')->group(function () {
 // solo con el token del link. Con límite de intentos por minuto.
 Route::get('/registro-proveedor/{token}', [RegistroProveedorController::class, 'ver'])->middleware('throttle:ver-registro-proveedor');
 Route::post('/registro-proveedor/{token}', [RegistroProveedorController::class, 'registrar'])->middleware('throttle:registro-proveedor');
+
+// Registro del trabajador con el link de Recursos Humanos: público (sin usuario).
+Route::get('/registro-trabajador/{token}', [RegistroTrabajadorController::class, 'ver'])->middleware('throttle:ver-registro-trabajador');
+Route::post('/registro-trabajador/{token}', [RegistroTrabajadorController::class, 'registrar'])->middleware('throttle:registro-trabajador');
 
 // Proveedores: entran con RUC + clave (una cuenta por empresa) y ven y
 // corrigen sus datos generales y sus cuentas bancarias.
@@ -921,6 +927,20 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administ
     Route::get('/{trabajador}/ficha', [FichaTrabajadorController::class, 'ver'])->whereNumber('trabajador');
     Route::get('/{trabajador}/ficha/pdf/{tipo}', [FichaTrabajadorController::class, 'pdf'])->whereNumber('trabajador')->whereIn('tipo', ['ficha', 'induccion', 'pensionario', 'domicilio', 'quinta', 'todos']);
 });
+
+// «Ingreso de trabajadores»: links de registro por proyecto y aprobación de
+// los registros. Recursos Humanos (de ese proyecto o corporativo) maneja; los
+// administradores y el gerente solo ven (AccesoTrabajadores).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/ingreso-trabajadores')->group(function () {
+    Route::get('/', [IngresoTrabajadoresController::class, 'index']);
+    Route::post('/enlaces', [IngresoTrabajadoresController::class, 'crearEnlace']);
+    Route::patch('/enlaces/{enlace}', [IngresoTrabajadoresController::class, 'actualizarEnlace'])->whereNumber('enlace');
+    Route::delete('/enlaces/{enlace}', [IngresoTrabajadoresController::class, 'eliminarEnlace'])->whereNumber('enlace');
+    Route::post('/cuentas/{cuenta}/aprobar', [IngresoTrabajadoresController::class, 'aprobar'])->whereNumber('cuenta');
+    Route::post('/cuentas/{cuenta}/rechazar', [IngresoTrabajadoresController::class, 'rechazar'])->whereNumber('cuenta');
+    Route::patch('/cuentas/{cuenta}/activo', [IngresoTrabajadoresController::class, 'cambiarActivo'])->whereNumber('cuenta');
+});
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administrar'])->get('/staff/ingreso-trabajadores', [IngresoTrabajadoresController::class, 'index']);
 
 // «Configuración de RRHH» (mensajes de condiciones, requisitos de ingreso y
 // formatos impresos): la edita Recursos Humanos; el gerente solo la ve.

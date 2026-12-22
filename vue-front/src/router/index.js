@@ -19,6 +19,13 @@ const routes = [
     component: () => import('@/views/proveedor/Registro.vue'),
     meta: { libre: true },
   },
+  {
+    // Registro del trabajador con el link de Recursos Humanos (sin usuario).
+    path: '/registro-trabajador/:token',
+    name: 'registro-trabajador',
+    component: () => import('@/views/trabajador/Registro.vue'),
+    meta: { libre: true },
+  },
   ...staffRoutes,
   ...empleadoRoutes,
   ...proveedorRoutes,
