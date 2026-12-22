@@ -33,3 +33,8 @@ export function rechazarCuentaTrabajador(id, motivo) {
 export function activarCuentaTrabajador(id, activo) {
   return request({ url: `${E}/cuentas/${id}/activo`, method: 'patch', data: { activo } })
 }
+
+/** Clave temporal para el trabajador que olvidó la suya → { data: { cuenta, numero_documento, nombre, password_temporal } } */
+export function darClaveTrabajador(id) {
+  return request({ url: `${E}/cuentas/${id}/clave`, method: 'post' })
+}

@@ -85,6 +85,9 @@ async function enviar() {
           Recursos Humanos revisará tus datos y te aprobará. Cuando estés aprobado entrarás al sistema con tu <b>DNI</b> y la <b>clave</b>
           que acabas de crear.
         </p>
+        <router-link :to="{ name: 'login', query: { actor: 'trabajador' } }" class="inline-block mt-5 text-sm text-brand-primary dark:text-white underline" data-enlace="ir-login">
+          Ir a la pantalla de ingreso
+        </router-link>
       </div>
 
       <form v-else class="tarjeta" @submit.prevent="enviar">

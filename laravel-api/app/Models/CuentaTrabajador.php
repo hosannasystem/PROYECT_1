@@ -6,6 +6,7 @@ use App\Models\Concerns\PerteneceAEmpresa;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\HasApiTokens;
 
@@ -13,8 +14,10 @@ use Laravel\Sanctum\HasApiTokens;
  * Cuenta del trabajador: UNA por empresa y DNI. Se crea con el link de
  * registro (queda «pendiente»); Recursos Humanos la aprueba o la rechaza.
  * Al aprobarla el trabajador entra a la lista del proyecto del link y se
- * crea su ficha con sus nombres. Con la cuenta aprobada entrará con su DNI y
- * su clave (fase 6). Si la rechazan, puede volver a registrarse.
+ * crea su ficha con sus nombres. Con la cuenta aprobada entra con su DNI y
+ * su clave; antes de seguir acepta los mensajes de condiciones de RRHH. Si
+ * se olvida la clave, Recursos Humanos le da una temporal (debe cambiarla al
+ * entrar). Si la rechazan, puede volver a registrarse.
  */
 class CuentaTrabajador extends Authenticatable
 {
@@ -39,6 +42,11 @@ class CuentaTrabajador extends Authenticatable
             'password' => 'hashed',
             'registrado_en' => 'datetime',
             'revisado_en' => 'datetime',
+            'mensajes_aceptados_version' => 'integer',
+            'mensajes_aceptados_en' => 'datetime',
+            'debe_cambiar_password' => 'boolean',
+            'clave_temporal_en' => 'datetime',
+            'ultimo_ingreso_en' => 'datetime',
         ];
     }
 
@@ -193,16 +201,100 @@ class CuentaTrabajador extends Authenticatable
         $this->tokens()->delete();
     }
 
-    /** Aprobado ↔ inactivo (inactivo no podrá entrar). */
+    /** Aprobado ↔ inactivo (inactivo no puede entrar; si estaba conectado, sale con el motivo). */
     public function cambiarActivo(bool $activo, ?Empleado $quien): void
     {
         abort_unless(in_array($this->estado, ['aprobado', 'inactivo'], true), 422, 'Solo se activa o desactiva una cuenta ya aprobada.');
         $this->estado = $activo ? 'aprobado' : 'inactivo';
         $this->marcarRevision($quien, null);
         $this->save();
-        if (! $activo) {
-            $this->tokens()->delete();
+        // Sus sesiones abiertas NO se borran aquí: en su siguiente pedido el
+        // control de actores (actor:trabajador) las cierra y le dice por qué
+        // («Tu cuenta está desactivada»). Borrarlas aquí daría un 401 mudo.
+    }
+
+    /**
+     * Por qué no puede entrar (null = puede). Se revisa al entrar y en cada
+     * pedido: si RRHH lo desactiva, se le cierra la sesión.
+     */
+    public function motivoBloqueo(): ?string
+    {
+        return match (true) {
+            ! $this->empresa?->activo => 'Esta empresa no está activa en el sistema.',
+            $this->estado === 'pendiente' => 'Tu registro aún está pendiente: Recursos Humanos debe revisarlo y aprobarlo. Cuando te aprueben podrás entrar.',
+            $this->estado === 'rechazado' => 'Tu registro fue rechazado'.($this->motivo_rechazo ? ': '.rtrim($this->motivo_rechazo, '. ').'.' : '.').' Puedes volver a registrarte con el link que te dio Recursos Humanos.',
+            $this->estado === 'inactivo' => 'Tu cuenta está desactivada. Comunícate con Recursos Humanos.',
+            default => null,
+        };
+    }
+
+    /** ¿Tiene que (volver a) aceptar los mensajes de condiciones? Sin mensajes, no. */
+    public function debeAceptarMensajes(): bool
+    {
+        $version = RrhhConfiguracion::versionMensajes($this->empresa_id);
+        if ($version <= 0 || ! RrhhMensaje::where('empresa_id', $this->empresa_id)->exists()) {
+            return false;
         }
+
+        return (int) $this->mensajes_aceptados_version < $version;
+    }
+
+    /**
+     * Acepta los mensajes que leyó (`$version` = la que se le mostró). Si
+     * mientras los leía RRHH los cambió, debe leer los nuevos.
+     */
+    public function aceptarMensajes(int $version): void
+    {
+        $actual = RrhhConfiguracion::versionMensajes($this->empresa_id);
+        if ($version !== $actual) {
+            throw ValidationException::withMessages(['version' => ['Recursos Humanos acaba de cambiar los mensajes: léelos otra vez y acepta.']]);
+        }
+        $this->mensajes_aceptados_version = $actual;
+        $this->mensajes_aceptados_en = now();
+        $this->save();
+    }
+
+    /**
+     * Recursos Humanos le da una clave temporal (se olvidó la suya). Al
+     * entrar debe crear una nueva. Cierra sus sesiones. Devuelve la clave:
+     * se muestra una sola vez.
+     */
+    public function darClaveTemporal(?Empleado $quien): string
+    {
+        abort_unless(in_array($this->estado, ['aprobado', 'inactivo'], true), 422, 'Solo se da una clave nueva a una cuenta ya aprobada. (Si está pendiente o rechazada, el trabajador crea su clave al registrarse con el link.)');
+        $clave = Str::password(10, symbols: false);
+
+        DB::transaction(function () use ($clave, $quien) {
+            $this->password = $clave;
+            $this->debe_cambiar_password = true;
+            $this->clave_temporal_nombre = $quien?->nombre_completo ?? 'Gerente';
+            $this->clave_temporal_en = now();
+            $this->save();
+            $this->tokens()->delete();
+        });
+
+        return $clave;
+    }
+
+    /** Lo que la pantalla del trabajador necesita saber de quien entró. */
+    public function perfil(): array
+    {
+        $empresa = $this->empresa;
+        $proyecto = $this->proyecto;
+
+        return [
+            'id' => $this->id,
+            'numero_documento' => $this->numero_documento,
+            'nombre_completo' => $this->nombreCompleto(),
+            'nombres' => $this->nombres,
+            'celular' => $this->celular,
+            'correo' => $this->correo,
+            'empresa' => $empresa ? ['razon_social' => $empresa->razon_social, 'logo_url' => $empresa->logo_url] : null,
+            'proyecto' => $proyecto ? ['codigo' => $proyecto->codigo, 'nombre' => $proyecto->nombre] : null,
+            'debe_cambiar_password' => (bool) $this->debe_cambiar_password,
+            'debe_aceptar_mensajes' => $this->debeAceptarMensajes(),
+            'mensajes_aceptados_en' => $this->mensajes_aceptados_en?->toIso8601String(),
+        ];
     }
 
     private function marcarRevision(?Empleado $quien, ?string $motivo): void
@@ -231,6 +323,11 @@ class CuentaTrabajador extends Authenticatable
             'revisado_nombre' => $this->revisado_nombre,
             'revisado_en' => $this->revisado_en?->toIso8601String(),
             'motivo_rechazo' => $this->motivo_rechazo,
+            'mensajes_aceptados_en' => $this->mensajes_aceptados_en?->toIso8601String(),
+            'debe_cambiar_password' => (bool) $this->debe_cambiar_password,
+            'clave_temporal_nombre' => $this->clave_temporal_nombre,
+            'clave_temporal_en' => $this->clave_temporal_en?->toIso8601String(),
+            'ultimo_ingreso_en' => $this->ultimo_ingreso_en?->toIso8601String(),
         ];
     }
 }

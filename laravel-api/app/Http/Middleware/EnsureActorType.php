@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\CuentaEmpleado;
+use App\Models\CuentaTrabajador;
 use App\Models\Proveedor;
 use App\Models\User;
 use Closure;
@@ -15,6 +16,7 @@ use Symfony\Component\HttpFoundation\Response;
  * aunque ambos pasen por `auth:sanctum` igual.
  *
  * Para proveedores revisa que sigan activos (y su empresa).
+ * Para trabajadores: cuenta aprobada, clave temporal y mensajes de RRHH.
  * Para staff y empleados además revisa, en cada pedido:
  * - que su cuenta y su empresa sigan activas (si no, cierra la sesión);
  * - que no tenga una contraseña temporal pendiente de cambio (si la
@@ -26,6 +28,7 @@ class EnsureActorType
         'staff' => User::class,
         'empleado' => CuentaEmpleado::class,
         'proveedor' => Proveedor::class,
+        'trabajador' => CuentaTrabajador::class,
     ];
 
     /** Lo único que puede hacer alguien con contraseña temporal. */
@@ -59,6 +62,12 @@ class EnsureActorType
             }
         }
 
+        if ($usuario instanceof CuentaTrabajador) {
+            if ($respuesta = $this->revisarTrabajador($request, $usuario)) {
+                return $respuesta;
+            }
+        }
+
         if ($usuario instanceof Proveedor && ($motivo = $usuario->motivoBloqueo())) {
             // Pasado a inactivo o empresa desactivada: se cierra su sesión.
             $usuario->currentAccessToken()?->delete();
@@ -67,6 +76,39 @@ class EnsureActorType
         }
 
         return $next($request);
+    }
+
+    /**
+     * Trabajador: cuenta no aprobada (RRHH la desactivó) o empresa
+     * desactivada = se cierra su sesión. Con clave temporal solo puede
+     * cambiarla; después, sin aceptar los mensajes de condiciones, solo
+     * puede leerlos y aceptarlos.
+     */
+    private function revisarTrabajador(Request $request, CuentaTrabajador $cuenta): ?Response
+    {
+        if ($motivo = $cuenta->motivoBloqueo()) {
+            $cuenta->currentAccessToken()?->delete();
+
+            return response()->json(['message' => $motivo, 'codigo' => 'cuenta_bloqueada'], 401);
+        }
+
+        $basico = ['api/auth/trabajador/trabajador', 'api/auth/trabajador/logout', 'api/auth/trabajador/password'];
+
+        if ($cuenta->debe_cambiar_password && ! $request->is($basico)) {
+            return response()->json([
+                'message' => 'Debes cambiar tu clave temporal antes de continuar.',
+                'codigo' => 'debe_cambiar_password',
+            ], 403);
+        }
+
+        if (! $request->is([...$basico, 'api/trabajador/mensajes', 'api/trabajador/mensajes/aceptar']) && $cuenta->debeAceptarMensajes()) {
+            return response()->json([
+                'message' => 'Primero lee y acepta los mensajes de Recursos Humanos.',
+                'codigo' => 'debe_aceptar_mensajes',
+            ], 403);
+        }
+
+        return null;
     }
 
     /** Empleado: sin lugares activos o empresa desactivada, se cierra su sesión. */

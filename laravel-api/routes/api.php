@@ -10,6 +10,7 @@ use App\Http\Controllers\AreaController;
 use App\Http\Controllers\Auth\EmpleadoAuthController;
 use App\Http\Controllers\Auth\ProveedorAuthController;
 use App\Http\Controllers\Auth\StaffAuthController;
+use App\Http\Controllers\Auth\TrabajadorAuthController;
 use App\Http\Controllers\CodificacionAlmacenController;
 use App\Http\Controllers\ComprobantesProveedorController;
 use App\Http\Controllers\ComprobantesRecibidosController;
@@ -116,6 +117,23 @@ Route::post('/registro-proveedor/{token}', [RegistroProveedorController::class, 
 // Registro del trabajador con el link de Recursos Humanos: público (sin usuario).
 Route::get('/registro-trabajador/{token}', [RegistroTrabajadorController::class, 'ver'])->middleware('throttle:ver-registro-trabajador');
 Route::post('/registro-trabajador/{token}', [RegistroTrabajadorController::class, 'registrar'])->middleware('throttle:registro-trabajador');
+
+// Trabajadores: entran con DNI + clave (cuenta aprobada por Recursos
+// Humanos). Antes de seguir cambian la clave temporal (si RRHH les dio una)
+// y aceptan los mensajes de condiciones (actor:trabajador lo revisa).
+Route::prefix('auth/trabajador')->group(function () {
+    Route::post('/login', [TrabajadorAuthController::class, 'login'])->middleware('throttle:login-trabajador');
+
+    Route::middleware(['auth:sanctum', 'actor:trabajador'])->group(function () {
+        Route::get('/trabajador', [TrabajadorAuthController::class, 'trabajador']);
+        Route::post('/logout', [TrabajadorAuthController::class, 'logout']);
+        Route::put('/password', [TrabajadorAuthController::class, 'cambiarPassword']);
+    });
+});
+Route::middleware(['auth:sanctum', 'actor:trabajador'])->prefix('trabajador')->group(function () {
+    Route::get('/mensajes', [TrabajadorAuthController::class, 'mensajes']);
+    Route::post('/mensajes/aceptar', [TrabajadorAuthController::class, 'aceptarMensajes']);
+});
 
 // Proveedores: entran con RUC + clave (una cuenta por empresa) y ven y
 // corrigen sus datos generales y sus cuentas bancarias.
@@ -939,6 +957,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/ingreso-
     Route::post('/cuentas/{cuenta}/aprobar', [IngresoTrabajadoresController::class, 'aprobar'])->whereNumber('cuenta');
     Route::post('/cuentas/{cuenta}/rechazar', [IngresoTrabajadoresController::class, 'rechazar'])->whereNumber('cuenta');
     Route::patch('/cuentas/{cuenta}/activo', [IngresoTrabajadoresController::class, 'cambiarActivo'])->whereNumber('cuenta');
+    Route::post('/cuentas/{cuenta}/clave', [IngresoTrabajadoresController::class, 'darClave'])->whereNumber('cuenta');
 });
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administrar'])->get('/staff/ingreso-trabajadores', [IngresoTrabajadoresController::class, 'index']);
 

@@ -2,11 +2,11 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, CopyDocument, Delete, Check, Close } from '@element-plus/icons-vue'
+import { Plus, CopyDocument, Delete, Check, Close, Key } from '@element-plus/icons-vue'
 import { opcionesTrabajadores } from '@/api/trabajadores'
 import {
   listarIngreso, crearEnlaceTrabajador, actualizarEnlaceTrabajador, eliminarEnlaceTrabajador,
-  aprobarCuentaTrabajador, rechazarCuentaTrabajador, activarCuentaTrabajador,
+  aprobarCuentaTrabajador, rechazarCuentaTrabajador, activarCuentaTrabajador, darClaveTrabajador,
 } from '@/api/ingresoTrabajadores'
 
 /**
@@ -171,6 +171,35 @@ async function cambiarCuenta(c, activo) {
   }
 }
 
+// Nueva clave (el trabajador olvidó la suya): se muestra una sola vez.
+const claveDada = ref(null)
+async function nuevaClave(c) {
+  try {
+    await ElMessageBox.confirm(
+      `Se creará una clave temporal para ${c.nombre_completo} (DNI ${c.numero_documento}). Su clave anterior dejará de servir y se cerrarán sus sesiones abiertas. Al entrar deberá crear una nueva.`,
+      'Nueva clave',
+      { confirmButtonText: 'Crear clave', cancelButtonText: 'Cancelar', type: 'warning' },
+    )
+  } catch {
+    return
+  }
+  try {
+    const r = await darClaveTrabajador(c.id)
+    claveDada.value = r.data
+    await cargar()
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || 'No se pudo crear la clave.')
+  }
+}
+async function copiarClave() {
+  try {
+    await navigator.clipboard.writeText(claveDada.value.password_temporal)
+    ElMessage.success('Clave copiada.')
+  } catch {
+    ElMessage.warning('No se pudo copiar: anótala.')
+  }
+}
+
 const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZone: 'America/Lima', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
 </script>
 
@@ -225,14 +254,29 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
                 <div v-if="row.motivo_rechazo" class="text-xs text-red-500">Motivo: {{ row.motivo_rechazo }}</div>
               </template>
             </el-table-column>
-            <el-table-column v-if="puedeEditar" label="" width="230" align="center">
+            <el-table-column label="Ingreso al sistema" min-width="200">
+              <template #default="{ row }">
+                <div :data-ingreso="row.numero_documento">
+                  <div v-if="row.ultimo_ingreso_en" class="text-xs">Último ingreso: {{ fechaHora(row.ultimo_ingreso_en) }}</div>
+                  <div v-else-if="row.estado === 'aprobado'" class="text-xs text-gray-400">Aún no entra</div>
+                  <div v-if="row.mensajes_aceptados_en" class="text-xs text-green-700 dark:text-green-400">Aceptó los mensajes: {{ fechaHora(row.mensajes_aceptados_en) }}</div>
+                  <div v-if="row.clave_temporal_en" class="text-xs" :class="row.debe_cambiar_password ? 'text-amber-600' : 'text-gray-500'">
+                    Clave temporal: {{ row.clave_temporal_nombre }} · {{ fechaHora(row.clave_temporal_en) }}{{ row.debe_cambiar_password ? ' (aún no la cambia)' : '' }}
+                  </div>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column v-if="puedeEditar" label="" width="260" align="center">
               <template #default="{ row }">
                 <template v-if="row.estado === 'pendiente'">
                   <el-button size="small" type="success" :icon="Check" :data-aprobar="row.numero_documento" @click="abrirAprobar(row)">Aprobar</el-button>
                   <el-button size="small" type="danger" plain :icon="Close" :data-rechazar="row.numero_documento" @click="abrirRechazar(row)">Rechazar</el-button>
                 </template>
-                <el-switch v-else-if="row.estado === 'aprobado' || row.estado === 'inactivo'" :model-value="row.estado === 'aprobado'" inline-prompt active-text="Activa" inactive-text="Inactiva"
-                  style="--el-switch-off-color: #9ca3af" :data-activa="row.numero_documento" @change="(v) => cambiarCuenta(row, v)" />
+                <div v-else-if="row.estado === 'aprobado' || row.estado === 'inactivo'" class="flex items-center justify-center gap-2">
+                  <el-switch :model-value="row.estado === 'aprobado'" inline-prompt active-text="Activa" inactive-text="Inactiva"
+                    style="--el-switch-off-color: #9ca3af" :data-activa="row.numero_documento" @change="(v) => cambiarCuenta(row, v)" />
+                  <el-button size="small" :icon="Key" title="El trabajador olvidó su clave" :data-nueva-clave="row.numero_documento" @click="nuevaClave(row)">Nueva clave</el-button>
+                </div>
               </template>
             </el-table-column>
           </el-table>
@@ -299,6 +343,24 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
       <template #footer>
         <el-button @click="rechazando = null">Cancelar</el-button>
         <el-button type="danger" :loading="trabajando" data-boton="confirmar-rechazar" @click="rechazar">Rechazar</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- Clave temporal (una sola vez) -->
+    <el-dialog :model-value="!!claveDada" title="Clave temporal" width="440px" :close-on-click-modal="false" data-dialogo="clave" @close="claveDada = null">
+      <template v-if="claveDada">
+        <p class="mb-3"><b>{{ claveDada.nombre }}</b> · DNI {{ claveDada.numero_documento }}</p>
+        <div class="flex items-center gap-2 rounded-lg bg-gray-100 dark:bg-gray-800 px-4 py-3">
+          <span class="flex-1 font-mono text-lg tracking-wider select-all" data-clave-temporal>{{ claveDada.password_temporal }}</span>
+          <el-button size="small" :icon="CopyDocument" @click="copiarClave">Copiar</el-button>
+        </div>
+        <p class="text-sm text-gray-500 mt-3">
+          Dásela al trabajador. Entrará con su <b>DNI</b> y esta clave, y el sistema le pedirá crear una nueva.
+          <b>Esta clave no se vuelve a mostrar</b>: si se pierde, crea otra.
+        </p>
+      </template>
+      <template #footer>
+        <el-button type="primary" data-boton="cerrar-clave" @click="claveDada = null">Listo, ya la anoté</el-button>
       </template>
     </el-dialog>
   </div>

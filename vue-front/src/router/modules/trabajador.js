@@ -1,0 +1,23 @@
+// Pantallas del trabajador (actor «trabajador»: entra con DNI + clave).
+// Antes de cualquier otra cosa: cambiar la clave temporal (si RRHH le dio
+// una) y aceptar los mensajes de condiciones (router/index.js lo revisa).
+export default [
+  {
+    path: '/trabajador',
+    name: 'trabajador-home',
+    component: () => import('@/views/trabajador/Inicio.vue'),
+    meta: { actor: 'trabajador' },
+  },
+  {
+    path: '/trabajador/mensajes',
+    name: 'trabajador-mensajes',
+    component: () => import('@/views/trabajador/Mensajes.vue'),
+    meta: { actor: 'trabajador' },
+  },
+  {
+    path: '/trabajador/cambiar-clave',
+    name: 'trabajador-cambiar-clave',
+    component: () => import('@/views/trabajador/CambiarClave.vue'),
+    meta: { actor: 'trabajador' },
+  },
+]

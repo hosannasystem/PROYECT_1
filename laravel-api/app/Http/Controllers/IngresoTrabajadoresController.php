@@ -104,6 +104,27 @@ class IngresoTrabajadoresController extends Controller
         return response()->json(['message' => $cuenta->estado === 'aprobado' ? 'Cuenta activa: ya puede entrar.' : 'Cuenta inactiva: ya no puede entrar.', 'data' => $cuenta->fresh('enlace')->paraLista()]);
     }
 
+    /**
+     * El trabajador olvidó su clave: Recursos Humanos le da una temporal. Se
+     * muestra UNA sola vez (no se puede volver a ver); al entrar con ella,
+     * el trabajador crea la suya. Se cierran sus sesiones abiertas.
+     */
+    public function darClave(Request $request, CuentaTrabajador $cuenta)
+    {
+        $lista = $this->listaDe($request, $cuenta->empresa_id, $cuenta->proyecto_id);
+        $clave = $cuenta->darClaveTemporal($this->quien($request, $lista));
+
+        return response()->json([
+            'message' => 'Clave temporal creada: dásela al trabajador. Al entrar deberá crear una nueva.',
+            'data' => [
+                'cuenta' => $cuenta->fresh('enlace')->paraLista(),
+                'numero_documento' => $cuenta->numero_documento,
+                'nombre' => $cuenta->nombreCompleto(),
+                'password_temporal' => $clave,
+            ],
+        ]);
+    }
+
     /** Lista (proyecto) de algo de la empresa del usuario, revisando que la pueda manejar. */
     private function listaDe(Request $request, int $empresaId, ?int $proyectoId): Proyecto
     {
