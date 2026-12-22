@@ -983,6 +983,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:recursos_humanos'])
     Route::put('/mensajes', [ConfiguracionRrhhController::class, 'guardarMensajes']);
     Route::put('/requisitos', [ConfiguracionRrhhController::class, 'guardarRequisitos']);
     Route::put('/formatos', [ConfiguracionRrhhController::class, 'guardarFormatos']);
+    Route::put('/leyenda', [ConfiguracionRrhhController::class, 'guardarLeyenda']);
 });
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administrar'])
     ->get('/staff/rrhh-configuracion', [ConfiguracionRrhhController::class, 'index']);

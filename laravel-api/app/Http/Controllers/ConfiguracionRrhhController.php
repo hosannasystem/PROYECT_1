@@ -10,7 +10,7 @@ use Illuminate\Http\Request;
 /**
  * «Configuración de RRHH» de la empresa: mensajes de condiciones para el
  * trabajador, requisitos de ingreso y código/versión/fecha de los formatos
- * impresos. La edita Recursos Humanos (/empleado/rrhh-configuracion, áreas
+ * impresos y leyenda de tareo. La edita Recursos Humanos (/empleado/rrhh-configuracion, áreas
  * con el módulo Recursos Humanos); el gerente solo la ve
  * (/staff/rrhh-configuracion).
  */
@@ -52,6 +52,14 @@ class ConfiguracionRrhhController extends Controller
         RrhhConfiguracion::guardarFormatos($empresa, $request->input('formatos'), $this->quien($request));
 
         return response()->json(RrhhConfiguracion::datos($empresa) + ['puede_editar' => true, 'message' => 'Formatos guardados.']);
+    }
+
+    public function guardarLeyenda(Request $request)
+    {
+        $empresa = $request->user()->empresa_id;
+        RrhhConfiguracion::guardarLeyenda($empresa, $request->input('leyenda'), $request->input('horas_mes'), $this->quien($request));
+
+        return response()->json(RrhhConfiguracion::datos($empresa) + ['puede_editar' => true, 'message' => 'Leyenda de tareo guardada.']);
     }
 
     /** Nombre de quien lo cambió (su lugar de trabajo en Recursos Humanos). */

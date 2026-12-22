@@ -14,6 +14,8 @@ use Illuminate\Validation\ValidationException;
  *   vuelven a aceptar.
  * - REQUISITOS de ingreso (lista; RRHH los marca después por trabajador).
  * - FORMATOS impresos: código, versión y fecha de aprobación de cada uno.
+ * - LEYENDA DE TAREO: ítems con que se marca cada día del tareo y sus horas
+ *   por régimen, y las horas proyectadas al mes por régimen.
  *
  * La edita Recursos Humanos; el gerente solo la ve.
  */
@@ -27,7 +29,7 @@ class RrhhConfiguracion extends Model
 
     protected function casts(): array
     {
-        return ['mensajes_version' => 'integer', 'mensajes_cambiados_en' => 'datetime'];
+        return ['mensajes_version' => 'integer', 'mensajes_cambiados_en' => 'datetime', 'horas_mes_comun' => 'float', 'horas_mes_rcc' => 'float'];
     }
 
     public const FORMATOS = [
@@ -103,6 +105,8 @@ class RrhhConfiguracion extends Model
             'mensajes_cambiados_en' => $c?->mensajes_cambiados_en?->toIso8601String(),
             'requisitos' => self::requisitos($empresaId),
             'formatos' => collect(array_keys(self::FORMATOS))->map(fn ($t) => self::formato($empresaId, $t))->all(),
+            'leyenda' => self::leyenda($empresaId),
+            'horas_mes' => self::horasMes($empresaId),
             'actualizado_nombre' => $c?->actualizado_nombre,
             'actualizado_en' => $c?->updated_at?->toIso8601String(),
         ];
@@ -299,6 +303,171 @@ class RrhhConfiguracion extends Model
                 $r->fecha_aprobacion = $f['fecha'];
                 $r->save();
             }
+            self::marcar($empresaId, $quien);
+        });
+    }
+
+    // ── Leyenda de tareo ──
+
+    public const MAX_LEYENDA = 40;
+
+    /**
+     * Los ítems de la leyenda en su orden (item = posición). Esta es la
+     * lectura que usarán el tareo, Producción y las demás áreas.
+     */
+    public static function leyenda(int $empresaId, bool $soloActivos = false): array
+    {
+        return RrhhLeyendaTareo::where('empresa_id', $empresaId)
+            ->when($soloActivos, fn ($q) => $q->where('activo', true))
+            ->orderBy('orden')->orderBy('id')->get()
+            ->map(fn ($l) => $l->paraLista())->all();
+    }
+
+    /** Horas proyectadas al mes por régimen (común y construcción civil). */
+    public static function horasMes(int $empresaId): array
+    {
+        $c = self::where('empresa_id', $empresaId)->first();
+
+        return [
+            'comun' => (float) ($c?->horas_mes_comun ?? RrhhLeyendaTareo::HORAS_MES_COMUN),
+            'rcc' => (float) ($c?->horas_mes_rcc ?? RrhhLeyendaTareo::HORAS_MES_RCC),
+        ];
+    }
+
+    /**
+     * Guarda la leyenda completa (en el orden en que viene) y las horas
+     * proyectadas al mes. Con id = corregir; sin id = nuevo; el que no
+     * viene se borra (o se desactiva si ya se usó en un tareo).
+     * Abreviatura, código y descripción no se repiten en la empresa.
+     *
+     * @param  array<int, mixed>  $filas  [{id?, descripcion, abreviatura, codigo, horas_comun, horas_rcc, activo?}]
+     * @param  array<string, mixed>|null  $horasMes  {comun, rcc}
+     */
+    public static function guardarLeyenda(int $empresaId, $filas, $horasMes, ?string $quien): void
+    {
+        if (! is_array($filas)) {
+            throw ValidationException::withMessages(['leyenda' => 'Envía la lista de la leyenda.']);
+        }
+        $existentes = RrhhLeyendaTareo::where('empresa_id', $empresaId)->get()->keyBy('id');
+        $err = [];
+        $limpias = [];
+        $vistos = ['descripcion' => [], 'abreviatura' => [], 'codigo' => []];
+        $txt = fn ($v) => mb_strtoupper(trim(preg_replace('/\s+/u', ' ', (string) ($v ?? ''))));
+        // Horas: número de 0 a $max, en medias horas (8, 8.5…). Devuelve null si no vale.
+        $horas = function ($v, float $max) {
+            if (is_string($v)) {
+                $v = str_replace(',', '.', trim($v));
+            }
+            if ($v === '' || $v === null || ! is_numeric($v)) {
+                return null;
+            }
+            $v = (float) $v;
+
+            return $v >= 0 && $v <= $max && fmod($v * 2, 1.0) === 0.0 ? $v : null;
+        };
+
+        foreach (array_values($filas) as $i => $f) {
+            $f = is_array($f) ? $f : [];
+            $n = $i + 1;
+            $id = isset($f['id']) && $f['id'] !== '' && $f['id'] !== null ? (int) $f['id'] : null;
+            if ($id !== null && ! $existentes->has($id)) {
+                $err["leyenda.$i.id"] = "Ítem $n: ya no existe (recarga la página).";
+            }
+            $descripcion = $txt($f['descripcion'] ?? '');
+            $abreviatura = $txt($f['abreviatura'] ?? '');
+            $codigo = $f['codigo'] ?? null;
+            if ($descripcion === '') {
+                $err["leyenda.$i.descripcion"] = "Ítem $n: escribe la descripción (o quita el ítem).";
+            } elseif (mb_strlen($descripcion) > 60) {
+                $err["leyenda.$i.descripcion"] = "Ítem $n: la descripción es muy larga (hasta 60).";
+            } elseif (isset($vistos['descripcion'][$descripcion])) {
+                $err["leyenda.$i.descripcion"] = "Ítem $n: «{$descripcion}» está repetido.";
+            }
+            if ($abreviatura === '') {
+                $err["leyenda.$i.abreviatura"] = "Ítem $n: escribe la abreviatura.";
+            } elseif (! preg_match('/^[\p{Lu}0-9]{1,5}$/u', $abreviatura)) {
+                $err["leyenda.$i.abreviatura"] = "Ítem $n: la abreviatura lleva solo letras o números, sin espacios (hasta 5).";
+            } elseif (isset($vistos['abreviatura'][$abreviatura])) {
+                $err["leyenda.$i.abreviatura"] = "Ítem $n: la abreviatura «{$abreviatura}» ya la usa el ítem {$vistos['abreviatura'][$abreviatura]}.";
+            }
+            if (! is_numeric($codigo) || (string) (int) $codigo !== trim((string) $codigo) || (int) $codigo < 1 || (int) $codigo > 999) {
+                $err["leyenda.$i.codigo"] = "Ítem $n: el código es un número entero de 1 a 999.";
+                $codigo = null;
+            } else {
+                $codigo = (int) $codigo;
+                if (isset($vistos['codigo'][$codigo])) {
+                    $err["leyenda.$i.codigo"] = "Ítem $n: el código {$codigo} ya lo usa el ítem {$vistos['codigo'][$codigo]}.";
+                }
+            }
+            $hc = $horas($f['horas_comun'] ?? null, 24);
+            $hr = $horas($f['horas_rcc'] ?? null, 24);
+            if ($hc === null) {
+                $err["leyenda.$i.horas_comun"] = "Ítem $n: las horas del régimen común van de 0 a 24 (puede ser media hora: 4.5).";
+            }
+            if ($hr === null) {
+                $err["leyenda.$i.horas_rcc"] = "Ítem $n: las horas de construcción civil van de 0 a 24 (puede ser media hora: 4.5).";
+            }
+            $vistos['descripcion'][$descripcion] = $n;
+            $vistos['abreviatura'][$abreviatura] = $n;
+            if ($codigo !== null) {
+                $vistos['codigo'][$codigo] = $n;
+            }
+            $limpias[] = ['id' => $id, 'descripcion' => $descripcion, 'abreviatura' => $abreviatura, 'codigo' => $codigo, 'horas_comun' => $hc, 'horas_rcc' => $hr,
+                'activo' => array_key_exists('activo', $f) ? filter_var($f['activo'], FILTER_VALIDATE_BOOLEAN) : true];
+        }
+        if (! $limpias) {
+            $err['leyenda'] = 'La leyenda necesita al menos un ítem.';
+        } elseif (! collect($limpias)->contains('activo', true)) {
+            $err['leyenda'] = 'Deja al menos un ítem activo.';
+        } elseif (count($limpias) > self::MAX_LEYENDA) {
+            $err['leyenda'] = 'Puedes tener hasta '.self::MAX_LEYENDA.' ítems.';
+        }
+        $mesComun = $horas($horasMes['comun'] ?? null, 744);
+        $mesRcc = $horas($horasMes['rcc'] ?? null, 744);
+        if ($mesComun === null) {
+            $err['horas_mes.comun'] = 'Las horas proyectadas al mes del régimen común van de 0 a 744.';
+        }
+        if ($mesRcc === null) {
+            $err['horas_mes.rcc'] = 'Las horas proyectadas al mes de construcción civil van de 0 a 744.';
+        }
+        if ($err) {
+            throw ValidationException::withMessages($err);
+        }
+
+        DB::transaction(function () use ($empresaId, $limpias, $existentes, $mesComun, $mesRcc, $quien) {
+            $quedan = collect($limpias)->pluck('id')->filter();
+            $extra = 0;
+            foreach ($existentes as $l) {
+                if ($quedan->contains($l->id)) {
+                    continue;
+                }
+                if ($l->enUso()) {
+                    // Ya se usó en un tareo: queda desactivado al final de la lista.
+                    $l->activo = false;
+                    $l->orden = 1000 + (++$extra);
+                    $l->save();
+                } else {
+                    $l->delete();
+                }
+            }
+            // Las reglas de «sin repetir» se revisan al terminar (DEFERRABLE):
+            // se pueden intercambiar abreviaturas o códigos entre ítems.
+            foreach ($limpias as $i => $f) {
+                $l = $f['id'] ? $existentes[$f['id']] : new RrhhLeyendaTareo;
+                $l->empresa_id = $empresaId;
+                $l->orden = $i + 1;
+                $l->descripcion = $f['descripcion'];
+                $l->abreviatura = $f['abreviatura'];
+                $l->codigo = $f['codigo'];
+                $l->horas_comun = $f['horas_comun'];
+                $l->horas_rcc = $f['horas_rcc'];
+                $l->activo = $f['activo'];
+                $l->save();
+            }
+            $c = self::de($empresaId);
+            $c->horas_mes_comun = $mesComun;
+            $c->horas_mes_rcc = $mesRcc;
+            $c->save();
             self::marcar($empresaId, $quien);
         });
     }

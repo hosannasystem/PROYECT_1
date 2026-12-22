@@ -1,7 +1,7 @@
 import request from '@/utils/request'
 
 // «Configuración de RRHH» de la empresa: mensajes de condiciones para el
-// trabajador, requisitos de ingreso y formatos impresos.
+// trabajador, requisitos de ingreso, formatos impresos y leyenda de tareo.
 // quien: 'empleado' (Recursos Humanos: edita) | 'staff' (gerente: solo ve).
 
 /**
@@ -27,4 +27,13 @@ export function guardarRequisitosRrhh(requisitos) {
 /** formatos: [{ tipo, codigo, version, fecha_aprobacion }] */
 export function guardarFormatosRrhh(formatos) {
   return request({ url: '/empleado/rrhh-configuracion/formatos', method: 'put', data: { formatos } })
+}
+
+/**
+ * Leyenda de tareo (completa, en orden) y horas proyectadas al mes.
+ * leyenda: [{ id?, descripcion, abreviatura, codigo, horas_comun, horas_rcc, activo }]
+ * horasMes: { comun, rcc }
+ */
+export function guardarLeyendaRrhh(leyenda, horasMes) {
+  return request({ url: '/empleado/rrhh-configuracion/leyenda', method: 'put', data: { leyenda, horas_mes: horasMes } })
 }
