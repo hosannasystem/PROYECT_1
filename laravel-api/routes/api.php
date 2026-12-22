@@ -40,6 +40,7 @@ use App\Http\Controllers\InventarioFinalController;
 use App\Http\Controllers\MaterialController;
 use App\Http\Controllers\MaterialExcelController;
 use App\Http\Controllers\MiFichaTrabajadorController;
+use App\Http\Controllers\MiRoosterController;
 use App\Http\Controllers\MisAlmacenesController;
 use App\Http\Controllers\MisDatosProveedorController;
 use App\Http\Controllers\MisRequerimientosController;
@@ -61,8 +62,10 @@ use App\Http\Controllers\RequerimientoAlmacenController;
 use App\Http\Controllers\RequerimientoBorradorController;
 use App\Http\Controllers\RequerimientoController;
 use App\Http\Controllers\RequerimientosProveedorController;
+use App\Http\Controllers\RevisionRoosterController;
 use App\Http\Controllers\RoboConsultaController;
 use App\Http\Controllers\RoleController;
+use App\Http\Controllers\RoosterController;
 use App\Http\Controllers\SalidaRoboController;
 use App\Http\Controllers\StockMaterialesController;
 use App\Http\Controllers\TareoController;
@@ -146,6 +149,9 @@ Route::middleware(['auth:sanctum', 'actor:trabajador'])->prefix('trabajador')->g
     Route::get('/tareo/{tareo}', [MiTareoController::class, 'ver'])->whereNumber('tareo');
     Route::post('/tareo/{tareo}/justificar', [MiTareoController::class, 'justificar'])->whereNumber('tareo');
     Route::post('/justificaciones/{justificacion}/mensajes', [MiTareoController::class, 'escribir'])->whereNumber('justificacion');
+    // «Mi rooster»: ve su fila de cada rooster (cualquier estado), solo ver.
+    Route::get('/rooster', [MiRoosterController::class, 'index']);
+    Route::get('/rooster/{rooster}', [MiRoosterController::class, 'ver'])->whereNumber('rooster');
     Route::get('/ficha/pdf/{tipo}', [MiFichaTrabajadorController::class, 'pdf'])->whereIn('tipo', ['ficha', 'induccion', 'pensionario', 'domicilio', 'quinta', 'todos']);
 });
 
@@ -992,6 +998,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:recursos_humanos'])
     Route::put('/requisitos', [ConfiguracionRrhhController::class, 'guardarRequisitos']);
     Route::put('/formatos', [ConfiguracionRrhhController::class, 'guardarFormatos']);
     Route::put('/leyenda', [ConfiguracionRrhhController::class, 'guardarLeyenda']);
+    Route::put('/leyenda-rooster', [ConfiguracionRrhhController::class, 'guardarLeyendaRooster']);
     Route::put('/categorias', [ConfiguracionRrhhController::class, 'guardarCategorias']);
     Route::put('/roosters', [ConfiguracionRrhhController::class, 'guardarRoosters']);
     Route::put('/plazo', [ConfiguracionRrhhController::class, 'guardarPlazo']);
@@ -1001,6 +1008,34 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:recursos_humanos'])
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administrar'])->group(function () {
     Route::get('/staff/rrhh-configuracion', [ConfiguracionRrhhController::class, 'index']);
     Route::get('/staff/rrhh-configuracion/turnos', [ConfiguracionRrhhController::class, 'turnos']);
+});
+
+// «Rooster» de Recursos Humanos: proyecto + régimen + rango DESDE-HASTA. Lo
+// crea y llena el RRHH que maneja la lista de trabajadores de ese proyecto.
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/roosters')->group(function () {
+    Route::get('/opciones', [RoosterController::class, 'opciones']);
+    Route::get('/', [RoosterController::class, 'lista']);
+    Route::post('/', [RoosterController::class, 'crear']);
+    Route::get('/{rooster}', [RoosterController::class, 'ver'])->whereNumber('rooster');
+    Route::put('/{rooster}/dias', [RoosterController::class, 'guardar'])->whereNumber('rooster');
+    Route::post('/{rooster}/ciclo', [RoosterController::class, 'ciclo'])->whereNumber('rooster');
+    Route::post('/{rooster}/enviar', [RoosterController::class, 'enviar'])->whereNumber('rooster');
+    Route::post('/{rooster}/cerrar', [RoosterController::class, 'cerrar'])->whereNumber('rooster');
+    Route::get('/{rooster}/excel', [RoosterController::class, 'excel'])->whereNumber('rooster');
+    Route::post('/{rooster}/importar', [RoosterController::class, 'importar'])->whereNumber('rooster');
+    Route::delete('/{rooster}', [RoosterController::class, 'eliminar'])->whereNumber('rooster');
+});
+
+// «Revisar rooster»: las áreas del proyecto aceptan o modifican el rooster
+// enviado; solo el Residente de obra aprueba los cambios (el controlador revisa).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/revisar-rooster')->group(function () {
+    Route::get('/opciones', [RevisionRoosterController::class, 'opciones']);
+    Route::get('/', [RevisionRoosterController::class, 'lista']);
+    Route::get('/{rooster}', [RevisionRoosterController::class, 'ver'])->whereNumber('rooster');
+    Route::put('/{rooster}/dias', [RevisionRoosterController::class, 'guardar'])->whereNumber('rooster');
+    Route::post('/{rooster}/aceptar', [RevisionRoosterController::class, 'aceptar'])->whereNumber('rooster');
+    Route::post('/{rooster}/aprobar', [RevisionRoosterController::class, 'aprobar'])->whereNumber('rooster');
+    Route::get('/{rooster}/excel', [RevisionRoosterController::class, 'excel'])->whereNumber('rooster');
 });
 
 // «Tareo» de Recursos Humanos: uno por proyecto + mes + régimen. Lo llena el

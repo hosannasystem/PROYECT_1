@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Area;
 use App\Models\CondicionPago;
 use App\Models\RrhhCategoria;
+use App\Models\RrhhLeyendaRooster;
 use App\Models\RrhhLeyendaTareo;
 use App\Models\RrhhRooster;
 use App\Models\Empresa;
@@ -85,6 +86,7 @@ class EmpresaController extends Controller
                 RrhhLeyendaTareo::crearIniciales($empresa->id);
                 RrhhCategoria::crearIniciales($empresa->id);
                 RrhhRooster::crearIniciales($empresa->id);
+                RrhhLeyendaRooster::crearIniciales($empresa->id);
 
                 return [$empresa, $gerente, $passwordTemporal];
             });

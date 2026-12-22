@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\PerteneceAEmpresa;
+use App\Services\AccesoRooster;
 use App\Services\AccesoTareo;
 use App\Services\AccesoTrabajadores;
 use App\Services\AlcanceStock;
@@ -147,6 +148,8 @@ class CuentaEmpleado extends Authenticatable
             've_trabajadores' => AccesoTrabajadores::veAlgo($this),
             // «Ver tareo» (solo ver): residente, administradores, contador, planillero pagador y RRHH.
             've_tareo' => AccesoTareo::veAlgo($this),
+            // «Revisar rooster»: las áreas de proyecto (menos Recursos Humanos) aceptan o modifican el rooster.
+            've_rooster' => AccesoRooster::veAlgo($this),
             // «Stock de mi área»: solo si lo que pidió su área tiene stock en algún almacén.
             'stock_mi_area' => AlcanceStock::de($this, 'area')?->tieneStock() ?? false,
             // «Presupuesto de obra»: residente de obra y administrador corporativo.

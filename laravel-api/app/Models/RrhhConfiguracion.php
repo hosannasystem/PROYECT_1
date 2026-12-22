@@ -107,6 +107,8 @@ class RrhhConfiguracion extends Model
             'formatos' => collect(array_keys(self::FORMATOS))->map(fn ($t) => self::formato($empresaId, $t))->all(),
             'leyenda' => self::leyenda($empresaId),
             'horas_mes' => self::horasMes($empresaId),
+            'leyenda_rooster' => self::leyendaRooster($empresaId),
+            'cuentas_rooster' => collect(RrhhLeyendaRooster::CUENTAS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values()->all(),
             'categorias' => self::categorias($empresaId),
             'roosters' => self::roosters($empresaId),
             'plazo_justificacion' => (int) ($c?->plazo_justificacion ?? 3),
@@ -473,6 +475,112 @@ class RrhhConfiguracion extends Model
             $c->horas_mes_comun = $mesComun;
             $c->horas_mes_rcc = $mesRcc;
             $c->save();
+            self::marcar($empresaId, $quien);
+        });
+    }
+
+    // ── Leyenda del rooster ──
+
+    public const MAX_LEYENDA_ROOSTER = 20;
+
+    public static function leyendaRooster(int $empresaId, bool $soloActivos = false): array
+    {
+        return RrhhLeyendaRooster::where('empresa_id', $empresaId)
+            ->when($soloActivos, fn ($q) => $q->where('activo', true))
+            ->orderBy('orden')->orderBy('id')->get()
+            ->map(fn ($l) => $l->paraLista())->all();
+    }
+
+    /**
+     * Guarda la leyenda del rooster completa (en el orden en que viene). Con
+     * id = corregir; sin id = nuevo; el que no viene se borra (o se desactiva
+     * si ya se usó en un rooster). Abreviatura y descripción no se repiten.
+     *
+     * @param  array<int, mixed>  $filas  [{id?, descripcion, abreviatura, color, cuenta, activo?}]
+     */
+    public static function guardarLeyendaRooster(int $empresaId, $filas, ?string $quien): void
+    {
+        if (! is_array($filas)) {
+            throw ValidationException::withMessages(['leyenda_rooster' => 'Envía la lista de la leyenda del rooster.']);
+        }
+        $existentes = RrhhLeyendaRooster::where('empresa_id', $empresaId)->get()->keyBy('id');
+        $err = [];
+        $limpias = [];
+        $vistos = ['descripcion' => [], 'abreviatura' => []];
+        foreach (array_values($filas) as $i => $f) {
+            $f = is_array($f) ? $f : [];
+            $n = $i + 1;
+            $id = isset($f['id']) && $f['id'] !== '' && $f['id'] !== null ? (int) $f['id'] : null;
+            if ($id !== null && ! $existentes->has($id)) {
+                $err["leyenda_rooster.$i.id"] = "Ítem $n: ya no existe (recarga la página).";
+            }
+            $descripcion = self::nombreLimpio($f['descripcion'] ?? '');
+            $abreviatura = self::nombreLimpio($f['abreviatura'] ?? '');
+            $color = strtoupper(trim((string) ($f['color'] ?? '')));
+            $cuenta = $f['cuenta'] ?? null;
+            if ($descripcion === '') {
+                $err["leyenda_rooster.$i.descripcion"] = "Ítem $n: escribe la descripción (o quita el ítem).";
+            } elseif (mb_strlen($descripcion) > 40) {
+                $err["leyenda_rooster.$i.descripcion"] = "Ítem $n: la descripción es muy larga (hasta 40).";
+            } elseif (isset($vistos['descripcion'][$descripcion])) {
+                $err["leyenda_rooster.$i.descripcion"] = "Ítem $n: «{$descripcion}» está repetido.";
+            }
+            if ($abreviatura === '') {
+                $err["leyenda_rooster.$i.abreviatura"] = "Ítem $n: escribe la abreviatura.";
+            } elseif (! preg_match('/^[\p{Lu}0-9]{1,5}$/u', $abreviatura)) {
+                $err["leyenda_rooster.$i.abreviatura"] = "Ítem $n: la abreviatura lleva solo letras o números, sin espacios (hasta 5).";
+            } elseif (isset($vistos['abreviatura'][$abreviatura])) {
+                $err["leyenda_rooster.$i.abreviatura"] = "Ítem $n: la abreviatura «{$abreviatura}» ya la usa el ítem {$vistos['abreviatura'][$abreviatura]}.";
+            }
+            if (! preg_match('/^#[0-9A-F]{6}$/', $color)) {
+                $err["leyenda_rooster.$i.color"] = "Ítem $n: elige el color.";
+            }
+            if (! is_string($cuenta) || ! isset(RrhhLeyendaRooster::CUENTAS[$cuenta])) {
+                $err["leyenda_rooster.$i.cuenta"] = "Ítem $n: elige cómo cuenta (guardia, libre o no cuenta).";
+            }
+            $vistos['descripcion'][$descripcion] = $n;
+            $vistos['abreviatura'][$abreviatura] = $n;
+            $limpias[] = ['id' => $id, 'descripcion' => $descripcion, 'abreviatura' => $abreviatura, 'color' => $color, 'cuenta' => $cuenta,
+                'activo' => array_key_exists('activo', $f) ? filter_var($f['activo'], FILTER_VALIDATE_BOOLEAN) : true];
+        }
+        if (! $limpias) {
+            $err['leyenda_rooster'] = 'La leyenda del rooster necesita al menos un ítem.';
+        } elseif (! collect($limpias)->contains('activo', true)) {
+            $err['leyenda_rooster'] = 'Deja al menos un ítem activo.';
+        } elseif (count($limpias) > self::MAX_LEYENDA_ROOSTER) {
+            $err['leyenda_rooster'] = 'Puedes tener hasta '.self::MAX_LEYENDA_ROOSTER.' ítems.';
+        }
+        if ($err) {
+            throw ValidationException::withMessages($err);
+        }
+
+        DB::transaction(function () use ($empresaId, $limpias, $existentes, $quien) {
+            $quedan = collect($limpias)->pluck('id')->filter();
+            $extra = 0;
+            foreach ($existentes as $l) {
+                if ($quedan->contains($l->id)) {
+                    continue;
+                }
+                if ($l->enUso()) {
+                    $l->activo = false;
+                    $l->orden = 1000 + (++$extra);
+                    $l->save();
+                } else {
+                    $l->delete();
+                }
+            }
+            // «Sin repetir» se revisa al terminar (DEFERRABLE): se pueden intercambiar abreviaturas.
+            foreach ($limpias as $i => $f) {
+                $l = $f['id'] ? $existentes[$f['id']] : new RrhhLeyendaRooster;
+                $l->empresa_id = $empresaId;
+                $l->orden = $i + 1;
+                $l->descripcion = $f['descripcion'];
+                $l->abreviatura = $f['abreviatura'];
+                $l->color = $f['color'];
+                $l->cuenta = $f['cuenta'];
+                $l->activo = $f['activo'];
+                $l->save();
+            }
             self::marcar($empresaId, $quien);
         });
     }

@@ -64,6 +64,14 @@ class ConfiguracionRrhhController extends Controller
         return response()->json(RrhhConfiguracion::datos($empresa) + ['puede_editar' => true, 'message' => 'Leyenda de tareo guardada.']);
     }
 
+    public function guardarLeyendaRooster(Request $request)
+    {
+        $empresa = $request->user()->empresa_id;
+        RrhhConfiguracion::guardarLeyendaRooster($empresa, $request->input('leyenda_rooster'), $this->quien($request));
+
+        return response()->json(RrhhConfiguracion::datos($empresa) + ['puede_editar' => true, 'message' => 'Leyenda del rooster guardada.']);
+    }
+
     public function guardarCategorias(Request $request)
     {
         $empresa = $request->user()->empresa_id;

@@ -5,6 +5,7 @@ import { Check, Plus, Delete, Top, Bottom } from '@element-plus/icons-vue'
 import { verConfiguracionRrhh, guardarMensajesRrhh, guardarRequisitosRrhh, guardarFormatosRrhh, guardarCategoriasRrhh, guardarRoostersRrhh, guardarPlazoRrhh } from '@/api/rrhhConfiguracion'
 import { errorDe } from '@/utils/trasladoAlmacen'
 import LeyendaTareo from '@/components/rrhh/LeyendaTareo.vue'
+import LeyendaRooster from '@/components/rrhh/LeyendaRooster.vue'
 import HorarioTrabajo from '@/components/rrhh/HorarioTrabajo.vue'
 
 /**
@@ -14,6 +15,7 @@ import HorarioTrabajo from '@/components/rrhh/HorarioTrabajo.vue'
  * - Requisitos de ingreso: lista que RRHH revisa por trabajador.
  * - Formatos impresos: código, versión y fecha de aprobación.
  * - Leyenda de tareo: ítems con que se marca cada día y sus horas por régimen.
+ * - Leyenda del rooster: letras del rooster, su color y cómo cuentan.
  * - Horario de trabajo (turnos por proyecto), Rooster, Categorías (construcción
  *   civil) y Plazo y feriados (para justificar faltas): los usa el tareo.
  * quien: 'empleado' (Recursos Humanos: edita) | 'staff' (gerente: solo ve).
@@ -29,6 +31,7 @@ const mensajes = ref([])
 const requisitos = ref([])
 const formatos = ref([])
 const leyenda = ref({ leyenda: [], horas_mes: { comun: 240, rcc: 300 } })
+const leyendaRooster = ref({ leyenda_rooster: [], cuentas_rooster: [] })
 const info = ref({})
 const categorias = ref([])
 const roosters = ref([])
@@ -43,6 +46,7 @@ function aplicar(d) {
   requisitos.value = d.requisitos.map((r) => ({ id: r.id, nombre: r.nombre, activo: r.activo }))
   formatos.value = d.formatos.map((f) => ({ ...f }))
   leyenda.value = { leyenda: d.leyenda || [], horas_mes: d.horas_mes }
+  leyendaRooster.value = { leyenda_rooster: d.leyenda_rooster || [], cuentas_rooster: d.cuentas_rooster || [] }
   categorias.value = (d.categorias || []).map((c) => ({ ...c }))
   roosters.value = (d.roosters || []).map((r) => ({ ...r }))
   plazo.value = d.plazo_justificacion ?? 3
@@ -112,7 +116,7 @@ const activos = computed(() => requisitos.value.filter((r) => r.activo).length)
     <div class="mb-4">
       <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Configuración de RRHH</h2>
       <p class="text-sm text-gray-500 dark:text-gray-400">
-        Mensajes que el trabajador lee y acepta al entrar, requisitos de ingreso, datos de los formatos impresos y lo que usa el tareo (leyenda, horario, rooster, categorías, plazo y feriados).
+        Mensajes que el trabajador lee y acepta al entrar, requisitos de ingreso, datos de los formatos impresos y lo que usan el tareo y el rooster (leyendas, horario, ciclos de rooster, categorías, plazo y feriados).
         <span v-if="!puedeEditar && !cargando" class="text-amber-600" data-solo-ver>Solo puedes verla: la edita Recursos Humanos.</span>
       </p>
       <p v-if="info.nombre" class="text-xs text-gray-400 mt-1" data-actualizado>Último cambio: {{ info.nombre }} · {{ fechaHora(info.en) }}</p>
@@ -250,7 +254,7 @@ const activos = computed(() => requisitos.value.filter((r) => r.activo).length)
       </el-tab-pane>
 
       <!-- ───────── Rooster ───────── -->
-      <el-tab-pane label="Rooster" name="rooster">
+      <el-tab-pane label="Ciclos de rooster" name="rooster">
         <el-alert type="info" :closable="false" show-icon class="!mb-4 max-w-4xl">
           Régimen de días: por ejemplo 14x7 = 14 días de trabajo y 7 libres. A cada trabajador le pones su rooster y el primer día de trabajo de su ciclo
           en «Trabajadores de obra»: con eso el tareo propone sus días libres (DL).
@@ -307,6 +311,11 @@ const activos = computed(() => requisitos.value.filter((r) => r.activo).length)
           <el-button :icon="Plus" data-boton="agregar-rooster" @click="roosters.push({ id: null, nombre: '', dias_trabajo: 14, dias_libres: 7, dia_salida: null, dia_retorno: null, activo: true })">Agregar ítem</el-button>
           <el-button type="primary" :icon="Check" :loading="guardando === 'roosters'" data-boton="guardar-roosters" @click="guardar('roosters')">Guardar rooster</el-button>
         </div>
+      </el-tab-pane>
+
+      <!-- ───────── Leyenda del rooster ───────── -->
+      <el-tab-pane label="Leyenda del rooster" name="leyenda-rooster">
+        <LeyendaRooster :datos="leyendaRooster" :puede-editar="puedeEditar" @guardado="aplicar" />
       </el-tab-pane>
 
       <!-- ───────── Categorías ───────── -->

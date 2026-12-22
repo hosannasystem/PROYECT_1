@@ -27,6 +27,12 @@ export default [
     meta: { actor: 'trabajador' },
   },
   {
+    path: '/trabajador/mi-rooster',
+    name: 'trabajador-mi-rooster',
+    component: () => import('@/views/trabajador/MiRooster.vue'),
+    meta: { actor: 'trabajador' },
+  },
+  {
     path: '/trabajador/mensajes',
     name: 'trabajador-mensajes',
     component: () => import('@/views/trabajador/Mensajes.vue'),

@@ -104,14 +104,14 @@ class TareoController extends Controller
         return response()->json($this->respuesta($tareo->fresh()) + ['message' => 'Tareo guardado.']);
     }
 
-    /** Pone la letra de día libre en las casillas vacías que el rooster marca como libres. */
+    /** Pone la letra de día libre en las casillas vacías que los roosters CERRADOS marcan como libres. */
     public function rooster(Request $request, Tareo $tareo)
     {
         $p = $this->revisar($request, $tareo);
         $n = $tareo->aplicarRooster($request->input('leyenda_id'), $this->quien($request, $p));
 
         return response()->json($this->respuesta($tareo->fresh()) + [
-            'message' => $n ? "Se pusieron $n día(s) libre(s) según el rooster." : 'No había días libres del rooster por poner (revisa el rooster y el primer día del ciclo de cada trabajador).',
+            'message' => $n ? "Se pusieron $n día(s) libre(s) según el rooster." : 'No había días libres del rooster por poner: no hay un rooster cerrado de este proyecto y régimen con días libres en el mes (hasta hoy), o esas casillas ya están marcadas.',
         ]);
     }
 
