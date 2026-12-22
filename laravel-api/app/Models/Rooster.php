@@ -424,7 +424,7 @@ class Rooster extends Model
     }
 
     /** Solo un borrador se puede eliminar (por ejemplo, si las fechas quedaron mal). */
-    public function eliminar(): void
+    private function eliminarYa(): void
     {
         if ($this->estado !== 'borrador') {
             abort(422, 'Solo se elimina un rooster en borrador: este ya fue enviado a las áreas.');
@@ -433,9 +433,46 @@ class Rooster extends Model
     }
 
     // ── Enviar, aceptar, aprobar, cerrar ──
+    // Cada paso bloquea la fila del rooster y la vuelve a leer: si dos
+    // personas actúan a la vez (por ejemplo, RRHH cierra mientras un área
+    // guarda un cambio), una espera a la otra y nadie se salta las reglas.
+
+    public function eliminar(): void
+    {
+        $this->conBloqueo(fn () => $this->eliminarYa());
+    }
+
+    public function enviar(?Empleado $quien): void
+    {
+        $this->conBloqueo(fn () => $this->enviarYa($quien));
+    }
+
+    public function aceptar(Empleado $quien): void
+    {
+        $this->conBloqueo(fn () => $this->aceptarYa($quien));
+    }
+
+    public function aprobar(Empleado $quien): void
+    {
+        $this->conBloqueo(fn () => $this->aprobarYa($quien));
+    }
+
+    public function cerrar(?Empleado $quien): void
+    {
+        $this->conBloqueo(fn () => $this->cerrarYa($quien));
+    }
+
+    private function conBloqueo(\Closure $paso): void
+    {
+        DB::transaction(function () use ($paso) {
+            $yo = self::whereKey($this->id)->lockForUpdate()->firstOrFail();
+            $this->setRawAttributes($yo->getAttributes(), true);
+            $paso();
+        });
+    }
 
     /** RRHH lo envía a las áreas del proyecto (borrador → revision). */
-    public function enviar(?Empleado $quien): void
+    private function enviarYa(?Empleado $quien): void
     {
         if ($this->estado !== 'borrador') {
             abort(422, $this->estado === 'cerrado' ? 'El rooster ya está cerrado.' : 'El rooster ya fue enviado a las áreas.');
@@ -479,7 +516,7 @@ class Rooster extends Model
     }
 
     /** El área de quien acepta lo acepta en la versión actual. */
-    public function aceptar(Empleado $quien): void
+    private function aceptarYa(Empleado $quien): void
     {
         $this->exigirRevision();
         if ($this->modificado) {
@@ -504,7 +541,7 @@ class Rooster extends Model
     }
 
     /** El Residente aprueba los cambios (modificado → aprobado); su área queda aceptándolo. */
-    public function aprobar(Empleado $quien): void
+    private function aprobarYa(Empleado $quien): void
     {
         $this->exigirRevision();
         $area = $quien->area;
@@ -527,7 +564,7 @@ class Rooster extends Model
     }
 
     /** RRHH lo cierra (revision aprobado → cerrado). Las áreas que no aceptaron quedan anotadas. */
-    public function cerrar(?Empleado $quien): void
+    private function cerrarYa(?Empleado $quien): void
     {
         $this->exigirRevision();
         if ($this->modificado) {

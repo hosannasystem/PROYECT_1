@@ -160,13 +160,13 @@ class RoosterDocumento
             [$fondo, $letra] = self::colores($l['color']);
             $pinta("A$f", $fondo, $letra, true);
             $hoja->getStyle("A$f")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-            $hoja->setCellValue("C$f", $l['descripcion']);
+            $hoja->setCellValueExplicit("C$f", (string) $l['descripcion'], DataType::TYPE_STRING);
         }
         $f += 2;
         foreach (['ELABORADO POR:' => $x['enviado'], 'APROBADO POR:' => $x['aprobado_por'], 'CERRADO POR:' => $x['cerrado']] as $titulo => $quien) {
             $hoja->setCellValue("A$f", $titulo);
             $hoja->getStyle("A$f")->getFont()->setBold(true);
-            $hoja->setCellValue("C$f", $quien ? $quien['nombre'].' · '.CarbonImmutable::parse($quien['en'])->setTimezone(Tareo::ZONA)->format('d/m/Y H:i') : '—');
+            $hoja->setCellValueExplicit("C$f", $quien ? $quien['nombre'].' · '.CarbonImmutable::parse($quien['en'])->setTimezone(Tareo::ZONA)->format('d/m/Y H:i') : '—', DataType::TYPE_STRING);
             $f++;
         }
 
@@ -208,7 +208,13 @@ class RoosterDocumento
         }
         $ultimaFila = min($hoja->getHighestDataRow(), 2000);
         $ultimaColumna = min(Coordinate::columnIndexFromString($hoja->getHighestDataColumn()), 80);
-        $texto = fn ($c, $f) => trim(preg_replace('/\s+/u', ' ', (string) $hoja->getCell(Coordinate::stringFromColumnIndex($c).$f)->getFormattedValue()));
+        // Una fórmula NO se calcula aquí: se toma el valor que Excel dejó guardado (si no hay, queda vacía).
+        $texto = function ($c, $f) use ($hoja) {
+            $celda = $hoja->getCell(Coordinate::stringFromColumnIndex($c).$f);
+            $v = $celda->isFormula() ? (string) $celda->getOldCalculatedValue() : $celda->getFormattedValue();
+
+            return trim(preg_replace('/\s+/u', ' ', $v));
+        };
         $esperados = array_map(fn ($f) => (int) substr($f, 8, 2), $fechas);
 
         $colCodigo = $colDni = $filaTitulos = null;
