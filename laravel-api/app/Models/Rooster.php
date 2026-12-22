@@ -343,6 +343,95 @@ class Rooster extends Model
         });
     }
 
+    /**
+     * «Llenar con el ciclo» (14X7, 5X2…): pone letras solo en las casillas
+     * VACÍAS. Los días de trabajo del ciclo llevan la letra de guardia y los
+     * libres la de día libre. Antes del inicio del ciclo no pone nada.
+     *
+     * $o = {leyenda_guardia_id, leyenda_libre_id, modo: 'propio' | 'elegido',
+     *       rrhh_rooster_id?, inicio?, trabajadores?: [rooster_trabajador_id]}
+     * - propio: el ciclo y el día de inicio que cada trabajador tiene en su ficha.
+     * - elegido: un ciclo y un día de inicio para los trabajadores elegidos
+     *   (todos si no se eligen); no cambia la ficha del trabajador.
+     *
+     * @return array{casillas: int, sin_ciclo: int}
+     */
+    public function llenarConCiclo($o, ?Empleado $quien): array
+    {
+        $this->exigirEditable();
+        $o = is_array($o) ? $o : [];
+        $leyenda = RrhhLeyendaRooster::where('empresa_id', $this->empresa_id)->where('activo', true)->get()->keyBy('id');
+        $err = [];
+        $guardia = $leyenda->get(is_int($o['leyenda_guardia_id'] ?? null) ? $o['leyenda_guardia_id'] : 0);
+        $libre = $leyenda->get(is_int($o['leyenda_libre_id'] ?? null) ? $o['leyenda_libre_id'] : 0);
+        if (! $guardia) {
+            $err['leyenda_guardia_id'] = 'Elige la letra de los días de trabajo.';
+        }
+        if (! $libre) {
+            $err['leyenda_libre_id'] = 'Elige la letra de los días libres.';
+        }
+        $modo = $o['modo'] ?? 'propio';
+        if (! in_array($modo, ['propio', 'elegido'], true)) {
+            $err['modo'] = 'Elige de dónde sale el ciclo.';
+        }
+        $ciclo = null;
+        $inicio = null;
+        if ($modo === 'elegido') {
+            $ciclo = RrhhRooster::where('empresa_id', $this->empresa_id)->where('activo', true)->whereKey(is_int($o['rrhh_rooster_id'] ?? null) ? $o['rrhh_rooster_id'] : 0)->first();
+            $inicio = self::leerFecha($o['inicio'] ?? null);
+            if (! $ciclo) {
+                $err['rrhh_rooster_id'] = 'Elige el ciclo (14X7, 5X2…).';
+            }
+            if (! $inicio) {
+                $err['inicio'] = 'Elige el primer día de trabajo del ciclo.';
+            }
+        }
+        $filas = RoosterTrabajador::where('rooster_id', $this->id)->with(['trabajador', 'dias'])->get();
+        if (isset($o['trabajadores'])) {
+            $ids = is_array($o['trabajadores']) ? array_filter($o['trabajadores'], 'is_int') : [];
+            if (! $ids) {
+                $err['trabajadores'] = 'Elige al menos un trabajador.';
+            }
+            $filas = $filas->whereIn('id', $ids)->values();
+        }
+        if ($err) {
+            throw ValidationException::withMessages($err);
+        }
+        $ciclos = $modo === 'propio'
+            ? RrhhRooster::where('empresa_id', $this->empresa_id)->whereIn('id', $filas->pluck('trabajador.rrhh_rooster_id')->filter()->unique())->get()->keyBy('id')
+            : collect();
+        $cambios = [];
+        $sinCiclo = 0;
+        foreach ($filas as $rt) {
+            [$c, $ini] = $modo === 'elegido'
+                ? [$ciclo, $inicio]
+                : [$ciclos->get($rt->trabajador?->rrhh_rooster_id), $rt->trabajador?->rooster_inicio?->toDateString()];
+            if (! $c || ! $ini) {
+                $sinCiclo++;
+
+                continue;
+            }
+            $ocupadas = $rt->dias->map(fn ($d) => $d->fecha->toDateString())->flip();
+            foreach ($this->fechas() as $fecha) {
+                if (isset($ocupadas[$fecha]) || $fecha < $ini) {
+                    continue;
+                }
+                $cambios[] = ['rooster_trabajador_id' => $rt->id, 'fecha' => $fecha, 'leyenda_id' => $c->esLibre($ini, $fecha) ? $libre->id : $guardia->id];
+            }
+        }
+
+        return ['casillas' => $cambios ? $this->cambiar($cambios, $quien) : 0, 'sin_ciclo' => $sinCiclo];
+    }
+
+    /** Solo un borrador se puede eliminar (por ejemplo, si las fechas quedaron mal). */
+    public function eliminar(): void
+    {
+        if ($this->estado !== 'borrador') {
+            abort(422, 'Solo se elimina un rooster en borrador: este ya fue enviado a las áreas.');
+        }
+        $this->delete();
+    }
+
     // ── Enviar, aceptar, aprobar, cerrar ──
 
     /** RRHH lo envía a las áreas del proyecto (borrador → revision). */

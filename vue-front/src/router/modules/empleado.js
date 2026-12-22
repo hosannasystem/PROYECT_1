@@ -231,6 +231,13 @@ export default [
     meta: { actor: 'empleado', modulo: 'recursos_humanos' },
   },
   {
+    // «Rooster» por proyecto, régimen y rango de fechas (Recursos Humanos).
+    path: '/empleado/rooster',
+    name: 'empleado-rooster',
+    component: () => import('@/views/empleado/Rooster.vue'),
+    meta: { actor: 'empleado', modulo: 'recursos_humanos' },
+  },
+  {
     // «Ver tareo»: solo ver y descargar.
     path: '/empleado/ver-tareo',
     name: 'empleado-ver-tareo',
