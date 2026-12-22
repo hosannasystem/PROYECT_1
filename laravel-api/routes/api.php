@@ -10,6 +10,7 @@ use App\Http\Controllers\AreaController;
 use App\Http\Controllers\Auth\EmpleadoAuthController;
 use App\Http\Controllers\Auth\ProveedorAuthController;
 use App\Http\Controllers\Auth\StaffAuthController;
+use App\Http\Controllers\Auth\TrabajadorAuthController;
 use App\Http\Controllers\CodificacionAlmacenController;
 use App\Http\Controllers\ComprobantesProveedorController;
 use App\Http\Controllers\ComprobantesRecibidosController;
@@ -29,12 +30,16 @@ use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\EnvioAlmacenController;
 use App\Http\Controllers\EnvioRequerimientoController;
 use App\Http\Controllers\FaseProyectoController;
+use App\Http\Controllers\FichaTrabajadorController;
+use App\Http\Controllers\IngresoTrabajadoresController;
+use App\Http\Controllers\RegistroTrabajadorController;
 use App\Http\Controllers\FlujoAprobacionController;
 use App\Http\Controllers\GrupoMaterialController;
 use App\Http\Controllers\InventarioAlmacenController;
 use App\Http\Controllers\InventarioFinalController;
 use App\Http\Controllers\MaterialController;
 use App\Http\Controllers\MaterialExcelController;
+use App\Http\Controllers\MiFichaTrabajadorController;
 use App\Http\Controllers\MisAlmacenesController;
 use App\Http\Controllers\MisDatosProveedorController;
 use App\Http\Controllers\MisRequerimientosController;
@@ -79,6 +84,7 @@ use App\Http\Controllers\ValeSalidaController;
 use App\Http\Controllers\UbigeoController;
 use App\Http\Controllers\UnidadMedidaController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\ConfiguracionRrhhController;
 use App\Http\Controllers\ValeConfigController;
 use Illuminate\Support\Facades\Route;
 
@@ -108,6 +114,32 @@ Route::prefix('auth/empleado')->group(function () {
 // solo con el token del link. Con límite de intentos por minuto.
 Route::get('/registro-proveedor/{token}', [RegistroProveedorController::class, 'ver'])->middleware('throttle:ver-registro-proveedor');
 Route::post('/registro-proveedor/{token}', [RegistroProveedorController::class, 'registrar'])->middleware('throttle:registro-proveedor');
+
+// Registro del trabajador con el link de Recursos Humanos: público (sin usuario).
+Route::get('/registro-trabajador/{token}', [RegistroTrabajadorController::class, 'ver'])->middleware('throttle:ver-registro-trabajador');
+Route::post('/registro-trabajador/{token}', [RegistroTrabajadorController::class, 'registrar'])->middleware('throttle:registro-trabajador');
+
+// Trabajadores: entran con DNI + clave (cuenta aprobada por Recursos
+// Humanos). Antes de seguir cambian la clave temporal (si RRHH les dio una)
+// y aceptan los mensajes de condiciones (actor:trabajador lo revisa).
+Route::prefix('auth/trabajador')->group(function () {
+    Route::post('/login', [TrabajadorAuthController::class, 'login'])->middleware('throttle:login-trabajador');
+
+    Route::middleware(['auth:sanctum', 'actor:trabajador'])->group(function () {
+        Route::get('/trabajador', [TrabajadorAuthController::class, 'trabajador']);
+        Route::post('/logout', [TrabajadorAuthController::class, 'logout']);
+        Route::put('/password', [TrabajadorAuthController::class, 'cambiarPassword']);
+    });
+});
+Route::middleware(['auth:sanctum', 'actor:trabajador'])->prefix('trabajador')->group(function () {
+    Route::get('/mensajes', [TrabajadorAuthController::class, 'mensajes']);
+    Route::post('/mensajes/aceptar', [TrabajadorAuthController::class, 'aceptarMensajes']);
+    // «Mi ficha»: la llena hasta la conformidad de RRHH; PDF solo con la ficha completa.
+    Route::get('/ficha', [MiFichaTrabajadorController::class, 'ver']);
+    Route::put('/ficha', [MiFichaTrabajadorController::class, 'guardar']);
+    Route::get('/requisitos', [MiFichaTrabajadorController::class, 'requisitos']);
+    Route::get('/ficha/pdf/{tipo}', [MiFichaTrabajadorController::class, 'pdf'])->whereIn('tipo', ['ficha', 'induccion', 'pensionario', 'domicilio', 'quinta', 'todos']);
+});
 
 // Proveedores: entran con RUC + clave (una cuenta por empresa) y ven y
 // corrigen sus datos generales y sus cuentas bancarias.
@@ -413,11 +445,13 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->group
 });
 
 // Listas de ubicación (ubigeo INEI) para los desplegables de cualquier formulario.
-Route::middleware(['auth:sanctum', 'actor:staff'])->prefix('ubigeo')->group(function () {
-    Route::get('/departamentos', [UbigeoController::class, 'departamentos']);
-    Route::get('/departamentos/{departamento}/provincias', [UbigeoController::class, 'provincias']);
-    Route::get('/provincias/{provincia}/distritos', [UbigeoController::class, 'distritos']);
-});
+foreach (['staff' => 'ubigeo', 'empleado' => 'empleado/ubigeo', 'trabajador' => 'trabajador/ubigeo'] as $actor => $prefijo) {
+    Route::middleware(['auth:sanctum', "actor:$actor"])->prefix($prefijo)->group(function () {
+        Route::get('/departamentos', [UbigeoController::class, 'departamentos']);
+        Route::get('/departamentos/{departamento}/provincias', [UbigeoController::class, 'provincias']);
+        Route::get('/provincias/{provincia}/distritos', [UbigeoController::class, 'distritos']);
+    });
+}
 
 // Aprobación de requerimientos (Bloque C): el gerente configura quién
 // aprueba (flujo de 1 a 3 niveles) y los reemplazos por ausencia.
@@ -890,10 +924,22 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix(
     Route::post('/{vale}/items/{item}/reponer', [ValeRecepcionController::class, 'reponer'])->whereNumber(['vale', 'item']);
 });
 
-// «Trabajadores de obra» (obreros) de cada proyecto: los registra el área con
-// el módulo Recursos Humanos (la de ese proyecto, o una corporativa: todos);
-// el gerente solo los ve. Los adicionales usan la lista de su proyecto.
-Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:recursos_humanos'])->prefix('empleado/trabajadores')->group(function () {
+// «Trabajadores de obra» (obreros) de cada proyecto y su FICHA: los registra
+// el área con el módulo Recursos Humanos (la de ese proyecto, o una
+// corporativa: todos); los administradores (de obra: su proyecto;
+// corporativo: todos) y el gerente solo los ven (AccesoTrabajadores). Los
+// adicionales usan la lista de su proyecto.
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/trabajadores')->group(function () {
+    Route::get('/{trabajador}/ficha', [FichaTrabajadorController::class, 'ver'])->whereNumber('trabajador');
+    Route::put('/{trabajador}/ficha', [FichaTrabajadorController::class, 'guardar'])->whereNumber('trabajador');
+    Route::get('/{trabajador}/ficha/pdf/{tipo}', [FichaTrabajadorController::class, 'pdf'])->whereNumber('trabajador')->whereIn('tipo', ['ficha', 'induccion', 'pensionario', 'domicilio', 'quinta', 'todos']);
+    Route::get('/{trabajador}/requisitos', [FichaTrabajadorController::class, 'requisitos'])->whereNumber('trabajador');
+    Route::put('/{trabajador}/requisitos/{requisito}', [FichaTrabajadorController::class, 'marcarRequisito'])->whereNumber(['trabajador', 'requisito']);
+    Route::post('/{trabajador}/observar', [FichaTrabajadorController::class, 'observar'])->whereNumber('trabajador');
+    Route::post('/{trabajador}/conformidad', [FichaTrabajadorController::class, 'darConformidad'])->whereNumber('trabajador');
+    Route::post('/{trabajador}/quitar-conformidad', [FichaTrabajadorController::class, 'quitarConformidad'])->whereNumber('trabajador');
+    Route::get('/{trabajador}/induccion', [FichaTrabajadorController::class, 'induccion'])->whereNumber('trabajador');
+    Route::put('/{trabajador}/induccion', [FichaTrabajadorController::class, 'guardarInduccion'])->whereNumber('trabajador');
     Route::get('/opciones', [TrabajadorController::class, 'opciones']);
     Route::get('/modelo', [TrabajadorController::class, 'modelo']);
     Route::get('/excel', [TrabajadorController::class, 'excel']);
@@ -909,7 +955,37 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administ
     Route::get('/excel', [TrabajadorController::class, 'excel']);
     Route::get('/', [TrabajadorController::class, 'index']);
     Route::get('/{trabajador}/por-devolver', [TrabajadorController::class, 'porDevolver'])->whereNumber('trabajador');
+    Route::get('/{trabajador}/ficha', [FichaTrabajadorController::class, 'ver'])->whereNumber('trabajador');
+    Route::get('/{trabajador}/ficha/pdf/{tipo}', [FichaTrabajadorController::class, 'pdf'])->whereNumber('trabajador')->whereIn('tipo', ['ficha', 'induccion', 'pensionario', 'domicilio', 'quinta', 'todos']);
+    Route::get('/{trabajador}/requisitos', [FichaTrabajadorController::class, 'requisitos'])->whereNumber('trabajador');
+    Route::get('/{trabajador}/induccion', [FichaTrabajadorController::class, 'induccion'])->whereNumber('trabajador');
 });
+
+// «Ingreso de trabajadores»: links de registro por proyecto y aprobación de
+// los registros. Recursos Humanos (de ese proyecto o corporativo) maneja; los
+// administradores y el gerente solo ven (AccesoTrabajadores).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/ingreso-trabajadores')->group(function () {
+    Route::get('/', [IngresoTrabajadoresController::class, 'index']);
+    Route::post('/enlaces', [IngresoTrabajadoresController::class, 'crearEnlace']);
+    Route::patch('/enlaces/{enlace}', [IngresoTrabajadoresController::class, 'actualizarEnlace'])->whereNumber('enlace');
+    Route::delete('/enlaces/{enlace}', [IngresoTrabajadoresController::class, 'eliminarEnlace'])->whereNumber('enlace');
+    Route::post('/cuentas/{cuenta}/aprobar', [IngresoTrabajadoresController::class, 'aprobar'])->whereNumber('cuenta');
+    Route::post('/cuentas/{cuenta}/rechazar', [IngresoTrabajadoresController::class, 'rechazar'])->whereNumber('cuenta');
+    Route::patch('/cuentas/{cuenta}/activo', [IngresoTrabajadoresController::class, 'cambiarActivo'])->whereNumber('cuenta');
+    Route::post('/cuentas/{cuenta}/clave', [IngresoTrabajadoresController::class, 'darClave'])->whereNumber('cuenta');
+});
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administrar'])->get('/staff/ingreso-trabajadores', [IngresoTrabajadoresController::class, 'index']);
+
+// «Configuración de RRHH» (mensajes de condiciones, requisitos de ingreso y
+// formatos impresos): la edita Recursos Humanos; el gerente solo la ve.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:recursos_humanos'])->prefix('empleado/rrhh-configuracion')->group(function () {
+    Route::get('/', [ConfiguracionRrhhController::class, 'index']);
+    Route::put('/mensajes', [ConfiguracionRrhhController::class, 'guardarMensajes']);
+    Route::put('/requisitos', [ConfiguracionRrhhController::class, 'guardarRequisitos']);
+    Route::put('/formatos', [ConfiguracionRrhhController::class, 'guardarFormatos']);
+});
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administrar'])
+    ->get('/staff/rrhh-configuracion', [ConfiguracionRrhhController::class, 'index']);
 
 // Configuración de los vales de almacén. «Flujo de vales»: el administrador
 // corporativo decide por proyecto si cada tipo de vale necesita autorización

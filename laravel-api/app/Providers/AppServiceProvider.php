@@ -28,6 +28,14 @@ class AppServiceProvider extends ServiceProvider
         // sumaban juntos.
         RateLimiter::for('ver-registro-proveedor', fn (Request $request) => Limit::perMinute(60)->by('ver-registro|'.$request->ip()));
         RateLimiter::for('registro-proveedor', fn (Request $request) => Limit::perMinute(10)->by('registro|'.$request->ip()));
+        RateLimiter::for('ver-registro-trabajador', fn (Request $request) => Limit::perMinute(60)->by('ver-registro-trab|'.$request->ip()));
+        RateLimiter::for('registro-trabajador', fn (Request $request) => Limit::perMinute(10)->by('registro-trab|'.$request->ip()));
         RateLimiter::for('login-proveedor', fn (Request $request) => Limit::perMinute(10)->by('login|'.$request->ip()));
+        // Trabajadores: muchos entran desde el mismo wifi de la obra; por eso
+        // 10 intentos por DNI y 60 por IP.
+        RateLimiter::for('login-trabajador', fn (Request $request) => [
+            Limit::perMinute(10)->by('login-trab|'.$request->ip().'|'.preg_replace('/\D/', '', (string) $request->input('dni'))),
+            Limit::perMinute(60)->by('login-trab-ip|'.$request->ip()),
+        ]);
     }
 }

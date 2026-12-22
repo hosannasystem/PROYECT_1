@@ -141,6 +141,8 @@ class CuentaEmpleado extends Authenticatable
             've_stock' => $veStock = AlcanceStock::puedeConsultar($this),
             // «Consulta de vales» (solo ver): los de «Stock de materiales» y el logístico.
             've_vales' => $veStock || $modulos->contains(fn ($m) => $m['valor'] === 'logistica'),
+            // «Trabajadores de obra» (y sus fichas): Recursos Humanos (edita) y los administradores (solo ven).
+            've_trabajadores' => \App\Services\AccesoTrabajadores::veAlgo($this),
             // «Stock de mi área»: solo si lo que pidió su área tiene stock en algún almacén.
             'stock_mi_area' => AlcanceStock::de($this, 'area')?->tieneStock() ?? false,
             // «Presupuesto de obra»: residente de obra y administrador corporativo.

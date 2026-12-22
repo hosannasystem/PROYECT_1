@@ -50,3 +50,63 @@ export function modeloTrabajadores() {
 export function porDevolverTrabajador(quien, id, params) {
   return request({ url: `${base(quien)}/${id}/por-devolver`, method: 'get', params })
 }
+
+/**
+ * Ficha del trabajador (se busca por su DNI).
+ * { trabajador, ficha (null si no tiene), estado: sin_dni|sin_ficha|incompleta|completa,
+ *   puede_editar, ve_remuneracion, edita_remuneracion, opciones }
+ */
+export function verFichaTrabajador(quien, trabajadorId) {
+  // El trabajador ve SU ficha (sin id).
+  const url = quien === 'trabajador' ? '/trabajador/ficha' : `${base(quien)}/${trabajadorId}/ficha`
+  return request({ url, method: 'get' })
+}
+
+/** datos: todos los campos de la ficha (lo mismo que llega en «ficha») */
+export function guardarFichaTrabajador(trabajadorId, datos, quien = 'empleado') {
+  const url = quien === 'trabajador' ? '/trabajador/ficha' : `/empleado/trabajadores/${trabajadorId}/ficha`
+  return request({ url, method: 'put', data: datos })
+}
+
+/**
+ * Formato de ingreso en PDF ya llenado (se arma al momento; no se guarda en el servidor).
+ * tipo: ficha | induccion | pensionario | domicilio | quinta | todos
+ */
+export function pdfFichaTrabajador(quien, trabajadorId, tipo) {
+  const url = quien === 'trabajador' ? `/trabajador/ficha/pdf/${tipo}` : `${base(quien)}/${trabajadorId}/ficha/pdf/${tipo}`
+  return request({ url, method: 'get', responseType: 'blob', timeout: 60000 })
+}
+
+// ── Requisitos y conformidad (Recursos Humanos) ──
+
+/** → { revision, requisitos, falta, ficha_estado, puede_editar, puede_conformidad } */
+export function requisitosTrabajador(quien, trabajadorId) {
+  return request({ url: `${base(quien)}/${trabajadorId}/requisitos`, method: 'get' })
+}
+
+/** Marca (o desmarca) un requisito como entregado en físico. */
+export function marcarRequisitoTrabajador(trabajadorId, requisitoId, recibido) {
+  return request({ url: `/empleado/trabajadores/${trabajadorId}/requisitos/${requisitoId}`, method: 'put', data: { recibido } })
+}
+
+export function observarFichaTrabajador(trabajadorId, observacion) {
+  return request({ url: `/empleado/trabajadores/${trabajadorId}/observar`, method: 'post', data: { observacion } })
+}
+
+export function darConformidadTrabajador(trabajadorId) {
+  return request({ url: `/empleado/trabajadores/${trabajadorId}/conformidad`, method: 'post' })
+}
+
+export function quitarConformidadTrabajador(trabajadorId, motivo) {
+  return request({ url: `/empleado/trabajadores/${trabajadorId}/quitar-conformidad`, method: 'post', data: { motivo } })
+}
+
+// ── Inducción con fechas (fase 9): una fecha por área; solo RRHH las pone ──
+export function induccionTrabajador(quien, trabajadorId) {
+  return request({ url: `${base(quien)}/${trabajadorId}/induccion`, method: 'get' })
+}
+
+/** fechas: { rrhh: 'aaaa-mm-dd' | '', ssomac: …, … } (vacío = quitar la fecha) */
+export function guardarInduccionTrabajador(trabajadorId, fechas) {
+  return request({ url: `/empleado/trabajadores/${trabajadorId}/induccion`, method: 'put', data: { fechas } })
+}

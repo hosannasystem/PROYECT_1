@@ -13,7 +13,7 @@ const tab = ref('empleado')
 watch(
   () => route.query.actor,
   (actor) => {
-    if (['empleado', 'staff', 'proveedor'].includes(actor)) tab.value = actor
+    if (['empleado', 'staff', 'proveedor', 'trabajador'].includes(actor)) tab.value = actor
   },
   { immediate: true },
 )
@@ -24,6 +24,8 @@ const formStaff = ref({ email: '', password: '' })
 const formProveedor = ref({ ruc: '', password: '', empresa_id: null })
 // Mismo RUC y clave en varias empresas: con cuál entra.
 const empresasProveedor = ref([])
+const formTrabajador = ref({ dni: '', password: '', empresa_id: null })
+const empresasTrabajador = ref([])
 
 // Motivo por el que se cerró la sesión (cuenta o empresa desactivada).
 onMounted(() => {
@@ -31,7 +33,7 @@ onMounted(() => {
   if (aviso) {
     sessionStorage.removeItem('aviso_login')
     const actor = sessionStorage.getItem('aviso_login_actor')
-    tab.value = ['empleado', 'proveedor'].includes(actor) ? actor : 'staff'
+    tab.value = ['empleado', 'proveedor', 'trabajador'].includes(actor) ? actor : 'staff'
     sessionStorage.removeItem('aviso_login_actor')
     ElMessage({ type: 'warning', message: aviso, duration: 8000, showClose: true })
   }
@@ -68,6 +70,34 @@ async function entrarProveedor() {
   } finally {
     cargando.value = false
   }
+}
+
+async function entrarTrabajador() {
+  if (empresasTrabajador.value.length && !formTrabajador.value.empresa_id) {
+    ElMessage.warning('Elige con qué empresa quieres entrar.')
+    return
+  }
+  cargando.value = true
+  try {
+    const empresas = await authStore.loginTrabajador(formTrabajador.value)
+    if (empresas) {
+      empresasTrabajador.value = empresas
+      formTrabajador.value.empresa_id = null
+      return
+    }
+    const t = authStore.trabajador
+    router.push({ name: t?.debe_cambiar_password ? 'trabajador-cambiar-clave' : t?.debe_aceptar_mensajes ? 'trabajador-mensajes' : 'trabajador-home' })
+  } catch (e) {
+    const msg = e?.response?.status === 429 ? 'Demasiados intentos. Espera un minuto.' : e?.response?.data?.message || 'No se pudo iniciar sesión.'
+    ElMessage({ type: 'error', message: msg, duration: 8000, showClose: true })
+  } finally {
+    cargando.value = false
+  }
+}
+
+function olvidarEmpresaTrabajador() {
+  empresasTrabajador.value = []
+  formTrabajador.value.empresa_id = null
 }
 
 /** Si cambia el RUC o la clave, se vuelve a preguntar la empresa. */
@@ -120,7 +150,7 @@ async function entrarStaff() {
         </div>
         <h1 class="hidden md:block text-lg font-semibold text-brand-primary dark:text-white mb-5">Iniciar sesión</h1>
 
-        <el-tabs v-model="tab" stretch>
+        <el-tabs v-model="tab" stretch class="tabs-login">
           <el-tab-pane label="Empleado" name="empleado">
             <el-form :model="formEmpleado" label-position="top" @submit.prevent="entrarEmpleado">
               <el-form-item label="Correo">
@@ -130,6 +160,33 @@ async function entrarStaff() {
                 <el-input v-model="formEmpleado.password" type="password" show-password autocomplete="current-password" />
               </el-form-item>
               <el-button type="primary" native-type="submit" :loading="cargando" class="w-full">Ingresar</el-button>
+            </el-form>
+          </el-tab-pane>
+
+          <el-tab-pane label="Trabajador" name="trabajador">
+            <el-form :model="formTrabajador" label-position="top" data-form="login-trabajador" @submit.prevent="entrarTrabajador">
+              <el-form-item label="DNI">
+                <el-input
+                  :model-value="formTrabajador.dni"
+                  inputmode="numeric"
+                  maxlength="8"
+                  autocomplete="username"
+                  placeholder="8 números"
+                  data-campo="dni"
+                  @update:model-value="(v) => { formTrabajador.dni = (v || '').replace(/\D/g, '').slice(0, 8); olvidarEmpresaTrabajador() }"
+                />
+              </el-form-item>
+              <el-form-item label="Clave">
+                <el-input v-model="formTrabajador.password" type="password" show-password autocomplete="current-password" data-campo="clave" @input="olvidarEmpresaTrabajador" />
+              </el-form-item>
+              <el-form-item v-if="empresasTrabajador.length" label="Trabajas en varias empresas. ¿Con cuál entras?">
+                <el-radio-group v-model="formTrabajador.empresa_id" class="flex flex-col !items-start gap-1">
+                  <el-radio v-for="e in empresasTrabajador" :key="e.id" :value="e.id">{{ e.razon_social }}</el-radio>
+                </el-radio-group>
+              </el-form-item>
+              <el-button type="primary" native-type="submit" :loading="cargando" class="w-full">Ingresar</el-button>
+              <p class="text-xs text-gray-500 mt-3">¿Aún no tienes cuenta? Pide el link de registro a Recursos Humanos.</p>
+              <p class="text-xs text-gray-500 mt-1">¿Olvidaste tu clave? Pide a Recursos Humanos que te dé una nueva.</p>
             </el-form>
           </el-tab-pane>
 
@@ -174,3 +231,11 @@ async function entrarStaff() {
     </div>
   </div>
 </template>
+
+<style scoped>
+/* Cuatro pestañas (Empleado, Trabajador, Proveedor, Personal): que entren todas sin flechas. */
+.tabs-login :deep(.el-tabs__item) {
+  padding: 0 6px;
+  font-size: 13px;
+}
+</style>

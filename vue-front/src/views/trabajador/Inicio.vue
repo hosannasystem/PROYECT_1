@@ -1,0 +1,66 @@
+<script setup>
+import { computed, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { ChatLineSquare, Document, Checked } from '@element-plus/icons-vue'
+import TrabajadorLayout from '@/layouts/TrabajadorLayout.vue'
+import { useAuthStore } from '@/stores/AuthStore'
+
+/**
+ * Inicio del trabajador. Saluda, muestra sus datos y lleva a «Mi ficha» (donde
+ * llena su ficha y descarga sus formatos en PDF) y a los mensajes de RRHH.
+ */
+const authStore = useAuthStore()
+const router = useRouter()
+const t = computed(() => authStore.trabajador)
+
+// Al abrir, se actualizan sus datos (por si RRHH cambió los mensajes).
+onMounted(async () => {
+  try {
+    await authStore.fetchUser()
+    if (authStore.trabajador?.debe_aceptar_mensajes) router.replace({ name: 'trabajador-mensajes' })
+  } catch {
+    /* sin conexión: se queda con lo que tenía */
+  }
+})
+</script>
+
+<template>
+  <TrabajadorLayout>
+    <div class="space-y-4">
+      <div class="bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-5 sm:p-7">
+        <h1 class="text-xl font-semibold text-brand-primary dark:text-white" data-texto="saludo">¡Hola, {{ t?.nombres }}!</h1>
+        <p class="text-sm text-gray-500 mt-1">Bienvenido al sistema de {{ t?.empresa?.razon_social }}.</p>
+        <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 mt-5 text-sm">
+          <div><dt class="text-gray-500 text-xs">Apellidos y nombres</dt><dd class="font-medium">{{ t?.nombre_completo }}</dd></div>
+          <div><dt class="text-gray-500 text-xs">DNI</dt><dd class="font-medium">{{ t?.numero_documento }}</dd></div>
+          <div v-if="t?.proyecto"><dt class="text-gray-500 text-xs">Proyecto</dt><dd class="font-medium">{{ t.proyecto.codigo }} — {{ t.proyecto.nombre }}</dd></div>
+          <div><dt class="text-gray-500 text-xs">Celular</dt><dd class="font-medium">{{ t?.celular || '—' }}</dd></div>
+        </dl>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <router-link to="/trabajador/mensajes" class="bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-5 flex gap-3 hover:ring-brand-primary/40">
+          <el-icon :size="24" class="text-brand-primary"><ChatLineSquare /></el-icon>
+          <div>
+            <div class="font-medium">Mensajes de Recursos Humanos</div>
+            <div class="text-xs text-gray-500">Vuelve a leer las condiciones que aceptaste.</div>
+          </div>
+        </router-link>
+        <router-link to="/trabajador/mi-ficha" class="bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-5 flex gap-3 hover:ring-brand-primary/40" data-tarjeta="mi-ficha">
+          <el-icon :size="24" class="text-brand-primary"><Document /></el-icon>
+          <div>
+            <div class="font-medium">Mi ficha y mis formatos</div>
+            <div class="text-xs text-gray-500">Llena tu ficha y, cuando esté completa, descarga tus formatos para firmarlos.</div>
+          </div>
+        </router-link>
+        <router-link to="/trabajador/mis-requisitos" class="bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-5 flex gap-3 hover:ring-brand-primary/40" data-tarjeta="mis-requisitos">
+          <el-icon :size="24" class="text-brand-primary"><Checked /></el-icon>
+          <div>
+            <div class="font-medium">Mis requisitos</div>
+            <div class="text-xs text-gray-500">Mira qué copias ya entregaste, tu inducción y cómo va la revisión de Recursos Humanos.</div>
+          </div>
+        </router-link>
+      </div>
+    </div>
+  </TrabajadorLayout>
+</template>

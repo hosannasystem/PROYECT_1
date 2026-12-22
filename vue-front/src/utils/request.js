@@ -35,7 +35,15 @@ service.interceptors.response.use(
       }
       removeToken()
       localStorage.removeItem('auth')
-      window.location.href = window.location.pathname.startsWith('/proveedor') ? '/login?actor=proveedor' : '/login'
+      const ruta = window.location.pathname
+      window.location.href = ruta.startsWith('/proveedor') ? '/login?actor=proveedor' : ruta.startsWith('/trabajador') ? '/login?actor=trabajador' : '/login'
+    }
+
+    // Trabajador: clave temporal sin cambiar o mensajes de RRHH sin aceptar.
+    if (status === 403 && window.location.pathname.startsWith('/trabajador')) {
+      const destino = { debe_cambiar_password: '/trabajador/cambiar-clave', debe_aceptar_mensajes: '/trabajador/mensajes' }[data?.codigo]
+      if (destino && window.location.pathname !== destino) window.location.href = destino
+      return Promise.reject(error)
     }
 
     // El backend exige cambiar la contraseña temporal antes de seguir.

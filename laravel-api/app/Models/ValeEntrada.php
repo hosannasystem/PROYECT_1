@@ -321,7 +321,8 @@ class ValeEntrada extends Model
             ->orderBy('r.trabajador_codigo')->orderBy('v.anio')->orderBy('v.correlativo')->orderBy('i.item')
             ->get();
         $dev = self::devolucionesDe($filas->pluck('responsable_id'));
-        $hoy = now()->startOfDay();
+        // «Hoy» es el día en Lima (el servidor trabaja en UTC: de 7 p. m. a medianoche ya sería mañana).
+        $hoy = \Carbon\Carbon::parse(now()->setTimezone(Requerimiento::ZONA)->toDateString());
 
         return $filas->map(function ($f) use ($dev, $hoy) {
             $d = $dev[$f->responsable_id] ?? ['devuelto' => 0.0, 'en_tramite' => 0.0];

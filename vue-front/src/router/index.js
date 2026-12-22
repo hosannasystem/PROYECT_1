@@ -3,6 +3,7 @@ import { useAuthStore } from '@/stores/AuthStore'
 import staffRoutes from './modules/staff'
 import empleadoRoutes from './modules/empleado'
 import proveedorRoutes from './modules/proveedor'
+import trabajadorRoutes from './modules/trabajador'
 
 const routes = [
   {
@@ -19,9 +20,17 @@ const routes = [
     component: () => import('@/views/proveedor/Registro.vue'),
     meta: { libre: true },
   },
+  {
+    // Registro del trabajador con el link de Recursos Humanos (sin usuario).
+    path: '/registro-trabajador/:token',
+    name: 'registro-trabajador',
+    component: () => import('@/views/trabajador/Registro.vue'),
+    meta: { libre: true },
+  },
   ...staffRoutes,
   ...empleadoRoutes,
   ...proveedorRoutes,
+  ...trabajadorRoutes,
   { path: '/', redirect: '/login' },
 ]
 
@@ -37,7 +46,7 @@ router.beforeEach((to) => {
 
   if (to.meta.public) {
     if (authStore.isLoggedIn) {
-      const inicio = { staff: authStore.staffHomeRoute, empleado: 'empleado-home', proveedor: 'proveedor-home' }
+      const inicio = { staff: authStore.staffHomeRoute, empleado: 'empleado-home', proveedor: 'proveedor-home', trabajador: 'trabajador-home' }
       return { name: inicio[authStore.actor] || 'empleado-home' }
     }
     return true
@@ -73,6 +82,17 @@ router.beforeEach((to) => {
     // Pantalla que depende de un dato de su perfil (p. ej. 've_stock').
     if (to.meta.perfil && !authStore.empleado?.[to.meta.perfil]) {
       return { name: 'empleado-home' }
+    }
+  }
+
+  if (authStore.actor === 'trabajador') {
+    // 1) Clave temporal que le dio RRHH: primero crea la suya.
+    if (authStore.trabajador?.debe_cambiar_password) {
+      return to.name === 'trabajador-cambiar-clave' ? true : { name: 'trabajador-cambiar-clave' }
+    }
+    // 2) Mensajes de condiciones sin aceptar: primero los lee y los acepta.
+    if (authStore.trabajador?.debe_aceptar_mensajes && to.name !== 'trabajador-mensajes') {
+      return { name: 'trabajador-mensajes' }
     }
   }
 

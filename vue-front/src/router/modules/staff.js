@@ -39,6 +39,18 @@ export default [
     meta: { actor: 'staff', permission: 'empleados.administrar' },
   },
   {
+    path: '/staff/ingreso-trabajadores',
+    name: 'staff-ingreso-trabajadores',
+    component: () => import('@/views/staff/IngresoTrabajadores.vue'),
+    meta: { actor: 'staff', permission: 'empleados.administrar' },
+  },
+  {
+    path: '/staff/rrhh-configuracion',
+    name: 'staff-rrhh-configuracion',
+    component: () => import('@/views/staff/ConfiguracionRrhh.vue'),
+    meta: { actor: 'staff', permission: 'empleados.administrar' },
+  },
+  {
     path: '/staff/presupuesto',
     name: 'staff-presupuesto',
     component: () => import('@/views/staff/Presupuesto.vue'),

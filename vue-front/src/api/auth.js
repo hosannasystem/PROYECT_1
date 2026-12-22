@@ -55,3 +55,42 @@ export function cambiarPasswordProveedor(data) {
 export function logoutProveedor() {
   return request({ url: '/auth/proveedor/logout', method: 'post' })
 }
+
+// ---------- Trabajador (DNI + clave) ----------
+
+/**
+ * { dni, password, empresa_id? }. Si el mismo DNI y clave sirven en varias
+ * empresas, no entra: devuelve { data: { elegir_empresa: [{ id, razon_social }] } }
+ * y hay que repetir con `empresa_id`.
+ */
+export function loginTrabajador(data) {
+  return request({ url: '/auth/trabajador/login', method: 'post', data })
+}
+
+export function fetchTrabajador() {
+  return request({ url: '/auth/trabajador/trabajador', method: 'get' })
+}
+
+/** Cambia la clave del trabajador (obligatorio si RRHH le dio una temporal). Devuelve su perfil. */
+export function cambiarPasswordTrabajador(data) {
+  return request({ url: '/auth/trabajador/password', method: 'put', data })
+}
+
+export function logoutTrabajador() {
+  return request({ url: '/auth/trabajador/logout', method: 'post' })
+}
+
+/** → { data: { mensajes: [{ numero, texto }], version, debe_aceptar, aceptados_en } } */
+export function mensajesTrabajador() {
+  return request({ url: '/trabajador/mensajes', method: 'get' })
+}
+
+/** «Acepto haber leído los mensajes» (version = la que se mostró). Devuelve { message, data: perfil }. */
+export function aceptarMensajesTrabajador(version) {
+  return request({ url: '/trabajador/mensajes/aceptar', method: 'post', data: { version } })
+}
+
+/** «Mis requisitos» del trabajador → { data: { requisitos, revision, ficha_estado } } */
+export function misRequisitosTrabajador() {
+  return request({ url: '/trabajador/requisitos', method: 'get' })
+}

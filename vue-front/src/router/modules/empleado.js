@@ -203,10 +203,24 @@ export default [
     meta: { actor: 'empleado', perfil: 'autoriza_vales' },
   },
   {
-    // «Trabajadores de obra»: áreas con el módulo Recursos Humanos.
+    // «Trabajadores de obra» y sus fichas: Recursos Humanos (edita) y administradores (solo ven).
     path: '/empleado/trabajadores',
     name: 'empleado-trabajadores',
     component: () => import('@/views/empleado/Trabajadores.vue'),
+    meta: { actor: 'empleado', perfil: 've_trabajadores' },
+  },
+  {
+    // Links de registro y aprobación de los trabajadores (mismos permisos que «Trabajadores de obra»).
+    path: '/empleado/ingreso-trabajadores',
+    name: 'empleado-ingreso-trabajadores',
+    component: () => import('@/views/empleado/IngresoTrabajadores.vue'),
+    meta: { actor: 'empleado', perfil: 've_trabajadores' },
+  },
+  {
+    // «Configuración de RRHH»: mensajes, requisitos y formatos (Recursos Humanos).
+    path: '/empleado/rrhh-configuracion',
+    name: 'empleado-rrhh-configuracion',
+    component: () => import('@/views/empleado/ConfiguracionRrhh.vue'),
     meta: { actor: 'empleado', modulo: 'recursos_humanos' },
   },
   {
