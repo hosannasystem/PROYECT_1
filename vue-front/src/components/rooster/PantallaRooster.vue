@@ -2,9 +2,10 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Edit, Brush, Delete, Check, Close, Plus, Promotion, MagicStick, FolderOpened, Back } from '@element-plus/icons-vue'
+import { Edit, Brush, Delete, Check, Close, Plus, Promotion, MagicStick, FolderOpened, Back, Lock } from '@element-plus/icons-vue'
 import TablaRooster from './TablaRooster.vue'
-import { opcionesRooster, listaRoosters, crearRooster, verRooster, guardarRooster, cicloRooster, enviarRooster, eliminarRooster } from '@/api/roosters'
+import EstadoAreas from './EstadoAreas.vue'
+import { opcionesRooster, listaRoosters, crearRooster, verRooster, guardarRooster, cicloRooster, enviarRooster, eliminarRooster, cerrarRooster } from '@/api/roosters'
 import { estiloLetra, fechaCorta, TIPO_ESTADO } from '@/utils/rooster'
 import { errorDe } from '@/utils/trasladoAlmacen'
 
@@ -221,6 +222,28 @@ async function enviar() {
     enviando.value = false
   }
 }
+const cerrando = ref(false)
+async function cerrarRoosterRrhh() {
+  if (sinGuardar()) return ElMessage.warning('Primero guarda (o cancela) los cambios pendientes.')
+  const faltan = datos.value.aceptaciones.filter((a) => !a.aceptado).map((a) => a.area)
+  try {
+    await ElMessageBox.confirm(
+      `${faltan.length ? `Todavía no lo aceptan: ${faltan.join(', ')}. ` : 'Todas las áreas lo aceptaron. '}Al cerrarlo ya nadie lo podrá cambiar y el tareo usará sus días libres. ¿Cerrar?`,
+      'Cerrar rooster', { confirmButtonText: 'Cerrar rooster', cancelButtonText: 'Cancelar', type: 'warning' })
+  } catch {
+    return
+  }
+  cerrando.value = true
+  try {
+    const r = await cerrarRooster(datos.value.id)
+    mostrar(r)
+    ElMessage.success(r.message)
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudo cerrar el rooster.'))
+  } finally {
+    cerrando.value = false
+  }
+}
 async function eliminar() {
   try {
     await ElMessageBox.confirm(`Se elimina el rooster del ${fechaCorta(datos.value.desde)} al ${fechaCorta(datos.value.hasta)} con todo lo que tiene marcado. ¿Eliminar?`, 'Eliminar rooster', { confirmButtonText: 'Eliminar', cancelButtonText: 'Cancelar', type: 'warning' })
@@ -314,6 +337,7 @@ const textoCuenta = { guardia: 'cuenta como guardia', libre: 'cuenta como libre'
             <el-button :icon="MagicStick" data-boton="llenar-ciclo" @click="abrirCiclo">Llenar con el ciclo</el-button>
             <el-button v-if="datos.estado === 'borrador'" type="warning" :icon="Promotion" :loading="enviando" data-boton="enviar-rooster" @click="enviar">Enviar a las áreas</el-button>
             <el-button v-if="datos.estado === 'borrador'" type="danger" plain :icon="Delete" data-boton="eliminar-rooster" @click="eliminar">Eliminar</el-button>
+            <el-button v-if="datos.estado === 'revision'" type="success" :icon="Lock" :disabled="datos.modificado" :title="datos.modificado ? 'Falta que el residente apruebe los cambios' : ''" :loading="cerrando" data-boton="cerrar-rooster" @click="cerrarRoosterRrhh">Cerrar rooster</el-button>
           </template>
           <template v-else-if="editando">
             <el-button type="success" :icon="Check" :loading="guardando" data-boton="guardar-rooster" @click="guardar">
@@ -339,6 +363,7 @@ const textoCuenta = { guardia: 'cuenta como guardia', libre: 'cuenta como libre'
             <span class="inline-block px-1.5 py-0.5 rounded font-bold border border-gray-300" :style="estiloLetra(l)">{{ l.abreviatura }}</span>{{ l.descripcion }} <span class="text-gray-400">({{ textoCuenta[l.cuenta] }})</span>
           </span>
         </div>
+        <EstadoAreas v-if="datos.estado !== 'borrador'" :datos="datos" />
       </template>
     </template>
     <el-empty v-else description="No manejas la lista de trabajadores de ningún proyecto: el rooster lo hace Recursos Humanos del proyecto." data-sin-acceso />

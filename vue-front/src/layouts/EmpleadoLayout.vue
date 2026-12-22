@@ -112,6 +112,8 @@ const NAV = computed(() => {
   }
   // «Ver tareo» (solo ver): residente, administradores, contador, planillero pagador y RRHH.
   if (authStore.empleado?.ve_tareo) opciones.push({ to: '/empleado/ver-tareo', label: 'Ver tareo', icon: View })
+  // «Revisar rooster»: las áreas de proyecto (menos RRHH) lo aceptan o lo modifican.
+  if (authStore.empleado?.ve_rooster) opciones.push({ to: '/empleado/revisar-rooster', label: 'Revisar rooster', icon: Timer })
   if (authStore.empleado?.ve_vales) opciones.push({ to: '/empleado/vales-consulta', label: 'Consulta de vales', icon: Tickets })
   // «Presupuesto base»: residente de obra y administrador corporativo.
   if (authStore.empleado?.edita_presupuesto) opciones.push({ to: '/empleado/presupuesto', label: 'Presupuesto base', icon: Wallet })

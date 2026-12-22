@@ -95,6 +95,18 @@ class RoosterController extends Controller
         return response()->json($this->respuesta($rooster->fresh()) + ['message' => 'Rooster enviado a las áreas del proyecto.']);
     }
 
+    /** RRHH lo cierra (aprobado): ya nadie lo cambia y el tareo usa sus días libres. */
+    public function cerrar(Request $request, Rooster $rooster)
+    {
+        $p = $this->revisar($request, $rooster);
+        $rooster->cerrar($this->quien($request, $p));
+        $faltan = collect($rooster->aceptaciones())->where('aceptado', false)->pluck('area')->all();
+
+        return response()->json($this->respuesta($rooster->fresh()) + [
+            'message' => 'Rooster cerrado: ya no se puede cambiar.'.($faltan ? ' No lo aceptaron: '.implode(', ', $faltan).'.' : ''),
+        ]);
+    }
+
     public function eliminar(Request $request, Rooster $rooster)
     {
         $p = $this->revisar($request, $rooster);

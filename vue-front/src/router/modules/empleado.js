@@ -238,6 +238,13 @@ export default [
     meta: { actor: 'empleado', modulo: 'recursos_humanos' },
   },
   {
+    // «Revisar rooster»: las áreas del proyecto aceptan o modifican; el residente aprueba.
+    path: '/empleado/revisar-rooster',
+    name: 'empleado-revisar-rooster',
+    component: () => import('@/views/empleado/RevisarRooster.vue'),
+    meta: { actor: 'empleado', perfil: 've_rooster' },
+  },
+  {
     // «Ver tareo»: solo ver y descargar.
     path: '/empleado/ver-tareo',
     name: 'empleado-ver-tareo',

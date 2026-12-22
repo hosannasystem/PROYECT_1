@@ -65,6 +65,7 @@ use App\Http\Controllers\RoboConsultaController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\SalidaRoboController;
 use App\Http\Controllers\StockMaterialesController;
+use App\Http\Controllers\RevisionRoosterController;
 use App\Http\Controllers\RoosterController;
 use App\Http\Controllers\TareoController;
 use App\Http\Controllers\TerminoOrdenController;
@@ -1015,7 +1016,19 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/roosters
     Route::put('/{rooster}/dias', [RoosterController::class, 'guardar'])->whereNumber('rooster');
     Route::post('/{rooster}/ciclo', [RoosterController::class, 'ciclo'])->whereNumber('rooster');
     Route::post('/{rooster}/enviar', [RoosterController::class, 'enviar'])->whereNumber('rooster');
+    Route::post('/{rooster}/cerrar', [RoosterController::class, 'cerrar'])->whereNumber('rooster');
     Route::delete('/{rooster}', [RoosterController::class, 'eliminar'])->whereNumber('rooster');
+});
+
+// «Revisar rooster»: las áreas del proyecto aceptan o modifican el rooster
+// enviado; solo el Residente de obra aprueba los cambios (el controlador revisa).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/revisar-rooster')->group(function () {
+    Route::get('/opciones', [RevisionRoosterController::class, 'opciones']);
+    Route::get('/', [RevisionRoosterController::class, 'lista']);
+    Route::get('/{rooster}', [RevisionRoosterController::class, 'ver'])->whereNumber('rooster');
+    Route::put('/{rooster}/dias', [RevisionRoosterController::class, 'guardar'])->whereNumber('rooster');
+    Route::post('/{rooster}/aceptar', [RevisionRoosterController::class, 'aceptar'])->whereNumber('rooster');
+    Route::post('/{rooster}/aprobar', [RevisionRoosterController::class, 'aprobar'])->whereNumber('rooster');
 });
 
 // «Tareo» de Recursos Humanos: uno por proyecto + mes + régimen. Lo llena el

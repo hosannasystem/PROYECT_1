@@ -34,6 +34,11 @@ export function enviarRooster(id) {
   return request({ url: `/empleado/roosters/${id}/enviar`, method: 'post' })
 }
 
+/** RRHH lo cierra (aprobado): ya nadie lo cambia y el tareo usa sus días libres. */
+export function cerrarRooster(id) {
+  return request({ url: `/empleado/roosters/${id}/cerrar`, method: 'post' })
+}
+
 export function eliminarRooster(id) {
   return request({ url: `/empleado/roosters/${id}`, method: 'delete' })
 }

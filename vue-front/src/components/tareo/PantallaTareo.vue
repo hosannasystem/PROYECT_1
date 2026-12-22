@@ -603,7 +603,7 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
 
     <!-- Rooster -->
     <el-dialog v-model="roosterDialogo" width="460px" title="Poner días libres del rooster" data-dialogo="rooster">
-      <p class="text-sm mb-3">Se pone esta letra en las casillas <b>vacías</b> de los días que el rooster de cada trabajador marca como libres (hasta hoy). No cambia lo que ya está marcado.</p>
+      <p class="text-sm mb-3">Se pone esta letra en las casillas <b>vacías</b> de los días que los roosters <b>cerrados</b> de este proyecto y régimen marcan como libres (hasta hoy). No cambia lo que ya está marcado.</p>
       <div class="flex flex-wrap gap-1" data-campo="letra-rooster">
         <button v-for="l in leyendaActiva" :key="l.id" type="button" class="pincel" :class="{ activo: roosterLeyenda === l.id }" :style="colorDe(l.abreviatura)" :title="l.descripcion" :data-letra="l.abreviatura" @click="roosterLeyenda = l.id">{{ l.abreviatura }}</button>
       </div>

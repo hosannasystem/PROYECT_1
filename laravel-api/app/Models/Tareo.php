@@ -300,9 +300,10 @@ class Tareo extends Model
     }
 
     /**
-     * Pone la letra de «día libre» ($leyendaId) en las casillas VACÍAS que
-     * según el rooster de cada trabajador le tocan libres, desde el inicio
-     * del mes hasta hoy. Devuelve cuántas casillas llenó.
+     * Pone la letra de «día libre» ($leyendaId) en las casillas VACÍAS de los
+     * días que los roosters CERRADOS de este proyecto y régimen marcan como
+     * libres (letras que «cuentan como libre»), desde el inicio del mes hasta
+     * hoy. Devuelve cuántas casillas llenó.
      */
     public function aplicarRooster($leyendaId, ?Empleado $quien): int
     {
@@ -311,37 +312,38 @@ class Tareo extends Model
         if (! $leyenda) {
             throw ValidationException::withMessages(['leyenda_id' => 'Elige la letra de día libre de la leyenda.']);
         }
-        $hasta = $this->ultimoDia()->min(self::hoy());
-        if ($hasta->lt($this->primerDia())) {
+        $desde = $this->primerDia()->toDateString();
+        $hasta = $this->ultimoDia()->min(self::hoy())->toDateString();
+        if ($hasta < $desde) {
             return 0;
         }
+        $libres = RrhhLeyendaRooster::where('empresa_id', $this->empresa_id)->where('cuenta', 'libre')->pluck('id');
+        $dias = RoosterDia::whereIn('rrhh_leyenda_rooster_id', $libres)
+            ->whereBetween('fecha', [$desde, $hasta])
+            ->whereHas('trabajador.rooster', fn ($q) => $q->where('proyecto_id', $this->proyecto_id)->where('regimen', $this->regimen)->where('estado', 'cerrado'))
+            ->with('trabajador.rooster')->get();
         $horas = $this->regimen === 'construccion_civil' ? $leyenda->horas_rcc : $leyenda->horas_comun;
         $n = 0;
-        DB::transaction(function () use ($hasta, $leyenda, $horas, $quien, &$n) {
-            $tts = TareoTrabajador::where('tareo_id', $this->id)->with('trabajador')->get();
-            $roosters = RrhhRooster::whereIn('id', $tts->pluck('trabajador.rrhh_rooster_id')->filter()->unique())->get()->keyBy('id');
-            foreach ($tts as $tt) {
-                $t = $tt->trabajador;
-                $r = $t?->rrhh_rooster_id ? $roosters->get($t->rrhh_rooster_id) : null;
-                if (! $r || ! $t->rooster_inicio) {
+        DB::transaction(function () use ($dias, $leyenda, $horas, $quien, &$n) {
+            $tts = TareoTrabajador::where('tareo_id', $this->id)->get()->keyBy('trabajador_id');
+            $ocupadas = TareoDia::whereIn('tareo_trabajador_id', $tts->pluck('id'))->get()->map(fn ($d) => $d->tareo_trabajador_id.'|'.$d->fecha->toDateString())->flip();
+            foreach ($dias as $rd) {
+                $tt = $tts->get($rd->trabajador->trabajador_id);
+                $fecha = $rd->fecha->toDateString();
+                if (! $tt || isset($ocupadas[$tt->id.'|'.$fecha])) {
                     continue;
                 }
-                $ocupadas = TareoDia::where('tareo_trabajador_id', $tt->id)->pluck('fecha')->map(fn ($f) => $f->toDateString())->flip();
-                for ($dia = $this->primerDia(); $dia->lte($hasta); $dia = $dia->addDay()) {
-                    if (isset($ocupadas[$dia->toDateString()]) || ! $r->esLibre($t->rooster_inicio, $dia)) {
-                        continue;
-                    }
-                    $d = new TareoDia;
-                    $d->tareo_trabajador_id = $tt->id;
-                    $d->fecha = $dia->toDateString();
-                    $d->rrhh_leyenda_tareo_id = $leyenda->id;
-                    $d->horas = $horas;
-                    $d->motivo = 'ROOSTER '.$r->nombre;
-                    $d->registrado_por = $quien?->id;
-                    $d->registrado_nombre = $quien?->nombre_completo;
-                    $d->save();
-                    $n++;
-                }
+                $d = new TareoDia;
+                $d->tareo_trabajador_id = $tt->id;
+                $d->fecha = $fecha;
+                $d->rrhh_leyenda_tareo_id = $leyenda->id;
+                $d->horas = $horas;
+                $d->motivo = 'ROOSTER DEL '.implode('/', array_reverse(explode('-', $rd->trabajador->rooster->desdeTexto())));
+                $d->registrado_por = $quien?->id;
+                $d->registrado_nombre = $quien?->nombre_completo;
+                $d->save();
+                $ocupadas[$tt->id.'|'.$fecha] = true;
+                $n++;
             }
         });
 

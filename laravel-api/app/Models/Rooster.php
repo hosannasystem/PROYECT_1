@@ -482,6 +482,9 @@ class Rooster extends Model
     public function aceptar(Empleado $quien): void
     {
         $this->exigirRevision();
+        if ($this->modificado) {
+            abort(422, 'El rooster tiene cambios que el residente todavía no aprueba: espera su aprobación para aceptarlo.');
+        }
         $area = $this->esDelProyecto($quien) ? $this->areasQueAceptan()->firstWhere('id', $quien->area_id) : null;
         if (! $area) {
             abort(403, 'Tu área no es de las que aceptan este rooster.');
