@@ -497,6 +497,20 @@ export default [
     meta: { actor: 'empleado', modulo: ['logistica', 'administracion', 'almacen'] },
   },
   {
+    path: '/empleado/kardex-epp',
+    name: 'empleado-kardex-epp',
+    component: () => import('@/views/empleado/KardexEpp.vue'),
+    // Responsable del almacén de la obra; el backend revisa de cuál.
+    meta: { actor: 'empleado', modulo: 'almacen' },
+  },
+  {
+    path: '/empleado/ver-kardex-epp',
+    name: 'empleado-ver-kardex-epp',
+    component: () => import('@/views/empleado/VerKardexEpp.vue'),
+    // Residente, Producción, RRHH y administrador corporativo; el backend revisa de qué obras.
+    meta: { actor: 'empleado' },
+  },
+  {
     path: '/empleado/cambiar-password',
     name: 'empleado-cambiar-password',
     component: () => import('@/views/empleado/CambiarPassword.vue'),

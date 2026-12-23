@@ -63,6 +63,12 @@ export default [
     meta: { actor: 'staff', permission: 'empleados.administrar' },
   },
   {
+    path: '/staff/ver-kardex-epp',
+    name: 'staff-ver-kardex-epp',
+    component: () => import('@/views/staff/VerKardexEpp.vue'),
+    meta: { actor: 'staff', permission: 'empleados.administrar' },
+  },
+  {
     path: '/staff/presupuesto',
     name: 'staff-presupuesto',
     component: () => import('@/views/staff/Presupuesto.vue'),

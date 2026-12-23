@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\PerteneceAEmpresa;
 use App\Services\AccesoFuerzaLaboral;
+use App\Services\AccesoKardexEpp;
 use App\Services\AccesoRooster;
 use App\Services\AccesoTareo;
 use App\Services\AccesoTrabajadores;
@@ -157,6 +158,10 @@ class CuentaEmpleado extends Authenticatable
             've_tareo' => AccesoTareo::veAlgo($this),
             // «Tareo corporativo»: el administrador corporativo llena y cierra el de la oficina central.
             'tareo_corporativo' => AccesoTareo::llenaCorporativo($this) !== null,
+            // «Kardex de EPP»: lo llena el responsable del almacén de la obra.
+            'llena_kardex_epp' => AccesoKardexEpp::llena($this)->isNotEmpty(),
+            // «Ver kardex de EPP» (solo ver): residente, Producción, RRHH y administrador corporativo.
+            've_kardex_epp' => AccesoKardexEpp::veAlgo($this),
             // «Mi tareo» (solo su fila): todos, el de su obra o el de la oficina central.
             'mi_tareo' => $empleados->isNotEmpty(),
             // «Revisar rooster»: las áreas de proyecto (menos Recursos Humanos) aceptan o modifican el rooster.
