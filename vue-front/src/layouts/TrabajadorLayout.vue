@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, ChatLineSquare, Lock, Document, Checked, Calendar, Timer } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, ChatLineSquare, Lock, Document, Checked, Calendar, Timer, Suitcase } from '@element-plus/icons-vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 
@@ -28,6 +28,7 @@ const NAV = [
   { to: '/trabajador/mis-requisitos', label: 'Mis requisitos', corto: 'Requisitos', icon: Checked },
   { to: '/trabajador/mi-tareo', label: 'Mi tareo', corto: 'Tareo', icon: Calendar },
   { to: '/trabajador/mi-rooster', label: 'Mi rooster', corto: 'Rooster', icon: Timer },
+  { to: '/trabajador/mis-herramientas', label: 'Mis herramientas', corto: 'Herramientas', icon: Suitcase },
   { to: '/trabajador/mensajes', label: 'Mensajes de RRHH', corto: 'Mensajes', icon: ChatLineSquare },
 ]
 
@@ -63,13 +64,13 @@ async function salir() {
           </template>
         </el-dropdown>
       </div>
-      <!-- En el celular: 3 botones del mismo ancho, ícono arriba y nombre corto; en la PC, en fila. -->
-      <nav v-if="!props.bloqueado" class="max-w-4xl mx-auto grid grid-cols-3 sm:flex sm:gap-1 px-1 sm:px-2">
+      <!-- En el celular: 4 botones del mismo ancho, ícono arriba y nombre corto; en la PC, en fila. -->
+      <nav v-if="!props.bloqueado" class="max-w-4xl mx-auto grid grid-cols-4 sm:flex sm:flex-wrap sm:gap-1 px-1 sm:px-2">
         <router-link
           v-for="item in NAV"
           :key="item.to"
           :to="item.to"
-          class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-1 sm:px-3 py-1.5 sm:py-2 text-[11px] sm:text-sm whitespace-nowrap border-b-2"
+          class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-1 sm:px-2 py-1.5 sm:py-2 text-[11px] sm:text-sm whitespace-nowrap border-b-2"
           :class="route.path === item.to ? 'border-white text-white font-medium' : 'border-transparent text-white/70 hover:text-white'"
         >
           <el-icon class="text-lg sm:text-sm"><component :is="item.icon" /></el-icon><span class="sm:hidden">{{ item.corto }}</span><span class="hidden sm:inline">{{ item.label }}</span>

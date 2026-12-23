@@ -13,6 +13,7 @@ use App\Services\AccesoTrabajadores;
 use App\Services\AlcanceStock;
 use App\Services\AprobacionOrdenes;
 use App\Services\AprobacionPrecios;
+use App\Services\MisHerramientas;
 use DomainException;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -170,6 +171,8 @@ class CuentaEmpleado extends Authenticatable
             've_historial' => AccesoHistorial::veAlgo($this),
             // «Mi tareo» (solo su fila): todos, el de su obra o el de la oficina central.
             'mi_tareo' => $empleados->isNotEmpty(),
+            // «Mis herramientas» (solo lo suyo): el staff de obra y quien alguna vez recibió algo con un vale retornable.
+            'mis_herramientas' => $empleados->contains(fn (Empleado $e) => $e->proyecto_id !== null) || MisHerramientas::tieneAlgo($this),
             // «Revisar rooster»: las áreas de proyecto (menos Recursos Humanos) aceptan o modifican el rooster.
             've_rooster' => AccesoRooster::veAlgo($this),
             // «Ver fuerza laboral» (solo ver): administrador corporativo, RRHH, residente, Producción y Control de proyecto.

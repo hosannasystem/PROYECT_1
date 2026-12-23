@@ -145,6 +145,8 @@ const NAV = computed(() => {
     : []
   // «Mi tareo»: su propia asistencia (quien trabaja en una obra o ya sale en algún tareo).
   const miTareo = authStore.empleado?.mi_tareo ? [{ to: '/empleado/mi-tareo', label: 'Mi tareo', icon: Calendar }] : []
+  // «Mis herramientas»: lo que tiene a su cargo con vales retornables.
+  if (authStore.empleado?.mis_herramientas) miTareo.push({ to: '/empleado/mis-herramientas', label: 'Mis herramientas', icon: Suitcase })
   // «Vales de salida»: las áreas de una obra con almacén piden material del stock.
   const vales = authStore.empleado?.pide_vales
     ? [{ to: '/empleado/vales-salida', label: 'Vales de salida', icon: Tickets }, { to: '/empleado/vales-entrada', label: 'Vales de entrada', icon: Download }, { to: '/empleado/herramientas-por-devolver', label: 'Herramientas por devolver', icon: Clock }]

@@ -47,6 +47,7 @@ use App\Http\Controllers\MiFichaTrabajadorController;
 use App\Http\Controllers\MiRoosterController;
 use App\Http\Controllers\MisAlmacenesController;
 use App\Http\Controllers\MisDatosProveedorController;
+use App\Http\Controllers\MisHerramientasController;
 use App\Http\Controllers\MisRequerimientosController;
 use App\Http\Controllers\MiTareoController;
 use App\Http\Controllers\MonedaController;
@@ -154,6 +155,8 @@ Route::middleware(['auth:sanctum', 'actor:trabajador'])->prefix('trabajador')->g
     Route::get('/tareo/{tareo}', [MiTareoController::class, 'ver'])->whereNumber('tareo');
     Route::post('/tareo/{tareo}/justificar', [MiTareoController::class, 'justificar'])->whereNumber('tareo');
     Route::post('/justificaciones/{justificacion}/mensajes', [MiTareoController::class, 'escribir'])->whereNumber('justificacion');
+    // «Mis herramientas»: lo que tiene a su cargo y lo que ya devolvió, solo ver.
+    Route::get('/herramientas', [MisHerramientasController::class, 'index']);
     // «Mi rooster»: ve su fila de cada rooster (cualquier estado), solo ver.
     Route::get('/rooster', [MiRoosterController::class, 'index']);
     Route::get('/rooster/{rooster}', [MiRoosterController::class, 'ver'])->whereNumber('rooster');
@@ -1104,6 +1107,9 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/tareos')
     Route::get('/{tareo}/justificaciones', [TareoController::class, 'justificaciones'])->whereNumber('tareo');
     Route::post('/{tareo}/justificaciones/{justificacion}', [TareoController::class, 'responder'])->whereNumber(['tareo', 'justificacion']);
 });
+
+// «Mis herramientas» del staff: lo que tiene a su cargo con vales retornables, solo ver.
+Route::middleware(['auth:sanctum', 'actor:empleado'])->get('empleado/mis-herramientas', [MisHerramientasController::class, 'index']);
 
 // «Mi tareo» del empleado: solo su fila de cada mes; justifica sus faltas como el trabajador.
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/mi-tareo')->group(function () {

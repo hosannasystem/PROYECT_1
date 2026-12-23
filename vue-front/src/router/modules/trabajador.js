@@ -33,6 +33,12 @@ export default [
     meta: { actor: 'trabajador' },
   },
   {
+    path: '/trabajador/mis-herramientas',
+    name: 'trabajador-mis-herramientas',
+    component: () => import('@/views/trabajador/MisHerramientas.vue'),
+    meta: { actor: 'trabajador' },
+  },
+  {
     path: '/trabajador/mensajes',
     name: 'trabajador-mensajes',
     component: () => import('@/views/trabajador/Mensajes.vue'),
