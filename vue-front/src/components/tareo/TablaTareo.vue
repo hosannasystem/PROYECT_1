@@ -38,7 +38,8 @@ const props = defineProps({
   comentaComo: { type: Array, default: () => [] },
 })
 const emit = defineEmits(['celda', 'dia', 'pintar', 'comentar'])
-const TIPOS_COMENTARIO = [['produccion', 'PRODUCCIÓN'], ['residente', 'RESIDENTE DE OBRA']]
+// La oficina central no tiene Producción ni Residente que comenten.
+const TIPOS_COMENTARIO = computed(() => (props.datos.corporativo ? [] : [['produccion', 'PRODUCCIÓN'], ['residente', 'RESIDENTE DE OBRA']]))
 
 const leyenda = computed(() => Object.fromEntries(props.datos.leyenda.map((l) => [l.id, l])))
 const rcc = computed(() => props.datos.regimen === 'construccion_civil')
@@ -159,7 +160,7 @@ function tituloDia(d) {
           <th :colspan="dias.length || 1" class="mes">MES: {{ MESES[datos.mes - 1] }} {{ datos.anio }}</th>
           <th :colspan="columnasConteo.length" class="conteo">CONTEO DE DÍAS</th>
           <th colspan="3" class="horas">HORAS</th>
-          <th colspan="2" class="comentarios">COMENTARIOS</th>
+          <th v-if="TIPOS_COMENTARIO.length" colspan="2" class="comentarios">COMENTARIOS</th>
         </tr>
         <tr>
           <th class="fijo c-item">ÍTEM</th>
@@ -212,8 +213,9 @@ function tituloDia(d) {
           </td>
         </tr>
         <tr v-if="!filas.length">
-          <td :colspan="(rcc ? 7 : 6) + (dias.length || 1) + columnasConteo.length + 5" class="text-center text-gray-500 py-6" data-sin-trabajadores>
-            No hay personal activo de este régimen en el proyecto. Los trabajadores salen al ponerles el régimen en «Trabajadores de obra»; los empleados del proyecto salen solos en el régimen común.
+          <td :colspan="(rcc ? 7 : 6) + (dias.length || 1) + columnasConteo.length + 3 + TIPOS_COMENTARIO.length" class="text-center text-gray-500 py-6" data-sin-trabajadores>
+            <template v-if="datos.corporativo">No hay empleados corporativos activos en ese mes.</template>
+            <template v-else>No hay personal activo de este régimen en el proyecto. Los trabajadores salen al ponerles el régimen en «Trabajadores de obra»; los empleados del proyecto salen solos en el régimen común.</template>
           </td>
         </tr>
       </tbody>

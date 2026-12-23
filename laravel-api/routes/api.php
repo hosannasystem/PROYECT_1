@@ -1049,6 +1049,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/tareos')
     Route::post('/{tareo}/rooster', [TareoController::class, 'rooster'])->whereNumber('tareo');
     Route::post('/{tareo}/importar', [TareoController::class, 'importar'])->whereNumber('tareo');
     Route::post('/{tareo}/enviar', [TareoController::class, 'enviar'])->whereNumber('tareo');
+    Route::post('/{tareo}/cerrar', [TareoController::class, 'cerrar'])->whereNumber('tareo');
     Route::get('/{tareo}/justificaciones', [TareoController::class, 'justificaciones'])->whereNumber('tareo');
     Route::post('/{tareo}/justificaciones/{justificacion}', [TareoController::class, 'responder'])->whereNumber(['tareo', 'justificacion']);
 });

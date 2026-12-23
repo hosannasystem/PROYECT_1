@@ -71,6 +71,11 @@ class VerTareoController extends Controller
     private function revisar(Request $request, Tareo $tareo): void
     {
         abort_unless($tareo->empresa_id === $request->user()->empresa_id, 404);
+        if ($tareo->esCorporativo()) {
+            abort_unless(AccesoTareo::veCorporativo($request->user()), 403, 'No tienes acceso al tareo de la oficina central.');
+
+            return;
+        }
         abort_unless(AccesoTareo::puedeVer($request->user(), $tareo->proyecto_id), 403, 'No tienes acceso al tareo de ese proyecto.');
         $this->exigirRegimen($request, $tareo->proyecto_id, $tareo->regimen);
     }
@@ -84,12 +89,11 @@ class VerTareoController extends Controller
 
     private function respuesta(Tareo $t, Request $request): array
     {
-        $p = Proyecto::find($t->proyecto_id);
         $actor = $request->user();
         $residente = AccesoTareo::lugarEn($actor, $t->proyecto_id, AccesoTareo::AREA_RESIDENTE) !== null;
 
         return $t->resumen() + [
-            'proyecto' => ['id' => $p->id, 'codigo' => $p->codigo, 'nombre' => $p->nombre],
+            'proyecto' => $t->lugar(),
             'hoy' => Tareo::hoy()->toDateString(),
             'puede_editar' => false,
             // El Residente de obra de ese proyecto aprueba o devuelve el tareo enviado.

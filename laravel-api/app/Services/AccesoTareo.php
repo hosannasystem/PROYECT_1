@@ -21,6 +21,8 @@ use Illuminate\Support\Collection;
  * - Contador (módulo Contabilidad) y planillero pagador (módulo Planillas):
  *   corporativo = todos; de obra = el de su proyecto.
  * Las demás áreas no lo ven: cada empleado tiene «Mi tareo» con su fila.
+ * El CORPORATIVO (oficina central) lo llena y lo cierra el administrador
+ * corporativo (ver llenaCorporativo).
  * Siempre por el proyecto principal (los adicionales usan el de su padre).
  */
 class AccesoTareo
@@ -70,6 +72,19 @@ class AccesoTareo
         return $principales->whereIn('id', $ids->merge($padres)->unique())->get();
     }
 
+    /** Su lugar de administrador corporativo: el que llena y cierra el tareo de la oficina central. Null si no lo es. */
+    public static function llenaCorporativo(CuentaEmpleado|User $actor): ?Empleado
+    {
+        return $actor instanceof User ? null
+            : AprobacionPrecios::administradoresCorporativos($actor->empresa_id)->where('cuenta_empleado_id', $actor->id)->orderBy('id')->first();
+    }
+
+    /** ¿Ve completo el tareo de la oficina central? */
+    public static function veCorporativo(CuentaEmpleado|User $actor): bool
+    {
+        return self::llenaCorporativo($actor) !== null;
+    }
+
     /** ¿Ve algún tareo? (para el menú «Ver tareo»). */
     public static function veAlgo(CuentaEmpleado $cuenta): bool
     {
@@ -80,9 +95,9 @@ class AccesoTareo
      * Su lugar en esa área de obra (p. ej. «Residente de obra») del proyecto
      * principal o de uno de sus adicionales; null si no lo es.
      */
-    public static function lugarEn(CuentaEmpleado|User $actor, int $proyectoPrincipalId, string $area): ?Empleado
+    public static function lugarEn(CuentaEmpleado|User $actor, ?int $proyectoPrincipalId, string $area): ?Empleado
     {
-        if ($actor instanceof User) {
+        if ($actor instanceof User || $proyectoPrincipalId === null) {
             return null;
         }
         $proyectos = Proyecto::where('id', $proyectoPrincipalId)->orWhere('proyecto_padre_id', $proyectoPrincipalId)->pluck('id');
@@ -93,7 +108,7 @@ class AccesoTareo
     }
 
     /** Tipos de comentario que puede dejar en ese proyecto ('produccion', 'residente'). */
-    public static function comentaComo(CuentaEmpleado|User $actor, int $proyectoPrincipalId): array
+    public static function comentaComo(CuentaEmpleado|User $actor, ?int $proyectoPrincipalId): array
     {
         return array_keys(array_filter(self::COMENTAN, fn ($area) => self::lugarEn($actor, $proyectoPrincipalId, $area) !== null));
     }

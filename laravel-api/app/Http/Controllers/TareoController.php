@@ -11,6 +11,7 @@ use App\Models\TareoDia;
 use App\Models\TareoJustificacion;
 use App\Models\TareoTrabajador;
 use App\Models\Trabajador;
+use App\Services\AccesoTareo;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -26,13 +27,16 @@ use Throwable;
  * varios días seguidos), cambia horas y motivos y pone los días libres del
  * rooster. Solo el RRHH que maneja la lista de ese proyecto (el de la obra o
  * el corporativo).
+ * El tareo CORPORATIVO (oficina central, corporativo=1) usa las mismas
+ * acciones, pero solo del administrador corporativo, que además lo cierra.
  */
 class TareoController extends Controller
 {
     public function opciones(Request $request)
     {
-        $proyectos = Trabajador::proyectosDe($request->user());
-        abort_if($proyectos->isEmpty(), 403, 'El tareo es de Recursos Humanos: no manejas la lista de trabajadores de ningún proyecto.');
+        $corporativo = $request->boolean('corporativo');
+        $proyectos = $corporativo ? collect() : Trabajador::proyectosDe($request->user());
+        $corporativo ? $this->administrador($request) : abort_if($proyectos->isEmpty(), 403, 'El tareo es de Recursos Humanos: no manejas la lista de trabajadores de ningún proyecto.');
         $empresa = $request->user()->empresa_id;
 
         return response()->json([
@@ -46,6 +50,12 @@ class TareoController extends Controller
     /** Abre (o trae, si ya existe) el tareo de un proyecto, mes y régimen. */
     public function abrir(Request $request)
     {
+        if ($request->boolean('corporativo')) {
+            $quien = $this->administrador($request);
+            $t = Tareo::abrirCorporativo($quien->empresa_id, $request->input('anio'), $request->input('mes'), $quien);
+
+            return response()->json($this->respuesta($t->fresh()));
+        }
         $p = $this->proyecto($request, (int) $request->input('proyecto_id'));
         $t = Tareo::abrir($p, $request->input('anio'), $request->input('mes'), $request->input('regimen'), $this->quien($request, $p));
 
@@ -157,6 +167,17 @@ class TareoController extends Controller
         return response()->json($this->respuesta($tareo->fresh()) + ['message' => 'Tareo enviado al residente de obra.']);
     }
 
+    /** «Cerrar mes» del tareo corporativo: queda firmado y ya no se cambia. */
+    public function cerrar(Request $request, Tareo $tareo)
+    {
+        $this->revisar($request, $tareo);
+        abort_unless($tareo->esCorporativo(), 422, 'El tareo de un proyecto lo aprueba y cierra el Residente de obra.');
+        $quien = $this->administrador($request);
+        DB::transaction(fn () => Tareo::lockForUpdate()->findOrFail($tareo->id)->cerrarCorporativo($quien));
+
+        return response()->json($this->respuesta($tareo->fresh()) + ['message' => 'Tareo del mes cerrado.']);
+    }
+
     /**
      * «Importar Excel»: el mismo Excel que se descarga (o uno con las mismas
      * columnas). Se leen el CÓDIGO (o el DNI) y las columnas cuyo título es
@@ -171,7 +192,7 @@ class TareoController extends Controller
             'archivo' => ['required', 'file', 'mimes:xlsx,xls', 'max:5120'],
             'guardar' => ['nullable', 'boolean'],
         ], ['archivo.required' => 'Elige el archivo Excel.', 'archivo.mimes' => 'El archivo debe ser Excel (.xlsx o .xls).']);
-        abort_unless($tareo->editable(), 422, 'El tareo está '.mb_strtolower(Tareo::ESTADOS[$tareo->estado]).': ya no se cambia.');
+        abort_unless($tareo->editable(), 422, 'El tareo está '.mb_strtolower($tareo->estadoTexto()).': ya no se cambia.');
         $tareo->sincronizar();
 
         $leidas = $this->leerExcel($request->file('archivo')->getRealPath(), $tareo->ultimoDia()->day);
@@ -309,7 +330,6 @@ class TareoController extends Controller
 
     private function respuesta(Tareo $t): array
     {
-        $p = Proyecto::find($t->proyecto_id);
         $r = $t->resumen();
         // El turno de cada trabajador: la pantalla calcula con él las horas entre la entrada y la salida.
         $turnoDe = Trabajador::whereIn('id', collect($r['trabajadores'])->pluck('trabajador_id')->filter())->whereNotNull('rrhh_turno_id')->pluck('rrhh_turno_id', 'id');
@@ -321,10 +341,10 @@ class TareoController extends Controller
         unset($fila);
 
         return $r + [
-            'proyecto' => ['id' => $p->id, 'codigo' => $p->codigo, 'nombre' => $p->nombre],
+            'proyecto' => $t->lugar(),
             'hoy' => Tareo::hoy()->toDateString(),
             // Trabajadores activos sin régimen, que no salen en ningún tareo (salvo si son del staff): para avisar.
-            'sin_regimen' => Trabajador::where('proyecto_id', $t->proyecto_id)->where('activo', true)->whereNull('regimen')
+            'sin_regimen' => $t->esCorporativo() ? 0 : Trabajador::where('proyecto_id', $t->proyecto_id)->where('activo', true)->whereNull('regimen')
                 ->where(fn ($q) => $q->whereNull('dni')->orWhereNotIn('dni', Tareo::staffDe($t->proyecto_id, $t->ultimoDia())->pluck('dni')))->count(),
             'puede_editar' => $t->editable(),
             // Justificaciones de faltas que esperan respuesta de RRHH.
@@ -344,16 +364,36 @@ class TareoController extends Controller
         return Trabajador::proyectoDeLista($p);
     }
 
-    private function revisar(Request $request, Tareo $tareo): Proyecto
+    /** Su proyecto, o null si es el de la oficina central. */
+    private function revisar(Request $request, Tareo $tareo): ?Proyecto
     {
         abort_unless($tareo->empresa_id === $request->user()->empresa_id, 404);
+        if ($tareo->esCorporativo()) {
+            $this->administrador($request);
+
+            return null;
+        }
 
         return $this->proyecto($request, $tareo->proyecto_id);
     }
 
-    /** Su lugar de Recursos Humanos para ese proyecto (el de la obra o el corporativo). */
-    private function quien(Request $request, Proyecto $p): ?Empleado
+    private function administrador(Request $request): Empleado
     {
+        $e = AccesoTareo::llenaCorporativo($request->user());
+        abort_unless($e, 403, 'El tareo de la oficina central es del administrador corporativo.');
+
+        return $e;
+    }
+
+    /**
+     * Quién lo hace: su lugar de Recursos Humanos para ese proyecto (el de la
+     * obra o el corporativo); sin proyecto, el administrador corporativo.
+     */
+    private function quien(Request $request, ?Proyecto $p): ?Empleado
+    {
+        if (! $p) {
+            return $this->administrador($request);
+        }
         $lugares = $request->user()->empleadosActivos()->whereHas('area', fn ($q) => $q->whereJsonContains('modulos', Trabajador::MODULO))->get();
 
         return $lugares->firstWhere('proyecto_id', $p->id) ?? $lugares->firstWhere('proyecto_id', null) ?? $lugares->first();

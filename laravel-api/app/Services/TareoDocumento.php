@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Models\Empresa;
-use App\Models\Proyecto;
 use App\Models\Tareo;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\CarbonImmutable;
@@ -68,18 +67,19 @@ class TareoDocumento
             'dias' => $f['dias'],
             'conteo' => array_map(fn ($l) => $f['conteo'][$l['id']] ?? 0, $conteo),
         ])->all();
-        $p = Proyecto::find($t->proyecto_id);
+        $lugar = $t->lugar();
 
         return [
             'r' => $r,
             'titulo' => 'MODELO DE TAREO PARA '.($rcc ? 'RÉGIMEN CONSTRUCCIÓN CIVIL' : 'RÉGIMEN COMÚN'),
             'mes' => 'MES: '.self::MESES[$t->mes - 1].' '.$t->anio,
-            'proyecto' => "{$p->codigo} — {$p->nombre}",
+            'cierre' => $t->esCorporativo() ? 'CERRADO POR:' : 'APROBADO POR:',
+            'proyecto' => $lugar['texto'],
             'fijas' => $fijas,
             'dias' => $dias,
             'conteo' => $conteo,
             'filas' => $filas,
-            'archivo' => Str::slug("tareo-{$p->codigo}-".($rcc ? 'rcc' : 'comun')."-{$t->anio}-".str_pad((string) $t->mes, 2, '0', STR_PAD_LEFT)),
+            'archivo' => Str::slug("tareo-{$lugar['codigo']}-".($rcc ? 'rcc' : 'comun')."-{$t->anio}-".str_pad((string) $t->mes, 2, '0', STR_PAD_LEFT)),
         ];
     }
 
@@ -123,7 +123,7 @@ class TareoDocumento
             $hoja->mergeCells($col($nf + $nd + 1)."1:{$col($nf + $nd + $nc)}1");
             $pinta($col($nf + $nd + 1)."1:{$col($nf + $nd + $nc)}1", $azul, 'FFFFFF', true);
         }
-        $hoja->setCellValue('A2', 'PROYECTO: '.$x['proyecto'].'   ·   ESTADO: '.mb_strtoupper($x['r']['estado_texto']));
+        $hoja->setCellValue('A2', ($t->esCorporativo() ? '' : 'PROYECTO: ').$x['proyecto'].'   ·   ESTADO: '.mb_strtoupper($x['r']['estado_texto']));
         $hoja->getStyle('A2')->getFont()->setBold(true);
 
         // Filas 3 y 4: títulos de columna (los días con su inicial debajo).
@@ -202,7 +202,7 @@ class TareoDocumento
         $f += 2;
         $hoja->setCellValue("A$f", 'ELABORADO POR:');
         $hoja->setCellValue("C$f", self::firma($x['r']['elaborado']));
-        $hoja->setCellValue('A'.($f + 1), 'APROBADO POR:');
+        $hoja->setCellValue('A'.($f + 1), $x['cierre']);
         $hoja->setCellValue('C'.($f + 1), self::firma($x['r']['aprobado']));
         $hoja->getStyle("A$f:A".($f + 1))->getFont()->setBold(true);
 

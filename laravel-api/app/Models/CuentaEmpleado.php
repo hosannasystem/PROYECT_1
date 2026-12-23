@@ -155,6 +155,8 @@ class CuentaEmpleado extends Authenticatable
             've_trabajadores' => AccesoTrabajadores::veAlgo($this),
             // «Ver tareo» (solo ver): residente, administradores, contador, planillero pagador y RRHH.
             've_tareo' => AccesoTareo::veAlgo($this),
+            // «Tareo corporativo»: el administrador corporativo llena y cierra el de la oficina central.
+            'tareo_corporativo' => AccesoTareo::llenaCorporativo($this) !== null,
             // «Mi tareo» (solo su fila): quien trabaja en una obra o ya aparece en algún tareo.
             'mi_tareo' => $empleados->contains(fn (Empleado $e) => $e->proyecto_id !== null) || TareoTrabajador::deCuenta($this)->exists(),
             // «Revisar rooster»: las áreas de proyecto (menos Recursos Humanos) aceptan o modifican el rooster.

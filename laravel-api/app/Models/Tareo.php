@@ -17,6 +17,10 @@ use Illuminate\Validation\ValidationException;
  * empleados). Lo llena Recursos Humanos casilla por casilla con la
  * leyenda de tareo.
  *
+ * CORPORATIVO (sin proyecto): uno por empresa y mes, régimen común, con los
+ * empleados de la oficina central. Lo llena y lo cierra el administrador
+ * corporativo (abierto → cerrado, sin residente ni rooster).
+ *
  * Estados: abierto (RRHH lo llena) → enviado (al Residente) → cerrado
  * (aprobado: ya nadie edita, pasa a Planillas) o devuelto (con motivo:
  * RRHH corrige y vuelve a enviar).
@@ -65,6 +69,27 @@ class Tareo extends Model
         return CarbonImmutable::now(self::ZONA)->startOfDay();
     }
 
+    public function esCorporativo(): bool
+    {
+        return $this->proyecto_id === null;
+    }
+
+    public function estadoTexto(): string
+    {
+        return $this->esCorporativo() && $this->estado === 'cerrado' ? 'Cerrado' : self::ESTADOS[$this->estado];
+    }
+
+    /** De dónde es: su proyecto o la oficina central. @return array{id: ?int, codigo: string, nombre: string, texto: string} */
+    public function lugar(): array
+    {
+        if ($this->esCorporativo()) {
+            return ['id' => null, 'codigo' => 'OFICINA', 'nombre' => 'OFICINA CENTRAL', 'texto' => 'OFICINA CENTRAL'];
+        }
+        $p = $this->proyecto;
+
+        return ['id' => $p->id, 'codigo' => $p->codigo, 'nombre' => $p->nombre, 'texto' => "{$p->codigo} — {$p->nombre}"];
+    }
+
     public function primerDia(): CarbonImmutable
     {
         return CarbonImmutable::create($this->anio, $this->mes, 1, 0, 0, 0, self::ZONA);
@@ -90,22 +115,14 @@ class Tareo extends Model
         return RrhhConfiguracion::horasMes($this->empresa_id)[$this->regimen === 'construccion_civil' ? 'rcc' : 'comun'];
     }
 
-    /**
-     * Abre (o devuelve, si ya existe) el tareo de ese proyecto, mes y
-     * régimen. Los adicionales usan el tareo de su proyecto. No se abre un
-     * mes que todavía no empezó.
-     */
-    public static function abrir(Proyecto $proyecto, $anio, $mes, $regimen, ?Empleado $quien): self
+    /** Año y mes válidos y un mes que ya empezó ($err: otros errores que se avisan juntos). */
+    private static function validarMes($anio, $mes, array $err = []): void
     {
-        $err = [];
         if (! is_numeric($anio) || (int) $anio < 2000 || (int) $anio > 2100) {
             $err['anio'] = 'El año no es válido.';
         }
         if (! is_numeric($mes) || (int) $mes < 1 || (int) $mes > 12) {
             $err['mes'] = 'El mes va de 1 a 12.';
-        }
-        if (! isset(self::REGIMENES[$regimen])) {
-            $err['regimen'] = 'Elige el régimen: común o construcción civil.';
         }
         if (! $err && CarbonImmutable::create((int) $anio, (int) $mes, 1, 0, 0, 0, self::ZONA)->gt(self::hoy())) {
             $err['mes'] = 'Ese mes todavía no empieza.';
@@ -113,16 +130,39 @@ class Tareo extends Model
         if ($err) {
             throw ValidationException::withMessages($err);
         }
+    }
+
+    /**
+     * Abre (o devuelve, si ya existe) el tareo de ese proyecto, mes y
+     * régimen. Los adicionales usan el tareo de su proyecto. No se abre un
+     * mes que todavía no empezó.
+     */
+    public static function abrir(Proyecto $proyecto, $anio, $mes, $regimen, ?Empleado $quien): self
+    {
+        self::validarMes($anio, $mes, isset(self::REGIMENES[$regimen]) ? [] : ['regimen' => 'Elige el régimen: común o construcción civil.']);
         $lista = Trabajador::proyectoDeLista($proyecto);
 
-        return DB::transaction(function () use ($lista, $anio, $mes, $regimen, $quien) {
-            $t = self::where('proyecto_id', $lista->id)->where('anio', (int) $anio)->where('mes', (int) $mes)->where('regimen', $regimen)->lockForUpdate()->first();
+        return self::traerOCrear($lista->empresa_id, $lista->id, (int) $anio, (int) $mes, $regimen, $quien);
+    }
+
+    /** Abre (o devuelve) el tareo de la oficina central de ese mes. */
+    public static function abrirCorporativo(int $empresaId, $anio, $mes, ?Empleado $quien): self
+    {
+        self::validarMes($anio, $mes);
+
+        return self::traerOCrear($empresaId, null, (int) $anio, (int) $mes, 'regimen_comun', $quien);
+    }
+
+    private static function traerOCrear(int $empresaId, ?int $proyectoId, int $anio, int $mes, string $regimen, ?Empleado $quien): self
+    {
+        return DB::transaction(function () use ($empresaId, $proyectoId, $anio, $mes, $regimen, $quien) {
+            $t = self::where('empresa_id', $empresaId)->where('proyecto_id', $proyectoId)->where('anio', $anio)->where('mes', $mes)->where('regimen', $regimen)->lockForUpdate()->first();
             if (! $t) {
                 $t = new self;
-                $t->empresa_id = $lista->empresa_id;
-                $t->proyecto_id = $lista->id;
-                $t->anio = (int) $anio;
-                $t->mes = (int) $mes;
+                $t->empresa_id = $empresaId;
+                $t->proyecto_id = $proyectoId;
+                $t->anio = $anio;
+                $t->mes = $mes;
                 $t->regimen = $regimen;
                 $t->estado = 'abierto';
                 $t->creado_por = $quien?->id;
@@ -155,9 +195,18 @@ class Tareo extends Model
             ->unique('dni')->keyBy('id')->toBase(); // toBase: except() conserva los ids
     }
 
+    /** El personal de la oficina central: empleados corporativos ACTIVOS que ya habían ingresado el día $hasta. @return Collection<int, Empleado> por id */
+    public static function staffCorporativo(int $empresaId, CarbonImmutable $hasta): Collection
+    {
+        return Empleado::where('empresa_id', $empresaId)->whereNull('proyecto_id')->where('activo', true)
+            ->where(fn ($q) => $q->whereNull('fecha_ingreso')->orWhereDate('fecha_ingreso', '<=', $hasta->toDateString()))
+            ->with('area')->orderBy('id')->get()->unique('dni')->keyBy('id')->toBase();
+    }
+
     /**
      * Mientras se puede editar: entran los trabajadores ACTIVOS de la lista
-     * del proyecto con este régimen y, en el común, el staff (ver staffDe);
+     * del proyecto con este régimen y, en el común, el staff (ver staffDe; en
+     * el corporativo, solo los empleados de la oficina central);
      * los que ya están actualizan su copia; sale el que ya no cumple solo si
      * no tiene ninguna casilla marcada. Si una persona (mismo DNI) pasa de
      * staff a trabajador o al revés, su fila sigue siendo la misma, con sus días.
@@ -167,8 +216,12 @@ class Tareo extends Model
         if (! $this->editable()) {
             return;
         }
-        $activos = Trabajador::where('proyecto_id', $this->proyecto_id)->where('activo', true)->where('regimen', $this->regimen)->get()->keyBy('id')->toBase();
-        $staff = $this->regimen === 'regimen_comun' ? self::staffDe($this->proyecto_id, $this->ultimoDia()) : collect();
+        $activos = $this->esCorporativo() ? collect() : Trabajador::where('proyecto_id', $this->proyecto_id)->where('activo', true)->where('regimen', $this->regimen)->get()->keyBy('id')->toBase();
+        $staff = match (true) {
+            $this->esCorporativo() => self::staffCorporativo($this->empresa_id, $this->ultimoDia()),
+            $this->regimen === 'regimen_comun' => self::staffDe($this->proyecto_id, $this->ultimoDia()),
+            default => collect(),
+        };
         $filas = TareoTrabajador::where('tareo_id', $this->id)->withCount('dias')->get();
 
         // Quién es cada fila ahora: [trabajador, empleado] (uno de los dos).
@@ -227,7 +280,7 @@ class Tareo extends Model
     private function exigirEditable(): void
     {
         if (! $this->editable()) {
-            abort(422, $this->estado === 'cerrado' ? 'El tareo ya está aprobado y cerrado: no se puede cambiar.' : 'El tareo está enviado al residente: espera que lo apruebe o lo devuelva.');
+            abort(422, $this->estado === 'cerrado' ? 'El tareo ya está '.mb_strtolower($this->estadoTexto()).': no se puede cambiar.' : 'El tareo está enviado al residente: espera que lo apruebe o lo devuelva.');
         }
     }
 
@@ -360,6 +413,7 @@ class Tareo extends Model
      */
     public function aplicarRooster($leyendaId, ?Empleado $quien): int
     {
+        abort_if($this->esCorporativo(), 422, 'La oficina central no tiene rooster.');
         $this->exigirEditable();
         $leyenda = RrhhLeyendaTareo::where('empresa_id', $this->empresa_id)->where('activo', true)->whereKey($leyendaId ?? 0)->first();
         if (! $leyenda) {
@@ -418,12 +472,13 @@ class Tareo extends Model
         return [
             'id' => $this->id,
             'proyecto_id' => $this->proyecto_id,
+            'corporativo' => $this->esCorporativo(),
             'anio' => $this->anio,
             'mes' => $this->mes,
             'regimen' => $this->regimen,
             'regimen_texto' => self::REGIMENES[$this->regimen],
             'estado' => $this->estado,
-            'estado_texto' => self::ESTADOS[$this->estado],
+            'estado_texto' => $this->estadoTexto(),
             'editable' => $this->editable(),
             'dias_mes' => $this->ultimoDia()->day,
             'horas_mes' => $horasMes,
@@ -488,16 +543,52 @@ class Tareo extends Model
      */
     public function enviar(?Empleado $quien): void
     {
+        abort_if($this->esCorporativo(), 422, 'El tareo corporativo no se envía: lo cierra el administrador corporativo.');
         $this->exigirEditable();
-        if (! TareoTrabajador::where('tareo_id', $this->id)->exists()) {
-            throw ValidationException::withMessages(['tareo' => 'El tareo no tiene trabajadores: no hay nada que enviar.']);
-        }
+        $this->exigirGente('enviar');
         $this->estado = 'enviado';
+        $this->firmarElaborado($quien);
+        $this->save();
+    }
+
+    /**
+     * El administrador corporativo cierra el mes de la oficina central
+     * (abierto → cerrado): firma como elaborado y como cerrado, se fijan las
+     * horas proyectadas y ya nadie lo cambia.
+     */
+    public function cerrarCorporativo(Empleado $quien): void
+    {
+        abort_unless($this->esCorporativo(), 422, 'El tareo de un proyecto lo aprueba y cierra el Residente de obra.');
+        $this->exigirEditable();
+        $this->exigirGente('cerrar');
+        $this->firmarElaborado($quien);
+        $this->firmarCierre($quien);
+        $this->save();
+    }
+
+    private function exigirGente(string $para): void
+    {
+        if (! TareoTrabajador::where('tareo_id', $this->id)->exists()) {
+            throw ValidationException::withMessages(['tareo' => "El tareo no tiene trabajadores: no hay nada que $para."]);
+        }
+    }
+
+    private function firmarElaborado(?Empleado $quien): void
+    {
         $this->elaborado_por = $quien?->id;
         $this->elaborado_nombre = $quien?->nombre_completo;
         $this->elaborado_cargo = self::cargoDe($quien);
         $this->elaborado_en = now();
-        $this->save();
+    }
+
+    private function firmarCierre(Empleado $quien): void
+    {
+        $this->horas_mes = $this->horasMes();
+        $this->estado = 'cerrado';
+        $this->aprobado_por = $quien->id;
+        $this->aprobado_nombre = $quien->nombre_completo;
+        $this->aprobado_cargo = self::cargoDe($quien);
+        $this->aprobado_en = now();
     }
 
     private function exigirEnviado(): void
@@ -514,12 +605,7 @@ class Tareo extends Model
     public function aprobar(Empleado $quien): void
     {
         $this->exigirEnviado();
-        $this->horas_mes = $this->horasMes();
-        $this->estado = 'cerrado';
-        $this->aprobado_por = $quien->id;
-        $this->aprobado_nombre = $quien->nombre_completo;
-        $this->aprobado_cargo = self::cargoDe($quien);
-        $this->aprobado_en = now();
+        $this->firmarCierre($quien);
         $this->save();
     }
 

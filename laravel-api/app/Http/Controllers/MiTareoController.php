@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\CuentaEmpleado;
 use App\Models\CuentaTrabajador;
-use App\Models\Proyecto;
 use App\Models\RrhhConfiguracion;
 use App\Models\Tareo;
 use App\Models\TareoDia;
@@ -25,9 +24,8 @@ class MiTareoController extends Controller
     /** Los meses en que aparece, del más reciente al más antiguo. */
     public function index(Request $request)
     {
-        $filas = TareoTrabajador::deCuenta($request->user())->with('tareo')->get()
+        $filas = TareoTrabajador::deCuenta($request->user())->with('tareo.proyecto')->get()
             ->sortByDesc(fn ($tt) => sprintf('%04d%02d%s', $tt->tareo->anio, $tt->tareo->mes, $tt->tareo->regimen))->values();
-        $proyectos = Proyecto::whereIn('id', $filas->pluck('tareo.proyecto_id'))->get()->keyBy('id');
         $abiertas = TareoJustificacion::where('estado', 'abierta')
             ->whereHas('dia', fn ($q) => $q->whereIn('tareo_trabajador_id', $filas->pluck('id')))->with('mensajes')->get();
 
@@ -37,8 +35,8 @@ class MiTareoController extends Controller
                 'anio' => $tt->tareo->anio,
                 'mes' => $tt->tareo->mes,
                 'regimen_texto' => Tareo::REGIMENES[$tt->tareo->regimen],
-                'estado_texto' => Tareo::ESTADOS[$tt->tareo->estado],
-                'proyecto' => ($p = $proyectos->get($tt->tareo->proyecto_id)) ? "{$p->codigo} — {$p->nombre}" : '',
+                'estado_texto' => $tt->tareo->estadoTexto(),
+                'proyecto' => $tt->tareo->lugar()['texto'],
             ])->all(),
             // Conversaciones donde Recursos Humanos le escribió y espera su respuesta.
             'por_responder' => $abiertas->filter(fn ($j) => $j->mensajes->last()?->autor === 'rrhh')->count(),
@@ -90,7 +88,6 @@ class MiTareoController extends Controller
     {
         $r = $t->resumen();
         $fila = collect($r['trabajadores'])->firstWhere('id', $tt->id);
-        $p = Proyecto::find($t->proyecto_id);
         $leyenda = collect($r['leyenda'])->keyBy('id');
         $justificaciones = TareoJustificacion::whereHas('dia', fn ($q) => $q->where('tareo_trabajador_id', $tt->id))
             ->with(['dia', 'mensajes'])->get()->map->paraLista()->keyBy('fecha');
@@ -120,7 +117,7 @@ class MiTareoController extends Controller
             'regimen_texto' => $r['regimen_texto'],
             'estado' => $t->estado,
             'estado_texto' => $r['estado_texto'],
-            'proyecto' => "{$p->codigo} — {$p->nombre}",
+            'proyecto' => $t->lugar()['texto'],
             'trabajador' => ['codigo' => $fila['codigo'], 'nombre_completo' => $fila['nombre_completo']],
             'dias' => $dias,
             'conteo' => collect($r['leyenda'])->filter(fn ($l) => isset($fila['conteo'][$l['id']]))

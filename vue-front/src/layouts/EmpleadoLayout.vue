@@ -110,6 +110,8 @@ const NAV = computed(() => {
   if (authStore.empleado?.ve_trabajadores && !opciones.some((o) => o.to === '/empleado/trabajadores')) {
     opciones.push({ to: '/empleado/trabajadores', label: 'Trabajadores de obra', icon: User }, { to: '/empleado/ingreso-trabajadores', label: 'Ingreso de trabajadores', icon: UserFilled })
   }
+  // «Tareo corporativo»: el administrador corporativo llena y cierra el de la oficina central.
+  if (authStore.empleado?.tareo_corporativo) opciones.push({ to: '/empleado/tareo-corporativo', label: 'Tareo corporativo', icon: Calendar })
   // «Ver tareo» (solo ver): residente, administradores, contador, planillero pagador y RRHH.
   if (authStore.empleado?.ve_tareo) opciones.push({ to: '/empleado/ver-tareo', label: 'Ver tareo', icon: View })
   // «Ver fuerza laboral» (solo ver): administrador corporativo, RRHH, residente, Producción y Control de proyecto.

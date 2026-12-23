@@ -3,8 +3,18 @@ import request from '@/utils/request'
 // «Tareo» de Recursos Humanos: uno por proyecto + mes + régimen.
 
 /** { proyectos: [{ id, codigo, nombre }], regimenes: [{ valor, texto }], leyenda: [...], hoy } */
-export function opcionesTareo() {
-  return request({ url: '/empleado/tareos/opciones', method: 'get' })
+export function opcionesTareo(corporativo = false) {
+  return request({ url: '/empleado/tareos/opciones', method: 'get', params: corporativo ? { corporativo: 1 } : {} })
+}
+
+/** El administrador corporativo abre (o trae) el tareo de la oficina central. */
+export function abrirTareoCorporativo(anio, mes) {
+  return request({ url: '/empleado/tareos/abrir', method: 'post', data: { corporativo: true, anio, mes } })
+}
+
+/** «Cerrar mes» del tareo corporativo: ya no se cambia. */
+export function cerrarTareo(id) {
+  return request({ url: `/empleado/tareos/${id}/cerrar`, method: 'post' })
 }
 
 /** Abre (o trae) el tareo. Devuelve el tareo completo (resumen). */
