@@ -128,7 +128,7 @@ class AccesoAcciones
     }
 
     /** @return array<int, string> los DNI de quien entró (el gerente no tiene) */
-    private static function misDni(CuentaEmpleado|User $actor): array
+    public static function misDni(CuentaEmpleado|User $actor): array
     {
         return $actor instanceof User ? [] : $actor->empleados()->whereNotNull('dni')->pluck('dni')->unique()->values()->all();
     }
