@@ -36,6 +36,7 @@ use App\Http\Controllers\FichaTrabajadorController;
 use App\Http\Controllers\FlujoAprobacionController;
 use App\Http\Controllers\FuerzaLaboralController;
 use App\Http\Controllers\GrupoMaterialController;
+use App\Http\Controllers\HistorialTrabajadorController;
 use App\Http\Controllers\IngresoTrabajadoresController;
 use App\Http\Controllers\InventarioAlmacenController;
 use App\Http\Controllers\InventarioFinalController;
@@ -925,6 +926,14 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::put('/{id}/conciliar', [AccionTrabajadorController::class, 'conciliar'])->whereNumber('id');
         Route::delete('/{id}', [AccionTrabajadorController::class, 'borrar'])->whereNumber('id');
         Route::get('/{id}/cambios', [AccionTrabajadorController::class, 'cambios'])->whereNumber('id');
+    });
+}
+// «Historial del trabajador» (hoja de vida): Recursos Humanos, administrador corporativo,
+// residente (los activos de su obra) y el gerente (AccesoHistorial).
+foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sanctum', 'actor:staff', 'permission:empleados.administrar']] as $actor => $mw) {
+    Route::middleware($mw)->prefix("$actor/historial-trabajador")->group(function () {
+        Route::get('/', [HistorialTrabajadorController::class, 'index']);
+        Route::get('/opciones', [HistorialTrabajadorController::class, 'opciones']);
     });
 }
 // «Ver kardex de EPP» (solo ver e imprimir): residente, Producción, Recursos Humanos,

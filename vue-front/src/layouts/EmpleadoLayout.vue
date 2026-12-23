@@ -125,6 +125,8 @@ const NAV = computed(() => {
   if (authStore.empleado?.ve_kardex_epp) opciones.push({ to: '/empleado/ver-kardex-epp', label: 'Ver kardex de EPP', icon: FirstAidKit })
   // «Acciones del trabajador»: las registra y concilia cada área de la obra.
   if (authStore.empleado?.registra_acciones) opciones.push({ to: '/empleado/acciones-trabajador', label: 'Acciones del trabajador', icon: ChatLineSquare })
+  // «Historial del trabajador» (solo ver): RRHH, administrador corporativo y residente.
+  if (authStore.empleado?.ve_historial) opciones.push({ to: '/empleado/historial-trabajador', label: 'Historial del trabajador', icon: Notebook })
   // «Revisar rooster»: las áreas de proyecto (menos RRHH) lo aceptan o lo modifican.
   if (authStore.empleado?.ve_rooster) opciones.push({ to: '/empleado/revisar-rooster', label: 'Revisar rooster', icon: Timer })
   if (authStore.empleado?.ve_vales) opciones.push({ to: '/empleado/vales-consulta', label: 'Consulta de vales', icon: Tickets })

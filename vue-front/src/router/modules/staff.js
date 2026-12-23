@@ -75,6 +75,12 @@ export default [
     meta: { actor: 'staff', permission: 'empleados.administrar' },
   },
   {
+    path: '/staff/historial-trabajador',
+    name: 'staff-historial-trabajador',
+    component: () => import('@/views/staff/HistorialTrabajador.vue'),
+    meta: { actor: 'staff', permission: 'empleados.administrar' },
+  },
+  {
     path: '/staff/presupuesto',
     name: 'staff-presupuesto',
     component: () => import('@/views/staff/Presupuesto.vue'),

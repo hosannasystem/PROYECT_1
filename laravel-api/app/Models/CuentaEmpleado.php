@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\PerteneceAEmpresa;
 use App\Services\AccesoAcciones;
 use App\Services\AccesoFuerzaLaboral;
+use App\Services\AccesoHistorial;
 use App\Services\AccesoKardexEpp;
 use App\Services\AccesoRooster;
 use App\Services\AccesoTareo;
@@ -165,6 +166,8 @@ class CuentaEmpleado extends Authenticatable
             've_kardex_epp' => AccesoKardexEpp::veAlgo($this),
             // «Acciones del trabajador»: todas las áreas de obra, RRHH y administrador corporativo.
             'registra_acciones' => AccesoAcciones::lugares($this)->isNotEmpty(),
+            // «Historial del trabajador»: RRHH, administrador corporativo y residente.
+            've_historial' => AccesoHistorial::veAlgo($this),
             // «Mi tareo» (solo su fila): todos, el de su obra o el de la oficina central.
             'mi_tareo' => $empleados->isNotEmpty(),
             // «Revisar rooster»: las áreas de proyecto (menos Recursos Humanos) aceptan o modifican el rooster.
