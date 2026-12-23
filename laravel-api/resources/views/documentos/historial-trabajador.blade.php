@@ -176,7 +176,7 @@
     @endforeach
     </tbody>
 </table>
-@else <p class="vacio">{{ $h['persona']['tipo'] === 'staff' ? 'Los vales solo ponen a trabajadores como responsables.' : 'No recibió herramientas con vales retornables.' }}</p> @endif
+@else <p class="vacio">No recibió herramientas con vales retornables.</p> @endif
 
 <h2>6. FICHA</h2>
 @if ($h['ficha']['tiene'])

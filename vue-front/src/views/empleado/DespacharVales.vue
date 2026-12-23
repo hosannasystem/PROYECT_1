@@ -15,7 +15,7 @@ import { ESTADO_TIPO, cantidadTexto } from '@/utils/vale'
  * (salida 1, salida 2…: el stock baja) e imprime cada salida en A5. Puede
  * rechazar con motivo un vale del que no entregó nada, o cerrar con motivo
  * lo que falta de un vale entregado en parte. En un vale RETORNABLE entrega
- * a cada trabajador responsable y anota el estado y la condición.
+ * a cada responsable (trabajador o staff) y anota el estado y la condición.
  */
 const almacenes = ref([])
 const estados = ref([])
@@ -59,7 +59,7 @@ function preparar(d) {
   observaciones.value = ''
   // Lo que se puede entregar ahora: lo que falta, sin pasar lo que hay en su fila.
   entregar.value = Object.fromEntries(d.items.map((i) => [i.id, cantidadTexto(Math.max(0, Math.min(Number(i.pendiente), Number(i.stock))))]))
-  // Retornable: a cada trabajador lo que le falta, mientras alcance el stock.
+  // Retornable: a cada responsable lo que le falta, mientras alcance el stock.
   const resp = {}
   for (const i of d.items) {
     let queda = Number(i.stock)
@@ -251,7 +251,7 @@ onMounted(async () => {
           <el-table-column label="En stock" width="75" align="right">
             <template #default="{ row }"><span :class="Number(row.stock) < Number(row.pendiente) ? 'text-red-600 font-semibold' : ''">{{ cantidadTexto(row.stock) }}</span></template>
           </el-table-column>
-          <el-table-column v-if="abierto.puede.despachar && esRetornable" label="Entregar ahora (por trabajador)" min-width="270">
+          <el-table-column v-if="abierto.puede.despachar && esRetornable" label="Entregar ahora (por responsable)" min-width="270">
             <template #default="{ row }">
               <template v-if="Number(row.pendiente) > 0">
                 <div v-for="r in row.responsables" :key="r.id" class="flex items-center gap-1 mb-1">

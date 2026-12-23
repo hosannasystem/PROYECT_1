@@ -35,7 +35,7 @@ watch(quien, async (q) => {
     <div class="mb-3">
       <h2 class="text-lg font-semibold text-brand-primary dark:text-white">{{ quien === 'almacen' ? 'Herramientas por devolver al almacén' : 'Herramientas por devolver' }}</h2>
       <p class="text-sm text-gray-500">
-        Lo que cada trabajador tiene en su poder de los vales de salida retornables
+        Lo que cada persona (trabajador o staff) tiene en su poder de los vales de salida retornables
         {{ quien === 'almacen' ? 'de tus almacenes' : 'de tu área' }}, con lo que ya devolvió y los días de atraso.
         <span v-if="quien === 'area'">Desde aquí puedes hacer el vale de entrada.</span>
       </p>

@@ -191,12 +191,14 @@ class ValeDespachoController extends Controller
         ])->values()->all();
     }
 
-    /** Trabajadores responsables de un ítem (vale retornable), con lo que les falta recibir. */
+    /** Responsables (trabajadores o staff) de un ítem (vale retornable), con lo que les falta recibir. */
     public static function responsables(ValeSalidaItem $i): array
     {
         return $i->responsables->map(fn ($r) => [
             'id' => $r->id,
             'trabajador_id' => $r->trabajador_id,
+            'empleado_id' => $r->empleado_id,
+            'es_staff' => $r->esStaff(),
             'codigo' => $r->trabajador_codigo,
             'nombre' => $r->trabajador_nombre,
             'cantidad' => $r->cantidad,

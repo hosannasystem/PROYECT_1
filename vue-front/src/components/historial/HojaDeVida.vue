@@ -227,7 +227,7 @@ const TEMAS = {
 
         <!-- ───────── Herramientas ───────── -->
         <el-tab-pane label="Herramientas" name="herramientas">
-          <el-table :data="h.herramientas" border size="small" header-cell-class-name="cab-azul" :empty-text="h.persona.tipo === 'staff' ? 'Los vales solo ponen a trabajadores como responsables: el staff no sale aquí.' : 'No recibió herramientas con vales retornables.'" data-tabla="herramientas">
+          <el-table :data="h.herramientas" border size="small" header-cell-class-name="cab-azul" empty-text="No recibió herramientas con vales retornables." data-tabla="herramientas">
             <el-table-column label="HERRAMIENTA" min-width="190"><template #default="{ row }">{{ row.descripcion }}<div v-if="row.codigo_inventario" class="text-xs text-gray-400">{{ row.codigo_inventario }}</div></template></el-table-column>
             <el-table-column label="VALE" prop="vale_numero" width="100" align="center" />
             <el-table-column label="OBRA" prop="proyecto" width="90" />

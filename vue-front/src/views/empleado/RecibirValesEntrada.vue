@@ -101,7 +101,7 @@ async function recibir() {
 async function rechazar() {
   let motivo
   try {
-    ;({ value: motivo } = await ElMessageBox.prompt(`¿Rechazar el vale de entrada ${abierto.value.numero}? Nada vuelve al stock y las herramientas siguen a cargo de los trabajadores. Escribe el motivo (el área lo verá).`,
+    ;({ value: motivo } = await ElMessageBox.prompt(`¿Rechazar el vale de entrada ${abierto.value.numero}? Nada vuelve al stock y las herramientas siguen a cargo de sus responsables. Escribe el motivo (el área lo verá).`,
       'Rechazar vale de entrada', { confirmButtonText: 'Rechazar', cancelButtonText: 'Volver', inputValidator: (v) => !!v?.trim() || 'Escribe el motivo.' }))
   } catch {
     return
@@ -131,7 +131,7 @@ async function abrirReponer(item) {
 }
 async function elegirReposicion(f) {
   try {
-    await ElMessageBox.confirm(`¿Reponer ${cantidadTexto(reponiendo.value.cantidad)} ${f.unidad} a ${reponiendo.value.item.trabajador_codigo} con ${f.codigo_inventario ? 'el código ' + f.codigo_inventario : 'esta fila'}? Se agrega al vale de salida ${abierto.value.salida.numero} y lo entregas desde «Vales por despachar».`,
+    await ElMessageBox.confirm(`¿Reponer ${cantidadTexto(reponiendo.value.cantidad)} ${f.unidad} a ${reponiendo.value.item.trabajador_codigo} ${reponiendo.value.item.trabajador_nombre} con ${f.codigo_inventario ? 'el código ' + f.codigo_inventario : 'esta fila'}? Se agrega al vale de salida ${abierto.value.salida.numero} y lo entregas desde «Vales por despachar».`,
       'Reponer', { confirmButtonText: 'Reponer', cancelButtonText: 'Volver', type: 'warning' })
   } catch {
     return
@@ -166,13 +166,13 @@ onMounted(async () => {
     <div class="flex flex-wrap items-center gap-3 mb-3">
       <div>
         <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Vales de entrada por recibir</h2>
-        <p class="text-sm text-gray-500">Herramientas que las áreas devuelven con un vale de entrada. Anota lo que llegó de cada trabajador y en qué estado; lo malogrado se puede reponer.</p>
+        <p class="text-sm text-gray-500">Herramientas que las áreas devuelven con un vale de entrada. Anota lo que llegó de cada responsable y en qué estado; lo malogrado se puede reponer.</p>
       </div>
       <div class="flex-1" />
       <el-select v-if="almacenes.length > 1" v-model="almacenId" clearable placeholder="Todos mis almacenes" size="small" style="width: 200px" data-filtro="almacen">
         <el-option v-for="a in almacenes" :key="a.id" :label="`${a.codigo} · ${a.proyecto || ''}`" :value="a.id" />
       </el-select>
-      <el-input v-model="buscar" size="small" clearable placeholder="N.°, área, solicitante o trabajador" style="width: 230px" :prefix-icon="Search" data-filtro="buscar" @keyup.enter="cargar" @clear="cargar" />
+      <el-input v-model="buscar" size="small" clearable placeholder="N.°, área, solicitante o responsable" style="width: 230px" :prefix-icon="Search" data-filtro="buscar" @keyup.enter="cargar" @clear="cargar" />
       <el-radio-group v-model="vista" size="small">
         <el-radio-button value="pendientes" data-vista="pendientes">Por recibir ({{ pendientes }})</el-radio-button>
         <el-radio-button value="todos" data-vista="todos">Todos</el-radio-button>
@@ -237,7 +237,7 @@ onMounted(async () => {
             </template>
           </el-table-column>
           <el-table-column label="U.M." prop="unidad" width="55" />
-          <el-table-column label="Trabajador" min-width="150">
+          <el-table-column label="Responsable" min-width="150">
             <template #default="{ row }">
               <strong>{{ row.trabajador_codigo }}</strong> {{ row.trabajador_nombre }}
               <div v-if="row.comentario" class="text-xs text-gray-500">{{ row.comentario }}</div>
@@ -263,7 +263,7 @@ onMounted(async () => {
                   </el-select>
                   <el-input v-model="recibo[row.id].ubicacion" size="small" maxlength="50" placeholder="Ubicación" style="width: 85px" :data-ubicacion="row.trabajador_codigo + '-' + row.item" />
                 </div>
-                <span v-else class="text-xs text-gray-500">No llegó: sigue a cargo del trabajador.</span>
+                <span v-else class="text-xs text-gray-500">No llegó: sigue a su cargo.</span>
                 <div v-if="errores[row.id]" class="text-xs text-red-600 leading-tight mt-0.5" :data-error-recepcion="row.trabajador_codigo + '-' + row.item">{{ errores[row.id] }}</div>
               </template>
             </el-table-column>

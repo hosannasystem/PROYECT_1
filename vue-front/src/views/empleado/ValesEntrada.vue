@@ -58,7 +58,7 @@ onMounted(async () => {
     <div class="flex flex-wrap items-center gap-3 mb-3">
       <div>
         <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Vales de entrada</h2>
-        <p class="text-sm text-gray-500">Devuelve al almacén las herramientas que salieron con un vale de salida retornable, todo o una parte, por trabajador.</p>
+        <p class="text-sm text-gray-500">Devuelve al almacén las herramientas que salieron con un vale de salida retornable, todo o una parte, por responsable.</p>
       </div>
       <div class="flex-1" />
       <el-input v-model="buscar" :prefix-icon="Search" clearable placeholder="N.° del vale de entrada o de salida" style="width: 240px" />

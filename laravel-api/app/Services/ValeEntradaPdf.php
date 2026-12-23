@@ -11,7 +11,7 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * PDF del VALE DE ENTRADA en A5 horizontal: datos de la empresa, número,
  * PARCIAL o TOTAL, control del formato (versión y fecha), el vale de salida
- * de referencia, lo que devuelve cada trabajador y, si ya se recibió, lo
+ * de referencia, lo que devuelve cada responsable y, si ya se recibió, lo
  * que llegó (estado de ingreso, condición, ubicación, comentario); firmas
  * (devuelto, autorizado y recibido por).
  */

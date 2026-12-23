@@ -207,7 +207,7 @@ onMounted(cargar)
               <span v-else class="text-gray-400">—</span>
             </template>
           </el-table-column>
-          <el-table-column label="Trabajador" min-width="160">
+          <el-table-column label="Responsable" min-width="160">
             <template #default="{ row }"><strong>{{ row.trabajador_codigo }}</strong> {{ row.trabajador_nombre }}</template>
           </el-table-column>
           <el-table-column label="Devuelve" width="85" align="right">

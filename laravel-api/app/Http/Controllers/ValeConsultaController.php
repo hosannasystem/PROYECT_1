@@ -71,7 +71,7 @@ class ValeConsultaController extends Controller
         $q->with(['area:id,nombre', 'proyecto:id,codigo', 'almacen:id,codigo', 'items.unidadMedida:id,nombre,abreviatura', 'items.material:id,codigo', 'items.requerimientoItem.requerimiento', 'items.responsables']);
         $titulos = ['N.° DE VALE', 'TIPO', 'ESTADO', 'OBRA', 'ALMACÉN', 'ÁREA', 'SOLICITADO POR', 'DIGITADO POR', 'FECHA DE SOLICITUD', 'AUTORIZADO POR',
             'FECHA DE DEVOLUCIÓN', 'ÍTEM', 'CÓDIGO', 'DESCRIPCIÓN', 'U.M.', 'CÓDIGO DE INVENTARIO', 'UBICACIÓN', 'REQUERIMIENTO', 'PARTIDA', 'CENTRO DE COSTO',
-            'CANTIDAD PEDIDA', 'CANTIDAD ENTREGADA', 'FALTA ENTREGAR', 'RESPONSABLES (TRABAJADORES)', 'REPOSICIÓN', 'SALIDAS (FECHA)', 'MOTIVO (RECHAZO / ANULACIÓN / CIERRE)'];
+            'CANTIDAD PEDIDA', 'CANTIDAD ENTREGADA', 'FALTA ENTREGAR', 'RESPONSABLES', 'REPOSICIÓN', 'SALIDAS (FECHA)', 'MOTIVO (RECHAZO / ANULACIÓN / CIERRE)'];
 
         return $this->excel('Vales de salida', 'vales-de-salida.xlsx', $titulos, $q, function (ValeSalida $v) {
             $salidas = $v->despachos()->orderBy('numero')->get()->map(fn ($d) => 'SALIDA '.$d->numero.' ('.self::fecha($d->fecha).')')->implode(', ');
@@ -123,7 +123,7 @@ class ValeConsultaController extends Controller
         $this->filtrarEntradas($q, $request);
         $q->with(['salida:id,correlativo,anio', 'area:id,nombre', 'proyecto:id,codigo', 'almacen:id,codigo', 'items.salidaItem.unidadMedida:id,nombre,abreviatura', 'items.salidaItem.material:id,codigo', 'items.reposicion']);
         $titulos = ['N.° DE VALE DE ENTRADA', 'TIPO', 'ESTADO', 'VALE DE SALIDA', 'OBRA', 'ALMACÉN', 'ÁREA', 'SOLICITADO POR', 'DIGITADO POR', 'FECHA DE SOLICITUD',
-            'AUTORIZADO POR', 'RECIBIDO POR', 'FECHA DE DEVOLUCIÓN', 'ÍTEM', 'CÓDIGO', 'DESCRIPCIÓN', 'U.M.', 'CÓDIGO DE INVENTARIO', 'TRABAJADOR',
+            'AUTORIZADO POR', 'RECIBIDO POR', 'FECHA DE DEVOLUCIÓN', 'ÍTEM', 'CÓDIGO', 'DESCRIPCIÓN', 'U.M.', 'CÓDIGO DE INVENTARIO', 'RESPONSABLE',
             'CANTIDAD A DEVOLVER', 'COMENTARIO', 'CANTIDAD RECIBIDA', 'ESTADO DE INGRESO', 'CONDICIÓN', 'UBICACIÓN', 'COMENTARIO DE ALMACÉN', 'REPOSICIÓN', 'MOTIVO (RECHAZO / ANULACIÓN)'];
 
         return $this->excel('Vales de entrada', 'vales-de-entrada.xlsx', $titulos, $q, function (ValeEntrada $v) {
@@ -166,14 +166,14 @@ class ValeConsultaController extends Controller
     {
         $request->validate(PendientesTrabajador::REGLAS);
         $r = PendientesTrabajador::respuesta($this->salidasDeAlcance($request), $request);
-        $titulos = ['CÓDIGO', 'TRABAJADOR', 'ACTIVO', 'VALE DE SALIDA', 'ÍTEM', 'OBRA', 'ALMACÉN', 'ÁREA', 'CÓDIGO DE MATERIAL', 'DESCRIPCIÓN', 'U.M.',
-            'CÓDIGO DE INVENTARIO', 'REPOSICIÓN', 'FECHA DE ENTREGA', 'FECHA DE DEVOLUCIÓN', 'ENTREGADO', 'DEVUELTO', 'EN TRÁMITE', 'POR DEVOLVER', 'DÍAS DE ATRASO'];
+        $titulos = ['CÓDIGO', 'RESPONSABLE', 'ACTIVO', 'VALE DE SALIDA', 'ÍTEM', 'OBRA', 'ALMACÉN', 'ÁREA', 'CÓDIGO DE MATERIAL', 'DESCRIPCIÓN', 'U.M.',
+            'CÓDIGO DE INVENTARIO', 'REPOSICIÓN', 'FECHA DE ENTREGA', 'FECHA DE DEVOLUCIÓN', 'ENTREGADO', 'DEVUELTO', 'EN TRÁMITE', 'POR DEVOLVER', 'DÍAS DE ATRASO', 'TIPO'];
         $filas = collect($r['data'])->flatMap(fn ($g) => $g['filas']);
 
         return $this->excel('Herramientas por devolver', 'herramientas-por-devolver.xlsx', $titulos, $filas, fn ($f) => [[
             $f['trabajador_codigo'], $f['trabajador_nombre'], $f['trabajador_activo'] ? 'SÍ' : 'NO', $f['vale_numero'], $f['item'], $f['proyecto'], $f['almacen'], $f['area'],
             $f['codigo'], $f['descripcion'], $f['unidad'], $f['codigo_inventario'], $f['es_reposicion'] ? 'SÍ' : null, self::fecha($f['fecha_entrega']),
-            self::fecha($f['fecha_devolucion']), $f['entregado'], $f['devuelto'], $f['en_tramite'], $f['por_devolver'], $f['dias_atraso'] ?: null,
+            self::fecha($f['fecha_devolucion']), $f['entregado'], $f['devuelto'], $f['en_tramite'], $f['por_devolver'], $f['dias_atraso'] ?: null, $f['es_staff'] ? 'STAFF' : 'TRABAJADOR',
         ]], ['A', 'D', 'I', 'L']);
     }
 

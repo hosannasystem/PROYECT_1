@@ -252,6 +252,13 @@ export default [
     meta: { actor: 'empleado', perfil: 'tareo_corporativo' },
   },
   {
+    // «Mis herramientas»: lo que tiene a su cargo (vales retornables).
+    path: '/empleado/mis-herramientas',
+    name: 'empleado-mis-herramientas',
+    component: () => import('@/views/empleado/MisHerramientas.vue'),
+    meta: { actor: 'empleado', perfil: 'mis_herramientas' },
+  },
+  {
     // «Mi tareo»: su propia fila de cada mes.
     path: '/empleado/mi-tareo',
     name: 'empleado-mi-tareo',

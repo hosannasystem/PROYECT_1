@@ -1,23 +1,29 @@
 <script setup>
-import { computed, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { ChatLineSquare, Document, Checked } from '@element-plus/icons-vue'
+import { ChatLineSquare, Document, Checked, Suitcase } from '@element-plus/icons-vue'
 import TrabajadorLayout from '@/layouts/TrabajadorLayout.vue'
 import { useAuthStore } from '@/stores/AuthStore'
+import { misHerramientas } from '@/api/misHerramientas'
 
 /**
  * Inicio del trabajador. Saluda, muestra sus datos y lleva a «Mi ficha» (donde
- * llena su ficha y descarga sus formatos en PDF) y a los mensajes de RRHH.
+ * llena su ficha y descarga sus formatos en PDF), a los mensajes de RRHH y a
+ * sus herramientas, con un aviso si tiene algo vencido.
  */
 const authStore = useAuthStore()
 const router = useRouter()
 const t = computed(() => authStore.trabajador)
+
+const herramientas = ref(null) // resumen; si no se puede leer, no hay aviso
+const num = (n) => Number(n).toLocaleString('es-PE', { maximumFractionDigits: 3 })
 
 // Al abrir, se actualizan sus datos (por si RRHH cambió los mensajes).
 onMounted(async () => {
   try {
     await authStore.fetchUser()
     if (authStore.trabajador?.debe_aceptar_mensajes) router.replace({ name: 'trabajador-mensajes' })
+    else herramientas.value = (await misHerramientas('trabajador')).resumen
   } catch {
     /* sin conexión: se queda con lo que tenía */
   }
@@ -37,6 +43,10 @@ onMounted(async () => {
           <div><dt class="text-gray-500 text-xs">Celular</dt><dd class="font-medium">{{ t?.celular || '—' }}</dd></div>
         </dl>
       </div>
+
+      <router-link v-if="herramientas?.vencidas" to="/trabajador/mis-herramientas" class="block rounded-2xl border border-red-300 bg-red-50 dark:bg-red-950/40 dark:border-red-800 p-4 text-sm text-red-700 dark:text-red-300" data-aviso="herramientas-vencidas">
+        <b>{{ herramientas.vencidas === 1 ? 'Tienes 1 herramienta vencida.' : `Tienes ${herramientas.vencidas} herramientas vencidas.` }}</b> Ya pasó la fecha de devolución: pulsa aquí para ver el detalle.
+      </router-link>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <router-link to="/trabajador/mensajes" class="bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-5 flex gap-3 hover:ring-brand-primary/40">
@@ -58,6 +68,13 @@ onMounted(async () => {
           <div>
             <div class="font-medium">Mis requisitos</div>
             <div class="text-xs text-gray-500">Mira qué copias ya entregaste, tu inducción y cómo va la revisión de Recursos Humanos.</div>
+          </div>
+        </router-link>
+        <router-link to="/trabajador/mis-herramientas" class="bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-5 flex gap-3 hover:ring-brand-primary/40" data-tarjeta="mis-herramientas">
+          <el-icon :size="24" class="text-brand-primary"><Suitcase /></el-icon>
+          <div>
+            <div class="font-medium">Mis herramientas</div>
+            <div class="text-xs text-gray-500">{{ herramientas?.por_devolver ? `Tienes ${num(herramientas.por_devolver)} por devolver.` : 'Mira lo que tienes a tu cargo y lo que ya devolviste.' }}</div>
           </div>
         </router-link>
       </div>

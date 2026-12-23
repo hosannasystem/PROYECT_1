@@ -9,7 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 
 /**
- * «Herramientas por devolver»: lo que cada trabajador tiene en su poder de
+ * «Herramientas por devolver»: lo que cada persona (trabajador o staff) tiene en su poder de
  * los vales de salida RETORNABLES, con filtros comunes (buscar, solo
  * vencidas, almacén) para el área, el almacenero y Recursos Humanos.
  */

@@ -16,6 +16,7 @@ use App\Models\ValeEntrada;
 use App\Models\ValeSalida;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -28,7 +29,7 @@ use Illuminate\Support\Str;
  *   los que asistió más las faltas sin justificar; días libres, permisos y
  *   descansos médicos no cuentan ni a favor ni en contra.
  * - Obras: del tareo y de las listas de trabajadores y empleados.
- * - EPP: kardex. Herramientas: vales retornables. Ficha: requisitos e inducción.
+ * - EPP: kardex. Herramientas: vales retornables (como trabajador y como staff). Ficha: requisitos e inducción.
  */
 class HistorialTrabajador
 {
@@ -56,9 +57,7 @@ class HistorialTrabajador
             ->get()->keyBy('dni');
         $asistencia = self::asistenciaDe($empresaId, $dnis);
         $epp = self::entregasEpp($empresaId, $dnis)->groupBy('k.dni')->selectRaw('k.dni, COUNT(*) AS entregas, MAX(e.fecha) AS ultima')->get()->keyBy('dni');
-        $trabajadores = Trabajador::where('empresa_id', $empresaId)->whereIn('dni', $dnis)->pluck('dni', 'id');
-        $herramientas = $trabajadores->isEmpty() ? collect()
-            : ValeEntrada::pendientesDe(ValeSalida::where('empresa_id', $empresaId), $trabajadores->keys()->all())->groupBy(fn ($f) => $trabajadores[$f['trabajador_id']]);
+        $herramientas = self::vales($empresaId, $dnis, true)->groupBy('dni');
         $marcas = TrabajadorRecomendacion::ultimas($empresaId, $dnis);
 
         $r = [];
@@ -261,12 +260,21 @@ class HistorialTrabajador
             ->get(['e.fecha', 'i.descripcion', 'f.numero as folio', 'e.numero as entrega', 'e.condicion', 'e.vale', 'p.codigo as obra'])->map(fn ($x) => (array) $x)->all();
     }
 
+    /** Lo recibido con vales retornables por esas personas, como trabajador o como staff, cada fila con su DNI. */
+    private static function vales(int $empresaId, array $dnis, bool $soloPendientes): Collection
+    {
+        $trabajadores = Trabajador::where('empresa_id', $empresaId)->whereIn('dni', $dnis)->pluck('dni', 'id');
+        $empleados = Empleado::where('empresa_id', $empresaId)->whereIn('dni', $dnis)->pluck('dni', 'id');
+
+        return $trabajadores->isEmpty() && $empleados->isEmpty() ? collect()
+            : ValeEntrada::pendientesDe(ValeSalida::where('empresa_id', $empresaId), $trabajadores->keys()->all(), $soloPendientes, $empleados->keys()->all())
+                ->map(fn ($f) => $f + ['dni' => $f['es_staff'] ? $empleados[$f['empleado_id']] : $trabajadores[$f['trabajador_id']]]);
+    }
+
     /** Todo lo que recibió con vales retornables: lo pendiente primero y luego lo último que recibió. */
     public static function herramientas(int $empresaId, string $dni): array
     {
-        $ids = Trabajador::where('empresa_id', $empresaId)->where('dni', $dni)->pluck('id')->all();
-
-        return $ids === [] ? [] : ValeEntrada::pendientesDe(ValeSalida::where('empresa_id', $empresaId), $ids, false)
+        return self::vales($empresaId, [$dni], false)
             ->map(fn ($f) => collect($f)->only(['vale_salida_responsable_id', 'vale_numero', 'proyecto', 'area', 'codigo', 'descripcion', 'unidad', 'codigo_inventario',
                 'fecha_entrega', 'fecha_devolucion', 'entregado', 'devuelto', 'en_tramite', 'tiene', 'dias_atraso'])->all())
             ->sort(fn ($a, $b) => [$b['tiene'] > 0, $b['fecha_entrega']] <=> [$a['tiene'] > 0, $a['fecha_entrega']])->values()->all();

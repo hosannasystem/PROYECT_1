@@ -91,7 +91,7 @@
                 <th style="width: 8%;">CÓDIGO</th>
                 <th style="width: 24%;">DESCRIPCIÓN</th>
                 <th style="width: 5%;">U.M.</th>
-                <th style="width: 17%;">TRABAJADOR</th>
+                <th style="width: 17%;">RESPONSABLE</th>
                 <th style="width: 7%;">DEVUELVE</th>
                 <th style="width: 7%;">RECIBIDO</th>
                 <th style="width: 13%;">ESTADO DE INGRESO / CONDICIÓN</th>
