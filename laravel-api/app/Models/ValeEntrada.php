@@ -286,11 +286,12 @@ class ValeEntrada extends Model
      * de salida RETORNABLES de $salidas (ya entregados), lo que todavía tiene
      * en su poder: entregado − devuelto (lo que está en trámite de devolución
      * sigue en su poder hasta que el almacén lo recibe). Con $trabajadorIds,
-     * solo esos trabajadores.
+     * solo esos trabajadores. Con $soloPendientes = false, también lo que ya
+     * devolvió todo (para su historial).
      *
      * @return Collection<int, array<string, mixed>>
      */
-    public static function pendientesDe(EloquentBuilder $salidas, ?array $trabajadorIds = null): Collection
+    public static function pendientesDe(EloquentBuilder $salidas, ?array $trabajadorIds = null, bool $soloPendientes = true): Collection
     {
         $entrega = DB::table('vale_despacho_responsables as dr')
             ->join('vale_salida_despacho_items as di', 'di.id', '=', 'dr.vale_despacho_item_id')
@@ -324,13 +325,13 @@ class ValeEntrada extends Model
         // «Hoy» es el día en Lima (el servidor trabaja en UTC: de 7 p. m. a medianoche ya sería mañana).
         $hoy = \Carbon\Carbon::parse(now()->setTimezone(Requerimiento::ZONA)->toDateString());
 
-        return $filas->map(function ($f) use ($dev, $hoy) {
+        return $filas->map(function ($f) use ($dev, $hoy, $soloPendientes) {
             $d = $dev[$f->responsable_id] ?? ['devuelto' => 0.0, 'en_tramite' => 0.0];
             $tiene = round(max(0, (float) $f->cantidad_entregada - $d['devuelto']), 3);
             $porDevolver = round(max(0, $tiene - $d['en_tramite']), 3);
             $atraso = $f->fecha_devolucion ? (int) \Carbon\Carbon::parse($f->fecha_devolucion)->startOfDay()->diffInDays($hoy, false) : 0;
 
-            return $tiene <= 0 ? null : [
+            return $soloPendientes && $tiene <= 0 ? null : [
                 'vale_salida_responsable_id' => (int) $f->responsable_id,
                 'trabajador_id' => (int) $f->trabajador_id,
                 'trabajador_codigo' => $f->trabajador_codigo,

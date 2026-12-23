@@ -35,11 +35,12 @@ class Trabajador extends Model
 
     protected static function booted(): void
     {
-        // Si se corrige el DNI, su kardex de EPP y sus acciones lo siguen.
+        // Si se corrige el DNI, su kardex de EPP, sus acciones y su marca lo siguen.
         static::updated(function (Trabajador $t) {
             if ($t->wasChanged('dni')) {
                 EppKardex::alCambiarDni($t->empresa_id, $t->getPrevious()['dni'] ?? null, $t->dni);
                 AccionTrabajador::alCambiarDni($t->empresa_id, $t->getPrevious()['dni'] ?? null, $t->dni);
+                TrabajadorRecomendacion::alCambiarDni($t->empresa_id, $t->getPrevious()['dni'] ?? null, $t->dni);
             }
         });
     }
