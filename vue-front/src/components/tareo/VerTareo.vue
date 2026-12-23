@@ -3,7 +3,7 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { View, Download, Document, CircleCheck, Back } from '@element-plus/icons-vue'
 import TablaTareo from './TablaTareo.vue'
-import { opcionesVerTareo, buscarTareo, excelTareo, pdfTareo, aprobarTareo, devolverTareo, comentarTareo } from '@/api/tareos'
+import { OFICINA, opcionesVerTareo, buscarTareo, excelTareo, pdfTareo, aprobarTareo, devolverTareo, comentarTareo } from '@/api/tareos'
 import { colorDe, MESES, fechaDe, horasTexto } from '@/utils/tareo'
 import { errorDe } from '@/utils/trasladoAlmacen'
 import { descargarArchivo } from '@/utils/descargarArchivo'
@@ -12,7 +12,8 @@ import { abrirPdf } from '@/utils/abrirPdf'
 /**
  * «Ver tareo»: solo ver y descargar. Para el residente, el gerente, los
  * administradores, el contador, el planillero pagador y Recursos Humanos.
- * quien: 'empleado' | 'staff'.
+ * quien: 'empleado' | 'staff'. Quien puede ver el corporativo lo elige en la
+ * misma lista como «OFICINA CENTRAL».
  */
 const props = defineProps({ quien: { type: String, default: 'empleado' } })
 
@@ -32,7 +33,7 @@ const descargando = ref('')
 onMounted(async () => {
   try {
     opciones.value = await opcionesVerTareo(props.quien)
-    proyectoId.value = opciones.value.proyectos[0]?.id ?? null
+    proyectoId.value = opciones.value.proyectos[0]?.id ?? (opciones.value.corporativo ? OFICINA : null)
     mesElegido.value = opciones.value.hoy.slice(0, 7)
   } catch (e) {
     ElMessage.error(errorDe(e, 'No se pudo cargar el tareo.'))
@@ -46,6 +47,7 @@ const mesFuturo = (d) => {
   return !!hoy && `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` > hoy.slice(0, 7)
 }
 
+const esOficina = computed(() => proyectoId.value === OFICINA)
 // Los regímenes que ve en el proyecto elegido (Producción: solo construcción civil).
 const regimenes = computed(() => {
   const ve = opciones.value?.proyectos.find((p) => p.id === proyectoId.value)?.regimenes
@@ -172,7 +174,7 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
   <div class="space-y-4" data-ver-tareo>
     <div>
       <h1 class="text-xl font-semibold text-gray-800 dark:text-gray-100">Ver tareo</h1>
-      <p class="text-sm text-gray-500">Solo para ver y descargar. El tareo lo llena Recursos Humanos del proyecto.</p>
+      <p class="text-sm text-gray-500">Solo para ver y descargar. El de las obras lo llena Recursos Humanos del proyecto<template v-if="opciones?.corporativo">; el de la oficina central, el administrador corporativo</template>.</p>
     </div>
 
     <div v-if="cargando" class="text-gray-500">Cargando…</div>
@@ -181,12 +183,13 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
     <template v-else>
       <div class="flex flex-wrap items-end gap-3 bg-white dark:bg-gray-900 p-3 rounded border border-gray-200 dark:border-gray-700">
         <div>
-          <div class="text-xs text-gray-500 mb-1">Proyecto</div>
+          <div class="text-xs text-gray-500 mb-1">{{ opciones.corporativo ? 'Proyecto u oficina' : 'Proyecto' }}</div>
           <el-select v-model="proyectoId" filterable style="width: 300px" data-campo="proyecto">
+            <el-option v-if="opciones.corporativo" :value="OFICINA" label="OFICINA CENTRAL (corporativo)" />
             <el-option v-for="p in opciones.proyectos" :key="p.id" :value="p.id" :label="`${p.codigo} — ${p.nombre}`" />
           </el-select>
         </div>
-        <div>
+        <div v-if="!esOficina">
           <div class="text-xs text-gray-500 mb-1">Régimen</div>
           <el-radio-group v-model="regimen" data-campo="regimen">
             <el-radio-button v-for="r in regimenes" :key="r.valor" :value="r.valor" :data-regimen="r.valor">{{ r.texto }}</el-radio-button>
@@ -201,12 +204,12 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
         <el-button type="primary" :icon="View" :loading="buscando" data-boton="ver-tareo" @click="buscar">Ver tareo</el-button>
       </div>
 
-      <el-empty v-if="buscado && !datos" description="Recursos Humanos aún no abre el tareo de ese mes y régimen." data-sin-tareo />
+      <el-empty v-if="buscado && !datos" :description="esOficina ? 'El administrador corporativo aún no abre el tareo de ese mes.' : 'Recursos Humanos aún no abre el tareo de ese mes y régimen.'" data-sin-tareo />
 
       <template v-if="datos">
         <div class="flex flex-wrap items-center gap-3">
           <div class="font-semibold text-gray-800 dark:text-gray-100" data-titulo-tareo>
-            {{ datos.proyecto.codigo }} — {{ datos.proyecto.nombre }} · {{ datos.regimen_texto }} · {{ MESES[datos.mes - 1] }} {{ datos.anio }}
+            {{ datos.proyecto.texto }} · {{ datos.regimen_texto }} · {{ MESES[datos.mes - 1] }} {{ datos.anio }}
           </div>
           <el-tag :type="tipoEstado[datos.estado]" data-estado-tareo>{{ datos.estado_texto }}</el-tag>
           <span class="text-sm text-gray-500">Horas proyectadas al mes: <b>{{ horasTexto(datos.horas_mes) }}</b></span>
@@ -261,7 +264,7 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
             <div class="text-sm font-medium">{{ firma(datos.elaborado) }}</div>
           </div>
           <div class="border border-gray-200 dark:border-gray-700 rounded p-3" data-aprobado>
-            <div class="text-xs text-gray-500">APROBADO POR</div>
+            <div class="text-xs text-gray-500">{{ datos.corporativo ? 'CERRADO POR' : 'APROBADO POR' }}</div>
             <div class="text-sm font-medium">{{ firma(datos.aprobado) }}</div>
           </div>
         </div>

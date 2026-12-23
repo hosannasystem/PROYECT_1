@@ -23,9 +23,11 @@ class VerTareoController extends Controller
     public function opciones(Request $request)
     {
         $proyectos = AccesoTareo::proyectos($request->user());
-        abort_if($proyectos->isEmpty(), 403, 'No tienes acceso al tareo de ningún proyecto.');
+        $corporativo = AccesoTareo::veCorporativo($request->user());
+        abort_if($proyectos->isEmpty() && ! $corporativo, 403, 'No tienes acceso al tareo de ningún proyecto.');
 
         return response()->json([
+            'corporativo' => $corporativo, // ¿ve el de la oficina central?
             'proyectos' => $proyectos->map(fn (Proyecto $p) => ['id' => $p->id, 'codigo' => $p->codigo, 'nombre' => $p->nombre,
                 'regimenes' => AccesoTareo::regimenes($request->user(), $p->id)])->values(),
             'regimenes' => collect(Tareo::REGIMENES)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
@@ -33,9 +35,16 @@ class VerTareoController extends Controller
         ]);
     }
 
-    /** El tareo de un proyecto, mes y régimen, si ya existe (aquí no se crea). */
+    /** El tareo de un proyecto, mes y régimen (o, con corporativo=1, el de la oficina central), si ya existe (aquí no se crea). */
     public function buscar(Request $request)
     {
+        if ($request->boolean('corporativo')) {
+            abort_unless(AccesoTareo::veCorporativo($request->user()), 403, 'No tienes acceso al tareo de la oficina central.');
+            $t = Tareo::where('empresa_id', $request->user()->empresa_id)->whereNull('proyecto_id')
+                ->where('anio', (int) $request->query('anio'))->where('mes', (int) $request->query('mes'))->first();
+
+            return response()->json(['tareo' => $t ? $this->respuesta($t, $request) : null]);
+        }
         $p = Proyecto::where('empresa_id', $request->user()->empresa_id)->find((int) $request->query('proyecto_id'));
         abort_unless($p, 404, 'Elige el proyecto.');
         $lista = Trabajador::proyectoDeLista($p);

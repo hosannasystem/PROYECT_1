@@ -65,6 +65,9 @@ const semanas = computed(() => {
   return r
 })
 const elegido = computed(() => (seleccion.value && d.value ? { fecha: seleccion.value, ...(d.value.dias[seleccion.value] || {}) } : null))
+// Quien responde: «Recursos Humanos» o, en la oficina central, «el administrador corporativo».
+const enTitulo = (t) => (t || '').charAt(0).toUpperCase() + (t || '').slice(1)
+const aQuien = computed(() => `a ${d.value?.responde || ''}`.replace(/^a el /, 'al '))
 const fechaLarga = (f) => new Date(`${f}T12:00:00`).toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' })
 const fechaCorta = (f) => f.split('-').reverse().join('/')
 const hora = (iso) => new Date(iso).toLocaleString('es-PE', { timeZone: 'America/Lima', dateStyle: 'short', timeStyle: 'short' })
@@ -106,7 +109,7 @@ async function enviar() {
       <el-empty v-if="!lista.meses.length" description="Todavía no apareces en ningún tareo." :image-size="70" data-sin-tareo />
       <template v-else>
         <el-alert v-if="lista.por_responder" type="warning" :closable="false" show-icon class="!mb-3" data-aviso-responder
-          :title="`Recursos Humanos te escribió en ${lista.por_responder} justificación(es): revisa los días marcados con un globo.`" />
+          :title="`Te escribieron en ${lista.por_responder} justificación(es): revisa los días marcados con un globo.`" />
         <el-select :model-value="tareoId" class="w-full mb-4" data-campo="mes" @update:model-value="abrir">
           <el-option v-for="m in lista.meses" :key="m.tareo_id" :value="m.tareo_id" :label="etiquetaMes(m)" />
         </el-select>
@@ -150,21 +153,21 @@ async function enviar() {
               <ul class="space-y-2" data-conversacion>
                 <li v-for="(m, i) in elegido.justificacion.mensajes" :key="i" class="rounded-lg p-2 text-sm"
                   :class="m.autor === 'trabajador' ? 'bg-indigo-50 dark:bg-indigo-900/30 ml-6' : 'bg-gray-100 dark:bg-gray-800 mr-6'">
-                  <div class="text-xs text-gray-500">{{ m.autor === 'trabajador' ? 'Tú' : `Recursos Humanos (${m.autor_nombre || ''})` }} · {{ hora(m.en) }}</div>
+                  <div class="text-xs text-gray-500">{{ m.autor === 'trabajador' ? 'Tú' : `${enTitulo(d.responde)} (${m.autor_nombre || ''})` }} · {{ hora(m.en) }}</div>
                   <div class="whitespace-pre-line">{{ m.texto }}</div>
                 </li>
               </ul>
-              <p v-if="elegido.justificacion.estado === 'aceptada'" class="text-sm text-green-700">Recursos Humanos aceptó tu justificación.</p>
-              <p v-else-if="elegido.justificacion.estado === 'improcedente'" class="text-sm text-red-600">Recursos Humanos la declaró improcedente: la falta queda.</p>
+              <p v-if="elegido.justificacion.estado === 'aceptada'" class="text-sm text-green-700">{{ enTitulo(d.responde) }} aceptó tu justificación.</p>
+              <p v-else-if="elegido.justificacion.estado === 'improcedente'" class="text-sm text-red-600">{{ enTitulo(d.responde) }} la declaró improcedente: la falta queda.</p>
             </template>
             <p v-else-if="elegido.falta && !elegido.puede_justificar" class="text-sm text-gray-500" data-fuera-plazo>
               El plazo para justificar esta falta venció el {{ fechaCorta(elegido.limite) }}.
             </p>
 
             <template v-if="elegido.puede_justificar || elegido.justificacion?.puede_escribir">
-              <div v-if="elegido.puede_justificar" class="text-sm">Puedes justificarla hasta el <b>{{ fechaCorta(elegido.limite) }}</b>. Cuéntale a Recursos Humanos qué pasó:</div>
+              <div v-if="elegido.puede_justificar" class="text-sm">Puedes justificarla hasta el <b>{{ fechaCorta(elegido.limite) }}</b>. Cuéntale {{ aQuien }} qué pasó:</div>
               <el-input v-model="texto" type="textarea" :rows="3" maxlength="1000" show-word-limit data-campo="texto-justificacion"
-                :placeholder="elegido.justificacion ? 'Responde a Recursos Humanos…' : 'Por ejemplo: estuve en el centro de salud, tengo el certificado.'" />
+                :placeholder="elegido.justificacion ? `Responde ${aQuien}…` : 'Por ejemplo: estuve en el centro de salud, tengo el certificado.'" />
               <el-button type="primary" class="w-full" :loading="enviando" data-boton="enviar-justificacion" @click="enviar">
                 {{ elegido.justificacion ? 'Enviar respuesta' : 'Enviar justificación' }}
               </el-button>

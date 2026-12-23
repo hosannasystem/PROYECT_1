@@ -22,7 +22,8 @@ use Illuminate\Support\Collection;
  *   corporativo = todos; de obra = el de su proyecto.
  * Las demás áreas no lo ven: cada empleado tiene «Mi tareo» con su fila.
  * El CORPORATIVO (oficina central) lo llena y lo cierra el administrador
- * corporativo (ver llenaCorporativo).
+ * corporativo; lo ven completo, además, Recursos Humanos, Contabilidad y
+ * Planillas corporativos y el gerente (ver veCorporativo).
  * Siempre por el proyecto principal (los adicionales usan el de su padre).
  */
 class AccesoTareo
@@ -82,13 +83,18 @@ class AccesoTareo
     /** ¿Ve completo el tareo de la oficina central? */
     public static function veCorporativo(CuentaEmpleado|User $actor): bool
     {
-        return self::llenaCorporativo($actor) !== null;
+        if ($actor instanceof User || self::llenaCorporativo($actor) || AccesoTrabajadores::esRrhhCorporativo($actor)) {
+            return true;
+        }
+
+        return $actor->empleadosActivos()->whereNull('proyecto_id')->with('area')->get()
+            ->contains(fn (Empleado $e) => array_intersect(self::MODULOS_PLANILLA, $e->area?->modulos ?? []) !== []);
     }
 
     /** ¿Ve algún tareo? (para el menú «Ver tareo»). */
     public static function veAlgo(CuentaEmpleado $cuenta): bool
     {
-        return self::proyectos($cuenta)->isNotEmpty();
+        return self::proyectos($cuenta)->isNotEmpty() || self::veCorporativo($cuenta);
     }
 
     /**

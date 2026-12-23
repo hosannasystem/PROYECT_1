@@ -79,6 +79,12 @@ class Tareo extends Model
         return $this->esCorporativo() && $this->estado === 'cerrado' ? 'Cerrado' : self::ESTADOS[$this->estado];
     }
 
+    /** Quién responde las justificaciones de faltas de este tareo. */
+    public function quienResponde(): string
+    {
+        return $this->esCorporativo() ? 'el administrador corporativo' : 'Recursos Humanos';
+    }
+
     /** De dónde es: su proyecto o la oficina central. @return array{id: ?int, codigo: string, nombre: string, texto: string} */
     public function lugar(): array
     {

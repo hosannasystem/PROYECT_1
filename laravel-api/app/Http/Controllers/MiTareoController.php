@@ -38,7 +38,7 @@ class MiTareoController extends Controller
                 'estado_texto' => $tt->tareo->estadoTexto(),
                 'proyecto' => $tt->tareo->lugar()['texto'],
             ])->all(),
-            // Conversaciones donde Recursos Humanos le escribió y espera su respuesta.
+            // Conversaciones donde quien lleva el tareo le escribió y espera su respuesta.
             'por_responder' => $abiertas->filter(fn ($j) => $j->mensajes->last()?->autor === 'rrhh')->count(),
             'plazo' => (int) (RrhhConfiguracion::where('empresa_id', $request->user()->empresa_id)->value('plazo_justificacion') ?? 3),
             'hoy' => Tareo::hoy()->toDateString(),
@@ -60,7 +60,7 @@ class MiTareoController extends Controller
         abort_unless($dia, 422, 'Ese día no tiene nada marcado en tu tareo.');
         TareoJustificacion::pedir($dia, $request->user(), $request->input('texto'));
 
-        return response()->json($this->respuesta($tareo->fresh(), $tt) + ['message' => 'Justificación enviada a Recursos Humanos.'], 201);
+        return response()->json($this->respuesta($tareo->fresh(), $tt) + ['message' => 'Justificación enviada '.($tareo->esCorporativo() ? 'al administrador corporativo.' : 'a Recursos Humanos.')], 201);
     }
 
     /** {texto}: responde en la conversación de una justificación suya. */
@@ -118,6 +118,7 @@ class MiTareoController extends Controller
             'estado' => $t->estado,
             'estado_texto' => $r['estado_texto'],
             'proyecto' => $t->lugar()['texto'],
+            'responde' => $t->quienResponde(),
             'trabajador' => ['codigo' => $fila['codigo'], 'nombre_completo' => $fila['nombre_completo']],
             'dias' => $dias,
             'conteo' => collect($r['leyenda'])->filter(fn ($l) => isset($fila['conteo'][$l['id']]))

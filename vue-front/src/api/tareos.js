@@ -54,9 +54,13 @@ export function opcionesVerTareo(quien) {
   return request({ url: `${baseVer(quien)}/opciones`, method: 'get' })
 }
 
+/** En «Ver tareo», la opción de la oficina central en lugar de un proyecto. */
+export const OFICINA = 'oficina'
+
 /** { tareo: {...} | null } — aquí no se crea el tareo. */
 export function buscarTareo(quien, proyectoId, anio, mes, regimen) {
-  return request({ url: `${baseVer(quien)}/buscar`, method: 'get', params: { proyecto_id: proyectoId, anio, mes, regimen } })
+  const params = proyectoId === OFICINA ? { corporativo: 1, anio, mes } : { proyecto_id: proyectoId, anio, mes, regimen }
+  return request({ url: `${baseVer(quien)}/buscar`, method: 'get', params })
 }
 
 export function excelTareo(quien, id) {
