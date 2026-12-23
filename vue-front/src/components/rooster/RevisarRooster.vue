@@ -111,14 +111,16 @@ async function cancelarEdicion() {
   pendientes.value = {}
   editando.value = false
 }
-function pulsarCelda(fila, fecha) {
-  if (!editando.value || !pincel.value) return
-  const clave = `${fila.id}|${fecha}`
-  const guardada = fila.dias[fecha]?.leyenda_id ?? null
-  const nueva = pincel.value === 'vaciar' ? null : pincel.value
+/** Casillas que manda la tabla (clic, arrastre, número del día o teclado): quedan pendientes. */
+function ponerVarias(lista) {
+  if (!editando.value) return
   const copia = { ...pendientes.value }
-  if (nueva === guardada) delete copia[clave]
-  else copia[clave] = { rooster_trabajador_id: fila.id, fecha, leyenda_id: nueva }
+  for (const { fila, fecha, leyenda_id: nueva } of lista) {
+    const clave = `${fila.id}|${fecha}`
+    const guardada = fila.dias[fecha]?.leyenda_id ?? null
+    if (nueva === guardada) delete copia[clave]
+    else copia[clave] = { rooster_trabajador_id: fila.id, fecha, leyenda_id: nueva }
+  }
   pendientes.value = copia
 }
 
@@ -222,11 +224,12 @@ async function aprobar() {
 
         <div v-if="editando" class="flex flex-wrap items-center gap-2 bg-indigo-50 dark:bg-gray-800 p-2 rounded" data-pinceles>
           <span class="text-sm text-gray-600 dark:text-gray-300 flex items-center gap-1"><el-icon><Brush /></el-icon> Pincel:</span>
+          <button type="button" class="pincel" :class="{ activo: pincel === null }" data-pincel="teclado" title="El clic solo elige la casilla, para escribir la letra con el teclado" @click="pincel = null">Teclado</button>
           <button v-for="l in leyendaActiva" :key="l.id" type="button" class="pincel" :class="{ activo: pincel === l.id }" :style="estiloLetra(l)" :title="l.descripcion" :data-pincel="l.abreviatura" @click="pincel = l.id">{{ l.abreviatura }}</button>
           <button type="button" class="pincel" :class="{ activo: pincel === 'vaciar' }" data-pincel="vaciar" @click="pincel = 'vaciar'"><el-icon><Delete /></el-icon> Vaciar</button>
         </div>
 
-        <TablaRooster :datos="datos" :pendientes="pendientes" :editando="editando" @celda="pulsarCelda" />
+        <TablaRooster :datos="datos" :pendientes="pendientes" :editando="editando" :pincel="pincel" @pintar="ponerVarias" />
         <div class="flex flex-wrap gap-3 text-xs" data-leyenda-rooster>
           <span v-for="l in datos.leyenda.filter((x) => x.activo)" :key="l.id" class="flex items-center gap-1">
             <span class="inline-block px-1.5 py-0.5 rounded font-bold border border-gray-300" :style="estiloLetra(l)">{{ l.abreviatura }}</span>{{ l.descripcion }}
