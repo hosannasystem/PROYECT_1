@@ -7,12 +7,14 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
  * Tareo del mes: UNO por proyecto (principal) + mes + régimen (común o
- * construcción civil). Lo llena Recursos Humanos casilla por casilla con la
+ * construcción civil). En el común va también el staff del proyecto (sus
+ * empleados). Lo llena Recursos Humanos casilla por casilla con la
  * leyenda de tareo.
  *
  * Estados: abierto (RRHH lo llena) → enviado (al Residente) → cerrado
@@ -134,35 +136,86 @@ class Tareo extends Model
     }
 
     /**
+     * El staff de un proyecto (principal) para el tareo de régimen común: sus
+     * empleados ACTIVOS y los de sus adicionales, que ya habían ingresado el
+     * día $hasta. Una persona con dos lugares sale una vez (primero el del
+     * principal). El que ya está activo y con régimen en «Trabajadores de
+     * obra» (mismo DNI) no va aquí: se tarea como trabajador.
+     *
+     * @return Collection<int, Empleado> por id
+     */
+    public static function staffDe(int $proyectoId, CarbonImmutable $hasta): Collection
+    {
+        $proyectos = Proyecto::where('id', $proyectoId)->orWhere('proyecto_padre_id', $proyectoId)->pluck('id');
+        $yaTrabajadores = Trabajador::where('proyecto_id', $proyectoId)->where('activo', true)->whereNotNull('regimen')->whereNotNull('dni')->pluck('dni');
+
+        return Empleado::whereIn('proyecto_id', $proyectos)->where('activo', true)->whereNotIn('dni', $yaTrabajadores)
+            ->where(fn ($q) => $q->whereNull('fecha_ingreso')->orWhereDate('fecha_ingreso', '<=', $hasta->toDateString()))
+            ->with('area')->orderByRaw('proyecto_id = ? desc', [$proyectoId])->orderBy('id')->get()
+            ->unique('dni')->keyBy('id')->toBase(); // toBase: except() conserva los ids
+    }
+
+    /**
      * Mientras se puede editar: entran los trabajadores ACTIVOS de la lista
-     * del proyecto con este régimen; los que ya están actualizan su copia;
-     * sale el que ya no cumple (inactivo u otro régimen) solo si no tiene
-     * ninguna casilla marcada.
+     * del proyecto con este régimen y, en el común, el staff (ver staffDe);
+     * los que ya están actualizan su copia; sale el que ya no cumple solo si
+     * no tiene ninguna casilla marcada. Si una persona (mismo DNI) pasa de
+     * staff a trabajador o al revés, su fila sigue siendo la misma, con sus días.
      */
     public function sincronizar(): void
     {
         if (! $this->editable()) {
             return;
         }
-        $activos = Trabajador::where('proyecto_id', $this->proyecto_id)->where('activo', true)->where('regimen', $this->regimen)->get()->keyBy('id');
-        $ya = TareoTrabajador::where('tareo_id', $this->id)->withCount('dias')->get()->keyBy('trabajador_id');
-        foreach ($ya as $trabajadorId => $tt) {
-            if (! $activos->has($trabajadorId) && $tt->dias_count === 0) {
-                $tt->delete();
-                $ya->forget($trabajadorId);
+        $activos = Trabajador::where('proyecto_id', $this->proyecto_id)->where('activo', true)->where('regimen', $this->regimen)->get()->keyBy('id')->toBase();
+        $staff = $this->regimen === 'regimen_comun' ? self::staffDe($this->proyecto_id, $this->ultimoDia()) : collect();
+        $filas = TareoTrabajador::where('tareo_id', $this->id)->withCount('dias')->get();
+
+        // Quién es cada fila ahora: [trabajador, empleado] (uno de los dos).
+        $trabajadorDe = Trabajador::whereIn('id', $filas->pluck('trabajador_id')->filter())->get()->keyBy('id');
+        $empleadoDe = Empleado::whereIn('id', $filas->pluck('empleado_id')->filter())->with('area')->get()->keyBy('id');
+        $faltanT = $activos->except($filas->pluck('trabajador_id')->filter()->all());
+        $faltanE = $staff->except($filas->pluck('empleado_id')->filter()->all());
+        foreach ($filas as $tt) {
+            $cumple = $tt->trabajador_id ? $activos->has($tt->trabajador_id) : $staff->has($tt->empleado_id);
+            $nuevo = null;
+            if (! $cumple) {
+                // ¿La misma persona sigue, pero ahora en la otra lista (o con otro registro)?
+                $mismo = fn ($x) => $tt->dni !== null && $x->dni === $tt->dni;
+                $nuevo = $faltanT->first($mismo) ?? $faltanE->first($mismo);
+                if (! $nuevo && $tt->dias_count === 0) {
+                    $tt->delete();
+
+                    continue;
+                }
             }
-        }
-        $todos = Trabajador::whereIn('id', $ya->keys()->merge($activos->keys())->unique())->get();
-        foreach ($todos as $t) {
-            $tt = $ya->get($t->id) ?? new TareoTrabajador;
-            $tt->tareo_id = $this->id;
+            $nuevo ??= $tt->trabajador_id ? $trabajadorDe->get($tt->trabajador_id) : $empleadoDe->get($tt->empleado_id);
             unset($tt->dias_count);
-            $tt->copiarDe($t);
+            if ($nuevo instanceof Trabajador) {
+                $tt->copiarDe($nuevo);
+                $faltanT->forget($nuevo->id);
+            } else {
+                $tt->copiarDeEmpleado($nuevo);
+                $faltanE->forget($nuevo->id);
+            }
             $tt->save();
         }
-        // Orden de la lista: por código (N01, N02…, N10 después de N09).
+        foreach ($faltanT->concat($faltanE) as $persona) {
+            $tt = new TareoTrabajador;
+            $tt->tareo_id = $this->id;
+            $persona instanceof Trabajador ? $tt->copiarDe($persona) : $tt->copiarDeEmpleado($persona);
+            $tt->save();
+        }
+
+        // Orden: los trabajadores por código (N01, N02…, N10 después de N09) y al final el staff por nombre.
         TareoTrabajador::where('tareo_id', $this->id)->get()
-            ->sortBy(fn ($tt) => [preg_match('/^([A-Z\-]*)(\d+)$/', $tt->codigo, $m) ? $m[1] : $tt->codigo, (int) ($m[2] ?? 0), $tt->codigo])
+            ->sortBy(function ($tt) {
+                if ($tt->empleado_id) {
+                    return [1, $tt->nombre_completo, 0, $tt->codigo];
+                }
+
+                return [0, preg_match('/^([A-Z\-]*)(\d+)$/', $tt->codigo, $m) ? $m[1] : $tt->codigo, (int) ($m[2] ?? 0), $tt->codigo];
+            })
             ->values()->each(function ($tt, $i) {
                 if ($tt->orden !== $i + 1) {
                     $tt->orden = $i + 1;
@@ -403,6 +456,7 @@ class Tareo extends Model
                     'id' => $tt->id,
                     'item' => $i + 1,
                     'trabajador_id' => $tt->trabajador_id,
+                    'empleado_id' => $tt->empleado_id, // staff
                     'codigo' => $tt->codigo,
                     'nombre_completo' => $tt->nombre_completo,
                     'dni' => $tt->dni,

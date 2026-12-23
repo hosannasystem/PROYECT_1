@@ -213,7 +213,7 @@ function tituloDia(d) {
         </tr>
         <tr v-if="!filas.length">
           <td :colspan="(rcc ? 7 : 6) + (dias.length || 1) + columnasConteo.length + 5" class="text-center text-gray-500 py-6" data-sin-trabajadores>
-            No hay trabajadores activos de este régimen en el proyecto. Ponles el régimen en «Trabajadores de obra».
+            No hay personal activo de este régimen en el proyecto. Los trabajadores salen al ponerles el régimen en «Trabajadores de obra»; los empleados del proyecto salen solos en el régimen común.
           </td>
         </tr>
       </tbody>
@@ -241,8 +241,8 @@ function tituloDia(d) {
 .tareo .fijo { position: sticky; background: #fff; z-index: 1; }
 .tareo thead .fijo { z-index: 3; background: #0b1f5c; }
 .tareo .c-item { left: 0; min-width: 40px; }
-.tareo .c-codigo { left: 40px; min-width: 56px; }
-.tareo .c-nombre { left: 96px; min-width: 200px; }
+.tareo .c-codigo { left: 40px; min-width: 76px; }
+.tareo .c-nombre { left: 116px; min-width: 200px; }
 .tareo td.casilla { min-width: 30px; height: 26px; text-align: center; font-weight: 700; position: relative; user-select: none; }
 .tareo td.casilla.pulsable { cursor: pointer; }
 .tareo td.casilla.pulsable:hover { outline: 2px solid #6366f1; outline-offset: -2px; }

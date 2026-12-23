@@ -188,7 +188,7 @@ async function bajar(porLeyenda) {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="(p, i) in lista" :key="p.trabajador_id" :data-persona="p.codigo">
+                <tr v-for="(p, i) in lista" :key="p.clave" :data-persona="p.codigo">
                   <td class="text-center">{{ i + 1 }}</td>
                   <td>{{ p.codigo }}</td>
                   <td class="whitespace-nowrap">{{ p.nombre_completo }}</td>

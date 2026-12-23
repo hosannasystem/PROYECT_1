@@ -323,8 +323,9 @@ class TareoController extends Controller
         return $r + [
             'proyecto' => ['id' => $p->id, 'codigo' => $p->codigo, 'nombre' => $p->nombre],
             'hoy' => Tareo::hoy()->toDateString(),
-            // Trabajadores activos de la lista que aún no tienen régimen (no salen en ningún tareo): para avisar.
-            'sin_regimen' => Trabajador::where('proyecto_id', $t->proyecto_id)->where('activo', true)->whereNull('regimen')->count(),
+            // Trabajadores activos sin régimen, que no salen en ningún tareo (salvo si son del staff): para avisar.
+            'sin_regimen' => Trabajador::where('proyecto_id', $t->proyecto_id)->where('activo', true)->whereNull('regimen')
+                ->where(fn ($q) => $q->whereNull('dni')->orWhereNotIn('dni', Tareo::staffDe($t->proyecto_id, $t->ultimoDia())->pluck('dni')))->count(),
             'puede_editar' => $t->editable(),
             // Justificaciones de faltas que esperan respuesta de RRHH.
             'justificaciones_abiertas' => TareoJustificacion::where('estado', 'abierta')
