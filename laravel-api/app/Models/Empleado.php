@@ -44,6 +44,16 @@ class Empleado extends Model
         ];
     }
 
+    protected static function booted(): void
+    {
+        // Si se corrige el DNI, su kardex de EPP lo sigue.
+        static::updated(function (Empleado $e) {
+            if ($e->wasChanged('dni')) {
+                EppKardex::alCambiarDni($e->empresa_id, $e->getPrevious()['dni'] ?? null, $e->dni);
+            }
+        });
+    }
+
     public function proyecto(): BelongsTo
     {
         return $this->belongsTo(Proyecto::class);
