@@ -25,7 +25,8 @@ class FuerzaLaboralController extends Controller
         $hoy = Tareo::hoy();
 
         return response()->json([
-            'proyectos' => $proyectos->map(fn (Proyecto $p) => ['id' => $p->id, 'codigo' => $p->codigo, 'nombre' => $p->nombre])->values(),
+            'proyectos' => $proyectos->map(fn (Proyecto $p) => ['id' => $p->id, 'codigo' => $p->codigo, 'nombre' => $p->nombre,
+                'regimenes' => AccesoFuerzaLaboral::regimenes($request->user(), $p->id)])->values(),
             'regimenes' => collect(Tareo::REGIMENES)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             'max_dias' => FuerzaLaboral::MAX_DIAS,
             // Por defecto: del primer día del mes hasta hoy.
@@ -68,6 +69,9 @@ class FuerzaLaboralController extends Controller
         abort_unless($p, 404, 'Elige el proyecto.');
         $lista = Trabajador::proyectoDeLista($p);
         abort_unless(AccesoFuerzaLaboral::puedeVer($request->user(), $lista->id), 403, 'No tienes acceso a la fuerza laboral de ese proyecto.');
+        $regimen = $request->query('regimen');
+        abort_if(is_string($regimen) && isset(Tareo::REGIMENES[$regimen]) && ! in_array($regimen, AccesoFuerzaLaboral::regimenes($request->user(), $lista->id), true), 403,
+            'Producción solo ve la fuerza laboral de operarios, oficiales y peones (construcción civil).');
 
         return $lista;
     }

@@ -23,22 +23,33 @@ class VerTareoController extends Controller
     public function opciones(Request $request)
     {
         $proyectos = AccesoTareo::proyectos($request->user());
-        abort_if($proyectos->isEmpty(), 403, 'No tienes acceso al tareo de ningún proyecto.');
+        $corporativo = AccesoTareo::veCorporativo($request->user());
+        abort_if($proyectos->isEmpty() && ! $corporativo, 403, 'No tienes acceso al tareo de ningún proyecto.');
 
         return response()->json([
-            'proyectos' => $proyectos->map(fn (Proyecto $p) => ['id' => $p->id, 'codigo' => $p->codigo, 'nombre' => $p->nombre])->values(),
+            'corporativo' => $corporativo, // ¿ve el de la oficina central?
+            'proyectos' => $proyectos->map(fn (Proyecto $p) => ['id' => $p->id, 'codigo' => $p->codigo, 'nombre' => $p->nombre,
+                'regimenes' => AccesoTareo::regimenes($request->user(), $p->id)])->values(),
             'regimenes' => collect(Tareo::REGIMENES)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             'hoy' => Tareo::hoy()->toDateString(),
         ]);
     }
 
-    /** El tareo de un proyecto, mes y régimen, si ya existe (aquí no se crea). */
+    /** El tareo de un proyecto, mes y régimen (o, con corporativo=1, el de la oficina central), si ya existe (aquí no se crea). */
     public function buscar(Request $request)
     {
+        if ($request->boolean('corporativo')) {
+            abort_unless(AccesoTareo::veCorporativo($request->user()), 403, 'No tienes acceso al tareo de la oficina central.');
+            $t = Tareo::where('empresa_id', $request->user()->empresa_id)->whereNull('proyecto_id')
+                ->where('anio', (int) $request->query('anio'))->where('mes', (int) $request->query('mes'))->first();
+
+            return response()->json(['tareo' => $t ? $this->respuesta($t, $request) : null]);
+        }
         $p = Proyecto::where('empresa_id', $request->user()->empresa_id)->find((int) $request->query('proyecto_id'));
         abort_unless($p, 404, 'Elige el proyecto.');
         $lista = Trabajador::proyectoDeLista($p);
         abort_unless(AccesoTareo::puedeVer($request->user(), $lista->id), 403, 'No tienes acceso al tareo de ese proyecto.');
+        $this->exigirRegimen($request, $lista->id, (string) $request->query('regimen'));
         $t = Tareo::where('proyecto_id', $lista->id)->where('anio', (int) $request->query('anio'))
             ->where('mes', (int) $request->query('mes'))->where('regimen', (string) $request->query('regimen'))->first();
 
@@ -69,17 +80,29 @@ class VerTareoController extends Controller
     private function revisar(Request $request, Tareo $tareo): void
     {
         abort_unless($tareo->empresa_id === $request->user()->empresa_id, 404);
+        if ($tareo->esCorporativo()) {
+            abort_unless(AccesoTareo::veCorporativo($request->user()), 403, 'No tienes acceso al tareo de la oficina central.');
+
+            return;
+        }
         abort_unless(AccesoTareo::puedeVer($request->user(), $tareo->proyecto_id), 403, 'No tienes acceso al tareo de ese proyecto.');
+        $this->exigirRegimen($request, $tareo->proyecto_id, $tareo->regimen);
+    }
+
+    /** Producción solo ve el de construcción civil. */
+    private function exigirRegimen(Request $request, int $proyectoId, string $regimen): void
+    {
+        abort_if(isset(Tareo::REGIMENES[$regimen]) && ! in_array($regimen, AccesoTareo::regimenes($request->user(), $proyectoId), true), 403,
+            'Producción solo ve el tareo de operarios, oficiales y peones (construcción civil).');
     }
 
     private function respuesta(Tareo $t, Request $request): array
     {
-        $p = Proyecto::find($t->proyecto_id);
         $actor = $request->user();
         $residente = AccesoTareo::lugarEn($actor, $t->proyecto_id, AccesoTareo::AREA_RESIDENTE) !== null;
 
         return $t->resumen() + [
-            'proyecto' => ['id' => $p->id, 'codigo' => $p->codigo, 'nombre' => $p->nombre],
+            'proyecto' => $t->lugar(),
             'hoy' => Tareo::hoy()->toDateString(),
             'puede_editar' => false,
             // El Residente de obra de ese proyecto aprueba o devuelve el tareo enviado.

@@ -89,24 +89,30 @@ class FuerzaLaboral
             ->whereIn('tt.tareo_id', $tareos->pluck('id'))
             ->whereBetween('d.fecha', [$desde, $hasta])
             ->orderBy('d.fecha')
-            ->get(['tt.trabajador_id', 'tt.codigo', 'tt.nombre_completo', 'tt.dni', 'tt.cargo', 'tt.tipo_trabajador', 'd.fecha', 'd.rrhh_leyenda_tareo_id as leyenda_id']);
+            ->get(['tt.trabajador_id', 'tt.empleado_id', 'tt.codigo', 'tt.nombre_completo', 'tt.dni', 'tt.cargo', 'tt.tipo_trabajador', 'd.fecha', 'd.rrhh_leyenda_tareo_id as leyenda_id']);
 
         $leyenda = RrhhLeyendaTareo::where('empresa_id', $p->empresa_id)->orderBy('orden')->orderBy('id')->get()->keyBy('id');
 
         // Por persona: las letras que tuvo y la última (las casillas vienen por fecha).
+        // Clave: «t» + trabajador o «e» + empleado del staff; quien fue las dos cosas
+        // (mismo DNI) cuenta una sola vez, como trabajador.
+        $porDni = $dias->whereNotNull('trabajador_id')->whereNotNull('dni')->pluck('trabajador_id', 'dni');
         $personas = [];
         foreach ($dias as $x) {
-            $id = $x->trabajador_id;
+            $t = $x->trabajador_id ?? $porDni->get($x->dni);
+            $id = $t ? "t$t" : "e{$x->empleado_id}";
             $personas[$id] ??= ['letras' => [], 'datos' => $x];
             $personas[$id]['letras'][$x->leyenda_id] = true;
             $personas[$id]['ultima'] = $x->leyenda_id;
             $personas[$id]['datos'] = $x; // los datos del tareo más reciente
         }
-        $ids = array_keys($personas);
+        // Los del staff no tienen rooster ni registro de trabajador.
+        $ids = collect(array_keys($personas))->filter(fn ($k) => $k[0] === 't')->map(fn ($k) => (int) substr($k, 1))->values()->all();
+        $idStaff = $dias->pluck('empleado_id')->filter()->unique()->values()->all();
 
-        $ingreso = self::fechasDeIngreso($p, $ids);
+        $ingreso = self::fechasDeIngreso($p, $ids, $idStaff, $porDni->all());
         $trabajadores = Trabajador::whereIn('id', $ids)->get(['id', 'dni'])->keyBy('id');
-        $dnis = collect($personas)->map(fn ($x, $id) => $x['datos']->dni ?: $trabajadores->get($id)?->dni)->filter();
+        $dnis = collect($personas)->map(fn ($x, $id) => $x['datos']->dni ?: $trabajadores->get((int) substr($id, 1))?->dni)->filter();
         $fichas = FichaTrabajador::where('empresa_id', $p->empresa_id)->whereIn('numero_documento', $dnis->unique()->values())
             ->get(['numero_documento', 'fecha_nacimiento', 'sexo'])->keyBy('numero_documento');
         $rooster = self::fechasDeRooster($p, $regimen, $ids, $h);
@@ -119,7 +125,8 @@ class FuerzaLaboral
             $condicion = $leyenda->get($x['ultima']);
 
             return [
-                'trabajador_id' => $id,
+                'clave' => $id,
+                'trabajador_id' => $id[0] === 't' ? (int) substr($id, 1) : null,
                 'codigo' => $t->codigo,
                 'nombre_completo' => $t->nombre_completo,
                 'dni' => $t->dni,
@@ -132,8 +139,8 @@ class FuerzaLaboral
                 'fecha_ingreso' => $ingreso[$id] ?? null,
                 'condicion' => $condicion ? ['id' => $condicion->id, 'abreviatura' => $condicion->abreviatura, 'descripcion' => $condicion->descripcion] : null,
                 'letras' => array_keys($x['letras']),
-                'fecha_bajada' => $rooster[$id]['bajada'] ?? null,
-                'fecha_subida' => $rooster[$id]['subida'] ?? null,
+                'fecha_bajada' => $rooster[$id[0] === 't' ? (int) substr($id, 1) : 0]['bajada'] ?? null,
+                'fecha_subida' => $rooster[$id[0] === 't' ? (int) substr($id, 1) : 0]['subida'] ?? null,
             ];
         })->sortBy(fn ($x) => sprintf('%-10s%s', mb_strtoupper($x['codigo']), $x['nombre_completo']))->values();
 
@@ -170,25 +177,30 @@ class FuerzaLaboral
     }
 
     /**
-     * Fecha de ingreso de cada trabajador: su primer día con letra en el
-     * tareo del proyecto (cualquier régimen y mes).
+     * Fecha de ingreso de cada persona: su primer día con letra en el tareo
+     * del proyecto (cualquier régimen y mes). $porDni: dni => trabajador, para
+     * el staff que también es trabajador.
      *
-     * @return array<int, string>
+     * @return array<string, string> «t» + trabajador o «e» + empleado => fecha
      */
-    private static function fechasDeIngreso(Proyecto $p, array $ids): array
+    private static function fechasDeIngreso(Proyecto $p, array $ids, array $idStaff, array $porDni): array
     {
-        if (! $ids) {
-            return [];
-        }
-
-        return DB::table('tareo_dias as d')
+        $filas = DB::table('tareo_dias as d')
             ->join('tareo_trabajadores as tt', 'tt.id', '=', 'd.tareo_trabajador_id')
             ->join('tareos as t', 't.id', '=', 'tt.tareo_id')
-            ->where('t.proyecto_id', $p->id)->whereIn('tt.trabajador_id', $ids)
-            ->groupBy('tt.trabajador_id')
-            ->selectRaw('tt.trabajador_id, MIN(d.fecha) as primera')
-            ->pluck('primera', 'trabajador_id')
-            ->map(fn ($f) => substr((string) $f, 0, 10))->all();
+            ->where('t.proyecto_id', $p->id)
+            ->where(fn ($q) => $q->whereIn('tt.trabajador_id', $ids)->orWhereIn('tt.empleado_id', $idStaff))
+            ->groupBy('tt.trabajador_id', 'tt.empleado_id', 'tt.dni')
+            ->selectRaw('tt.trabajador_id, tt.empleado_id, tt.dni, MIN(d.fecha) as primera')->get();
+        $r = [];
+        foreach ($filas as $f) {
+            $t = $f->trabajador_id ?? $porDni[$f->dni] ?? null;
+            $clave = $t ? "t$t" : "e{$f->empleado_id}";
+            $primera = substr((string) $f->primera, 0, 10);
+            $r[$clave] = min($r[$clave] ?? $primera, $primera);
+        }
+
+        return $r;
     }
 
     /**

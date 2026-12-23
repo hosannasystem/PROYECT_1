@@ -1049,8 +1049,17 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/tareos')
     Route::post('/{tareo}/rooster', [TareoController::class, 'rooster'])->whereNumber('tareo');
     Route::post('/{tareo}/importar', [TareoController::class, 'importar'])->whereNumber('tareo');
     Route::post('/{tareo}/enviar', [TareoController::class, 'enviar'])->whereNumber('tareo');
+    Route::post('/{tareo}/cerrar', [TareoController::class, 'cerrar'])->whereNumber('tareo');
     Route::get('/{tareo}/justificaciones', [TareoController::class, 'justificaciones'])->whereNumber('tareo');
     Route::post('/{tareo}/justificaciones/{justificacion}', [TareoController::class, 'responder'])->whereNumber(['tareo', 'justificacion']);
+});
+
+// «Mi tareo» del empleado: solo su fila de cada mes; justifica sus faltas como el trabajador.
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/mi-tareo')->group(function () {
+    Route::get('/', [MiTareoController::class, 'index']);
+    Route::get('/{tareo}', [MiTareoController::class, 'ver'])->whereNumber('tareo');
+    Route::post('/{tareo}/justificar', [MiTareoController::class, 'justificar'])->whereNumber('tareo');
+    Route::post('/justificaciones/{justificacion}/mensajes', [MiTareoController::class, 'escribir'])->whereNumber('justificacion');
 });
 
 // «Ver tareo»: solo ver y descargar (residente, administradores, contador,

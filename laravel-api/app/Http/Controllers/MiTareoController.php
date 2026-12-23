@@ -2,18 +2,18 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CuentaEmpleado;
 use App\Models\CuentaTrabajador;
-use App\Models\Proyecto;
 use App\Models\RrhhConfiguracion;
 use App\Models\Tareo;
 use App\Models\TareoDia;
 use App\Models\TareoJustificacion;
 use App\Models\TareoTrabajador;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
 /**
- * «Mi tareo» del trabajador que entró con su DNI (/trabajador/tareo):
+ * «Mi tareo» del trabajador que entró con su DNI (/trabajador/tareo) y del
+ * empleado del staff (/empleado/mi-tareo):
  * ve SU fila de cada mes (letra, horas y motivo de cada día, conteo y
  * horas) y justifica sus faltas dentro del plazo (días hábiles que pone
  * Recursos Humanos). Conversación corta con RRHH hasta que la acepta o la
@@ -24,9 +24,8 @@ class MiTareoController extends Controller
     /** Los meses en que aparece, del más reciente al más antiguo. */
     public function index(Request $request)
     {
-        $filas = $this->misFilas($request->user())->with('tareo')->get()
+        $filas = TareoTrabajador::deCuenta($request->user())->with('tareo.proyecto')->get()
             ->sortByDesc(fn ($tt) => sprintf('%04d%02d%s', $tt->tareo->anio, $tt->tareo->mes, $tt->tareo->regimen))->values();
-        $proyectos = Proyecto::whereIn('id', $filas->pluck('tareo.proyecto_id'))->get()->keyBy('id');
         $abiertas = TareoJustificacion::where('estado', 'abierta')
             ->whereHas('dia', fn ($q) => $q->whereIn('tareo_trabajador_id', $filas->pluck('id')))->with('mensajes')->get();
 
@@ -36,10 +35,10 @@ class MiTareoController extends Controller
                 'anio' => $tt->tareo->anio,
                 'mes' => $tt->tareo->mes,
                 'regimen_texto' => Tareo::REGIMENES[$tt->tareo->regimen],
-                'estado_texto' => Tareo::ESTADOS[$tt->tareo->estado],
-                'proyecto' => ($p = $proyectos->get($tt->tareo->proyecto_id)) ? "{$p->codigo} — {$p->nombre}" : '',
+                'estado_texto' => $tt->tareo->estadoTexto(),
+                'proyecto' => $tt->tareo->lugar()['texto'],
             ])->all(),
-            // Conversaciones donde Recursos Humanos le escribió y espera su respuesta.
+            // Conversaciones donde quien lleva el tareo le escribió y espera su respuesta.
             'por_responder' => $abiertas->filter(fn ($j) => $j->mensajes->last()?->autor === 'rrhh')->count(),
             'plazo' => (int) (RrhhConfiguracion::where('empresa_id', $request->user()->empresa_id)->value('plazo_justificacion') ?? 3),
             'hoy' => Tareo::hoy()->toDateString(),
@@ -61,7 +60,7 @@ class MiTareoController extends Controller
         abort_unless($dia, 422, 'Ese día no tiene nada marcado en tu tareo.');
         TareoJustificacion::pedir($dia, $request->user(), $request->input('texto'));
 
-        return response()->json($this->respuesta($tareo->fresh(), $tt) + ['message' => 'Justificación enviada a Recursos Humanos.'], 201);
+        return response()->json($this->respuesta($tareo->fresh(), $tt) + ['message' => 'Justificación enviada '.($tareo->esCorporativo() ? 'al administrador corporativo.' : 'a Recursos Humanos.')], 201);
     }
 
     /** {texto}: responde en la conversación de una justificación suya. */
@@ -69,7 +68,7 @@ class MiTareoController extends Controller
     {
         $tt = TareoTrabajador::findOrFail(TareoDia::whereKey($justificacion->tareo_dia_id)->value('tareo_trabajador_id'));
         $tareo = Tareo::findOrFail($tt->tareo_id);
-        abort_unless($this->misFilas($request->user())->whereKey($tt->id)->exists(), 404);
+        abort_unless(TareoTrabajador::deCuenta($request->user())->whereKey($tt->id)->exists(), 404);
         $justificacion->escribirTrabajador($request->user(), $request->input('texto'));
 
         return response()->json($this->respuesta($tareo, $tt) + ['message' => 'Mensaje enviado.']);
@@ -77,18 +76,9 @@ class MiTareoController extends Controller
 
     // ── Ayudas ──
 
-    /** Sus filas en los tareos de su empresa: por su DNI. */
-    private function misFilas(CuentaTrabajador $cuenta): Builder
+    private function miFila(CuentaTrabajador|CuentaEmpleado $cuenta, Tareo $tareo): TareoTrabajador
     {
-        $dni = $cuenta->numero_documento;
-
-        return TareoTrabajador::whereHas('tareo', fn ($q) => $q->where('empresa_id', $cuenta->empresa_id))
-            ->where(fn ($q) => $q->where('dni', $dni)->orWhereHas('trabajador', fn ($w) => $w->where('dni', $dni)));
-    }
-
-    private function miFila(CuentaTrabajador $cuenta, Tareo $tareo): TareoTrabajador
-    {
-        $tt = $this->misFilas($cuenta)->where('tareo_id', $tareo->id)->first();
+        $tt = TareoTrabajador::deCuenta($cuenta)->where('tareo_id', $tareo->id)->first();
         abort_unless($tt, 404, 'No apareces en ese tareo.');
 
         return $tt;
@@ -98,7 +88,6 @@ class MiTareoController extends Controller
     {
         $r = $t->resumen();
         $fila = collect($r['trabajadores'])->firstWhere('id', $tt->id);
-        $p = Proyecto::find($t->proyecto_id);
         $leyenda = collect($r['leyenda'])->keyBy('id');
         $justificaciones = TareoJustificacion::whereHas('dia', fn ($q) => $q->where('tareo_trabajador_id', $tt->id))
             ->with(['dia', 'mensajes'])->get()->map->paraLista()->keyBy('fecha');
@@ -128,7 +117,8 @@ class MiTareoController extends Controller
             'regimen_texto' => $r['regimen_texto'],
             'estado' => $t->estado,
             'estado_texto' => $r['estado_texto'],
-            'proyecto' => "{$p->codigo} — {$p->nombre}",
+            'proyecto' => $t->lugar()['texto'],
+            'responde' => $t->quienResponde(),
             'trabajador' => ['codigo' => $fila['codigo'], 'nombre_completo' => $fila['nombre_completo']],
             'dias' => $dias,
             'conteo' => collect($r['leyenda'])->filter(fn ($l) => isset($fila['conteo'][$l['id']]))

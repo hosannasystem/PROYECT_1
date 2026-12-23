@@ -10,7 +10,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
- * El trabajador justifica una falta (dentro del plazo de días hábiles).
+ * El trabajador (o el empleado del staff) justifica una falta (dentro del plazo de días hábiles).
  * Conversación corta con RRHH hasta que la ACEPTA (luego RRHH cambia la
  * letra a mano) o la declara IMPROCEDENTE (la casilla queda bloqueada).
  */
@@ -71,11 +71,11 @@ class TareoJustificacion extends Model
     }
 
     /** El trabajador justifica la falta de esa casilla (dentro del plazo). */
-    public static function pedir(TareoDia $dia, CuentaTrabajador $cuenta, $texto): self
+    public static function pedir(TareoDia $dia, CuentaTrabajador|CuentaEmpleado $cuenta, $texto): self
     {
         $t = self::tareoAbiertoDe($dia);
         abort_unless(self::esFalta(RrhhLeyendaTareo::find($dia->rrhh_leyenda_tareo_id)), 422, 'Ese día no tiene una falta: no hay nada que justificar.');
-        abort_if(self::where('tareo_dia_id', $dia->id)->exists(), 422, 'Ya justificaste ese día: sigue la conversación con Recursos Humanos.');
+        abort_if(self::where('tareo_dia_id', $dia->id)->exists(), 422, 'Ya justificaste ese día: sigue la conversación con '.$t->quienResponde().'.');
         $limite = Tareo::limiteJustificacion($t->empresa_id, $dia->fecha->toDateString());
         abort_unless(Tareo::hoy()->lte($limite), 422, 'Ya pasó el plazo para justificar esa falta (vencía el '.$limite->format('d/m/Y').').');
         $texto = self::texto($texto);
@@ -104,12 +104,12 @@ class TareoJustificacion extends Model
     private function exigirAbierta(): void
     {
         abort_unless($this->estado === 'abierta', 422, 'Esa justificación ya fue respondida ('.mb_strtolower(self::ESTADOS[$this->estado]).').');
-        self::tareoAbiertoDe($this->dia);
-        abort_if($this->mensajes()->count() >= self::MAX_MENSAJES, 422, 'La conversación llegó a '.self::MAX_MENSAJES.' mensajes: Recursos Humanos debe aceptarla o declararla improcedente.');
+        $t = self::tareoAbiertoDe($this->dia);
+        abort_if($this->mensajes()->count() >= self::MAX_MENSAJES, 422, 'La conversación llegó a '.self::MAX_MENSAJES.' mensajes: '.$t->quienResponde().' debe aceptarla o declararla improcedente.');
     }
 
     /** El trabajador responde mientras siga abierta. */
-    public function escribirTrabajador(CuentaTrabajador $cuenta, $texto): void
+    public function escribirTrabajador(CuentaTrabajador|CuentaEmpleado $cuenta, $texto): void
     {
         $this->exigirAbierta();
         $this->agregar('trabajador', $cuenta->nombreCompleto(), self::texto($texto));

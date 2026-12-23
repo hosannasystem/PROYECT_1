@@ -110,6 +110,8 @@ const NAV = computed(() => {
   if (authStore.empleado?.ve_trabajadores && !opciones.some((o) => o.to === '/empleado/trabajadores')) {
     opciones.push({ to: '/empleado/trabajadores', label: 'Trabajadores de obra', icon: User }, { to: '/empleado/ingreso-trabajadores', label: 'Ingreso de trabajadores', icon: UserFilled })
   }
+  // «Tareo corporativo»: el administrador corporativo llena y cierra el de la oficina central.
+  if (authStore.empleado?.tareo_corporativo) opciones.push({ to: '/empleado/tareo-corporativo', label: 'Tareo corporativo', icon: Calendar })
   // «Ver tareo» (solo ver): residente, administradores, contador, planillero pagador y RRHH.
   if (authStore.empleado?.ve_tareo) opciones.push({ to: '/empleado/ver-tareo', label: 'Ver tareo', icon: View })
   // «Ver fuerza laboral» (solo ver): administrador corporativo, RRHH, residente, Producción y Control de proyecto.
@@ -130,12 +132,14 @@ const NAV = computed(() => {
   const guardados = authStore.empleado?.es_digitador || authStore.empleado?.revisa_digitadores
     ? [{ to: '/empleado/requerimientos-guardados', label: 'Requerimientos guardados', icon: Notebook }]
     : []
+  // «Mi tareo»: su propia asistencia (quien trabaja en una obra o ya sale en algún tareo).
+  const miTareo = authStore.empleado?.mi_tareo ? [{ to: '/empleado/mi-tareo', label: 'Mi tareo', icon: Calendar }] : []
   // «Vales de salida»: las áreas de una obra con almacén piden material del stock.
   const vales = authStore.empleado?.pide_vales
     ? [{ to: '/empleado/vales-salida', label: 'Vales de salida', icon: Tickets }, { to: '/empleado/vales-entrada', label: 'Vales de entrada', icon: Download }, { to: '/empleado/herramientas-por-devolver', label: 'Herramientas por devolver', icon: Clock }]
     : []
   if (authStore.empleado?.autoriza_vales) vales.push({ to: '/empleado/autorizar-vales', label: 'Autorizar vales', icon: Stamp })
-  return [{ to: '/empleado', label: 'Inicio', icon: House }, { to: '/empleado/mis-requerimientos', label: 'Mis requerimientos', icon: Document }, ...guardados, ...vales, ...stockArea, ...aprobar, ...new Set(opciones)]
+  return [{ to: '/empleado', label: 'Inicio', icon: House }, { to: '/empleado/mis-requerimientos', label: 'Mis requerimientos', icon: Document }, ...miTareo, ...guardados, ...vales, ...stockArea, ...aprobar, ...new Set(opciones)]
 })
 </script>
 

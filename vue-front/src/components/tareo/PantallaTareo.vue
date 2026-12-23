@@ -2,9 +2,9 @@
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Edit, Brush, Delete, Check, Close, Calendar, Lock, Upload, Download, Document, Promotion, ChatDotRound } from '@element-plus/icons-vue'
+import { Edit, Brush, Delete, Check, Close, Calendar, Lock, Upload, Download, Document, Promotion, ChatDotRound, CircleCheck } from '@element-plus/icons-vue'
 import TablaTareo from './TablaTareo.vue'
-import { opcionesTareo, abrirTareo, guardarTareo, roosterTareo, importarTareo, excelTareo, pdfTareo, enviarTareo, justificacionesTareo, responderJustificacion } from '@/api/tareos'
+import { opcionesTareo, abrirTareo, abrirTareoCorporativo, cerrarTareo, guardarTareo, roosterTareo, importarTareo, excelTareo, pdfTareo, enviarTareo, justificacionesTareo, responderJustificacion } from '@/api/tareos'
 import { colorDe, MESES, fechaDe, horasEntre, horasTexto } from '@/utils/tareo'
 import { errorDe } from '@/utils/trasladoAlmacen'
 import { descargarArchivo } from '@/utils/descargarArchivo'
@@ -15,7 +15,10 @@ import { abrirPdf } from '@/utils/abrirPdf'
  * Se elige el proyecto, el régimen y el mes, y se abre. Con «Editar tareo»
  * se marcan las casillas (con un pincel de letra, o pulsando una casilla
  * para el detalle); los cambios quedan pendientes hasta «Guardar tareo».
+ * corporativo: el de la oficina central (sin proyecto, régimen ni rooster);
+ * lo llena el administrador corporativo y lo cierra con «Cerrar mes».
  */
+const props = defineProps({ corporativo: { type: Boolean, default: false } })
 const cargando = ref(true)
 const opciones = ref(null)
 const proyectoId = ref(null)
@@ -36,7 +39,7 @@ const cantidadPendientes = computed(() => Object.keys(pendientes.value).length)
 
 onMounted(async () => {
   try {
-    opciones.value = await opcionesTareo()
+    opciones.value = await opcionesTareo(props.corporativo)
     proyectoId.value = opciones.value.proyectos[0]?.id ?? null
     mesElegido.value = opciones.value.hoy.slice(0, 7)
   } catch (e) {
@@ -66,12 +69,12 @@ const mesFuturo = (d) => {
 }
 
 async function abrir() {
-  if (!proyectoId.value || !mesElegido.value) return ElMessage.warning('Elige el proyecto y el mes.')
+  if ((!props.corporativo && !proyectoId.value) || !mesElegido.value) return ElMessage.warning(props.corporativo ? 'Elige el mes.' : 'Elige el proyecto y el mes.')
   if (!(await confirmarDescartar())) return
   abriendo.value = true
   try {
     const [anio, mes] = mesElegido.value.split('-').map(Number)
-    mostrar(await abrirTareo(proyectoId.value, anio, mes, regimen.value), true)
+    mostrar(await (props.corporativo ? abrirTareoCorporativo(anio, mes) : abrirTareo(proyectoId.value, anio, mes, regimen.value)), true)
   } catch (e) {
     ElMessage.error(errorDe(e, 'No se pudo abrir el tareo.'))
   } finally {
@@ -499,6 +502,39 @@ async function enviar() {
     enviando.value = false
   }
 }
+
+// ── Cerrar el mes (solo el corporativo) ──
+const cerrando = ref(false)
+/** Casillas sin letra de los días que ya pasaron: se avisan antes de cerrar. */
+function casillasVacias() {
+  const t = datos.value
+  let n = 0
+  for (const f of t.trabajadores) for (let d = 1; d <= ultimoTareable.value; d++) if (!f.dias[fechaDe(t.anio, t.mes, d)]) n++
+  return n
+}
+async function cerrar() {
+  if (sinGuardar()) return ElMessage.warning('Primero guarda (o cancela) los cambios pendientes.')
+  const t = datos.value
+  const avisos = []
+  if (ultimoTareable.value < t.dias_mes) avisos.push(`el mes aún no termina (hoy es ${ultimoTareable.value} y el mes tiene ${t.dias_mes} días)`)
+  const vacias = casillasVacias()
+  if (vacias) avisos.push(`hay ${vacias} casilla(s) sin letra`)
+  try {
+    await ElMessageBox.confirm(`${avisos.length ? `Ojo: ${avisos.join(' y ')}. ` : ''}Al cerrar el mes ya nadie podrá cambiarlo. ¿Cerrar ${MESES[t.mes - 1]} ${t.anio}?`, 'Cerrar mes', { confirmButtonText: 'Cerrar mes', cancelButtonText: 'Cancelar', type: 'warning' })
+  } catch {
+    return
+  }
+  cerrando.value = true
+  try {
+    const r = await cerrarTareo(t.id)
+    mostrar(r)
+    ElMessage.success(r.message)
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudo cerrar el mes.'))
+  } finally {
+    cerrando.value = false
+  }
+}
 const fechaHora = (en) => new Date(en).toLocaleString('es-PE', { timeZone: 'America/Lima', dateStyle: 'short', timeStyle: 'short' })
 const firma = (q) => (q ? `${q.nombre}${q.cargo ? ` (${q.cargo})` : ''} · ${fechaHora(q.en)}` : '—')
 
@@ -552,8 +588,9 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
 <template>
   <div class="space-y-4" data-pantalla-tareo>
     <div>
-      <h1 class="text-xl font-semibold text-gray-800 dark:text-gray-100">Tareo</h1>
-      <p class="text-sm text-gray-500">Un tareo por proyecto, mes y régimen. Las horas salen de la leyenda (o de la entrada y salida) y se pueden corregir a mano.</p>
+      <h1 class="text-xl font-semibold text-gray-800 dark:text-gray-100">{{ corporativo ? 'Tareo corporativo' : 'Tareo' }}</h1>
+      <p v-if="corporativo" class="text-sm text-gray-500">El personal de la oficina central, un tareo por mes. Lo llenas tú y, cuando esté completo, lo cierras con «Cerrar mes».</p>
+      <p v-else class="text-sm text-gray-500">Un tareo por proyecto, mes y régimen. Las horas salen de la leyenda (o de la entrada y salida) y se pueden corregir a mano.</p>
     </div>
 
     <div v-if="cargando" class="text-gray-500">Cargando…</div>
@@ -561,13 +598,13 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
     <template v-else-if="opciones">
       <!-- Elegir el tareo -->
       <div class="flex flex-wrap items-end gap-3 bg-white dark:bg-gray-900 p-3 rounded border border-gray-200 dark:border-gray-700">
-        <div>
+        <div v-if="!corporativo">
           <div class="text-xs text-gray-500 mb-1">Proyecto</div>
           <el-select v-model="proyectoId" filterable style="width: 300px" data-campo="proyecto">
             <el-option v-for="p in opciones.proyectos" :key="p.id" :value="p.id" :label="`${p.codigo} — ${p.nombre}`" />
           </el-select>
         </div>
-        <div>
+        <div v-if="!corporativo">
           <div class="text-xs text-gray-500 mb-1">Régimen</div>
           <el-radio-group v-model="regimen" data-campo="regimen">
             <el-radio-button v-for="r in opciones.regimenes" :key="r.valor" :value="r.valor" :data-regimen="r.valor">{{ r.texto }}</el-radio-button>
@@ -586,7 +623,7 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
         <!-- Cabecera del tareo -->
         <div class="flex flex-wrap items-center gap-3">
           <div class="font-semibold text-gray-800 dark:text-gray-100" data-titulo-tareo>
-            {{ datos.proyecto.codigo }} — {{ datos.proyecto.nombre }} · {{ datos.regimen_texto }} · {{ MESES[datos.mes - 1] }} {{ datos.anio }}
+            {{ datos.proyecto.texto }} · {{ datos.regimen_texto }} · {{ MESES[datos.mes - 1] }} {{ datos.anio }}
           </div>
           <el-tag :type="tipoEstado[datos.estado]" data-estado-tareo>{{ datos.estado_texto }}</el-tag>
           <span class="text-sm text-gray-500">Horas proyectadas al mes: <b>{{ horasTexto(datos.horas_mes) }}</b></span>
@@ -597,12 +634,12 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
         <el-alert v-if="datos.estado === 'enviado'" type="info" :closable="false" show-icon data-aviso-no-editable
           :title="`Enviado al residente de obra el ${datos.elaborado ? fechaHora(datos.elaborado.en) : ''}: espera que lo apruebe o lo devuelva. Mientras tanto solo se puede ver.`" />
         <el-alert v-else-if="datos.estado === 'cerrado'" type="success" :closable="false" show-icon data-aviso-no-editable
-          :title="`Aprobado y cerrado por ${datos.aprobado?.nombre || ''}: ya no se puede cambiar.`" />
+          :title="`${datos.estado_texto} por ${datos.aprobado?.nombre || ''}: ya no se puede cambiar.`" />
         <el-alert v-if="datos.estado === 'devuelto' && datos.devuelto" type="error" :closable="false" show-icon data-aviso-devuelto
           :title="`Devuelto por ${datos.devuelto.nombre} el ${fechaHora(datos.devuelto.en)}: ${datos.devuelto.motivo}`" description="Corrige lo que haga falta y vuelve a enviarlo." />
         <div class="text-xs text-gray-500 flex flex-wrap gap-4" data-firmas>
           <span>ELABORADO POR: <b>{{ firma(datos.elaborado) }}</b></span>
-          <span>APROBADO POR: <b>{{ firma(datos.aprobado) }}</b></span>
+          <span>{{ corporativo ? 'CERRADO POR' : 'APROBADO POR' }}: <b>{{ firma(datos.aprobado) }}</b></span>
         </div>
 
         <!-- Fechas -->
@@ -625,9 +662,10 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
         <div class="flex flex-wrap items-center gap-2">
           <template v-if="datos.puede_editar && !editando">
             <el-button type="primary" :icon="Edit" data-boton="editar-tareo" @click="empezarEdicion">Editar tareo</el-button>
-            <el-button :icon="Calendar" data-boton="rooster" @click="abrirRooster">Poner días libres del rooster</el-button>
+            <el-button v-if="!corporativo" :icon="Calendar" data-boton="rooster" @click="abrirRooster">Poner días libres del rooster</el-button>
             <el-button :icon="Upload" data-boton="importar-tareo" @click="abrirImportar">Importar Excel</el-button>
-            <el-button type="warning" :icon="Promotion" :loading="enviando" data-boton="enviar-tareo" @click="enviar">Enviar al residente</el-button>
+            <el-button v-if="corporativo" type="warning" :icon="CircleCheck" :loading="cerrando" data-boton="cerrar-tareo" @click="cerrar">Cerrar mes</el-button>
+            <el-button v-else type="warning" :icon="Promotion" :loading="enviando" data-boton="enviar-tareo" @click="enviar">Enviar al residente</el-button>
           </template>
           <template v-else-if="editando">
             <el-button type="success" :icon="Check" :loading="guardando" data-boton="guardar-tareo" @click="guardar">
@@ -672,7 +710,7 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
         </div>
       </template>
     </template>
-    <el-empty v-else description="No manejas la lista de trabajadores de ningún proyecto: el tareo lo hace Recursos Humanos del proyecto." data-sin-acceso />
+    <el-empty v-else :description="corporativo ? 'El tareo de la oficina central es del administrador corporativo.' : 'No manejas la lista de trabajadores de ningún proyecto: el tareo lo hace Recursos Humanos del proyecto.'" data-sin-acceso />
 
     <!-- Detalle de una casilla -->
     <el-dialog :model-value="!!detalle" width="480px" :title="detalle ? `${detalle.fila.codigo} ${detalle.fila.nombre_completo} — día ${detalle.dia}` : ''" data-dialogo="detalle-casilla" @close="detalle = null">
@@ -768,7 +806,7 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
           </div>
           <ul class="space-y-1">
             <li v-for="(m, i) in j.mensajes" :key="i" class="rounded p-2 text-sm" :class="m.autor === 'rrhh' ? 'bg-indigo-50 dark:bg-indigo-900/30 ml-6' : 'bg-gray-100 dark:bg-gray-800 mr-6'">
-              <div class="text-xs text-gray-500">{{ m.autor === 'rrhh' ? `Recursos Humanos (${m.autor_nombre || ''})` : 'Trabajador' }} · {{ fechaHora(m.en) }}</div>
+              <div class="text-xs text-gray-500">{{ m.autor === 'rrhh' ? `${corporativo ? 'Administración' : 'Recursos Humanos'} (${m.autor_nombre || ''})` : 'Trabajador' }} · {{ fechaHora(m.en) }}</div>
               <div class="whitespace-pre-line">{{ m.texto }}</div>
             </li>
           </ul>

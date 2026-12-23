@@ -98,7 +98,7 @@
             </td>
             <td style="width: 300px;">
                 <div class="firma"><b>ELABORADO POR:</b> {{ $elaborado }}</div>
-                <div class="firma"><b>APROBADO POR:</b> {{ $aprobado }}</div>
+                <div class="firma"><b>{{ $cierre }}</b> {{ $aprobado }}</div>
             </td>
         </tr>
     </table>

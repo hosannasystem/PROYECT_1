@@ -245,6 +245,20 @@ export default [
     meta: { actor: 'empleado', perfil: 've_rooster' },
   },
   {
+    // «Tareo corporativo»: el de la oficina central (administrador corporativo).
+    path: '/empleado/tareo-corporativo',
+    name: 'empleado-tareo-corporativo',
+    component: () => import('@/views/empleado/TareoCorporativo.vue'),
+    meta: { actor: 'empleado', perfil: 'tareo_corporativo' },
+  },
+  {
+    // «Mi tareo»: su propia fila de cada mes.
+    path: '/empleado/mi-tareo',
+    name: 'empleado-mi-tareo',
+    component: () => import('@/views/empleado/MiTareo.vue'),
+    meta: { actor: 'empleado', perfil: 'mi_tareo' },
+  },
+  {
     // «Ver tareo»: solo ver y descargar.
     path: '/empleado/ver-tareo',
     name: 'empleado-ver-tareo',
