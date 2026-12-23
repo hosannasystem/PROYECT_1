@@ -7,9 +7,10 @@ import { errorDe } from '@/utils/trasladoAlmacen'
 import LeyendaTareo from '@/components/rrhh/LeyendaTareo.vue'
 import LeyendaRooster from '@/components/rrhh/LeyendaRooster.vue'
 import HorarioTrabajo from '@/components/rrhh/HorarioTrabajo.vue'
+import IndicadoresTrabajador from '@/components/rrhh/IndicadoresTrabajador.vue'
 
 /**
- * «Configuración de RRHH»: cuatro pestañas.
+ * «Configuración de RRHH», en pestañas.
  * - Mensajes al trabajador: lista numerada que el trabajador lee y acepta
  *   antes de seguir (si cambian, vuelve a aceptar).
  * - Requisitos de ingreso: lista que RRHH revisa por trabajador.
@@ -18,6 +19,7 @@ import HorarioTrabajo from '@/components/rrhh/HorarioTrabajo.vue'
  * - Leyenda del rooster: letras del rooster, su color y cómo cuentan.
  * - Horario de trabajo (turnos por proyecto), Rooster, Categorías (construcción
  *   civil) y Plazo y feriados (para justificar faltas): los usa el tareo.
+ * - Indicadores: la tabla con que las áreas evalúan al personal de obra.
  * quien: 'empleado' (Recursos Humanos: edita) | 'staff' (gerente: solo ve).
  */
 const props = defineProps({ quien: { type: String, default: 'empleado' } })
@@ -34,6 +36,7 @@ const leyenda = ref({ leyenda: [], horas_mes: { comun: 240, rcc: 300 } })
 const leyendaRooster = ref({ leyenda_rooster: [], cuentas_rooster: [] })
 const info = ref({})
 const categorias = ref([])
+const indicadores = ref({ indicadores: [], puntajes: [] })
 const roosters = ref([])
 const plazo = ref(3)
 const feriados = ref([])
@@ -47,6 +50,7 @@ function aplicar(d) {
   formatos.value = d.formatos.map((f) => ({ ...f }))
   leyenda.value = { leyenda: d.leyenda || [], horas_mes: d.horas_mes }
   leyendaRooster.value = { leyenda_rooster: d.leyenda_rooster || [], cuentas_rooster: d.cuentas_rooster || [] }
+  indicadores.value = { indicadores: d.indicadores || [], puntajes: d.puntajes || [] }
   categorias.value = (d.categorias || []).map((c) => ({ ...c }))
   roosters.value = (d.roosters || []).map((r) => ({ ...r }))
   plazo.value = d.plazo_justificacion ?? 3
@@ -116,7 +120,7 @@ const activos = computed(() => requisitos.value.filter((r) => r.activo).length)
     <div class="mb-4">
       <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Configuración de RRHH</h2>
       <p class="text-sm text-gray-500 dark:text-gray-400">
-        Mensajes que el trabajador lee y acepta al entrar, requisitos de ingreso, datos de los formatos impresos y lo que usan el tareo y el rooster (leyendas, horario, ciclos de rooster, categorías, plazo y feriados).
+        Mensajes que el trabajador lee y acepta al entrar, requisitos de ingreso, datos de los formatos impresos y lo que usan el tareo y el rooster (leyendas, horario, ciclos de rooster, categorías, plazo y feriados), y los indicadores para evaluar al personal.
         <span v-if="!puedeEditar && !cargando" class="text-amber-600" data-solo-ver>Solo puedes verla: la edita Recursos Humanos.</span>
       </p>
       <p v-if="info.nombre" class="text-xs text-gray-400 mt-1" data-actualizado>Último cambio: {{ info.nombre }} · {{ fechaHora(info.en) }}</p>
@@ -400,6 +404,11 @@ const activos = computed(() => requisitos.value.filter((r) => r.activo).length)
             <el-button type="primary" :icon="Check" :loading="guardando === 'plazo'" data-boton="guardar-plazo" @click="guardar('plazo')">Guardar plazo y feriados</el-button>
           </div>
         </div>
+      </el-tab-pane>
+
+      <!-- ───────── Indicadores para trabajador ───────── -->
+      <el-tab-pane label="Indicadores" name="indicadores">
+        <IndicadoresTrabajador :indicadores="indicadores.indicadores" :puntajes="indicadores.puntajes" :puede-editar="puedeEditar" @guardado="aplicar" />
       </el-tab-pane>
     </el-tabs>
   </div>

@@ -39,6 +39,14 @@ class RrhhIndicador extends Model
         return $puntaje <= self::MAX_NEGATIVO ? 'negativo' : 'positivo';
     }
 
+    /** La leyenda para las pantallas. @return array<int, array{puntaje: int, texto: string, tipo: string, tipo_texto: string}> */
+    public static function leyenda(): array
+    {
+        return collect(self::PUNTAJES)->map(fn ($texto, $p) => [
+            'puntaje' => $p, 'texto' => $texto, 'tipo' => self::tipoDe($p), 'tipo_texto' => self::TIPOS[self::tipoDe($p)],
+        ])->values()->all();
+    }
+
     /** Carga los indicadores de la hoja si la empresa todavía no tiene ninguno. */
     public static function crearIniciales(int $empresaId): void
     {

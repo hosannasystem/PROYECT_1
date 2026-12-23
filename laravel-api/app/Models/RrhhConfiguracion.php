@@ -112,6 +112,8 @@ class RrhhConfiguracion extends Model
             'leyenda_rooster' => self::leyendaRooster($empresaId),
             'cuentas_rooster' => collect(RrhhLeyendaRooster::CUENTAS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values()->all(),
             'categorias' => self::categorias($empresaId),
+            'indicadores' => self::indicadores($empresaId),
+            'puntajes' => RrhhIndicador::leyenda(),
             'roosters' => self::roosters($empresaId),
             'plazo_justificacion' => (int) ($c?->plazo_justificacion ?? 3),
             'feriados' => self::feriados($empresaId),
