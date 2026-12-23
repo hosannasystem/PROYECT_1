@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Edit, Brush, Delete, Check, Close, Calendar, Lock, Upload, Download, Document, Promotion, ChatDotRound } from '@element-plus/icons-vue'
@@ -86,6 +86,7 @@ function mostrar(t, nuevo = false) {
   if (!nuevo) return
   editando.value = false
   pincel.value = null
+  soltarTeclado()
   const mesActual = t.hoy.slice(0, 7) === fechaDe(t.anio, t.mes, 1).slice(0, 7)
   vista.value = mesActual ? 'actual' : 'anterior'
   desde.value = 1
@@ -123,6 +124,7 @@ async function cancelarEdicion() {
   pendientes.value = {}
   editando.value = false
   pincel.value = null
+  soltarTeclado()
 }
 
 const casillaGuardada = (fila, fecha) => fila.dias[fecha]
@@ -138,11 +140,18 @@ function poner(fila, fecha, cambio) {
 
 function pulsarCelda(fila, fecha) {
   if (!editando.value) return
+  // Que el teclado vaya a la tabla aunque antes se escribiera en un campo.
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur()
+  soltarLetras(false)
+  const yaElegida = cursor.value?.filaId === fila.id && cursor.value?.fecha === fecha
+  cursor.value = { filaId: fila.id, fecha }
   if (casillaGuardada(fila, fecha)?.bloqueado) {
     return ElMessage.warning('Esa casilla tiene una falta declarada improcedente: ya no se cambia.')
   }
   if (pincel.value) return aplicarPincel(fila, fecha)
-  abrirDetalle(fila, fecha)
+  // Pincel «Teclado / detalle»: el primer clic elige la casilla (para escribir
+  // con el teclado); otro clic en ella (o doble clic, o Enter) abre el detalle.
+  if (yaElegida) abrirDetalle(fila, fecha)
 }
 
 /** Pone en la casilla la letra del pincel (o la vacía con «Vaciar»). */
@@ -186,6 +195,132 @@ function llenarDia(fecha) {
   if (!puestas) return ElMessage.info(`El día ${dia} ya tiene letra en todos los trabajadores: no se cambió nada.`)
   ElMessage.success(`Se puso «${pincelLetra.value.abreviatura}» a ${puestas} trabajador(es) en el día ${dia}. Pulsa «Guardar tareo» para guardarlo.`)
 }
+
+// ── Teclado, como en Excel ──
+// Se pulsa una casilla (queda con marco azul) y se escribe la abreviatura:
+// se pone y pasa a la casilla de la derecha (al final de la fila, a la
+// siguiente fila). Flechas: moverse. Supr / Retroceso: vaciar. Enter: detalle.
+// Esc: soltar. Las abreviaturas de varias letras (DL, AU, PNR) se escriben
+// seguidas; si una es el comienzo de otra (A / AU) se espera un momento.
+const cursor = ref(null) // { filaId, fecha }
+const letras = ref('') // lo que se va escribiendo
+let espera = null
+const ESPERA_MS = 800
+
+const diasTecleables = computed(() => {
+  const t = datos.value
+  if (!t) return []
+  const r = []
+  for (let d = rango.value[0]; d <= Math.min(rango.value[1], t.dias_mes, ultimoTareable.value); d++) r.push(fechaDe(t.anio, t.mes, d))
+  return r
+})
+const filaCursor = computed(() => (cursor.value ? datos.value?.trabajadores.find((f) => f.id === cursor.value.filaId) || null : null))
+const abreviaturas = computed(() => leyendaActiva.value.map((l) => l.abreviatura.toUpperCase()))
+
+function soltarTeclado() {
+  clearTimeout(espera)
+  letras.value = ''
+  cursor.value = null
+}
+
+/** Mueve el cursor; «siguiente» = a la derecha y, al final de la fila, al comienzo de la siguiente. */
+function moverCursor(df, dd, siguiente = false) {
+  const filas = datos.value?.trabajadores || []
+  const dias = diasTecleables.value
+  if (!cursor.value) return
+  let fi = filas.findIndex((f) => f.id === cursor.value.filaId)
+  let di = dias.indexOf(cursor.value.fecha)
+  if (fi < 0 || di < 0) return soltarTeclado()
+  if (siguiente) {
+    di++
+    if (di >= dias.length) {
+      if (fi + 1 < filas.length) { fi++; di = 0 } else di = dias.length - 1
+    }
+  } else {
+    fi = Math.min(Math.max(fi + df, 0), filas.length - 1)
+    di = Math.min(Math.max(di + dd, 0), dias.length - 1)
+  }
+  cursor.value = { filaId: filas[fi].id, fecha: dias[di] }
+}
+
+/** ¿El cursor sigue en una casilla que se ve y se puede marcar? */
+const cursorValido = () => !!filaCursor.value && diasTecleables.value.includes(cursor.value.fecha)
+
+function ponerPorTeclado(cambio, mover) {
+  if (!cursorValido()) return soltarTeclado()
+  const fila = filaCursor.value
+  const fecha = cursor.value.fecha
+  if (casillaGuardada(fila, fecha)?.bloqueado) ElMessage.warning('Esa casilla tiene una falta declarada improcedente: ya no se cambia.')
+  else poner(fila, fecha, cambio)
+  if (mover) moverCursor(0, 0, true)
+}
+
+/** Pone lo escrito (si es una abreviatura) y, con «mover», pasa a la siguiente casilla. */
+function soltarLetras(mover = true) {
+  clearTimeout(espera)
+  const escrito = letras.value
+  letras.value = ''
+  if (!escrito) return
+  const l = leyendaActiva.value.find((x) => x.abreviatura.toUpperCase() === escrito)
+  if (!l) return ElMessage.warning(`No hay ninguna letra «${escrito}» en la leyenda.`)
+  ponerPorTeclado({ leyenda_id: l.id, motivo: '', hora_entrada: null, hora_salida: null, horas: null }, mover)
+}
+
+function teclear(ch) {
+  let escrito = letras.value + ch
+  if (!abreviaturas.value.some((a) => a.startsWith(escrito))) {
+    soltarLetras(true) // lo anterior ya estaba completo: va a su casilla
+    escrito = ch
+    if (!abreviaturas.value.some((a) => a.startsWith(escrito))) return ElMessage.warning(`Ninguna letra de la leyenda empieza con «${ch}».`)
+  }
+  letras.value = escrito
+  clearTimeout(espera)
+  const exacta = abreviaturas.value.includes(escrito)
+  const masLargas = abreviaturas.value.some((a) => a !== escrito && a.startsWith(escrito))
+  if (exacta && !masLargas) return soltarLetras(true)
+  espera = setTimeout(() => soltarLetras(true), ESPERA_MS)
+}
+
+const hayVentanaAbierta = () => [...document.querySelectorAll('.el-overlay')].some((o) => getComputedStyle(o).display !== 'none')
+
+function alTeclear(e) {
+  if (!editando.value || !cursor.value || e.ctrlKey || e.metaKey || e.altKey) return
+  const activo = document.activeElement
+  if (activo && activo.matches('input, textarea, select, [contenteditable="true"]')) return
+  if (detalle.value || hayVentanaAbierta()) return
+  if (!cursorValido()) return soltarTeclado()
+  const mover = { ArrowRight: [0, 1], ArrowLeft: [0, -1], ArrowDown: [1, 0], ArrowUp: [-1, 0] }[e.key]
+  if (mover) {
+    e.preventDefault()
+    soltarLetras(false)
+    return moverCursor(...mover)
+  }
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    soltarLetras(false)
+    return abrirDetalle(filaCursor.value, cursor.value.fecha)
+  }
+  if (e.key === 'Escape') return soltarTeclado()
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    e.preventDefault()
+    if (letras.value) {
+      letras.value = letras.value.slice(0, -1)
+      clearTimeout(espera)
+      if (letras.value) espera = setTimeout(() => soltarLetras(true), ESPERA_MS)
+      return
+    }
+    return ponerPorTeclado({ leyenda_id: null }, false)
+  }
+  if (e.key.length === 1 && /[\p{L}\p{N}]/u.test(e.key)) {
+    e.preventDefault()
+    teclear(e.key.toUpperCase())
+  }
+}
+onMounted(() => window.addEventListener('keydown', alTeclear))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', alTeclear)
+  clearTimeout(espera)
+})
 
 // Detalle de una casilla
 const detalle = ref(null)
@@ -512,13 +647,21 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
         <!-- Pinceles -->
         <div v-if="editando" class="flex flex-wrap items-center gap-2 bg-indigo-50 dark:bg-gray-800 p-2 rounded" data-pinceles>
           <span class="text-sm text-gray-600 dark:text-gray-300 flex items-center gap-1"><el-icon><Brush /></el-icon> Pincel:</span>
-          <button type="button" class="pincel" :class="{ activo: pincel === null }" data-pincel="detalle" @click="pincel = null">Detalle (pulsar la casilla)</button>
+          <button type="button" class="pincel" :class="{ activo: pincel === null }" data-pincel="detalle" title="Un clic elige la casilla para escribir con el teclado; doble clic (o Enter) abre el detalle: horas, motivo, días seguidos" @click="pincel = null">Teclado / detalle</button>
           <button v-for="l in leyendaActiva" :key="l.id" type="button" class="pincel" :class="{ activo: pincel === l.id }" :style="colorDe(l.abreviatura)" :title="`${l.descripcion} · ${horasTexto(rcc ? l.horas_rcc : l.horas_comun)} h`" :data-pincel="l.abreviatura" @click="pincel = l.id">{{ l.abreviatura }}</button>
           <button type="button" class="pincel" :class="{ activo: pincel === 'vaciar' }" data-pincel="vaciar" @click="pincel = 'vaciar'"><el-icon><Delete /></el-icon> Vaciar</button>
           <span class="text-xs text-gray-500" data-ayuda-pincel>Elige una letra y pulsa una casilla, <b>arrastra</b> con el clic apretado para pintar varias, o pulsa el <b>número del día</b> para ponerla a todos en ese día (solo en las vacías). Las casillas cambiadas se ven con borde naranja hasta que guardes. Los días que aún no pasan no se marcan.</span>
+          <div class="w-full text-xs rounded px-2 py-1" :class="cursor ? 'bg-blue-100 text-blue-900 dark:bg-blue-900/40 dark:text-blue-100' : 'text-gray-500'" data-teclado>
+            <template v-if="cursor && filaCursor">
+              ⌨ <b>{{ filaCursor.codigo }} {{ filaCursor.nombre_completo }} · día {{ Number(cursor.fecha.slice(8, 10)) }}</b>
+              <span v-if="letras" class="ml-1 px-1.5 rounded bg-white dark:bg-gray-800 font-bold" data-letras>{{ letras }}…</span>
+              — escribe la letra (A, F, DL…) y pasa sola a la siguiente; flechas para moverte, Supr borra, Enter abre el detalle, Esc suelta.
+            </template>
+            <template v-else>⌨ Con el teclado: pulsa una casilla y escribe la letra (A, F, DL…), como en Excel. Con «Teclado / detalle», el doble clic abre el detalle de la casilla.</template>
+          </div>
         </div>
 
-        <TablaTareo :datos="datos" :pendientes="pendientes" :desde="rango[0]" :hasta="rango[1]" :editando="editando" :pincel="pincelLetra" :arrastrar="editando && !!pincel" @celda="pulsarCelda" @dia="llenarDia" @pintar="pintarVarias" />
+        <TablaTareo :datos="datos" :pendientes="pendientes" :desde="rango[0]" :hasta="rango[1]" :editando="editando" :pincel="pincelLetra" :arrastrar="editando && !!pincel" :cursor="editando ? cursor : null" @celda="pulsarCelda" @dia="llenarDia" @pintar="pintarVarias" />
 
         <!-- Leyenda -->
         <div class="flex flex-wrap gap-2 text-xs" data-leyenda-tareo>

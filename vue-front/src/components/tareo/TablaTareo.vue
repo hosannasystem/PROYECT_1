@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, onBeforeUnmount } from 'vue'
+import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue'
 import { colorDe, MESES, INICIAL_DIA, fechaDe, diaSemana, horasTexto, horasEntre } from '@/utils/tareo'
 
 /**
@@ -16,6 +16,8 @@ import { colorDe, MESES, INICIAL_DIA, fechaDe, diaSemana, horasTexto, horasEntre
  *   cada día también (llena ese día a todos con la letra del pincel).
  * - pincel: la letra elegida ({ abreviatura, descripcion }) o null; solo
  *   sirve para el aviso del número del día.
+ * - cursor: { filaId, fecha } de la casilla elegida para escribir con el
+ *   teclado (marco azul) o null.
  * - arrastrar: con el pincel de una letra (o «Vaciar») se puede apretar el
  *   clic y arrastrar: al soltar se pinta todo el rectángulo.
  * - comentaComo: tipos de comentario que puede dejar quien mira
@@ -32,6 +34,7 @@ const props = defineProps({
   editando: { type: Boolean, default: false },
   pincel: { type: Object, default: null },
   arrastrar: { type: Boolean, default: false },
+  cursor: { type: Object, default: null },
   comentaComo: { type: Array, default: () => [] },
 })
 const emit = defineEmits(['celda', 'dia', 'pintar', 'comentar'])
@@ -130,6 +133,15 @@ function soltarArrastre() {
   if (lista.length) emit('pintar', lista)
 }
 onBeforeUnmount(() => window.removeEventListener('mouseup', soltarArrastre))
+
+// ── Cursor del teclado: se ve con marco azul y se mantiene a la vista ──
+const caja = ref(null)
+const esCursor = (f, d) => !!props.cursor && props.cursor.filaId === f.id && props.cursor.fecha === d.fecha
+watch(() => props.cursor, async (c) => {
+  if (!c) return
+  await nextTick()
+  caja.value?.querySelector('td.casilla.cursor')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+})
 function tituloDia(d) {
   if (!props.editando) return ''
   if (futura(d.fecha)) return 'Este día aún no pasa: no se marca.'
@@ -139,7 +151,7 @@ function tituloDia(d) {
 </script>
 
 <template>
-  <div class="overflow-auto border border-gray-300 dark:border-gray-700 rounded max-h-[70vh]" data-tabla-tareo>
+  <div ref="caja" class="overflow-auto border border-gray-300 dark:border-gray-700 rounded max-h-[70vh]" data-tabla-tareo>
     <table class="tareo text-xs border-collapse">
       <thead>
         <tr>
@@ -179,7 +191,7 @@ function tituloDia(d) {
           <td v-if="rcc" class="whitespace-nowrap">{{ f.categoria || '' }}</td>
           <td>{{ f.tipo_trabajador ? f.tipo_trabajador.toUpperCase() : '' }}</td>
           <td v-for="(d, di) in dias" :key="d.dia" class="casilla"
-            :class="{ arrastre: enArrastre(fi, di), pendiente: f.casillas[d.fecha]?.pendiente || f.vaciadas[d.fecha], futura: futura(d.fecha), pulsable: !futura(d.fecha), bloqueada: f.casillas[d.fecha]?.bloqueado, justificada: f.casillas[d.fecha]?.justificacion === 'abierta', domingo: d.domingo && !f.casillas[d.fecha] }"
+            :class="{ cursor: esCursor(f, d), arrastre: enArrastre(fi, di), pendiente: f.casillas[d.fecha]?.pendiente || f.vaciadas[d.fecha], futura: futura(d.fecha), pulsable: !futura(d.fecha), bloqueada: f.casillas[d.fecha]?.bloqueado, justificada: f.casillas[d.fecha]?.justificacion === 'abierta', domingo: d.domingo && !f.casillas[d.fecha] }"
             :style="f.casillas[d.fecha] ? colorDe(f.casillas[d.fecha].abreviatura) : null"
             :title="titulo(f.vaciadas[d.fecha], f.casillas[d.fecha])"
             :data-celda="`${f.codigo}-${d.dia}`"
@@ -237,6 +249,7 @@ function tituloDia(d) {
 .tareo td.casilla.futura { background: repeating-linear-gradient(45deg, #f3f4f6, #f3f4f6 4px, #e5e7eb 4px, #e5e7eb 8px); }
 .tareo td.casilla.domingo { background: #fef3c7; }
 .tareo td.casilla.pendiente { outline: 2px dashed #ea580c; outline-offset: -3px; }
+.tareo td.casilla.cursor { box-shadow: inset 0 0 0 3px #2563eb; }
 .tareo td.casilla.arrastre { box-shadow: inset 0 0 0 999px rgba(99, 102, 241, 0.35); outline: 1px solid #4f46e5; outline-offset: -1px; }
 .tareo td.casilla.bloqueada { box-shadow: inset 0 0 0 2px #7f1d1d; }
 .tareo td.casilla.justificada::before { content: ''; position: absolute; top: 0; left: 0; border-top: 9px solid #f97316; border-right: 9px solid transparent; }
