@@ -81,7 +81,7 @@ class FichaTrabajadorPdf
             'empresa' => $empresa,
             'departamentoFiscal' => $empresa->distrito?->provincia?->departamento?->nombre,
             'logo' => ReporteListadoPdf::logoEnLinea($empresa),
-            'formatos' => collect(array_keys(self::TIPOS))->mapWithKeys(fn ($t) => [$t => $this->control($ficha->empresa_id, $t)])->all(),
+            'formatos' => collect(array_keys(self::TIPOS))->mapWithKeys(fn ($t) => [$t => self::control($ficha->empresa_id, $t)])->all(),
             'induccion' => self::INDUCCION,
             'induccionFechas' => $ficha->fechasInduccionPdf(),
             'niveles' => FichaTrabajador::NIVELES,
@@ -90,7 +90,7 @@ class FichaTrabajadorPdf
     }
 
     /** Código, versión y fecha («Junio 2023») del formato, de la configuración de RRHH. */
-    private function control(int $empresaId, string $tipo): array
+    public static function control(int $empresaId, string $tipo): array
     {
         $c = RrhhConfiguracion::formato($empresaId, $tipo);
         $fecha = $c['fecha_aprobacion'] ? Carbon::parse($c['fecha_aprobacion']) : null;

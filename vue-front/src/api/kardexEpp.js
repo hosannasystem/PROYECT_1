@@ -20,6 +20,11 @@ export function verKardex(quien, proyectoId, dni) {
   return request({ url: persona(dni, quien), method: 'get', params: { proyecto_id: proyectoId } })
 }
 
+/** PDF para imprimir: un folio (folioId) o todos (null). */
+export function pdfKardex(quien, proyectoId, dni, folioId = null) {
+  return request({ url: `${persona(dni, quien)}/pdf`, method: 'get', params: { proyecto_id: proyectoId, ...(folioId ? { folio: folioId } : {}) }, responseType: 'blob', timeout: 60000 })
+}
+
 /** Guarda el folio completo (lo que no va, se borra). folio: { id?, numero, version?, items }. Devuelve el kardex + folio_id. */
 export function guardarFolio(proyectoId, dni, { id, ...datos }) {
   return request({ url: `${persona(dni)}/folios${id ? `/${id}` : ''}`, method: id ? 'put' : 'post', data: { proyecto_id: proyectoId, ...datos } })

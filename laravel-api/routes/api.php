@@ -907,17 +907,19 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix(
     Route::get('/opciones', [KardexEppController::class, 'opciones']);
     Route::get('/personas', [KardexEppController::class, 'personas']);
     Route::get('/personas/{dni}', [KardexEppController::class, 'ver'])->where('dni', '[A-Za-z0-9\-]+');
+    Route::get('/personas/{dni}/pdf', [KardexEppController::class, 'pdf'])->where('dni', '[A-Za-z0-9\-]+');
     Route::post('/personas/{dni}/folios', [KardexEppController::class, 'guardar'])->where('dni', '[A-Za-z0-9\-]+');
     Route::put('/personas/{dni}/folios/{folio}', [KardexEppController::class, 'guardar'])->where('dni', '[A-Za-z0-9\-]+')->whereNumber('folio');
     Route::delete('/personas/{dni}/folios/{folio}', [KardexEppController::class, 'borrar'])->where('dni', '[A-Za-z0-9\-]+')->whereNumber('folio');
 });
-// «Ver kardex de EPP» (solo ver): residente, Producción, Recursos Humanos,
+// «Ver kardex de EPP» (solo ver e imprimir): residente, Producción, Recursos Humanos,
 // administrador corporativo (el controlador revisa) y el gerente.
 foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sanctum', 'actor:staff', 'permission:empleados.administrar']] as $actor => $mw) {
     Route::middleware($mw)->prefix("$actor/ver-kardex-epp")->group(function () {
         Route::get('/opciones', [VerKardexEppController::class, 'opciones']);
         Route::get('/personas', [VerKardexEppController::class, 'personas']);
         Route::get('/personas/{dni}', [VerKardexEppController::class, 'ver'])->where('dni', '[A-Za-z0-9\-]+');
+        Route::get('/personas/{dni}/pdf', [VerKardexEppController::class, 'pdf'])->where('dni', '[A-Za-z0-9\-]+');
     });
 }
 // «Autorizar vales»: el área elegida en «Flujo de vales» (el modelo revisa quién).

@@ -10,6 +10,7 @@ use App\Models\EppItem;
 use App\Models\EppKardex;
 use App\Models\Proyecto;
 use App\Services\AccesoKardexEpp;
+use App\Services\KardexEppPdf;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -62,6 +63,19 @@ class KardexEppController extends Controller
         $obra = $this->obraParaVer($request);
 
         return response()->json($this->respuesta($obra, $this->persona($request, $obra, $dni)));
+    }
+
+    /** Para imprimir: ?folio=id (uno) o todos los folios. */
+    public function pdf(Request $request, string $dni, KardexEppPdf $pdf)
+    {
+        $obra = $this->obraParaVer($request);
+        $persona = $this->persona($request, $obra, $dni);
+        $folios = EppFolio::whereHas('kardex', fn ($q) => $q->where('empresa_id', $obra->empresa_id)->where('dni', $persona['dni']))
+            ->when($request->filled('folio'), fn ($q) => $q->whereKey((int) $request->query('folio')))
+            ->with('items.entregas')->orderBy('numero')->get();
+        abort_if($folios->isEmpty(), 404, 'Ese kardex todavía no tiene folios para imprimir.');
+
+        return $pdf->generar($obra, $persona, $folios);
     }
 
     /** Guarda un folio completo: nuevo (sin $folio) o uno que ya existe. */

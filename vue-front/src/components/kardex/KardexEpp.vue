@@ -2,9 +2,10 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Search, Plus, Edit, Check, Back, Clock, Delete, FirstAidKit } from '@element-plus/icons-vue'
-import { opcionesKardex, personasKardex, verKardex, guardarFolio, borrarFolio } from '@/api/kardexEpp'
+import { Search, Plus, Edit, Check, Back, Clock, Delete, FirstAidKit, Printer } from '@element-plus/icons-vue'
+import { opcionesKardex, personasKardex, verKardex, guardarFolio, borrarFolio, pdfKardex } from '@/api/kardexEpp'
 import { errorDe } from '@/utils/trasladoAlmacen'
+import { abrirPdf } from '@/utils/abrirPdf'
 import TablaFolio from '@/components/kardex/TablaFolio.vue'
 
 /**
@@ -209,6 +210,19 @@ async function borrar() {
     ElMessage.error(errorDe(e, 'No se pudo borrar.'))
   }
 }
+
+const imprimiendo = ref('')
+async function imprimir(todos) {
+  imprimiendo.value = todos ? 'todos' : 'folio'
+  const { dni } = k.value.persona
+  try {
+    await abrirPdf(() => pdfKardex(props.quien, proyectoId.value, dni, todos ? null : folioId.value), `kardex-epp-${dni}${todos ? '' : `-folio-${folio.value.numero}`}.pdf`)
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudo generar el PDF.'))
+  } finally {
+    imprimiendo.value = ''
+  }
+}
 </script>
 
 <template>
@@ -296,6 +310,10 @@ async function borrar() {
           </template>
         </template>
         <div class="flex-1" />
+        <template v-if="folio && !editando">
+          <el-button :icon="Printer" :loading="imprimiendo === 'folio'" data-boton="pdf-folio" @click="imprimir(false)">Imprimir folio {{ folio.numero }}</el-button>
+          <el-button v-if="k.folios.length > 1" :icon="Printer" :loading="imprimiendo === 'todos'" data-boton="pdf-todos" @click="imprimir(true)">Imprimir todos</el-button>
+        </template>
         <el-button v-if="!soloVer && folio && !editando && !conEntregas" :icon="Delete" type="danger" plain data-boton="borrar-folio" @click="borrar">Borrar folio</el-button>
         <el-button v-if="k.historial.length" :icon="Clock" data-boton="historial" @click="verHistorial = true">Correcciones ({{ k.historial.length }})</el-button>
       </div>
