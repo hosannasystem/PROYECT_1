@@ -9,9 +9,9 @@ export function opcionesAcciones(quien) {
   return request({ url: `${base(quien)}/opciones`, method: 'get' })
 }
 
-/** { data: [acción], total, pagina, por_pagina } */
-export function listarAcciones(quien, proyectoId, page = 1) {
-  return request({ url: base(quien), method: 'get', params: { proyecto_id: proyectoId, page } })
+/** filtros: { buscar, desde, hasta, indicador_id, tipo, estado: 'por_conciliar' | 'cerrada' }. { data: [acción], total, pagina, por_pagina } */
+export function listarAcciones(quien, proyectoId, page = 1, filtros = {}) {
+  return request({ url: base(quien), method: 'get', params: { proyecto_id: proyectoId, page, ...filtros } })
 }
 
 /** A quién se puede registrar desde esa área: { data: [{ dni, nombre_completo, cargo, tipo, activo }], total } */

@@ -11,7 +11,9 @@ use App\Models\User;
 use App\Services\AccesoAcciones;
 use App\Services\AccesoKardexEpp;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 /**
  * «Acciones del trabajador» (/empleado/acciones-trabajador y
@@ -40,19 +42,20 @@ class AccionTrabajadorController extends Controller
                 'areas' => collect($lugares[$p->id])->map(fn ($l) => ['area_id' => $l['area_id'], 'area' => $l['area'], 'produccion' => $l['produccion']])->values(),
                 'sin_dni' => AccesoAcciones::sinDni($p, $lugares[$p->id]),
             ])->values(),
-            'indicadores' => RrhhConfiguracion::indicadores($actor->empresa_id, true),
+            // Los inactivos solo sirven para filtrar lo ya registrado.
+            'indicadores' => RrhhConfiguracion::indicadores($actor->empresa_id),
             'puntajes' => RrhhIndicador::leyenda(),
             'hoy' => CarbonImmutable::now(AccionTrabajador::ZONA)->toDateString(),
         ]);
     }
 
-    /** Las acciones que ve de una obra, la más reciente primero. */
+    /** Las acciones que ve de una obra, la más reciente primero. Filtros: buscar (nombre o DNI), desde, hasta, indicador_id, tipo, estado. */
     public function index(Request $request)
     {
         $actor = $request->user();
         $obra = $this->obra($request);
         $areas = array_column(AccesoAcciones::lugares($actor)[$obra->id], 'area_id');
-        $pagina = AccesoAcciones::visibles($actor, $obra)->with('indicador')->withCount('cambios')
+        $pagina = $this->filtrar(AccesoAcciones::visibles($actor, $obra), $request)->with('indicador')->withCount('cambios')
             ->orderByDesc('fecha')->orderByDesc('id')->paginate(self::POR_PAGINA);
 
         return response()->json([
@@ -115,6 +118,31 @@ class AccionTrabajadorController extends Controller
             'id' => $c->id, 'campo' => AccionTrabajadorCambio::CAMPOS[$c->campo], 'antes' => $c->antes, 'despues' => $c->despues,
             'nombre' => $c->nombre, 'en' => $c->created_at?->toIso8601String(),
         ])]);
+    }
+
+    private function filtrar(Builder $q, Request $request): Builder
+    {
+        $f = $request->validate([
+            'buscar' => ['nullable', 'string', 'max:200'],
+            'desde' => ['nullable', 'date_format:Y-m-d'],
+            'hasta' => ['nullable', 'date_format:Y-m-d'],
+            'indicador_id' => ['nullable', 'integer'],
+            'tipo' => ['nullable', Rule::in(array_keys(RrhhIndicador::TIPOS))],
+            'estado' => ['nullable', Rule::in(['por_conciliar', 'cerrada'])],
+        ]);
+        $buscar = trim($f['buscar'] ?? '');
+        if ($buscar !== '') {
+            // Igual que el buscador de personas: sin tildes y en cualquier orden.
+            $dnis = (clone $q)->toBase()->distinct()->get(['dni', 'nombre_completo'])->map(fn ($p) => (array) $p)
+                ->filter(fn ($p) => AccesoKardexEpp::coincide($p, $buscar, 'nombre_completo') || AccesoKardexEpp::coincide($p, $buscar, 'dni'))->pluck('dni')->unique();
+            $q->whereIn('dni', $dnis);
+        }
+
+        return $q->when($f['desde'] ?? null, fn ($w, $v) => $w->where('fecha', '>=', $v))
+            ->when($f['hasta'] ?? null, fn ($w, $v) => $w->where('fecha', '<=', $v))
+            ->when($f['indicador_id'] ?? null, fn ($w, $v) => $w->where('rrhh_indicador_id', $v))
+            ->when($f['tipo'] ?? null, fn ($w, $v) => $w->where('puntaje', $v === 'negativo' ? '<=' : '>', RrhhIndicador::MAX_NEGATIVO))
+            ->when($f['estado'] ?? null, fn ($w, $v) => $v === 'cerrada' ? $w->whereNotNull('conciliado_en') : $w->whereNull('conciliado_en'));
     }
 
     private function obra(Request $request): Proyecto

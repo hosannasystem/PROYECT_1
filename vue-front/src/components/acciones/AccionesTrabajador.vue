@@ -1,7 +1,7 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Edit, Delete, Clock, ChatLineSquare, Checked } from '@element-plus/icons-vue'
+import { Plus, Edit, Delete, Clock, ChatLineSquare, Checked, Search } from '@element-plus/icons-vue'
 import { opcionesAcciones, listarAcciones, borrarAccion, cambiosAccion } from '@/api/accionesTrabajador'
 import { errorDe } from '@/utils/trasladoAlmacen'
 import FormAccion from '@/components/acciones/FormAccion.vue'
@@ -27,6 +27,8 @@ const cargandoLista = ref(false)
 
 const obra = computed(() => op.value?.proyectos.find((p) => p.id === proyectoId.value))
 const fecha = (f) => f.split('-').reverse().join('/')
+// Para registrar, solo los activos; para filtrar, todos.
+const activos = computed(() => op.value.indicadores.filter((i) => i.activo))
 const hora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZone: 'America/Lima', dateStyle: 'short', timeStyle: 'short' }) : '')
 
 onMounted(async () => {
@@ -42,12 +44,33 @@ onMounted(async () => {
   }
 })
 
+// ───────── Filtros ─────────
+const enBlanco = () => ({ buscar: '', fechas: null, indicador_id: null, tipo: null, estado: null })
+const filtros = ref(enBlanco())
+const parametros = () => {
+  const { buscar, fechas, indicador_id, tipo, estado } = filtros.value
+  const p = { buscar: buscar.trim(), desde: fechas?.[0], hasta: fechas?.[1], indicador_id, tipo, estado }
+  return Object.fromEntries(Object.entries(p).filter(([, v]) => v))
+}
+const filtrando = computed(() => Object.keys(parametros()).length > 0)
+let reloj = null
+watch(() => JSON.stringify(parametros()), () => {
+  clearTimeout(reloj)
+  reloj = setTimeout(cargar, 350)
+})
+onBeforeUnmount(() => clearTimeout(reloj))
+/** Tras agregar se quitan los filtros, para que la nueva se vea. */
+function alAgregar() {
+  if (filtrando.value) filtros.value = enBlanco()
+  else cargar()
+}
+
 let turno = 0
 async function cargar(p = 1) {
   const mio = ++turno
   cargandoLista.value = true
   try {
-    const r = await listarAcciones(props.quien, proyectoId.value, p)
+    const r = await listarAcciones(props.quien, proyectoId.value, p, parametros())
     if (mio !== turno) return // ya se pidió otra obra o página
     if (!r.data.length && p > 1) return cargar(p - 1) // se borró la última de la página
     filas.value = r.data
@@ -121,7 +144,25 @@ async function verCambios(a) {
       <el-alert v-if="obra.sin_dni" type="warning" :closable="false" show-icon class="!mb-3" data-sin-dni
         :title="`${obra.sin_dni} trabajador(es) activo(s) de esta obra no tienen DNI y no se pueden evaluar: Recursos Humanos debe registrarlo.`" />
 
-      <el-table v-loading="cargandoLista" :data="filas" border size="small" header-cell-class-name="cab-azul" empty-text="Todavía no hay acciones registradas." data-tabla="acciones">
+      <div class="flex flex-wrap items-center gap-2 mb-3" data-filtros>
+        <el-input v-model="filtros.buscar" clearable maxlength="200" :prefix-icon="Search" placeholder="Nombre o DNI" class="!w-56" data-filtro="buscar" />
+        <div class="w-64"><el-date-picker v-model="filtros.fechas" type="daterange" value-format="YYYY-MM-DD" format="DD/MM/YYYY" range-separator="a" start-placeholder="Desde" end-placeholder="Hasta" style="width: 100%" data-filtro="fechas" /></div>
+        <el-select v-model="filtros.indicador_id" clearable placeholder="Indicador" class="!w-48" data-filtro="indicador">
+          <el-option v-for="i in op.indicadores" :key="i.id" :value="i.id" :label="i.activo ? i.nombre : `${i.nombre} (inactivo)`" />
+        </el-select>
+        <el-select v-model="filtros.tipo" clearable placeholder="Tipo" class="!w-32" data-filtro="tipo">
+          <el-option value="positivo" label="Positivo" />
+          <el-option value="negativo" label="Negativo" />
+        </el-select>
+        <el-select v-model="filtros.estado" clearable placeholder="Conciliación" class="!w-40" data-filtro="estado">
+          <el-option value="por_conciliar" label="Por conciliar" />
+          <el-option value="cerrada" label="Cerrada" />
+        </el-select>
+        <el-button v-if="filtrando" data-boton="limpiar" @click="filtros = enBlanco()">Quitar filtros</el-button>
+        <span class="text-xs text-gray-500" data-total>{{ total }} {{ total === 1 ? 'acción' : 'acciones' }}</span>
+      </div>
+
+      <el-table v-loading="cargandoLista" :data="filas" border size="small" header-cell-class-name="cab-azul" :empty-text="filtrando ? 'Ninguna acción coincide con los filtros.' : 'Todavía no hay acciones registradas.'" data-tabla="acciones">
         <el-table-column label="ÍTEM" width="58" align="center" fixed><template #default="{ $index }">{{ (pagina - 1) * porPagina + $index + 1 }}</template></el-table-column>
         <el-table-column label="TRABAJADOR" width="190" fixed>
           <template #default="{ row }">
@@ -174,7 +215,7 @@ async function verCambios(a) {
       </el-table>
       <el-pagination v-if="total > porPagina" class="mt-3" layout="total, prev, pager, next" :total="total" :page-size="porPagina" :current-page="pagina" @current-change="cargar" />
 
-      <FormAccion v-model="form.abierto" :quien="quien" :obra="obra" :accion="form.accion" :indicadores="op.indicadores" :puntajes="op.puntajes" :hoy="op.hoy" @guardado="cargar(form.accion ? pagina : 1)" @cambio-ajeno="cargar(pagina)" />
+      <FormAccion v-model="form.abierto" :quien="quien" :obra="obra" :accion="form.accion" :indicadores="activos" :puntajes="op.puntajes" :hoy="op.hoy" @guardado="form.accion ? cargar(pagina) : alAgregar()" @cambio-ajeno="cargar(pagina)" />
       <FormConciliacion v-model="conciliacion.abierto" :quien="quien" :accion="conciliacion.accion" @guardado="cargar(pagina)" @cambio-ajeno="cargar(pagina)" />
 
       <el-dialog v-model="historial.abierto" :title="`Correcciones · ${historial.accion?.nombre_completo ?? ''}`" width="min(760px, 95vw)">
