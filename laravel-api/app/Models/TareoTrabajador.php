@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -41,6 +42,20 @@ class TareoTrabajador extends Model
     public function comentarios(): HasMany
     {
         return $this->hasMany(TareoComentario::class);
+    }
+
+    /**
+     * Las filas de quien entró, en los tareos de su empresa: por su DNI (y,
+     * el empleado, también por sus registros).
+     */
+    public static function deCuenta(CuentaTrabajador|CuentaEmpleado $cuenta): Builder
+    {
+        $empleados = $cuenta instanceof CuentaEmpleado ? $cuenta->empleados()->get(['id', 'dni']) : collect();
+        $dnis = $cuenta instanceof CuentaEmpleado ? $empleados->pluck('dni')->filter()->unique()->values()->all() : [$cuenta->numero_documento];
+
+        return self::whereHas('tareo', fn ($q) => $q->where('empresa_id', $cuenta->empresa_id))
+            ->where(fn ($q) => $q->whereIn('dni', $dnis)->orWhereHas('trabajador', fn ($w) => $w->whereIn('dni', $dnis))
+                ->orWhereIn('empleado_id', $empleados->pluck('id')));
     }
 
     /** Copia los datos actuales del trabajador. */

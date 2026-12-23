@@ -130,12 +130,14 @@ const NAV = computed(() => {
   const guardados = authStore.empleado?.es_digitador || authStore.empleado?.revisa_digitadores
     ? [{ to: '/empleado/requerimientos-guardados', label: 'Requerimientos guardados', icon: Notebook }]
     : []
+  // «Mi tareo»: su propia asistencia (quien trabaja en una obra o ya sale en algún tareo).
+  const miTareo = authStore.empleado?.mi_tareo ? [{ to: '/empleado/mi-tareo', label: 'Mi tareo', icon: Calendar }] : []
   // «Vales de salida»: las áreas de una obra con almacén piden material del stock.
   const vales = authStore.empleado?.pide_vales
     ? [{ to: '/empleado/vales-salida', label: 'Vales de salida', icon: Tickets }, { to: '/empleado/vales-entrada', label: 'Vales de entrada', icon: Download }, { to: '/empleado/herramientas-por-devolver', label: 'Herramientas por devolver', icon: Clock }]
     : []
   if (authStore.empleado?.autoriza_vales) vales.push({ to: '/empleado/autorizar-vales', label: 'Autorizar vales', icon: Stamp })
-  return [{ to: '/empleado', label: 'Inicio', icon: House }, { to: '/empleado/mis-requerimientos', label: 'Mis requerimientos', icon: Document }, ...guardados, ...vales, ...stockArea, ...aprobar, ...new Set(opciones)]
+  return [{ to: '/empleado', label: 'Inicio', icon: House }, { to: '/empleado/mis-requerimientos', label: 'Mis requerimientos', icon: Document }, ...miTareo, ...guardados, ...vales, ...stockArea, ...aprobar, ...new Set(opciones)]
 })
 </script>
 

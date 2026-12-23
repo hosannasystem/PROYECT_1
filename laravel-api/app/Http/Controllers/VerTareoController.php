@@ -26,7 +26,8 @@ class VerTareoController extends Controller
         abort_if($proyectos->isEmpty(), 403, 'No tienes acceso al tareo de ningún proyecto.');
 
         return response()->json([
-            'proyectos' => $proyectos->map(fn (Proyecto $p) => ['id' => $p->id, 'codigo' => $p->codigo, 'nombre' => $p->nombre])->values(),
+            'proyectos' => $proyectos->map(fn (Proyecto $p) => ['id' => $p->id, 'codigo' => $p->codigo, 'nombre' => $p->nombre,
+                'regimenes' => AccesoTareo::regimenes($request->user(), $p->id)])->values(),
             'regimenes' => collect(Tareo::REGIMENES)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             'hoy' => Tareo::hoy()->toDateString(),
         ]);
@@ -39,6 +40,7 @@ class VerTareoController extends Controller
         abort_unless($p, 404, 'Elige el proyecto.');
         $lista = Trabajador::proyectoDeLista($p);
         abort_unless(AccesoTareo::puedeVer($request->user(), $lista->id), 403, 'No tienes acceso al tareo de ese proyecto.');
+        $this->exigirRegimen($request, $lista->id, (string) $request->query('regimen'));
         $t = Tareo::where('proyecto_id', $lista->id)->where('anio', (int) $request->query('anio'))
             ->where('mes', (int) $request->query('mes'))->where('regimen', (string) $request->query('regimen'))->first();
 
@@ -70,6 +72,14 @@ class VerTareoController extends Controller
     {
         abort_unless($tareo->empresa_id === $request->user()->empresa_id, 404);
         abort_unless(AccesoTareo::puedeVer($request->user(), $tareo->proyecto_id), 403, 'No tienes acceso al tareo de ese proyecto.');
+        $this->exigirRegimen($request, $tareo->proyecto_id, $tareo->regimen);
+    }
+
+    /** Producción solo ve el de construcción civil. */
+    private function exigirRegimen(Request $request, int $proyectoId, string $regimen): void
+    {
+        abort_if(isset(Tareo::REGIMENES[$regimen]) && ! in_array($regimen, AccesoTareo::regimenes($request->user(), $proyectoId), true), 403,
+            'Producción solo ve el tareo de operarios, oficiales y peones (construcción civil).');
     }
 
     private function respuesta(Tareo $t, Request $request): array

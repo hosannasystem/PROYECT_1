@@ -57,6 +57,12 @@ class CuentaEmpleado extends Authenticatable
         return $this->hasMany(Empleado::class);
     }
 
+    /** El nombre de su registro activo más reciente (por si se corrigió). */
+    public function nombreCompleto(): string
+    {
+        return $this->empleadosActivos()->orderByDesc('id')->value('nombre_completo') ?? $this->email;
+    }
+
     /** Lugares de trabajo ACTIVOS de esta cuenta (los únicos que le dan entrada). */
     public function empleadosActivos(): HasMany
     {
@@ -149,6 +155,8 @@ class CuentaEmpleado extends Authenticatable
             've_trabajadores' => AccesoTrabajadores::veAlgo($this),
             // «Ver tareo» (solo ver): residente, administradores, contador, planillero pagador y RRHH.
             've_tareo' => AccesoTareo::veAlgo($this),
+            // «Mi tareo» (solo su fila): quien trabaja en una obra o ya aparece en algún tareo.
+            'mi_tareo' => $empleados->contains(fn (Empleado $e) => $e->proyecto_id !== null) || TareoTrabajador::deCuenta($this)->exists(),
             // «Revisar rooster»: las áreas de proyecto (menos Recursos Humanos) aceptan o modifican el rooster.
             've_rooster' => AccesoRooster::veAlgo($this),
             // «Ver fuerza laboral» (solo ver): administrador corporativo, RRHH, residente, Producción y Control de proyecto.

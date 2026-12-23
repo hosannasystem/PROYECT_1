@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CuentaEmpleado;
 use App\Models\CuentaTrabajador;
 use App\Models\Proyecto;
 use App\Models\RrhhConfiguracion;
@@ -9,11 +10,11 @@ use App\Models\Tareo;
 use App\Models\TareoDia;
 use App\Models\TareoJustificacion;
 use App\Models\TareoTrabajador;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
 /**
- * «Mi tareo» del trabajador que entró con su DNI (/trabajador/tareo):
+ * «Mi tareo» del trabajador que entró con su DNI (/trabajador/tareo) y del
+ * empleado del staff (/empleado/mi-tareo):
  * ve SU fila de cada mes (letra, horas y motivo de cada día, conteo y
  * horas) y justifica sus faltas dentro del plazo (días hábiles que pone
  * Recursos Humanos). Conversación corta con RRHH hasta que la acepta o la
@@ -24,7 +25,7 @@ class MiTareoController extends Controller
     /** Los meses en que aparece, del más reciente al más antiguo. */
     public function index(Request $request)
     {
-        $filas = $this->misFilas($request->user())->with('tareo')->get()
+        $filas = TareoTrabajador::deCuenta($request->user())->with('tareo')->get()
             ->sortByDesc(fn ($tt) => sprintf('%04d%02d%s', $tt->tareo->anio, $tt->tareo->mes, $tt->tareo->regimen))->values();
         $proyectos = Proyecto::whereIn('id', $filas->pluck('tareo.proyecto_id'))->get()->keyBy('id');
         $abiertas = TareoJustificacion::where('estado', 'abierta')
@@ -69,7 +70,7 @@ class MiTareoController extends Controller
     {
         $tt = TareoTrabajador::findOrFail(TareoDia::whereKey($justificacion->tareo_dia_id)->value('tareo_trabajador_id'));
         $tareo = Tareo::findOrFail($tt->tareo_id);
-        abort_unless($this->misFilas($request->user())->whereKey($tt->id)->exists(), 404);
+        abort_unless(TareoTrabajador::deCuenta($request->user())->whereKey($tt->id)->exists(), 404);
         $justificacion->escribirTrabajador($request->user(), $request->input('texto'));
 
         return response()->json($this->respuesta($tareo, $tt) + ['message' => 'Mensaje enviado.']);
@@ -77,18 +78,9 @@ class MiTareoController extends Controller
 
     // ── Ayudas ──
 
-    /** Sus filas en los tareos de su empresa: por su DNI. */
-    private function misFilas(CuentaTrabajador $cuenta): Builder
+    private function miFila(CuentaTrabajador|CuentaEmpleado $cuenta, Tareo $tareo): TareoTrabajador
     {
-        $dni = $cuenta->numero_documento;
-
-        return TareoTrabajador::whereHas('tareo', fn ($q) => $q->where('empresa_id', $cuenta->empresa_id))
-            ->where(fn ($q) => $q->where('dni', $dni)->orWhereHas('trabajador', fn ($w) => $w->where('dni', $dni)));
-    }
-
-    private function miFila(CuentaTrabajador $cuenta, Tareo $tareo): TareoTrabajador
-    {
-        $tt = $this->misFilas($cuenta)->where('tareo_id', $tareo->id)->first();
+        $tt = TareoTrabajador::deCuenta($cuenta)->where('tareo_id', $tareo->id)->first();
         abort_unless($tt, 404, 'No apareces en ese tareo.');
 
         return $tt;

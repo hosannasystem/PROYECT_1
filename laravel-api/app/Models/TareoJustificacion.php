@@ -10,7 +10,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
- * El trabajador justifica una falta (dentro del plazo de días hábiles).
+ * El trabajador (o el empleado del staff) justifica una falta (dentro del plazo de días hábiles).
  * Conversación corta con RRHH hasta que la ACEPTA (luego RRHH cambia la
  * letra a mano) o la declara IMPROCEDENTE (la casilla queda bloqueada).
  */
@@ -71,7 +71,7 @@ class TareoJustificacion extends Model
     }
 
     /** El trabajador justifica la falta de esa casilla (dentro del plazo). */
-    public static function pedir(TareoDia $dia, CuentaTrabajador $cuenta, $texto): self
+    public static function pedir(TareoDia $dia, CuentaTrabajador|CuentaEmpleado $cuenta, $texto): self
     {
         $t = self::tareoAbiertoDe($dia);
         abort_unless(self::esFalta(RrhhLeyendaTareo::find($dia->rrhh_leyenda_tareo_id)), 422, 'Ese día no tiene una falta: no hay nada que justificar.');
@@ -109,7 +109,7 @@ class TareoJustificacion extends Model
     }
 
     /** El trabajador responde mientras siga abierta. */
-    public function escribirTrabajador(CuentaTrabajador $cuenta, $texto): void
+    public function escribirTrabajador(CuentaTrabajador|CuentaEmpleado $cuenta, $texto): void
     {
         $this->exigirAbierta();
         $this->agregar('trabajador', $cuenta->nombreCompleto(), self::texto($texto));

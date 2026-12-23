@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { View, Download, Document, CircleCheck, Back } from '@element-plus/icons-vue'
 import TablaTareo from './TablaTareo.vue'
@@ -45,6 +45,15 @@ const mesFuturo = (d) => {
   const hoy = opciones.value?.hoy
   return !!hoy && `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` > hoy.slice(0, 7)
 }
+
+// Los regímenes que ve en el proyecto elegido (Producción: solo construcción civil).
+const regimenes = computed(() => {
+  const ve = opciones.value?.proyectos.find((p) => p.id === proyectoId.value)?.regimenes
+  return (opciones.value?.regimenes || []).filter((r) => !ve || ve.includes(r.valor))
+})
+watch(regimenes, (lista) => {
+  if (lista.length && !lista.some((r) => r.valor === regimen.value)) regimen.value = lista[0].valor
+})
 
 async function buscar() {
   if (!proyectoId.value || !mesElegido.value) return ElMessage.warning('Elige el proyecto y el mes.')
@@ -180,7 +189,7 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
         <div>
           <div class="text-xs text-gray-500 mb-1">Régimen</div>
           <el-radio-group v-model="regimen" data-campo="regimen">
-            <el-radio-button v-for="r in opciones.regimenes" :key="r.valor" :value="r.valor" :data-regimen="r.valor">{{ r.texto }}</el-radio-button>
+            <el-radio-button v-for="r in regimenes" :key="r.valor" :value="r.valor" :data-regimen="r.valor">{{ r.texto }}</el-radio-button>
           </el-radio-group>
         </div>
         <div>

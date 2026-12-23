@@ -6,6 +6,7 @@ use App\Models\Area;
 use App\Models\CuentaEmpleado;
 use App\Models\Empleado;
 use App\Models\Proyecto;
+use App\Models\Tareo;
 use App\Models\User;
 use Illuminate\Support\Collection;
 
@@ -15,9 +16,11 @@ use Illuminate\Support\Collection;
  * - Recursos Humanos y administradores (de obra o corporativo): los de
  *   «Trabajadores de obra» (ver AccesoTrabajadores).
  * - Residente de obra: el de su proyecto (lo aprueba o lo devuelve y comenta).
- * - Producción: el de su proyecto (comenta).
+ * - Producción: el de su proyecto (comenta), pero solo el de construcción
+ *   civil: operarios, oficiales y peones (ver regimenes()).
  * - Contador (módulo Contabilidad) y planillero pagador (módulo Planillas):
  *   corporativo = todos; de obra = el de su proyecto.
+ * Las demás áreas no lo ven: cada empleado tiene «Mi tareo» con su fila.
  * Siempre por el proyecto principal (los adicionales usan el de su padre).
  */
 class AccesoTareo
@@ -26,14 +29,20 @@ class AccesoTareo
 
     public const AREA_PRODUCCION = 'Producción';
 
+    /** Lo único que ve Producción: el régimen de los operarios, oficiales y peones. */
+    public const REGIMENES_PRODUCCION = ['construccion_civil'];
+
     /** Áreas de obra que comentan el tareo, por tipo de comentario. */
     public const COMENTAN = ['produccion' => self::AREA_PRODUCCION, 'residente' => self::AREA_RESIDENTE];
 
     /** Módulos que ven el tareo para pagar la planilla. */
     public const MODULOS_PLANILLA = ['contabilidad', 'planillas'];
 
-    /** @return Collection<int, Proyecto> proyectos principales que ve, por código */
-    public static function proyectos(CuentaEmpleado|User $actor): Collection
+    /**
+     * @param  bool  $conProduccion  contar también los que ve solo por ser de Producción
+     * @return Collection<int, Proyecto> proyectos principales que ve, por código
+     */
+    public static function proyectos(CuentaEmpleado|User $actor, bool $conProduccion = true): Collection
     {
         $principales = Proyecto::where('empresa_id', $actor->empresa_id)->whereNull('proyecto_padre_id')->orderBy('codigo');
         if ($actor instanceof User) {
@@ -47,11 +56,12 @@ class AccesoTareo
                 continue;
             }
             $planilla = array_intersect(self::MODULOS_PLANILLA, $area->modulos ?? []) !== [];
-            $residente = $area->tipo === Area::TIPO_PROYECTO && in_array($area->nombre, self::COMENTAN, true);
+            $comenta = $area->tipo === Area::TIPO_PROYECTO && in_array($area->nombre, self::COMENTAN, true)
+                && ($conProduccion || $area->nombre !== self::AREA_PRODUCCION);
             if ($planilla && $e->proyecto_id === null) {
                 return $principales->get();
             }
-            if (($planilla || $residente) && $e->proyecto_id) {
+            if (($planilla || $comenta) && $e->proyecto_id) {
                 $ids->push($e->proyecto_id);
             }
         }
@@ -91,5 +101,21 @@ class AccesoTareo
     public static function puedeVer(CuentaEmpleado|User $actor, int $proyectoPrincipalId): bool
     {
         return self::proyectos($actor)->contains('id', $proyectoPrincipalId);
+    }
+
+    /**
+     * Regímenes que ve en ese proyecto (principal): todos o, si entra solo
+     * por ser de Producción, el de construcción civil (operarios, oficiales y
+     * peones). Vacío = no ve nada.
+     *
+     * @return array<int, string>
+     */
+    public static function regimenes(CuentaEmpleado|User $actor, int $proyectoPrincipalId): array
+    {
+        if (self::proyectos($actor, false)->contains('id', $proyectoPrincipalId)) {
+            return array_keys(Tareo::REGIMENES);
+        }
+
+        return self::puedeVer($actor, $proyectoPrincipalId) ? self::REGIMENES_PRODUCCION : [];
     }
 }

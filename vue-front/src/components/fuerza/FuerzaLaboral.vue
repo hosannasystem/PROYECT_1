@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { View, Close, Download } from '@element-plus/icons-vue'
 import { opcionesFuerzaLaboral, verFuerzaLaboral, excelFuerzaLaboral } from '@/api/fuerzaLaboral'
@@ -39,6 +39,15 @@ onMounted(async () => {
   } finally {
     cargando.value = false
   }
+})
+
+// Los regímenes que ve en el proyecto elegido (Producción: solo construcción civil).
+const regimenes = computed(() => {
+  const ve = opciones.value?.proyectos.find((p) => p.id === proyectoId.value)?.regimenes
+  return (opciones.value?.regimenes || []).filter((r) => !ve || ve.includes(r.valor))
+})
+watch(regimenes, (lista) => {
+  if (lista.length && !lista.some((r) => r.valor === regimen.value)) regimen.value = lista[0].valor
 })
 
 async function buscar() {
@@ -120,7 +129,7 @@ async function bajar(porLeyenda) {
         <div>
           <div class="text-xs text-gray-500 mb-1">Seleccionar régimen</div>
           <el-radio-group v-model="regimen" data-campo="regimen">
-            <el-radio-button v-for="r in opciones.regimenes" :key="r.valor" :value="r.valor" :data-regimen="r.valor">{{ r.valor === 'construccion_civil' ? 'CIVIL' : 'COMÚN' }}</el-radio-button>
+            <el-radio-button v-for="r in regimenes" :key="r.valor" :value="r.valor" :data-regimen="r.valor">{{ r.valor === 'construccion_civil' ? 'CIVIL' : 'COMÚN' }}</el-radio-button>
           </el-radio-group>
         </div>
         <el-button type="primary" :icon="View" :loading="buscando" data-boton="ver-fuerza" @click="buscar">Ver fuerza laboral</el-button>
