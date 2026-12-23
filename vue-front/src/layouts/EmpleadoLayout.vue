@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { UserFilled, Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled, Wallet, Share, User, Clock, Setting, Calendar, View, Timer } from '@element-plus/icons-vue'
+import { UserFilled, Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled, Wallet, Share, User, Clock, Setting, Calendar, View, Timer, DataLine } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 
@@ -112,6 +112,8 @@ const NAV = computed(() => {
   }
   // «Ver tareo» (solo ver): residente, administradores, contador, planillero pagador y RRHH.
   if (authStore.empleado?.ve_tareo) opciones.push({ to: '/empleado/ver-tareo', label: 'Ver tareo', icon: View })
+  // «Ver fuerza laboral» (solo ver): administrador corporativo, RRHH, residente, Producción y Control de proyecto.
+  if (authStore.empleado?.ve_fuerza_laboral) opciones.push({ to: '/empleado/fuerza-laboral', label: 'Ver fuerza laboral', icon: DataLine })
   // «Revisar rooster»: las áreas de proyecto (menos RRHH) lo aceptan o lo modifican.
   if (authStore.empleado?.ve_rooster) opciones.push({ to: '/empleado/revisar-rooster', label: 'Revisar rooster', icon: Timer })
   if (authStore.empleado?.ve_vales) opciones.push({ to: '/empleado/vales-consulta', label: 'Consulta de vales', icon: Tickets })

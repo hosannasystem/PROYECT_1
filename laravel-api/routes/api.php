@@ -33,6 +33,7 @@ use App\Http\Controllers\EnvioRequerimientoController;
 use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\FichaTrabajadorController;
 use App\Http\Controllers\FlujoAprobacionController;
+use App\Http\Controllers\FuerzaLaboralController;
 use App\Http\Controllers\GrupoMaterialController;
 use App\Http\Controllers\IngresoTrabajadoresController;
 use App\Http\Controllers\InventarioAlmacenController;
@@ -1061,6 +1062,16 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::get('/{tareo}', [VerTareoController::class, 'ver'])->whereNumber('tareo');
         Route::get('/{tareo}/excel', [VerTareoController::class, 'excel'])->whereNumber('tareo');
         Route::get('/{tareo}/pdf', [VerTareoController::class, 'pdf'])->whereNumber('tareo');
+    });
+}
+
+// «Ver fuerza laboral» (solo ver): gerente, administrador corporativo, RRHH,
+// residente, Producción y Control de proyecto (el controlador revisa).
+foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sanctum', 'actor:staff', 'permission:empleados.administrar']] as $actor => $mw) {
+    Route::middleware($mw)->prefix("$actor/fuerza-laboral")->group(function () {
+        Route::get('/opciones', [FuerzaLaboralController::class, 'opciones']);
+        Route::get('/', [FuerzaLaboralController::class, 'ver']);
+        Route::get('/excel', [FuerzaLaboralController::class, 'excel']);
     });
 }
 // El Residente aprueba o devuelve; Producción y el Residente comentan (el controlador revisa).

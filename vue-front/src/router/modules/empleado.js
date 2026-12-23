@@ -252,6 +252,13 @@ export default [
     meta: { actor: 'empleado', perfil: 've_tareo' },
   },
   {
+    // «Ver fuerza laboral»: solo ver.
+    path: '/empleado/fuerza-laboral',
+    name: 'empleado-fuerza-laboral',
+    component: () => import('@/views/empleado/FuerzaLaboral.vue'),
+    meta: { actor: 'empleado', perfil: 've_fuerza_laboral' },
+  },
+  {
     // «Flujo de vales»: solo el administrador corporativo.
     path: '/empleado/flujo-vales',
     name: 'empleado-flujo-vales',
