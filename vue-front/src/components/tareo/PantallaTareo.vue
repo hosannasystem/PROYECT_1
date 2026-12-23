@@ -141,9 +141,25 @@ function pulsarCelda(fila, fecha) {
   if (casillaGuardada(fila, fecha)?.bloqueado) {
     return ElMessage.warning('Esa casilla tiene una falta declarada improcedente: ya no se cambia.')
   }
-  if (pincel.value === 'vaciar') return poner(fila, fecha, { leyenda_id: null })
-  if (pincel.value) return poner(fila, fecha, { leyenda_id: pincel.value, motivo: '', hora_entrada: null, hora_salida: null, horas: null })
+  if (pincel.value) return aplicarPincel(fila, fecha)
   abrirDetalle(fila, fecha)
+}
+
+/** Pone en la casilla la letra del pincel (o la vacía con «Vaciar»). */
+function aplicarPincel(fila, fecha) {
+  if (pincel.value === 'vaciar') return poner(fila, fecha, { leyenda_id: null })
+  poner(fila, fecha, { leyenda_id: pincel.value, motivo: '', hora_entrada: null, hora_salida: null, horas: null })
+}
+
+/** Arrastrar el pincel: pinta todas las casillas del rectángulo menos las bloqueadas. */
+function pintarVarias(lista) {
+  if (!editando.value || !pincel.value) return
+  let bloqueadas = 0
+  for (const { fila, fecha } of lista) {
+    if (casillaGuardada(fila, fecha)?.bloqueado) bloqueadas++
+    else aplicarPincel(fila, fecha)
+  }
+  if (bloqueadas) ElMessage.warning(`${bloqueadas} casilla(s) con falta declarada improcedente no se cambiaron: están bloqueadas.`)
 }
 
 /** La letra del pincel ({ abreviatura, descripcion }) o null si es «Detalle» o «Vaciar». */
@@ -499,10 +515,10 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
           <button type="button" class="pincel" :class="{ activo: pincel === null }" data-pincel="detalle" @click="pincel = null">Detalle (pulsar la casilla)</button>
           <button v-for="l in leyendaActiva" :key="l.id" type="button" class="pincel" :class="{ activo: pincel === l.id }" :style="colorDe(l.abreviatura)" :title="`${l.descripcion} · ${horasTexto(rcc ? l.horas_rcc : l.horas_comun)} h`" :data-pincel="l.abreviatura" @click="pincel = l.id">{{ l.abreviatura }}</button>
           <button type="button" class="pincel" :class="{ activo: pincel === 'vaciar' }" data-pincel="vaciar" @click="pincel = 'vaciar'"><el-icon><Delete /></el-icon> Vaciar</button>
-          <span class="text-xs text-gray-500" data-ayuda-pincel>Elige una letra y pulsa una casilla, o pulsa el <b>número del día</b> para ponerla a todos en ese día (solo en las vacías). Las casillas cambiadas se ven con borde naranja hasta que guardes. Los días que aún no pasan no se marcan.</span>
+          <span class="text-xs text-gray-500" data-ayuda-pincel>Elige una letra y pulsa una casilla, <b>arrastra</b> con el clic apretado para pintar varias, o pulsa el <b>número del día</b> para ponerla a todos en ese día (solo en las vacías). Las casillas cambiadas se ven con borde naranja hasta que guardes. Los días que aún no pasan no se marcan.</span>
         </div>
 
-        <TablaTareo :datos="datos" :pendientes="pendientes" :desde="rango[0]" :hasta="rango[1]" :editando="editando" :pincel="pincelLetra" @celda="pulsarCelda" @dia="llenarDia" />
+        <TablaTareo :datos="datos" :pendientes="pendientes" :desde="rango[0]" :hasta="rango[1]" :editando="editando" :pincel="pincelLetra" :arrastrar="editando && !!pincel" @celda="pulsarCelda" @dia="llenarDia" @pintar="pintarVarias" />
 
         <!-- Leyenda -->
         <div class="flex flex-wrap gap-2 text-xs" data-leyenda-tareo>

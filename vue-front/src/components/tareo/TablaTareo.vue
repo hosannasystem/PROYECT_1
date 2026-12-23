@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, onBeforeUnmount } from 'vue'
 import { colorDe, MESES, INICIAL_DIA, fechaDe, diaSemana, horasTexto, horasEntre } from '@/utils/tareo'
 
 /**
@@ -16,10 +16,13 @@ import { colorDe, MESES, INICIAL_DIA, fechaDe, diaSemana, horasTexto, horasEntre
  *   cada día también (llena ese día a todos con la letra del pincel).
  * - pincel: la letra elegida ({ abreviatura, descripcion }) o null; solo
  *   sirve para el aviso del número del día.
+ * - arrastrar: con el pincel de una letra (o «Vaciar») se puede apretar el
+ *   clic y arrastrar: al soltar se pinta todo el rectángulo.
  * - comentaComo: tipos de comentario que puede dejar quien mira
  *   ('produccion', 'residente'); su columna se puede pulsar.
  * Emite «celda» (fila, fecha) al pulsar una casilla, «dia» (fecha) al pulsar
- * el número de un día y «comentar» (fila, tipo).
+ * el número de un día, «pintar» ([{ fila, fecha }]) al soltar un arrastre de
+ * más de una casilla (sin los días futuros) y «comentar» (fila, tipo).
  */
 const props = defineProps({
   datos: { type: Object, required: true },
@@ -28,9 +31,10 @@ const props = defineProps({
   hasta: { type: Number, default: 31 },
   editando: { type: Boolean, default: false },
   pincel: { type: Object, default: null },
+  arrastrar: { type: Boolean, default: false },
   comentaComo: { type: Array, default: () => [] },
 })
-const emit = defineEmits(['celda', 'dia', 'comentar'])
+const emit = defineEmits(['celda', 'dia', 'pintar', 'comentar'])
 const TIPOS_COMENTARIO = [['produccion', 'PRODUCCIÓN'], ['residente', 'RESIDENTE DE OBRA']]
 
 const leyenda = computed(() => Object.fromEntries(props.datos.leyenda.map((l) => [l.id, l])))
@@ -95,6 +99,37 @@ const futura = (fecha) => fecha > hoy.value
 
 /** ¿Se puede pulsar el número de ese día? (editando y el día ya pasó o es hoy). */
 const diaPulsable = (d) => props.editando && !futura(d.fecha)
+
+// ── Arrastrar el pincel: rectángulo de filas × días ──
+const arrastre = ref(null) // { f0, d0, f1, d1 } índices de fila y de día
+function empezarArrastre(e, fi, di) {
+  if (!props.editando || !props.arrastrar || e.button !== 0 || futura(dias.value[di].fecha)) return
+  e.preventDefault() // sin seleccionar texto
+  arrastre.value = { f0: fi, d0: di, f1: fi, d1: di }
+  window.addEventListener('mouseup', soltarArrastre, { once: true })
+}
+function moverArrastre(fi, di) {
+  if (arrastre.value) Object.assign(arrastre.value, { f1: fi, d1: di })
+}
+function enArrastre(fi, di) {
+  const a = arrastre.value
+  return !!a && fi >= Math.min(a.f0, a.f1) && fi <= Math.max(a.f0, a.f1) && di >= Math.min(a.d0, a.d1) && di <= Math.max(a.d0, a.d1)
+}
+/** Al soltar: una sola casilla sigue como el clic de siempre; varias se pintan juntas. */
+function soltarArrastre() {
+  const a = arrastre.value
+  arrastre.value = null
+  if (!a || (a.f0 === a.f1 && a.d0 === a.d1)) return
+  const lista = []
+  for (let fi = Math.min(a.f0, a.f1); fi <= Math.max(a.f0, a.f1); fi++) {
+    for (let di = Math.min(a.d0, a.d1); di <= Math.max(a.d0, a.d1); di++) {
+      const d = dias.value[di]
+      if (d && filas.value[fi] && !futura(d.fecha)) lista.push({ fila: filas.value[fi], fecha: d.fecha })
+    }
+  }
+  if (lista.length) emit('pintar', lista)
+}
+onBeforeUnmount(() => window.removeEventListener('mouseup', soltarArrastre))
 function tituloDia(d) {
   if (!props.editando) return ''
   if (futura(d.fecha)) return 'Este día aún no pasa: no se marca.'
@@ -135,7 +170,7 @@ function tituloDia(d) {
         </tr>
       </thead>
       <tbody>
-        <tr v-for="f in filas" :key="f.id" :data-fila="f.codigo">
+        <tr v-for="(f, fi) in filas" :key="f.id" :data-fila="f.codigo">
           <td class="fijo c-item text-center">{{ f.item }}</td>
           <td class="fijo c-codigo font-semibold">{{ f.codigo }}</td>
           <td class="fijo c-nombre whitespace-nowrap">{{ f.nombre_completo }}</td>
@@ -143,11 +178,12 @@ function tituloDia(d) {
           <td class="whitespace-nowrap">{{ f.cargo || '' }}</td>
           <td v-if="rcc" class="whitespace-nowrap">{{ f.categoria || '' }}</td>
           <td>{{ f.tipo_trabajador ? f.tipo_trabajador.toUpperCase() : '' }}</td>
-          <td v-for="d in dias" :key="d.dia" class="casilla"
-            :class="{ pendiente: f.casillas[d.fecha]?.pendiente || f.vaciadas[d.fecha], futura: futura(d.fecha), pulsable: !futura(d.fecha), bloqueada: f.casillas[d.fecha]?.bloqueado, justificada: f.casillas[d.fecha]?.justificacion === 'abierta', domingo: d.domingo && !f.casillas[d.fecha] }"
+          <td v-for="(d, di) in dias" :key="d.dia" class="casilla"
+            :class="{ arrastre: enArrastre(fi, di), pendiente: f.casillas[d.fecha]?.pendiente || f.vaciadas[d.fecha], futura: futura(d.fecha), pulsable: !futura(d.fecha), bloqueada: f.casillas[d.fecha]?.bloqueado, justificada: f.casillas[d.fecha]?.justificacion === 'abierta', domingo: d.domingo && !f.casillas[d.fecha] }"
             :style="f.casillas[d.fecha] ? colorDe(f.casillas[d.fecha].abreviatura) : null"
             :title="titulo(f.vaciadas[d.fecha], f.casillas[d.fecha])"
             :data-celda="`${f.codigo}-${d.dia}`"
+            @mousedown="empezarArrastre($event, fi, di)" @mouseenter="moverArrastre(fi, di)"
             @click="!futura(d.fecha) && emit('celda', f, d.fecha)">
             {{ f.casillas[d.fecha]?.abreviatura || '' }}<span v-if="f.casillas[d.fecha]?.motivo" class="marca-motivo" />
           </td>
@@ -201,6 +237,7 @@ function tituloDia(d) {
 .tareo td.casilla.futura { background: repeating-linear-gradient(45deg, #f3f4f6, #f3f4f6 4px, #e5e7eb 4px, #e5e7eb 8px); }
 .tareo td.casilla.domingo { background: #fef3c7; }
 .tareo td.casilla.pendiente { outline: 2px dashed #ea580c; outline-offset: -3px; }
+.tareo td.casilla.arrastre { box-shadow: inset 0 0 0 999px rgba(99, 102, 241, 0.35); outline: 1px solid #4f46e5; outline-offset: -1px; }
 .tareo td.casilla.bloqueada { box-shadow: inset 0 0 0 2px #7f1d1d; }
 .tareo td.casilla.justificada::before { content: ''; position: absolute; top: 0; left: 0; border-top: 9px solid #f97316; border-right: 9px solid transparent; }
 .tareo .marca-motivo { position: absolute; top: 2px; right: 2px; width: 5px; height: 5px; border-radius: 9999px; background: #1f2937; }
