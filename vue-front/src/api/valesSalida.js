@@ -64,7 +64,7 @@ export function pdfSalidaVale(id, numero) {
   return request({ url: `/empleado/vales-salida/${id}/salidas/${numero}/pdf`, method: 'get', responseType: 'blob', timeout: 60000 })
 }
 
-/** Herramientas por devolver de sus áreas. params: { buscar, vencidas } → { data: [trabajador con filas], totales, hoy } */
+/** Herramientas por devolver de sus áreas. params: { buscar, vencidas } → { data: [persona con filas], totales, hoy } */
 export function porDevolverArea(params) {
   return request({ url: `${BASE}/por-devolver`, method: 'get', params })
 }

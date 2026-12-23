@@ -126,7 +126,7 @@ const err = (i, campo) => {
 }
 
 async function enviar(solicitar) {
-  if (totalDevuelve.value <= 0) return ElMessage.warning('Escribe cuánto devuelve al menos un trabajador.')
+  if (totalDevuelve.value <= 0) return ElMessage.warning('Escribe cuánto devuelve al menos un responsable.')
   if (solicitar) {
     try {
       await ElMessageBox.confirm(`¿Solicitar el vale de entrada (${tipoPrevisto.value.toLowerCase()})? Después ya no se puede cambiar (solo anular mientras el almacén no lo reciba).`,
@@ -217,7 +217,7 @@ onMounted(cargar)
           Vale de entrada <span v-if="vale?.numero" data-numero-entrada>N.° {{ vale.numero }}</span>
           <el-tag v-if="vale?.tipo_texto" size="small" class="ml-1" :type="vale.tipo === 'total' ? 'success' : 'warning'" data-tipo-entrada>{{ vale.tipo_texto }}</el-tag>
         </h2>
-        <p v-if="editable" class="text-sm text-gray-500">Elige el vale de salida retornable y escribe cuánto devuelve cada trabajador. Lo que no devuelve ahora sigue a su cargo.</p>
+        <p v-if="editable" class="text-sm text-gray-500">Elige el vale de salida retornable y escribe cuánto devuelve cada responsable. Lo que no devuelve ahora sigue a su cargo.</p>
       </div>
       <div class="flex-1" />
       <el-tag v-if="vale" :type="ESTADO_ENTRADA_TIPO[vale.estado]" data-estado-entrada>{{ vale.estado_texto }}</el-tag>
@@ -288,7 +288,7 @@ onMounted(cargar)
               </template>
             </el-table-column>
             <el-table-column label="U.M." prop="unidad" width="60" />
-            <el-table-column label="Trabajador" min-width="170">
+            <el-table-column label="Responsable" min-width="170">
               <template #default="{ row }"><strong>{{ row.trabajador_codigo }}</strong> {{ row.trabajador_nombre }}</template>
             </el-table-column>
             <el-table-column label="Recibió" width="75" align="right">
@@ -337,7 +337,7 @@ onMounted(cargar)
               </template>
             </el-table-column>
             <el-table-column label="U.M." prop="unidad" width="60" />
-            <el-table-column label="Trabajador" min-width="160">
+            <el-table-column label="Responsable" min-width="160">
               <template #default="{ row }"><strong>{{ row.trabajador_codigo }}</strong> {{ row.trabajador_nombre }}</template>
             </el-table-column>
             <el-table-column label="Devuelve" width="85" align="right">

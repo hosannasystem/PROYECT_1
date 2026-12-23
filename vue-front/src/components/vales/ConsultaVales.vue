@@ -104,7 +104,7 @@ onMounted(async () => {
     <div class="mb-3 flex flex-wrap items-center gap-3">
       <div>
         <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Consulta de vales</h2>
-        <p class="text-sm text-gray-500">Vales de salida y de entrada de los almacenes de obra, y las herramientas que cada trabajador tiene por devolver. Con PDF y Excel.</p>
+        <p class="text-sm text-gray-500">Vales de salida y de entrada de los almacenes de obra, y las herramientas que cada persona tiene por devolver. Con PDF y Excel.</p>
       </div>
       <el-tag type="info" size="small">Solo ver</el-tag>
     </div>
@@ -125,7 +125,7 @@ onMounted(async () => {
           <el-option v-for="t in tipos" :key="t.valor" :value="t.valor" :label="t.texto" />
         </el-select>
         <el-date-picker v-model="L.fechas" type="daterange" value-format="YYYY-MM-DD" format="DD/MM/YYYY" range-separator="a" start-placeholder="Desde" end-placeholder="Hasta" style="width: 250px" data-filtro-fechas />
-        <el-input v-model="L.buscar" :prefix-icon="Search" clearable :placeholder="pestana === 'salidas' ? 'N.° de vale, área, material, trabajador…' : 'N.° de vale (entrada o salida), trabajador…'" style="width: 270px" data-buscar-vale />
+        <el-input v-model="L.buscar" :prefix-icon="Search" clearable :placeholder="pestana === 'salidas' ? 'N.° de vale, área, material, responsable…' : 'N.° de vale (entrada o salida), responsable…'" style="width: 270px" data-buscar-vale />
         <div class="flex-1" />
         <el-button :icon="Download" :loading="L.descargando" :data-excel="pestana" @click="descargar(pestana)">Excel</el-button>
       </div>
@@ -216,7 +216,7 @@ onMounted(async () => {
                   </template>
                 </el-table-column>
                 <el-table-column label="U.M." prop="unidad" width="60" />
-                <el-table-column label="Trabajador" min-width="140"><template #default="{ row: i }">{{ i.trabajador_codigo }} {{ i.trabajador_nombre }}</template></el-table-column>
+                <el-table-column label="Responsable" min-width="140"><template #default="{ row: i }">{{ i.trabajador_codigo }} {{ i.trabajador_nombre }}</template></el-table-column>
                 <el-table-column label="Devuelve" width="80" align="right"><template #default="{ row: i }">{{ cantidadTexto(i.cantidad) }}</template></el-table-column>
                 <el-table-column label="Recibido" width="80" align="right"><template #default="{ row: i }"><strong>{{ cantidadTexto(i.cantidad_recibida) }}</strong></template></el-table-column>
                 <el-table-column label="Estado de ingreso · condición" min-width="170">

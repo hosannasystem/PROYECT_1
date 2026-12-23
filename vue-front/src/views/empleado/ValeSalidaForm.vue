@@ -12,7 +12,7 @@ import { fechaCorta } from '@/utils/requerimiento'
 /**
  * Vale de salida del área: NO RETORNABLE (se consume) o RETORNABLE
  * (herramientas que vuelven: fecha de devolución y, en cada ítem, los
- * trabajadores de la obra que se las llevan).
+ * responsables que se las llevan: trabajadores de la obra o staff del área).
  * - Nuevo (/empleado/vales-salida/nuevo) o guardado (borrador): se eligen
  *   los materiales del stock del almacén de su obra (los de su área, con su
  *   requerimiento; los del inventario inicial, sin requerimiento), la
@@ -33,6 +33,7 @@ const observaciones = ref('')
 const tipo = ref('no_retornable')
 const fechaDevolucion = ref('')
 const trabajadores = ref([]) // lista activa de la obra (vale retornable)
+const staff = ref([]) // staff activo del área en esa obra (vale retornable)
 const filas = ref([]) // ítems del vale
 const disponibles = ref([])
 const partidas = ref([])
@@ -47,7 +48,6 @@ const esDigitador = computed(() => !!lugar.value?.digitador)
 const porClave = computed(() => Object.fromEntries(disponibles.value.map((d) => [claveFila(d), d])))
 const conPresupuesto = computed(() => partidas.value.length > 0)
 const retornable = computed(() => tipo.value === 'retornable')
-const trabajadorDe = (id) => trabajadores.value.find((t) => t.id === id)
 
 let siguiente = 1
 function filaDe(d, extra = {}) {
@@ -75,13 +75,20 @@ const filaDeServidor = (i) => ({
   _key: siguiente++,
   cantidad: cantidadTexto(i.cantidad),
   observaciones: i.observaciones || '',
-  responsables: (i.responsables || []).map((r) => ({ ...r, cantidad: cantidadTexto(r.cantidad) })),
+  responsables: (i.responsables || []).map((r) => ({ ...r, persona: r.es_staff ? `e${r.empleado_id}` : `t${r.trabajador_id}`, cantidad: cantidadTexto(r.cantidad) })),
 })
 const sumaResponsables = (row) => row.responsables.reduce((s, r) => s + (Number(r.cantidad) || 0), 0)
+// Quién: «t12» = trabajador 12, «e5» = staff (empleado 5).
+const personas = computed(() => [
+  { titulo: 'Trabajadores de la obra', lista: trabajadores.value.map((t) => ({ ...t, persona: `t${t.id}` })) },
+  { titulo: 'Staff de tu área', lista: staff.value.map((e) => ({ ...e, persona: `e${e.id}` })) },
+].filter((g) => g.lista.length))
+const todas = computed(() => personas.value.flatMap((g) => g.lista))
+const yaNoEsta = (r) => r.persona && r.nombre && !todas.value.some((p) => p.persona === r.persona)
 function agregarResponsable(row) {
-  const libre = trabajadores.value.find((t) => !row.responsables.some((r) => r.trabajador_id === t.id))
+  const libre = todas.value.find((p) => !row.responsables.some((r) => r.persona === p.persona))
   const falta = Math.max(0, (Number(row.cantidad) || 0) - sumaResponsables(row))
-  row.responsables.push({ trabajador_id: libre?.id ?? null, cantidad: falta ? cantidadTexto(falta) : '' })
+  row.responsables.push({ persona: libre?.persona ?? null, cantidad: falta ? cantidadTexto(falta) : '' })
 }
 const datosDe = (f) => disponibles.value.length ? porClave.value[claveFila(f)] : null
 
@@ -92,6 +99,7 @@ async function cargarDisponibles() {
     disponibles.value = r.filas
     partidas.value = r.partidas
     trabajadores.value = r.trabajadores || []
+    staff.value = r.staff || []
   } catch (e) {
     disponibles.value = []
     ElMessage.error(e?.response?.data?.errors?.almacen_id?.[0] || e?.response?.data?.message || 'No se pudo leer el stock.')
@@ -172,7 +180,7 @@ function datosParaApi() {
       presupuesto_partida_id: f.presupuesto_partida_id,
       cantidad: String(f.cantidad).trim(),
       observaciones: f.observaciones,
-      responsables: retornable.value ? f.responsables.map((r) => ({ trabajador_id: r.trabajador_id, cantidad: String(r.cantidad).trim() })) : [],
+      responsables: retornable.value ? f.responsables.map((r) => ({ [r.persona?.startsWith('e') ? 'empleado_id' : 'trabajador_id']: Number(r.persona?.slice(1)) || null, cantidad: String(r.cantidad).trim() })) : [],
     })),
   }
 }
@@ -400,17 +408,20 @@ onMounted(cargar)
               <span v-else>{{ cantidadTexto(row.cantidad) }}</span>
             </template>
           </el-table-column>
-          <el-table-column v-if="retornable" label="Responsables (trabajadores)" min-width="250">
+          <el-table-column v-if="retornable" label="Responsables" min-width="250">
             <template #default="{ row, $index }">
               <template v-if="editable">
                 <div v-for="(r, k) in row.responsables" :key="k" class="flex gap-1 mb-1">
-                  <el-select v-model="r.trabajador_id" filterable size="small" placeholder="Trabajador" class="flex-1" :data-resp-trabajador="`${$index}-${k}`" no-data-text="La obra no tiene trabajadores activos (los registra Recursos Humanos).">
-                    <el-option v-for="t in trabajadores" :key="t.id" :value="t.id" :label="`${t.codigo} ${t.nombre}`" :disabled="row.responsables.some((x, j) => j !== k && x.trabajador_id === t.id)" />
+                  <el-select v-model="r.persona" filterable size="small" placeholder="Responsable" class="flex-1" :data-resp-trabajador="`${$index}-${k}`" no-data-text="La obra no tiene trabajadores activos (los registra Recursos Humanos).">
+                    <el-option-group v-for="g in personas" :key="g.titulo" :label="g.titulo">
+                      <el-option v-for="p in g.lista" :key="p.persona" :value="p.persona" :label="`${p.codigo} ${p.nombre}`" :disabled="row.responsables.some((x, j) => j !== k && x.persona === p.persona)" />
+                    </el-option-group>
+                    <el-option v-if="yaNoEsta(r)" :value="r.persona" :label="`${r.codigo} ${r.nombre} (ya no está activo)`" disabled />
                   </el-select>
                   <el-input v-model="r.cantidad" size="small" inputmode="decimal" style="width: 62px" :data-resp-cantidad="`${$index}-${k}`" />
                   <el-button size="small" type="danger" link :icon="Delete" @click="row.responsables.splice(k, 1)" />
                 </div>
-                <el-button size="small" type="primary" link :icon="Plus" :disabled="!trabajadores.length" :data-agregar-resp="$index" @click="agregarResponsable(row)">Trabajador</el-button>
+                <el-button size="small" type="primary" link :icon="Plus" :disabled="!todas.length" :data-agregar-resp="$index" @click="agregarResponsable(row)">Responsable</el-button>
                 <span class="text-xs ml-1" :class="Math.abs(sumaResponsables(row) - (Number(row.cantidad) || 0)) < 1e-9 ? 'text-green-700' : 'text-amber-600'">suman {{ cantidadTexto(sumaResponsables(row)) }} de {{ row.cantidad || 0 }}</span>
                 <div v-if="err($index, 'responsables')" class="msg-error">{{ err($index, 'responsables') }}</div>
               </template>
@@ -453,7 +464,7 @@ onMounted(cargar)
 
         <EntregasVale v-if="vale?.despachos?.length" :numero-vale="vale.numero" :despachos="vale.despachos" :items="vale.items" :pedir-pdf="(n) => pdfSalidaVale(vale.id, n)" />
 
-        <!-- Retornable: lo que cada trabajador tiene por devolver y sus vales de entrada -->
+        <!-- Retornable: lo que cada responsable tiene por devolver y sus vales de entrada -->
         <section v-if="vale?.tipo === 'retornable' && vale.por_devolver?.some((p) => Number(p.entregado) > 0)" class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4" data-devoluciones>
           <div class="flex flex-wrap items-center gap-2 mb-2">
             <h3 class="font-semibold text-sm">Devoluciones</h3>
@@ -466,7 +477,7 @@ onMounted(cargar)
             <el-table-column label="Herramienta" min-width="200">
               <template #default="{ row }">{{ row.descripcion }}<span v-if="row.codigo_inventario" class="text-xs text-gray-500"> · Cód. inv. {{ row.codigo_inventario }}</span></template>
             </el-table-column>
-            <el-table-column label="Trabajador" min-width="160">
+            <el-table-column label="Responsable" min-width="160">
               <template #default="{ row }"><strong>{{ row.trabajador_codigo }}</strong> {{ row.trabajador_nombre }}</template>
             </el-table-column>
             <el-table-column label="Recibió" width="75" align="right"><template #default="{ row }">{{ cantidadTexto(row.entregado) }}</template></el-table-column>

@@ -10,7 +10,7 @@ import { fechaCorta } from '@/utils/requerimiento'
 import { descargarArchivo } from '@/utils/descargarArchivo'
 
 /**
- * «Herramientas por devolver», por trabajador: lo que cada uno tiene en su
+ * «Herramientas por devolver», por persona (trabajador o staff): lo que cada una tiene en su
  * poder de los vales de salida RETORNABLES (entregado menos lo ya recibido
  * de vuelta), con lo que está en trámite y los días de atraso.
  * quien: 'area' (sus vales; puede hacer el vale de entrada), 'almacen'
@@ -34,8 +34,8 @@ const vencidas = ref(false)
 const almacenId = ref(null)
 const cargando = ref(false)
 const unTrabajador = computed(() => !!props.trabajadorId)
-// Con pocos trabajadores se ven abiertos.
-const abiertos = computed(() => (unTrabajador.value || grupos.value.length <= 5 ? grupos.value.map((g) => g.trabajador_id) : []))
+// Con pocas personas se ven abiertos.
+const abiertos = computed(() => (unTrabajador.value || grupos.value.length <= 5 ? grupos.value.map((g) => g.persona) : []))
 
 const num = (n) => Number(n || 0).toLocaleString('es-PE', { maximumFractionDigits: 3 })
 
@@ -86,7 +86,7 @@ onMounted(cargar)
 <template>
   <div data-por-devolver-vista>
     <div class="flex flex-wrap items-center gap-3 mb-3">
-      <el-input v-if="!unTrabajador" v-model="buscar" :prefix-icon="Search" clearable placeholder="Trabajador, herramienta, código o N.° de vale" style="width: 300px" data-buscar-pendiente />
+      <el-input v-if="!unTrabajador" v-model="buscar" :prefix-icon="Search" clearable placeholder="Persona, herramienta, código o N.° de vale" style="width: 300px" data-buscar-pendiente />
       <el-select v-if="almacenes.length > 1" v-model="almacenId" clearable :placeholder="quien === 'consulta' ? 'Todos los almacenes' : 'Todos mis almacenes'" style="width: 200px" data-filtro-almacen>
         <el-option v-for="a in almacenes" :key="a.id" :value="a.id" :label="`${a.codigo} — ${a.nombre}`" />
       </el-select>
@@ -97,13 +97,13 @@ onMounted(cargar)
     </div>
 
     <div class="flex flex-wrap gap-2 mb-3 text-sm" data-totales>
-      <el-tag v-if="!unTrabajador" type="info" effect="plain">{{ totales.trabajadores }} trabajador(es)</el-tag>
+      <el-tag v-if="!unTrabajador" type="info" effect="plain">{{ totales.trabajadores }} persona(s)</el-tag>
       <el-tag type="info" effect="plain">{{ totales.herramientas }} herramienta(s) · {{ num(totales.por_devolver + totales.en_tramite) }} en su poder</el-tag>
       <el-tag v-if="totales.en_tramite > 0" type="warning" effect="plain" data-total-tramite>{{ num(totales.en_tramite) }} en trámite de devolución</el-tag>
       <el-tag :type="totales.vencidas ? 'danger' : 'success'" effect="plain" data-total-vencidas>{{ totales.vencidas ? `${totales.vencidas} vencida(s)` : 'Ninguna vencida' }}</el-tag>
     </div>
 
-    <el-table v-loading="cargando" :data="grupos" row-key="trabajador_id" :expand-row-keys="abiertos" border size="small"
+    <el-table v-loading="cargando" :data="grupos" row-key="persona" :expand-row-keys="abiertos" border size="small"
       :empty-text="vencidas ? 'No hay herramientas vencidas.' : 'Nadie tiene herramientas por devolver.'" data-tabla="por-devolver">
       <el-table-column type="expand">
         <template #default="{ row: g }">
@@ -171,9 +171,10 @@ onMounted(cargar)
       <el-table-column label="Código" width="80">
         <template #default="{ row: g }"><strong :data-trabajador="g.codigo">{{ g.codigo }}</strong></template>
       </el-table-column>
-      <el-table-column label="Trabajador" min-width="200">
+      <el-table-column label="Responsable" min-width="200">
         <template #default="{ row: g }">
           {{ g.nombre }}
+          <el-tag v-if="g.es_staff" size="small" effect="plain" class="ml-1" :data-staff="g.codigo">Staff</el-tag>
           <el-tag v-if="!g.activo" size="small" type="info" class="ml-1" :data-inactivo="g.codigo">Inactivo</el-tag>
         </template>
       </el-table-column>
