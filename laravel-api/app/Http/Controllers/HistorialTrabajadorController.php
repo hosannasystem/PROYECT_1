@@ -10,6 +10,8 @@ use App\Models\User;
 use App\Services\AccesoHistorial;
 use App\Services\AccesoKardexEpp;
 use App\Services\HistorialTrabajador;
+use App\Services\HistorialTrabajadorExcel;
+use App\Services\HistorialTrabajadorPdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
@@ -18,7 +20,7 @@ use Illuminate\Validation\Rule;
  * «Historial del trabajador» (/empleado/historial-trabajador y
  * /staff/historial-trabajador): la gente de una obra con su resumen de
  * conducta, asistencia, EPP, herramientas y marca, y la hoja de vida de cada
- * uno. Quién ve a quién:
+ * uno. La lista se baja en Excel y la hoja de vida en PDF. Quién ve a quién:
  * AccesoHistorial; los cálculos: HistorialTrabajador.
  */
 class HistorialTrabajadorController extends Controller
@@ -51,6 +53,28 @@ class HistorialTrabajadorController extends Controller
     /** ?proyecto_id, buscar (nombre o DNI), clase, estado, conducta, marca, deben, orden, sentido, page. */
     public function index(Request $request)
     {
+        [, $filas] = $this->lista($request);
+        $pagina = (int) ($request->input('page') ?: 1);
+
+        return response()->json([
+            'data' => $filas->forPage($pagina, self::POR_PAGINA)->values(),
+            'total' => $filas->count(),
+            'pagina' => $pagina,
+            'por_pagina' => self::POR_PAGINA,
+        ]);
+    }
+
+    /** La misma lista (filtros y orden), con todas sus páginas. */
+    public function excel(Request $request)
+    {
+        [$obra, $filas, $filtrada] = $this->lista($request);
+
+        return HistorialTrabajadorExcel::generar($obra, $filas, $filtrada);
+    }
+
+    /** @return array{0: Proyecto, 1: Collection<int, array<string, mixed>>, 2: bool} la obra, sus filas ya filtradas y ordenadas, y si hay filtros */
+    private function lista(Request $request): array
+    {
         $f = $request->validate([
             'proyecto_id' => ['required', 'integer'],
             'buscar' => ['nullable', 'string', 'max:200'],
@@ -74,20 +98,23 @@ class HistorialTrabajadorController extends Controller
             ->when($f['conducta'] ?? null, fn ($x, $v) => $x->filter(fn ($p) => ($p['conducta']['tipo'] ?? 'sin_acciones') === $v))
             ->when($f['marca'] ?? null, fn ($x, $v) => $x->filter(fn ($p) => ($p['marca']['valor'] ?? TrabajadorRecomendacion::SIN_MARCA) === $v))
             ->when($request->boolean('deben'), fn ($x) => $x->filter(fn ($p) => $p['herramientas']['pendientes'] > 0));
-        $pagina = (int) ($f['page'] ?? 1);
+        $filtrada = $request->boolean('deben') || collect($f)->only(['buscar', 'clase', 'estado', 'conducta', 'marca'])->filter(fn ($v) => trim((string) $v) !== '')->isNotEmpty();
 
-        return response()->json([
-            'data' => $this->ordenar($filas, $f['orden'] ?? null, ($f['sentido'] ?? 'asc') === 'desc')->forPage($pagina, self::POR_PAGINA)->values(),
-            'total' => $filas->count(),
-            'pagina' => $pagina,
-            'por_pagina' => self::POR_PAGINA,
-        ]);
+        return [$obra, $this->ordenar($filas, $f['orden'] ?? null, ($f['sentido'] ?? 'asc') === 'desc'), $filtrada];
     }
 
     /** La hoja de vida de una persona de esa obra. */
     public function ver(Request $request, string $dni)
     {
         return response()->json($this->hoja($request, $this->obra($request), $dni));
+    }
+
+    /** La hoja de vida para imprimir: lo mismo que ve en pantalla. */
+    public function pdf(Request $request, string $dni, HistorialTrabajadorPdf $pdf)
+    {
+        $obra = $this->obra($request);
+
+        return $pdf->generar($obra, $this->hoja($request, $obra, $dni));
     }
 
     /** Pone, cambia o quita la marca «Recomendado» (solo Recursos Humanos). */

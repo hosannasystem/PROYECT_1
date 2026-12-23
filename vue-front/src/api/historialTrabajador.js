@@ -26,6 +26,16 @@ export function verHistorial(quien, proyectoId, dni) {
   return request({ url: `${base(quien)}/${encodeURIComponent(dni)}`, method: 'get', params: { proyecto_id: proyectoId } })
 }
 
+/** Excel de la lista, con los mismos filtros y orden (todas las páginas). */
+export function excelHistorial(quien, proyectoId, filtros = {}) {
+  return request({ url: `${base(quien)}/excel`, method: 'get', params: { proyecto_id: proyectoId, ...filtros }, responseType: 'blob', timeout: 60000 })
+}
+
+/** La hoja de vida en PDF, para imprimir. */
+export function pdfHistorial(quien, proyectoId, dni) {
+  return request({ url: `${base(quien)}/${encodeURIComponent(dni)}/pdf`, method: 'get', params: { proyecto_id: proyectoId }, responseType: 'blob', timeout: 60000 })
+}
+
 /** Solo Recursos Humanos. datos: { proyecto_id, valor, motivo, ultima_id }. Devuelve la hoja de vida y message. */
 export function marcarRecomendacion(quien, dni, datos) {
   return request({ url: `${base(quien)}/${encodeURIComponent(dni)}/recomendacion`, method: 'post', data: datos })

@@ -1,9 +1,10 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Back, Medal } from '@element-plus/icons-vue'
-import { verHistorial } from '@/api/historialTrabajador'
+import { Back, Medal, Printer } from '@element-plus/icons-vue'
+import { verHistorial, pdfHistorial } from '@/api/historialTrabajador'
 import { errorDe } from '@/utils/trasladoAlmacen'
+import { abrirPdf } from '@/utils/abrirPdf'
 import FormRecomendacion from '@/components/historial/FormRecomendacion.vue'
 
 /**
@@ -41,6 +42,18 @@ watch(() => [props.proyectoId, props.dni], () => {
   pestana.value = 'linea'
   cargar()
 }, { immediate: true })
+
+const imprimiendo = ref(false)
+async function imprimir() {
+  imprimiendo.value = true
+  try {
+    await abrirPdf(() => pdfHistorial(props.quien, props.proyectoId, props.dni), `hoja-de-vida-${props.dni}.pdf`)
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudo generar el PDF.'))
+  } finally {
+    imprimiendo.value = false
+  }
+}
 
 const marca = computed(() => (h.value?.resumen.marca && h.value.resumen.marca.valor !== 'sin_marca' ? h.value.resumen.marca : null))
 
@@ -82,7 +95,10 @@ const TEMAS = {
           <div class="text-sm text-gray-500 dark:text-gray-400">DNI {{ h.persona.dni }} · {{ h.persona.cargo || 'Sin cargo' }}{{ h.persona.tipo === 'staff' ? ' · Staff' : '' }} · {{ h.obra.codigo }} — {{ h.obra.nombre }}</div>
           <div v-if="marca" class="text-xs text-gray-500 mt-1 whitespace-pre-line break-words">«{{ marca.motivo }}» — {{ marca.nombre }}, {{ dia(marca.en) }}</div>
         </div>
-        <el-button v-if="h.puede_marcar" type="primary" color="#002060" :icon="Medal" data-boton="marcar" @click="formAbierto = true">{{ marca ? 'Cambiar recomendación' : 'Poner recomendación' }}</el-button>
+        <div class="flex flex-wrap gap-2">
+          <el-button :icon="Printer" :loading="imprimiendo" data-boton="imprimir" @click="imprimir">Imprimir (PDF)</el-button>
+          <el-button v-if="h.puede_marcar" type="primary" color="#002060" :icon="Medal" data-boton="marcar" @click="formAbierto = true">{{ marca ? 'Cambiar recomendación' : 'Poner recomendación' }}</el-button>
+        </div>
       </div>
 
       <!-- Resumen -->

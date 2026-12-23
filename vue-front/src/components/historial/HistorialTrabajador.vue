@@ -1,9 +1,10 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Notebook, Search } from '@element-plus/icons-vue'
-import { opcionesHistorial, listarHistorial } from '@/api/historialTrabajador'
+import { Download, Notebook, Search } from '@element-plus/icons-vue'
+import { opcionesHistorial, listarHistorial, excelHistorial } from '@/api/historialTrabajador'
 import { errorDe } from '@/utils/trasladoAlmacen'
+import { descargarArchivo } from '@/utils/descargarArchivo'
 import HojaDeVida from '@/components/historial/HojaDeVida.vue'
 
 /**
@@ -77,6 +78,22 @@ async function cargar(p = 1) {
     if (mio === turno) cargandoLista.value = false
   }
 }
+
+// ───────── Excel ─────────
+const bajando = ref(false)
+async function bajarExcel() {
+  bajando.value = true
+  const { id, codigo } = obra.value
+  const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Lima' })
+  try {
+    descargarArchivo(await excelHistorial(props.quien, id, { ...parametros(), ...orden.value }), `historial-${codigo}-${hoy}.xlsx`.toLowerCase())
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudo descargar el Excel.'))
+  } finally {
+    bajando.value = false
+  }
+}
+
 // ───────── Hoja de vida ─────────
 const abierta = ref(null) // DNI
 function volver() {
@@ -113,6 +130,7 @@ function cambiarObra() {
           <el-option v-for="p in op.proyectos" :key="p.id" :value="p.id" :label="`${p.codigo} — ${p.nombre}`" />
         </el-select>
         <span v-else class="text-sm font-semibold" data-obra>{{ obra.codigo }} — {{ obra.nombre }}</span>
+        <el-button type="success" plain :icon="Download" :loading="bajando" :disabled="!total" class="!ml-auto" data-boton="excel" @click="bajarExcel">Descargar Excel</el-button>
       </div>
       <el-alert v-if="obra.sin_dni" type="warning" :closable="false" show-icon class="!mb-3" data-sin-dni
         :title="`${plural(obra.sin_dni, 'trabajador activo', 'trabajadores activos')} de esta obra sin DNI: no se puede armar su historial hasta que Recursos Humanos lo registre.`" />
