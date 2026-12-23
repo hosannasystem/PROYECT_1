@@ -146,6 +146,31 @@ function pulsarCelda(fila, fecha) {
   abrirDetalle(fila, fecha)
 }
 
+/** La letra del pincel ({ abreviatura, descripcion }) o null si es «Detalle» o «Vaciar». */
+const pincelLetra = computed(() => (pincel.value && pincel.value !== 'vaciar' ? leyendaPorId.value[pincel.value] || null : null))
+
+/**
+ * Pulsar el número de un día: pone la letra del pincel a TODOS en ese día,
+ * solo en las casillas vacías (lo ya marcado, también lo que está sin
+ * guardar, no se toca; las bloqueadas siempre tienen letra).
+ */
+function llenarDia(fecha) {
+  if (!editando.value) return
+  if (!pincelLetra.value) return ElMessage.warning('Elige primero una letra del pincel (A, F, DL…): esa letra se pone a todos en el día.')
+  const dia = Number(fecha.slice(8, 10))
+  let puestas = 0
+  for (const fila of datos.value.trabajadores) {
+    const p = pendientes.value[`${fila.id}|${fecha}`]
+    const conLetra = p ? !!p.leyenda_id : !!casillaGuardada(fila, fecha)
+    if (conLetra) continue
+    poner(fila, fecha, { leyenda_id: pincel.value, motivo: '', hora_entrada: null, hora_salida: null, horas: null })
+    puestas++
+  }
+  if (!datos.value.trabajadores.length) return ElMessage.info('No hay trabajadores en este tareo.')
+  if (!puestas) return ElMessage.info(`El día ${dia} ya tiene letra en todos los trabajadores: no se cambió nada.`)
+  ElMessage.success(`Se puso «${pincelLetra.value.abreviatura}» a ${puestas} trabajador(es) en el día ${dia}. Pulsa «Guardar tareo» para guardarlo.`)
+}
+
 // Detalle de una casilla
 const detalle = ref(null)
 function abrirDetalle(fila, fecha) {
@@ -474,10 +499,10 @@ const tipoEstado = { abierto: 'primary', enviado: 'warning', devuelto: 'danger',
           <button type="button" class="pincel" :class="{ activo: pincel === null }" data-pincel="detalle" @click="pincel = null">Detalle (pulsar la casilla)</button>
           <button v-for="l in leyendaActiva" :key="l.id" type="button" class="pincel" :class="{ activo: pincel === l.id }" :style="colorDe(l.abreviatura)" :title="`${l.descripcion} · ${horasTexto(rcc ? l.horas_rcc : l.horas_comun)} h`" :data-pincel="l.abreviatura" @click="pincel = l.id">{{ l.abreviatura }}</button>
           <button type="button" class="pincel" :class="{ activo: pincel === 'vaciar' }" data-pincel="vaciar" @click="pincel = 'vaciar'"><el-icon><Delete /></el-icon> Vaciar</button>
-          <span class="text-xs text-gray-500">Las casillas cambiadas se ven con borde naranja hasta que guardes. Los días que aún no pasan no se marcan.</span>
+          <span class="text-xs text-gray-500" data-ayuda-pincel>Elige una letra y pulsa una casilla, o pulsa el <b>número del día</b> para ponerla a todos en ese día (solo en las vacías). Las casillas cambiadas se ven con borde naranja hasta que guardes. Los días que aún no pasan no se marcan.</span>
         </div>
 
-        <TablaTareo :datos="datos" :pendientes="pendientes" :desde="rango[0]" :hasta="rango[1]" :editando="editando" @celda="pulsarCelda" />
+        <TablaTareo :datos="datos" :pendientes="pendientes" :desde="rango[0]" :hasta="rango[1]" :editando="editando" :pincel="pincelLetra" @celda="pulsarCelda" @dia="llenarDia" />
 
         <!-- Leyenda -->
         <div class="flex flex-wrap gap-2 text-xs" data-leyenda-tareo>

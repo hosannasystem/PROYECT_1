@@ -12,10 +12,14 @@ import { colorDe, MESES, INICIAL_DIA, fechaDe, diaSemana, horasTexto, horasEntre
  * - pendientes: { 'ttId|fecha': cambio } aún sin guardar (se ven con borde
  *   naranja y ya cuentan en los totales).
  * - desde / hasta: días del mes que se muestran (los totales son del mes).
- * - editando: las casillas se pueden pulsar para marcar.
+ * - editando: las casillas se pueden pulsar para marcar, y el número de
+ *   cada día también (llena ese día a todos con la letra del pincel).
+ * - pincel: la letra elegida ({ abreviatura, descripcion }) o null; solo
+ *   sirve para el aviso del número del día.
  * - comentaComo: tipos de comentario que puede dejar quien mira
  *   ('produccion', 'residente'); su columna se puede pulsar.
- * Emite «celda» (fila, fecha) al pulsar una casilla y «comentar» (fila, tipo).
+ * Emite «celda» (fila, fecha) al pulsar una casilla, «dia» (fecha) al pulsar
+ * el número de un día y «comentar» (fila, tipo).
  */
 const props = defineProps({
   datos: { type: Object, required: true },
@@ -23,9 +27,10 @@ const props = defineProps({
   desde: { type: Number, default: 1 },
   hasta: { type: Number, default: 31 },
   editando: { type: Boolean, default: false },
+  pincel: { type: Object, default: null },
   comentaComo: { type: Array, default: () => [] },
 })
-const emit = defineEmits(['celda', 'comentar'])
+const emit = defineEmits(['celda', 'dia', 'comentar'])
 const TIPOS_COMENTARIO = [['produccion', 'PRODUCCIÓN'], ['residente', 'RESIDENTE DE OBRA']]
 
 const leyenda = computed(() => Object.fromEntries(props.datos.leyenda.map((l) => [l.id, l])))
@@ -87,6 +92,15 @@ function titulo(vaciada, c) {
   return partes.join(' · ')
 }
 const futura = (fecha) => fecha > hoy.value
+
+/** ¿Se puede pulsar el número de ese día? (editando y el día ya pasó o es hoy). */
+const diaPulsable = (d) => props.editando && !futura(d.fecha)
+function tituloDia(d) {
+  if (!props.editando) return ''
+  if (futura(d.fecha)) return 'Este día aún no pasa: no se marca.'
+  if (!props.pincel) return `Elige una letra del pincel y pulsa aquí para ponerla a todos en el día ${d.dia}.`
+  return `Poner «${props.pincel.abreviatura}» (${props.pincel.descripcion}) a todos en el día ${d.dia}: solo en las casillas vacías.`
+}
 </script>
 
 <template>
@@ -108,7 +122,8 @@ const futura = (fecha) => fecha > hoy.value
           <th>CARGO</th>
           <th v-if="rcc">CATEGORÍA</th>
           <th>TIPO DE TRABAJADOR</th>
-          <th v-for="d in dias" :key="d.dia" class="dia" :class="{ domingo: d.domingo, hoy: d.fecha === hoy }" :data-dia="d.dia">
+          <th v-for="d in dias" :key="d.dia" class="dia" :class="{ domingo: d.domingo, hoy: d.fecha === hoy, pulsable: diaPulsable(d) }" :data-dia="d.dia"
+            :title="tituloDia(d)" @click="diaPulsable(d) && emit('dia', d.fecha)">
             <div>{{ d.dia }}</div><div class="font-normal opacity-70">{{ d.inicial }}</div>
           </th>
           <th v-if="!dias.length" class="dia">—</th>
@@ -167,6 +182,8 @@ const futura = (fecha) => fecha > hoy.value
 .tareo th.mes, .tareo th.dia { background: #f59e0b; color: #111827; }
 .tareo th.dia.domingo { background: #fcd34d; }
 .tareo th.dia.hoy { background: #16a34a; color: #fff; }
+.tareo th.dia.pulsable { cursor: pointer; }
+.tareo th.dia.pulsable:hover { box-shadow: inset 0 0 0 2px #4f46e5; filter: brightness(1.08); }
 .tareo th.horas { background: #fbbf24; color: #111827; }
 .tareo th.comentarios { background: #475569; min-width: 150px; }
 .tareo td.comentario { max-width: 220px; min-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
