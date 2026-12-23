@@ -266,6 +266,7 @@ class ValeEntrada extends Model
                     'centro_costo' => $i->centro_costo,
                     'es_reposicion' => $i->reposicion_de_id !== null,
                     'vale_salida_responsable_id' => $r->id,
+                    'es_staff' => $r->esStaff(),
                     'trabajador_codigo' => $r->trabajador_codigo,
                     'trabajador_nombre' => $r->trabajador_nombre,
                     'entregado' => (float) $r->cantidad_entregada,
@@ -282,16 +283,16 @@ class ValeEntrada extends Model
     // ───────────────────────── Pendientes por trabajador ─────────────────────────
 
     /**
-     * HERRAMIENTAS POR DEVOLVER: por cada trabajador de cada ítem de los vales
+     * HERRAMIENTAS POR DEVOLVER: por cada responsable (trabajador o staff) de cada ítem de los vales
      * de salida RETORNABLES de $salidas (ya entregados), lo que todavía tiene
      * en su poder: entregado − devuelto (lo que está en trámite de devolución
-     * sigue en su poder hasta que el almacén lo recibe). Con $trabajadorIds,
-     * solo esos trabajadores. Con $soloPendientes = false, también lo que ya
+     * sigue en su poder hasta que el almacén lo recibe). Con $trabajadorIds o
+     * $empleadoIds, solo esas personas. Con $soloPendientes = false, también lo que ya
      * devolvió todo (para su historial).
      *
      * @return Collection<int, array<string, mixed>>
      */
-    public static function pendientesDe(EloquentBuilder $salidas, ?array $trabajadorIds = null, bool $soloPendientes = true): Collection
+    public static function pendientesDe(EloquentBuilder $salidas, ?array $trabajadorIds = null, bool $soloPendientes = true, ?array $empleadoIds = null): Collection
     {
         $entrega = DB::table('vale_despacho_responsables as dr')
             ->join('vale_salida_despacho_items as di', 'di.id', '=', 'dr.vale_despacho_item_id')
@@ -300,7 +301,8 @@ class ValeEntrada extends Model
         $filas = DB::table('vale_salida_responsables as r')
             ->join('vale_salida_items as i', 'i.id', '=', 'r.vale_salida_item_id')
             ->join('vales_salida as v', 'v.id', '=', 'i.vale_salida_id')
-            ->join('trabajadores as t', 't.id', '=', 'r.trabajador_id')
+            ->leftJoin('trabajadores as t', 't.id', '=', 'r.trabajador_id')
+            ->leftJoin('empleados as em', 'em.id', '=', 'r.empleado_id')
             ->join('areas as a', 'a.id', '=', 'v.area_id')
             ->join('proyectos as p', 'p.id', '=', 'v.proyecto_id')
             ->join('almacenes as al', 'al.id', '=', 'v.almacen_id')
@@ -309,13 +311,13 @@ class ValeEntrada extends Model
             ->whereIn('v.id', (clone $salidas)->select('vales_salida.id'))
             ->where('v.tipo', ValeSalida::RETORNABLE)->whereIn('v.estado', self::SALIDAS_DEVOLVIBLES)
             ->where('r.cantidad_entregada', '>', 0)
-            ->when($trabajadorIds !== null, fn ($q) => $q->whereIn('r.trabajador_id', $trabajadorIds))
+            ->when($trabajadorIds !== null || $empleadoIds !== null, fn ($q) => $q->where(fn ($w) => $w->whereIn('r.trabajador_id', $trabajadorIds ?? [])->orWhereIn('r.empleado_id', $empleadoIds ?? [])))
             ->select([
-                'r.id as responsable_id', 'r.trabajador_id', 'r.trabajador_codigo', 'r.trabajador_nombre', 'r.cantidad_entregada',
-                't.activo as trabajador_activo', 't.proyecto_id as lista_proyecto_id',
+                'r.id as responsable_id', 'r.trabajador_id', 'r.empleado_id', 'r.trabajador_codigo', 'r.trabajador_nombre', 'r.cantidad_entregada',
                 'v.id as vale_id', 'v.correlativo', 'v.anio', 'v.estado as vale_estado', 'v.fecha_devolucion',
                 'a.nombre as area', 'p.codigo as proyecto', 'al.id as almacen_id', 'al.codigo as almacen', 'al.estado as almacen_estado',
                 'i.item', 'i.descripcion', 'i.codigo_inventario', 'i.reposicion_de_id', 'm.codigo as codigo',
+                DB::raw('COALESCE(t.activo, em.activo) as trabajador_activo'),
                 DB::raw('COALESCE(u.abreviatura, u.nombre) as unidad'),
             ])
             ->selectSub($entrega, 'fecha_entrega')
@@ -333,7 +335,11 @@ class ValeEntrada extends Model
 
             return $soloPendientes && $tiene <= 0 ? null : [
                 'vale_salida_responsable_id' => (int) $f->responsable_id,
-                'trabajador_id' => (int) $f->trabajador_id,
+                // Quién es: «t12» (trabajador 12) o «e5» (staff, empleado 5).
+                'persona' => $f->empleado_id ? 'e'.$f->empleado_id : 't'.$f->trabajador_id,
+                'es_staff' => $f->empleado_id !== null,
+                'trabajador_id' => $f->trabajador_id === null ? null : (int) $f->trabajador_id,
+                'empleado_id' => $f->empleado_id === null ? null : (int) $f->empleado_id,
                 'trabajador_codigo' => $f->trabajador_codigo,
                 'trabajador_nombre' => $f->trabajador_nombre,
                 'trabajador_activo' => (bool) $f->trabajador_activo,
@@ -365,18 +371,21 @@ class ValeEntrada extends Model
     }
 
     /**
-     * Las filas de pendientesDe juntas por trabajador: totales, cuántas
+     * Las filas de pendientesDe juntas por persona (trabajador o staff): totales, cuántas
      * herramientas tiene vencidas y el mayor atraso.
      *
      * @return Collection<int, array<string, mixed>>
      */
     public static function agruparPorTrabajador(Collection $filas): Collection
     {
-        return $filas->groupBy('trabajador_id')->map(function (Collection $g) {
+        return $filas->groupBy('persona')->map(function (Collection $g) {
             $p = $g->first();
 
             return [
+                'persona' => $p['persona'],
+                'es_staff' => $p['es_staff'],
                 'trabajador_id' => $p['trabajador_id'],
+                'empleado_id' => $p['empleado_id'],
                 'codigo' => $p['trabajador_codigo'],
                 'nombre' => $p['trabajador_nombre'],
                 'activo' => $p['trabajador_activo'],
@@ -549,11 +558,11 @@ class ValeEntrada extends Model
             $rid = (int) ($it['vale_salida_responsable_id'] ?? 0);
             $p = $pendientes->get($rid);
             if (! $p) {
-                $errores[$k.'cantidad'] = 'Fila '.($i + 1).': ese trabajador no tiene material de este vale de salida.';
+                $errores[$k.'cantidad'] = 'Fila '.($i + 1).': esa persona no tiene material de este vale de salida.';
 
                 continue;
             }
-            $quien = "Ítem {$p['item']} · {$p['trabajador_codigo']}";
+            $quien = "Ítem {$p['item']} · ".($p['es_staff'] ? $p['trabajador_nombre'] : $p['trabajador_codigo']);
             if (isset($vistos[$rid])) {
                 $errores[$k.'cantidad'] = "$quien: está dos veces.";
 
@@ -694,7 +703,7 @@ class ValeEntrada extends Model
             }
             self::exigirAlmacenero($v->almacen_id, $quien);
             InventarioFinal::exigirMovible($v->almacen_id);
-            $propios = $v->items()->with('salidaItem')->lockForUpdate()->get()->keyBy('id');
+            $propios = $v->items()->with(['salidaItem', 'responsable'])->lockForUpdate()->get()->keyBy('id');
             $errores = [];
             $datos = [];
             foreach (array_values($items) as $n => $it) {
@@ -710,7 +719,7 @@ class ValeEntrada extends Model
 
                     continue;
                 }
-                $quienFila = "Ítem {$ei->item} · {$ei->trabajador_codigo}";
+                $quienFila = "Ítem {$ei->item} · ".($ei->responsable?->esStaff() ? $ei->trabajador_nombre : $ei->trabajador_codigo);
                 $c = $it['cantidad_recibida'] ?? null;
                 if ($c === null || $c === '' || ! is_numeric($c) || (float) $c < 0 || round((float) $c, 3) != (float) $c) {
                     $errores["items.$n.cantidad_recibida"] = "$quienFila: escribe cuánto llegó (0 si no llegó nada).";
@@ -905,7 +914,7 @@ class ValeEntrada extends Model
             ])->save();
             $resp = ValeSalidaResponsable::findOrFail($ei->vale_salida_responsable_id);
             $r = new ValeSalidaResponsable;
-            $r->forceFill(['vale_salida_item_id' => $nuevo->id, 'trabajador_id' => $resp->trabajador_id, 'trabajador_codigo' => $resp->trabajador_codigo,
+            $r->forceFill(['vale_salida_item_id' => $nuevo->id, 'trabajador_id' => $resp->trabajador_id, 'empleado_id' => $resp->empleado_id, 'trabajador_codigo' => $resp->trabajador_codigo,
                 'trabajador_nombre' => $resp->trabajador_nombre, 'cantidad' => $cantidad, 'cantidad_entregada' => 0])->save();
             $salida->forceFill(['estado' => ValeSalida::PARCIAL])->save();
 

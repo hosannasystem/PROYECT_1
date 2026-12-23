@@ -86,6 +86,9 @@ class ValeSalidaController extends Controller
             'trabajadores' => Trabajador::where('proyecto_id', Trabajador::proyectoDeLista(Proyecto::findOrFail($almacen->proyecto_id))->id)
                 ->where('activo', true)->orderBy('codigo')->get(['id', 'codigo', 'nombre_completo', 'cargo'])
                 ->map(fn ($t) => ['id' => $t->id, 'codigo' => $t->codigo, 'nombre' => $t->nombre_completo, 'cargo' => $t->cargo])->values(),
+            // Y el staff activo de su área en esa obra (el código del staff es su DNI).
+            'staff' => ValeSalida::staffResponsable($almacen, $lugar->area_id)
+                ->map(fn ($e) => ['id' => $e->id, 'codigo' => $e->dni, 'nombre' => mb_strtoupper($e->nombre_completo), 'cargo' => $lugar->area?->nombre])->values(),
         ]);
     }
 

@@ -7,8 +7,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * Trabajador responsable de una parte de un ítem de un vale RETORNABLE:
- * cuánto se lleva y cuánto ya recibió del almacén.
+ * Responsable de una parte de un ítem de un vale RETORNABLE: cuánto se lleva
+ * y cuánto ya recibió del almacén. Es un trabajador de obra (trabajador_id) o
+ * alguien del staff (empleado_id), nunca los dos. trabajador_codigo y
+ * trabajador_nombre son la copia de quien sea (el código del staff es su DNI).
  */
 class ValeSalidaResponsable extends Model
 {
@@ -29,6 +31,22 @@ class ValeSalidaResponsable extends Model
     public function trabajador(): BelongsTo
     {
         return $this->belongsTo(Trabajador::class);
+    }
+
+    public function empleado(): BelongsTo
+    {
+        return $this->belongsTo(Empleado::class);
+    }
+
+    public function esStaff(): bool
+    {
+        return $this->empleado_id !== null;
+    }
+
+    /** Cómo se le nombra en los avisos: el trabajador por su código y el staff por su nombre. */
+    public function etiqueta(): string
+    {
+        return $this->esStaff() ? $this->trabajador_nombre : $this->trabajador_codigo;
     }
 
     public function entregas(): HasMany

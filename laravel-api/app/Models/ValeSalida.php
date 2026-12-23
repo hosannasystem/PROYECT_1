@@ -13,7 +13,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * VALE DE SALIDA de material: NO RETORNABLE (se consume) o RETORNABLE
- * (herramientas que vuelven: fecha de devolución y trabajadores responsables).
+ * (herramientas que vuelven: fecha de devolución y responsables, trabajadores o staff del área).
  *
  * Lo pide un ÁREA de un proyecto al almacén de ese proyecto; el almacenero
  * solo verifica y despacha. Reglas:
@@ -348,7 +348,7 @@ class ValeSalida extends Model
      * material_id, descripcion, unidad_medida_id, area_id (de la fila del
      * stock), ubicacion, codigo_inventario, requerimiento_item_id,
      * presupuesto_partida_id, cantidad, observaciones, responsables (retornable):
-     * [{ trabajador_id, cantidad }] }]. Errores con claves «items.N.campo».
+     * [{ trabajador_id o empleado_id (staff), cantidad }] }]. Errores con claves «items.N.campo».
      */
     public static function guardar(?self $vale, Empleado $lugar, Almacen $almacen, array $datos, bool $solicitar): self
     {
@@ -456,6 +456,18 @@ class ValeSalida extends Model
     }
 
     /**
+     * El staff que puede ser responsable en un vale: el activo del área que
+     * hace el vale, en el proyecto del almacén.
+     *
+     * @return Collection<int, Empleado>
+     */
+    public static function staffResponsable(Almacen $almacen, int $areaId): Collection
+    {
+        return Empleado::where('empresa_id', $almacen->empresa_id)->where('proyecto_id', $almacen->proyecto_id)
+            ->where('area_id', $areaId)->where('activo', true)->orderBy('nombre_completo')->orderBy('id')->get();
+    }
+
+    /**
      * Revisa los ítems. Siempre: la fila del stock (su área), el ítem del
      * requerimiento, la partida y la cantidad. Al solicitar, además: que
      * haya disponible, que no pase lo que falta pedir del requerimiento y
@@ -469,6 +481,7 @@ class ValeSalida extends Model
         $trabajadores = $tipo === self::RETORNABLE
             ? Trabajador::where('proyecto_id', Trabajador::proyectoDeLista(Proyecto::findOrFail($almacen->proyecto_id))->id)->get()->keyBy('id')
             : collect();
+        $staff = $tipo === self::RETORNABLE ? self::staffResponsable($almacen, $areaId)->keyBy('id') : collect();
         if (! is_array($items) || $items === []) {
             throw ValidationException::withMessages(['items' => 'Agrega al menos un ítem.']);
         }
@@ -554,29 +567,45 @@ class ValeSalida extends Model
                 $lista = is_array($it['responsables'] ?? null) ? array_values($it['responsables']) : [];
                 $suma = 0.0;
                 $malo = null;
+                $dnis = [];
                 foreach ($lista as $r) {
-                    $tid = (int) (is_array($r) ? ($r['trabajador_id'] ?? 0) : 0);
-                    $t = $trabajadores->get($tid);
-                    $c = is_array($r) ? ($r['cantidad'] ?? null) : null;
-                    if (! $t || ! $t->activo) {
-                        $malo = "Ítem $n: elige trabajadores activos de la lista de la obra.";
-                    } elseif (isset($responsables[$tid])) {
-                        $malo = "Ítem $n: el trabajador {$t->codigo} está dos veces.";
+                    $r = is_array($r) ? $r : [];
+                    $esStaff = ! empty($r['empleado_id']);
+                    $id = $esStaff ? $r['empleado_id'] : ($r['trabajador_id'] ?? null);
+                    $id = is_numeric($id) ? (int) $id : 0;
+                    $p = $esStaff ? $staff->get($id) : $trabajadores->get($id);
+                    $quien = $esStaff ? mb_strtoupper((string) $p?->nombre_completo) : $p?->codigo;
+                    $clavePersona = ($esStaff ? 'e' : 't').$id;
+                    $c = $r['cantidad'] ?? null;
+                    if ($esStaff && ! empty($r['trabajador_id'])) {
+                        $malo = "Ítem $n: cada responsable es un trabajador o alguien del staff, no los dos.";
+                    } elseif (! $p || ! $p->activo) {
+                        $malo = $esStaff ? "Ítem $n: elige staff activo de tu área en esta obra." : "Ítem $n: elige trabajadores activos de la lista de la obra.";
+                    } elseif (isset($responsables[$clavePersona])) {
+                        $malo = $esStaff ? "Ítem $n: $quien está dos veces." : "Ítem $n: el trabajador $quien está dos veces.";
+                    } elseif ($p->dni && isset($dnis[$p->dni])) {
+                        $malo = "Ítem $n: $quien está dos veces (como trabajador y como staff).";
                     } elseif (! is_numeric($c) || (float) $c <= 0 || round((float) $c, 3) != (float) $c) {
-                        $malo = "Ítem $n: escribe cuánto se lleva {$t->codigo} (mayor que 0).";
+                        $malo = "Ítem $n: escribe cuánto se lleva $quien (mayor que 0).";
                     }
                     if ($malo) {
                         break;
                     }
                     $suma += (float) $c;
-                    $responsables[$tid] = ['trabajador_id' => $t->id, 'trabajador_codigo' => $t->codigo, 'trabajador_nombre' => $t->nombre_completo, 'cantidad' => (float) $c];
+                    if ($p->dni) {
+                        $dnis[$p->dni] = true;
+                    }
+                    $responsables[$clavePersona] = [
+                        'trabajador_id' => $esStaff ? null : $p->id, 'empleado_id' => $esStaff ? $p->id : null,
+                        'trabajador_codigo' => $p->codigo, 'trabajador_nombre' => $esStaff ? $quien : $p->nombre_completo, 'cantidad' => (float) $c,
+                    ];
                 }
                 if ($malo === null && $suma > $cant + 1e-9) {
                     $malo = "Ítem $n: los responsables se llevan ".TrasladoAlmacen::texto($suma).' y el ítem pide '.TrasladoAlmacen::texto($cant).'.';
                 }
                 if ($malo === null && $solicitar && abs($suma - $cant) > 1e-9) {
                     $malo = $responsables === []
-                        ? "Ítem $n: elige los trabajadores responsables."
+                        ? "Ítem $n: elige quiénes son los responsables."
                         : "Ítem $n: reparte las ".TrasladoAlmacen::texto($cant).' entre los responsables (ahora suman '.TrasladoAlmacen::texto($suma).').';
                 }
                 if ($malo !== null) {
@@ -883,7 +912,7 @@ class ValeSalida extends Model
 
     /**
      * Vale retornable: lo que el almacenero entrega de un ítem a cada
-     * trabajador. Devuelve [total, [[responsable, cantidad]…], error o null].
+     * responsable. Devuelve [total, [[responsable, cantidad]…], error o null].
      *
      * @return array{0: float, 1: array<int, array{0: ValeSalidaResponsable, 1: float}>, 2: ?string}
      */
@@ -903,16 +932,16 @@ class ValeSalida extends Model
             $rid = (int) ($r['vale_salida_responsable_id'] ?? 0);
             $resp = $vi->responsables->firstWhere('id', $rid);
             if (! $resp || isset($vistos[$rid])) {
-                return [0.0, [], $resp ? "El trabajador {$resp->trabajador_codigo} está dos veces." : 'Ese trabajador no es responsable de este material.'];
+                return [0.0, [], $resp ? ($resp->esStaff() ? '' : 'El trabajador ').$resp->etiqueta().' está dos veces.' : 'Esa persona no es responsable de este material.'];
             }
             $vistos[$rid] = true;
             if (! is_numeric($rc) || (float) $rc < 0 || round((float) $rc, 3) != (float) $rc) {
-                return [0.0, [], "Escribe cuánto recibe {$resp->trabajador_codigo} (hasta 3 decimales)."];
+                return [0.0, [], "Escribe cuánto recibe {$resp->etiqueta()} (hasta 3 decimales)."];
             }
             if ((float) $rc > $resp->pendiente() + 1e-9) {
                 return [0.0, [], $resp->pendiente() <= 0
-                    ? "{$resp->trabajador_codigo} ya recibió todo lo suyo."
-                    : "A {$resp->trabajador_codigo} solo le falta entregar ".TrasladoAlmacen::texto($resp->pendiente()).'.'];
+                    ? "{$resp->etiqueta()} ya recibió todo lo suyo."
+                    : "A {$resp->etiqueta()} solo le falta entregar ".TrasladoAlmacen::texto($resp->pendiente()).'.'];
             }
             $reparto[] = [$resp, (float) $rc];
             $total += (float) $rc;
