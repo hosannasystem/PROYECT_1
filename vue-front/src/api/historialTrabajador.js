@@ -17,3 +17,16 @@ export function opcionesHistorial(quien) {
 export function listarHistorial(quien, proyectoId, page = 1, filtros = {}) {
   return request({ url: base(quien), method: 'get', params: { proyecto_id: proyectoId, page, ...filtros } })
 }
+
+/**
+ * La hoja de vida: { obra, persona, resumen, linea: { data, total }, conducta, asistencia, obras, epp, herramientas, ficha,
+ *   marcas: [{ id, valor, texto, motivo, nombre, en }], puede_marcar }
+ */
+export function verHistorial(quien, proyectoId, dni) {
+  return request({ url: `${base(quien)}/${encodeURIComponent(dni)}`, method: 'get', params: { proyecto_id: proyectoId } })
+}
+
+/** Solo Recursos Humanos. datos: { proyecto_id, valor, motivo, ultima_id }. Devuelve la hoja de vida y message. */
+export function marcarRecomendacion(quien, dni, datos) {
+  return request({ url: `${base(quien)}/${encodeURIComponent(dni)}/recomendacion`, method: 'post', data: datos })
+}

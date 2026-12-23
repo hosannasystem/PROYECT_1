@@ -17,7 +17,8 @@ use Illuminate\Validation\Rule;
 /**
  * «Historial del trabajador» (/empleado/historial-trabajador y
  * /staff/historial-trabajador): la gente de una obra con su resumen de
- * conducta, asistencia, EPP, herramientas y marca. Quién ve a quién:
+ * conducta, asistencia, EPP, herramientas y marca, y la hoja de vida de cada
+ * uno. Quién ve a quién:
  * AccesoHistorial; los cálculos: HistorialTrabajador.
  */
 class HistorialTrabajadorController extends Controller
@@ -62,8 +63,7 @@ class HistorialTrabajadorController extends Controller
             'sentido' => ['nullable', Rule::in(['asc', 'desc'])],
             'page' => ['nullable', 'integer', 'min:1'],
         ]);
-        $obra = AccesoHistorial::obras($request->user())->firstWhere('id', (int) $f['proyecto_id']);
-        abort_unless($obra, 403, 'No tienes acceso al historial de esa obra.');
+        $obra = $this->obra($request);
 
         $personas = AccesoHistorial::personas($request->user(), $obra)
             ->when($f['clase'] ?? null, fn ($x, $v) => $x->where('tipo', $v))
@@ -82,6 +82,55 @@ class HistorialTrabajadorController extends Controller
             'pagina' => $pagina,
             'por_pagina' => self::POR_PAGINA,
         ]);
+    }
+
+    /** La hoja de vida de una persona de esa obra. */
+    public function ver(Request $request, string $dni)
+    {
+        return response()->json($this->hoja($request, $this->obra($request), $dni));
+    }
+
+    /** Pone, cambia o quita la marca «Recomendado» (solo Recursos Humanos). */
+    public function recomendar(Request $request, string $dni)
+    {
+        $obra = $this->obra($request);
+        $r = TrabajadorRecomendacion::marcar($request->user(), $obra, $dni, $request->only(['valor', 'motivo', 'ultima_id']));
+
+        return response()->json($this->hoja($request, $obra, $dni) + [
+            'message' => $r->valor === TrabajadorRecomendacion::SIN_MARCA ? 'Marca quitada.' : 'Guardado: '.mb_strtolower(TrabajadorRecomendacion::VALORES[$r->valor]).'.',
+        ]);
+    }
+
+    private function obra(Request $request): Proyecto
+    {
+        $obra = AccesoHistorial::obras($request->user())->firstWhere('id', (int) $request->input('proyecto_id'));
+        abort_unless($obra, 403, 'No tienes acceso al historial de esa obra.');
+
+        return $obra;
+    }
+
+    private function hoja(Request $request, Proyecto $obra, string $dni): array
+    {
+        $actor = $request->user();
+        $persona = AccesoHistorial::personas($actor, $obra)->get($dni);
+        abort_unless($persona, 404, 'No puedes ver el historial de esa persona en esta obra.');
+        $e = $obra->empresa_id;
+        $completo = AccesoHistorial::completo($actor, $obra);
+
+        return [
+            'obra' => ['id' => $obra->id, 'codigo' => $obra->codigo, 'nombre' => $obra->nombre],
+            'persona' => collect($persona)->only(['dni', 'nombre_completo', 'cargo', 'tipo', 'activo'])->all(),
+            'resumen' => HistorialTrabajador::resumenes($e, [$dni])[$dni],
+            'linea' => HistorialTrabajador::linea($e, $dni, $completo),
+            'conducta' => HistorialTrabajador::conducta($e, $dni),
+            'asistencia' => HistorialTrabajador::asistencia($e, $dni),
+            'obras' => HistorialTrabajador::obras($e, $dni),
+            'epp' => HistorialTrabajador::epp($e, $dni),
+            'herramientas' => HistorialTrabajador::herramientas($e, $dni),
+            'ficha' => HistorialTrabajador::ficha($e, $dni, $completo),
+            'marcas' => HistorialTrabajador::marcas($e, $dni),
+            'puede_marcar' => AccesoHistorial::marca($actor, $obra) !== null,
+        ];
     }
 
     /** Sin orden: activos primero y por nombre. Quien no tiene el dato va siempre al final. */

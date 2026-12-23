@@ -355,7 +355,7 @@ class HistorialTrabajador
             }
         }
         foreach (self::marcas($empresaId, $dni) as $m) {
-            $add($lima($m['en']), 'marca', $m['valor'] === TrabajadorRecomendacion::SIN_MARCA ? 'Le quitaron la marca de recomendación' : "Marcado como {$m['texto']}", $m['motivo'],
+            $add($lima($m['en']), 'marca', $m['valor'] === TrabajadorRecomendacion::SIN_MARCA ? 'Le quitaron la marca de recomendación' : "Marca: {$m['texto']}", $m['motivo'],
                 ['recomendado' => 'positivo', 'no_recomendado' => 'negativo'][$m['valor']] ?? null);
         }
 

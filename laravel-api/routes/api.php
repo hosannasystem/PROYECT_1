@@ -934,6 +934,8 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
     Route::middleware($mw)->prefix("$actor/historial-trabajador")->group(function () {
         Route::get('/', [HistorialTrabajadorController::class, 'index']);
         Route::get('/opciones', [HistorialTrabajadorController::class, 'opciones']);
+        Route::get('/{dni}', [HistorialTrabajadorController::class, 'ver'])->where('dni', '[A-Za-z0-9\-]+');
+        Route::post('/{dni}/recomendacion', [HistorialTrabajadorController::class, 'recomendar'])->where('dni', '[A-Za-z0-9\-]+');
     });
 }
 // «Ver kardex de EPP» (solo ver e imprimir): residente, Producción, Recursos Humanos,

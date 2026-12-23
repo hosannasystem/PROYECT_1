@@ -4,11 +4,12 @@ import { ElMessage } from 'element-plus'
 import { Notebook, Search } from '@element-plus/icons-vue'
 import { opcionesHistorial, listarHistorial } from '@/api/historialTrabajador'
 import { errorDe } from '@/utils/trasladoAlmacen'
+import HojaDeVida from '@/components/historial/HojaDeVida.vue'
 
 /**
  * «Historial del trabajador»: la gente de la obra con el resumen de su
  * conducta, asistencia, EPP, herramientas y la marca «Recomendado», contando
- * todas sus obras. Solo se ve. quien: 'empleado' | 'staff' (gerente).
+ * todas sus obras. Al pulsar a una persona se abre su hoja de vida. quien: 'empleado' | 'staff' (gerente).
  */
 const props = defineProps({ quien: { type: String, default: 'empleado' } })
 const cargando = ref(true)
@@ -76,6 +77,13 @@ async function cargar(p = 1) {
     if (mio === turno) cargandoLista.value = false
   }
 }
+// ───────── Hoja de vida ─────────
+const abierta = ref(null) // DNI
+function volver() {
+  abierta.value = null
+  cargar(pagina.value) // la marca pudo cambiar
+}
+
 function cambiarObra() {
   filas.value = []
   total.value = 0
@@ -94,9 +102,11 @@ function cambiarObra() {
     <el-alert v-if="sinAcceso" type="info" :closable="false" show-icon :title="sinAcceso" data-sin-acceso />
     <el-empty v-else-if="op && !op.proyectos.length" description="Todavía no hay proyectos." :image-size="70" data-sin-proyectos />
 
+    <HojaDeVida v-else-if="op && abierta" :quien="quien" :proyecto-id="proyectoId" :dni="abierta" @volver="volver" />
+
     <template v-else-if="op">
       <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">
-        El resumen de cada trabajador y del staff de la obra, contando todas las obras donde estuvo. Pulsa el título de una columna para ordenar.
+        El resumen de cada trabajador y del staff de la obra, contando todas las obras donde estuvo. Pulsa a una persona para ver su hoja de vida, o el título de una columna para ordenar.
       </p>
       <div class="flex flex-wrap items-center gap-3 mb-3">
         <el-select v-if="op.proyectos.length > 1" v-model="proyectoId" filterable class="!w-72" data-campo="proyecto" @change="cambiarObra">
@@ -132,11 +142,11 @@ function cambiarObra() {
         <span class="text-xs text-gray-500" data-total>{{ plural(total, 'persona', 'personas') }}</span>
       </div>
 
-      <el-table v-loading="cargandoLista" :data="filas" border size="small" header-cell-class-name="cab-azul" :empty-text="filtrando ? 'Nadie coincide con los filtros.' : 'Esta obra todavía no tiene personas con DNI.'" data-tabla="historial" @sort-change="ordenar">
+      <el-table v-loading="cargandoLista" :data="filas" border size="small" header-cell-class-name="cab-azul" :empty-text="filtrando ? 'Nadie coincide con los filtros.' : 'Esta obra todavía no tiene personas con DNI.'" data-tabla="historial" row-class-name="cursor-pointer" @sort-change="ordenar" @row-click="(p) => (abierta = p.dni)">
         <el-table-column label="ÍTEM" width="58" align="center"><template #default="{ $index }">{{ (pagina - 1) * porPagina + $index + 1 }}</template></el-table-column>
         <el-table-column label="TRABAJADOR" prop="nombre" min-width="190" sortable="custom">
           <template #default="{ row }">
-            <div class="font-medium">{{ row.nombre_completo }} <el-tag v-if="!row.activo" size="small" type="info" class="ml-1">Retirado</el-tag></div>
+            <div class="font-medium"><button type="button" class="text-left text-brand-primary dark:text-white hover:underline" :data-abrir="row.dni" @click.stop="abierta = row.dni">{{ row.nombre_completo }}</button> <el-tag v-if="!row.activo" size="small" type="info" class="ml-1">Retirado</el-tag></div>
             <div class="text-xs text-gray-400">DNI {{ row.dni }}{{ row.tipo === 'staff' ? ' · Staff' : '' }}</div>
           </template>
         </el-table-column>
