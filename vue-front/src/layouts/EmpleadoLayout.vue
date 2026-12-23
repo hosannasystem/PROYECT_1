@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { UserFilled, Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled, Wallet, Share, User, Clock, Setting, Calendar, View, Timer, DataLine } from '@element-plus/icons-vue'
+import { UserFilled, Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled, Wallet, Share, User, Clock, Setting, Calendar, View, Timer, DataLine, FirstAidKit } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 
@@ -104,6 +104,11 @@ const NAV = computed(() => {
   // logístico ya tiene el suyo, que muestra todo.
   if (authStore.empleado?.ve_stock && !opciones.some((o) => o.to === '/empleado/traslados-almacen')) {
     opciones.push({ to: '/empleado/traslados-consulta', label: 'Movimiento entre almacenes', icon: Switch })
+  }
+  // «Kardex de EPP»: lo llena el responsable del almacén de la obra; va tras las herramientas por devolver.
+  if (authStore.empleado?.llena_kardex_epp) {
+    const i = opciones.findIndex((o) => o.to === '/empleado/almacen-por-devolver')
+    opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/kardex-epp', label: 'Kardex de EPP', icon: FirstAidKit })
   }
   // «Consulta de vales» solo para ver: residente, administradores y logístico.
   // «Trabajadores de obra» para los administradores (solo ver); Recursos Humanos ya lo tiene por su módulo.

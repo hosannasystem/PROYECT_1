@@ -497,6 +497,13 @@ export default [
     meta: { actor: 'empleado', modulo: ['logistica', 'administracion', 'almacen'] },
   },
   {
+    path: '/empleado/kardex-epp',
+    name: 'empleado-kardex-epp',
+    component: () => import('@/views/empleado/KardexEpp.vue'),
+    // Responsable del almacén de la obra; el backend revisa de cuál.
+    meta: { actor: 'empleado', modulo: 'almacen' },
+  },
+  {
     path: '/empleado/cambiar-password',
     name: 'empleado-cambiar-password',
     component: () => import('@/views/empleado/CambiarPassword.vue'),

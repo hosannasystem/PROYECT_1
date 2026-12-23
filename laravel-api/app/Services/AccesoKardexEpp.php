@@ -119,12 +119,12 @@ class AccesoKardexEpp
         return Trabajador::where('proyecto_id', $obra->id)->where('activo', true)->whereNull('dni')->count();
     }
 
-    /** ¿Coincide con lo que se busca? (parte del nombre, sin importar tildes ni orden, o del DNI). */
-    public static function coincide(array $persona, string $texto): bool
+    /** ¿Coincide con lo que se busca en ese campo (nombre_completo o dni)? Partes de palabras, sin importar tildes ni orden. */
+    public static function coincide(array $persona, string $texto, string $campo): bool
     {
         $plano = fn (string $s) => mb_strtoupper(Str::ascii($s));
         foreach (preg_split('/\s+/u', trim($texto), -1, PREG_SPLIT_NO_EMPTY) as $parte) {
-            if (! str_contains($plano($persona['nombre_completo']).' '.$persona['dni'], $plano($parte))) {
+            if (! str_contains($plano($persona[$campo]), $plano($parte))) {
                 return false;
             }
         }
