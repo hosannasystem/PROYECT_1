@@ -7,6 +7,7 @@ use App\Models\Area;
 use App\Models\CuentaEmpleado;
 use App\Models\Empleado;
 use App\Models\Proyecto;
+use App\Models\Trabajador;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -94,6 +95,13 @@ class AccesoAcciones
 
         return AccesoKardexEpp::personasDe($obra)->except(self::misDni($actor))
             ->when($lugar['produccion'], fn ($x) => $x->filter(fn ($p) => in_array($p['regimen'], AccesoTareo::REGIMENES_PRODUCCION, true)));
+    }
+
+    /** Trabajadores activos que no se pueden evaluar por no tener DNI. $lugares = los suyos en esa obra. */
+    public static function sinDni(Proyecto $obra, array $lugares): int
+    {
+        return Trabajador::where('proyecto_id', $obra->id)->where('activo', true)->whereNull('dni')
+            ->when(! collect($lugares)->contains('produccion', false), fn ($q) => $q->whereIn('regimen', AccesoTareo::REGIMENES_PRODUCCION))->count();
     }
 
     /** Las acciones de esa obra que ve. */
