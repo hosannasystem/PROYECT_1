@@ -511,6 +511,13 @@ export default [
     meta: { actor: 'empleado' },
   },
   {
+    path: '/empleado/acciones-trabajador',
+    name: 'empleado-acciones-trabajador',
+    component: () => import('@/views/empleado/AccionesTrabajador.vue'),
+    // Todas las áreas de obra, RRHH y administrador corporativo; el backend revisa de qué obras.
+    meta: { actor: 'empleado' },
+  },
+  {
     path: '/empleado/cambiar-password',
     name: 'empleado-cambiar-password',
     component: () => import('@/views/empleado/CambiarPassword.vue'),

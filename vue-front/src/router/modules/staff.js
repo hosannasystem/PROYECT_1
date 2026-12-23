@@ -69,6 +69,12 @@ export default [
     meta: { actor: 'staff', permission: 'empleados.administrar' },
   },
   {
+    path: '/staff/acciones-trabajador',
+    name: 'staff-acciones-trabajador',
+    component: () => import('@/views/staff/AccionesTrabajador.vue'),
+    meta: { actor: 'staff', permission: 'empleados.administrar' },
+  },
+  {
     path: '/staff/presupuesto',
     name: 'staff-presupuesto',
     component: () => import('@/views/staff/Presupuesto.vue'),

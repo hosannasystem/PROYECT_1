@@ -47,6 +47,8 @@ class RrhhConfiguracion extends Model
 
     public const MAX_REQUISITOS = 50;
 
+    public const MAX_INDICADORES = 30;
+
     public static function de(int $empresaId): self
     {
         $c = self::where('empresa_id', $empresaId)->first();
@@ -110,6 +112,8 @@ class RrhhConfiguracion extends Model
             'leyenda_rooster' => self::leyendaRooster($empresaId),
             'cuentas_rooster' => collect(RrhhLeyendaRooster::CUENTAS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values()->all(),
             'categorias' => self::categorias($empresaId),
+            'indicadores' => self::indicadores($empresaId),
+            'puntajes' => RrhhIndicador::leyenda(),
             'roosters' => self::roosters($empresaId),
             'plazo_justificacion' => (int) ($c?->plazo_justificacion ?? 3),
             'feriados' => self::feriados($empresaId),
@@ -601,6 +605,13 @@ class RrhhConfiguracion extends Model
             ->orderBy('orden')->orderBy('id')->get()->map(fn ($c) => $c->paraLista())->all();
     }
 
+    /** Indicadores de conducta del personal de obra. */
+    public static function indicadores(int $empresaId, bool $soloActivos = false): array
+    {
+        return RrhhIndicador::where('empresa_id', $empresaId)->when($soloActivos, fn ($q) => $q->where('activo', true))
+            ->orderBy('orden')->orderBy('id')->get()->map(fn ($x) => $x->paraLista())->all();
+    }
+
     public static function roosters(int $empresaId, bool $soloActivos = false): array
     {
         return RrhhRooster::where('empresa_id', $empresaId)->when($soloActivos, fn ($q) => $q->where('activo', true))
@@ -720,6 +731,39 @@ class RrhhConfiguracion extends Model
         });
         DB::transaction(function () use ($empresaId, $existentes, $limpias, $quien) {
             self::sincronizarLista(RrhhCategoria::class, $existentes, $limpias, ['nombre'], ['empresa_id' => $empresaId]);
+            self::marcar($empresaId, $quien);
+        });
+    }
+
+    /**
+     * El indicador usado que no viene queda desactivado (no se borra), así
+     * que su nombre sigue ocupado.
+     *
+     * @param  array<int, mixed>  $filas  [{id?, nombre, activo?}]
+     */
+    public static function guardarIndicadores(int $empresaId, $filas, ?string $quien): void
+    {
+        $existentes = RrhhIndicador::where('empresa_id', $empresaId)->get()->keyBy('id');
+        $vienen = is_array($filas) ? array_map(fn ($f) => is_array($f) ? (int) ($f['id'] ?? 0) : 0, $filas) : [];
+        $ocupados = $existentes->filter(fn ($x) => ! in_array($x->id, $vienen, true) && $x->enUso())->pluck('nombre')->all();
+        $vistos = [];
+        $limpias = self::leerLista('indicadores', $filas, $existentes, self::MAX_INDICADORES, 'indicadores', function ($f, $n, $i, &$err) use (&$vistos, $ocupados) {
+            $nombre = self::nombreLimpio($f['nombre'] ?? '');
+            if ($nombre === '') {
+                $err["indicadores.$i.nombre"] = "Indicador $n: escribe el nombre (o quítalo).";
+            } elseif (mb_strlen($nombre) > 60) {
+                $err["indicadores.$i.nombre"] = "Indicador $n: el nombre es muy largo (hasta 60).";
+            } elseif (isset($vistos[$nombre])) {
+                $err["indicadores.$i.nombre"] = "Indicador $n: «{$nombre}» está repetido.";
+            } elseif (in_array($nombre, $ocupados, true)) {
+                $err["indicadores.$i.nombre"] = "Indicador $n: «{$nombre}» ya existe y tiene acciones: actívalo en lugar de crear otro.";
+            }
+            $vistos[$nombre] = true;
+
+            return ['nombre' => $nombre];
+        });
+        DB::transaction(function () use ($empresaId, $existentes, $limpias, $quien) {
+            self::sincronizarLista(RrhhIndicador::class, $existentes, $limpias, ['nombre'], ['empresa_id' => $empresaId]);
             self::marcar($empresaId, $quien);
         });
     }

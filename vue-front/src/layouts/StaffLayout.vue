@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Goods, Suitcase, Stamp, Switch, Checked, PriceTag, Files, Sell, Fold, Expand, Menu, Promotion, DocumentChecked, DocumentCopy, Finished, Histogram, Postcard, Wallet, Share, Printer, Setting, Calendar, DataLine, FirstAidKit } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Goods, Suitcase, Stamp, Switch, Checked, PriceTag, Files, Sell, Fold, Expand, Menu, Promotion, DocumentChecked, DocumentCopy, Finished, Histogram, Postcard, Wallet, Share, Printer, Setting, Calendar, DataLine, FirstAidKit, ChatLineSquare } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 import PerfilDialog from '@/components/PerfilDialog.vue'
@@ -45,6 +45,7 @@ const NAV = [
   { to: '/staff/ver-tareo', label: 'Ver tareo', icon: Calendar, permission: 'empleados.administrar' },
   { to: '/staff/fuerza-laboral', label: 'Ver fuerza laboral', icon: DataLine, permission: 'empleados.administrar' },
   { to: '/staff/ver-kardex-epp', label: 'Ver kardex de EPP', icon: FirstAidKit, permission: 'empleados.administrar' },
+  { to: '/staff/acciones-trabajador', label: 'Acciones del trabajador', icon: ChatLineSquare, permission: 'empleados.administrar' },
   { to: '/staff/almacenes-proyecto', label: 'Almacén de proyecto', icon: Box, permission: 'almacenes.administrar' },
   { to: '/staff/almacenes-sede-central', label: 'Almacén sede central', icon: Shop, permission: 'almacenes.administrar' },
   { to: '/staff/almacenes-transito', label: 'Almacén de tránsito', icon: Van, permission: 'almacenes.administrar' },

@@ -12,7 +12,7 @@ use Illuminate\Support\Collection;
 /**
  * «Configuración de RRHH» de la empresa: mensajes de condiciones para el
  * trabajador, requisitos de ingreso y código/versión/fecha de los formatos
- * impresos y leyenda de tareo. La edita Recursos Humanos (/empleado/rrhh-configuracion, áreas
+ * impresos, leyenda de tareo e indicadores de conducta. La edita Recursos Humanos (/empleado/rrhh-configuracion, áreas
  * con el módulo Recursos Humanos); el gerente solo la ve
  * (/staff/rrhh-configuracion).
  */
@@ -78,6 +78,14 @@ class ConfiguracionRrhhController extends Controller
         RrhhConfiguracion::guardarCategorias($empresa, $request->input('categorias'), $this->quien($request));
 
         return response()->json(RrhhConfiguracion::datos($empresa) + ['puede_editar' => true, 'message' => 'Categorías guardadas.']);
+    }
+
+    public function guardarIndicadores(Request $request)
+    {
+        $empresa = $request->user()->empresa_id;
+        RrhhConfiguracion::guardarIndicadores($empresa, $request->input('indicadores'), $this->quien($request));
+
+        return response()->json(RrhhConfiguracion::datos($empresa) + ['puede_editar' => true, 'message' => 'Tabla de indicadores guardada.']);
     }
 
     public function guardarRoosters(Request $request)

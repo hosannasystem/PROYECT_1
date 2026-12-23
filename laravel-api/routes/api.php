@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AccesoEmpleadoController;
+use App\Http\Controllers\AccionTrabajadorController;
 use App\Http\Controllers\AlmacenController;
 use App\Http\Controllers\AprobacionOrdenController;
 use App\Http\Controllers\AprobacionOrdenesController;
@@ -912,6 +913,20 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix(
     Route::put('/personas/{dni}/folios/{folio}', [KardexEppController::class, 'guardar'])->where('dni', '[A-Za-z0-9\-]+')->whereNumber('folio');
     Route::delete('/personas/{dni}/folios/{folio}', [KardexEppController::class, 'borrar'])->where('dni', '[A-Za-z0-9\-]+')->whereNumber('folio');
 });
+// «Acciones del trabajador» (conducta): la registra y concilia cada área de la obra; el
+// gerente, el administrador corporativo y Recursos Humanos, en todas (AccesoAcciones).
+foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sanctum', 'actor:staff', 'permission:empleados.administrar']] as $actor => $mw) {
+    Route::middleware($mw)->prefix("$actor/acciones-trabajador")->group(function () {
+        Route::get('/', [AccionTrabajadorController::class, 'index']);
+        Route::get('/opciones', [AccionTrabajadorController::class, 'opciones']);
+        Route::get('/personas', [AccionTrabajadorController::class, 'personas']);
+        Route::post('/', [AccionTrabajadorController::class, 'registrar']);
+        Route::put('/{id}', [AccionTrabajadorController::class, 'corregir'])->whereNumber('id');
+        Route::put('/{id}/conciliar', [AccionTrabajadorController::class, 'conciliar'])->whereNumber('id');
+        Route::delete('/{id}', [AccionTrabajadorController::class, 'borrar'])->whereNumber('id');
+        Route::get('/{id}/cambios', [AccionTrabajadorController::class, 'cambios'])->whereNumber('id');
+    });
+}
 // «Ver kardex de EPP» (solo ver e imprimir): residente, Producción, Recursos Humanos,
 // administrador corporativo (el controlador revisa) y el gerente.
 foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sanctum', 'actor:staff', 'permission:empleados.administrar']] as $actor => $mw) {
@@ -1023,6 +1038,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:recursos_humanos'])
     Route::put('/leyenda', [ConfiguracionRrhhController::class, 'guardarLeyenda']);
     Route::put('/leyenda-rooster', [ConfiguracionRrhhController::class, 'guardarLeyendaRooster']);
     Route::put('/categorias', [ConfiguracionRrhhController::class, 'guardarCategorias']);
+    Route::put('/indicadores', [ConfiguracionRrhhController::class, 'guardarIndicadores']);
     Route::put('/roosters', [ConfiguracionRrhhController::class, 'guardarRoosters']);
     Route::put('/plazo', [ConfiguracionRrhhController::class, 'guardarPlazo']);
     Route::get('/turnos', [ConfiguracionRrhhController::class, 'turnos']);

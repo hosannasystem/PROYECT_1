@@ -50,6 +50,11 @@ export function guardarCategoriasRrhh(categorias) {
   return request({ url: '/empleado/rrhh-configuracion/categorias', method: 'put', data: { categorias } })
 }
 
+/** indicadores de conducta del personal de obra: [{ id?, nombre, activo }] (en orden) */
+export function guardarIndicadoresRrhh(indicadores) {
+  return request({ url: '/empleado/rrhh-configuracion/indicadores', method: 'put', data: { indicadores } })
+}
+
 /** roosters: [{ id?, nombre, dias_trabajo, dias_libres, dia_salida, dia_retorno, activo }] */
 export function guardarRoostersRrhh(roosters) {
   return request({ url: '/empleado/rrhh-configuracion/roosters', method: 'put', data: { roosters } })
