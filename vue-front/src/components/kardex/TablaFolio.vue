@@ -63,7 +63,7 @@ const fechaTexto = (f) => (f ? f.split('-').reverse().join('/') : '')
             <el-button :icon="Delete" link type="danger" :aria-label="`Quitar el ítem ${i + 1}`" data-boton="quitar-item" @click="emit('quitar', i)" />
           </td>
         </tr>
-        <tr v-if="!items.length"><td :colspan="max * 3 + 3" class="!text-left !p-4 text-gray-500" data-sin-items>Este folio no tiene EPP. Pulsa «Agregar ítem».</td></tr>
+        <tr v-if="!items.length"><td :colspan="max * 3 + 3" class="!text-left !p-4 text-gray-500" data-sin-items>Este folio no tiene EPP.<span v-if="editando"> Pulsa «Agregar ítem».</span></td></tr>
       </tbody>
     </table>
   </div>

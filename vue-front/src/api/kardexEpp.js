@@ -1,22 +1,23 @@
 import request from '@/utils/request'
 
 // «Kardex de EPP»: lo llena el responsable del almacén de la obra.
-const BASE = '/empleado/kardex-epp'
-const persona = (dni) => `${BASE}/personas/${encodeURIComponent(dni)}`
+// quien: 'almacen' (llena) | 'empleado' | 'staff' (gerente): solo ven.
+const base = (quien) => (quien === 'almacen' ? '/empleado/kardex-epp' : `/${quien}/ver-kardex-epp`)
+const persona = (dni, quien = 'almacen') => `${base(quien)}/personas/${encodeURIComponent(dni)}`
 
 /** { proyectos: [{ id, codigo, nombre, sin_dni }], hoy, max_entregas, max_items, condicion } */
-export function opcionesKardex() {
-  return request({ url: `${BASE}/opciones`, method: 'get' })
+export function opcionesKardex(quien) {
+  return request({ url: `${base(quien)}/opciones`, method: 'get' })
 }
 
 /** por: 'nombre' | 'dni'. { data: [{ dni, codigo, nombre_completo, cargo, tipo, activo, folios }], total } */
-export function personasKardex(proyectoId, por, buscar) {
-  return request({ url: `${BASE}/personas`, method: 'get', params: { proyecto_id: proyectoId, por, buscar } })
+export function personasKardex(quien, proyectoId, por, buscar) {
+  return request({ url: `${base(quien)}/personas`, method: 'get', params: { proyecto_id: proyectoId, por, buscar } })
 }
 
 /** { persona, folios: [{ id, numero, version, items: [{ id, descripcion, entregas }] }], historial, sugerencias } */
-export function verKardex(proyectoId, dni) {
-  return request({ url: persona(dni), method: 'get', params: { proyecto_id: proyectoId } })
+export function verKardex(quien, proyectoId, dni) {
+  return request({ url: persona(dni, quien), method: 'get', params: { proyecto_id: proyectoId } })
 }
 
 /** Guarda el folio completo (lo que no va, se borra). folio: { id?, numero, version?, items }. Devuelve el kardex + folio_id. */

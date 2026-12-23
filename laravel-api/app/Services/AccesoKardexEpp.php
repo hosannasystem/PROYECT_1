@@ -66,9 +66,10 @@ class AccesoKardexEpp
         return $principales->whereIn('id', $ids->merge($padres)->merge(Trabajador::proyectosDe($actor)->pluck('id'))->merge(self::llena($actor)->keys())->unique())->get();
     }
 
+    /** ¿Ve alguna obra que no llena él mismo? (para el menú «Ver kardex de EPP»). */
     public static function veAlgo(CuentaEmpleado $cuenta): bool
     {
-        return self::proyectos($cuenta)->isNotEmpty();
+        return self::proyectos($cuenta)->except(self::llena($cuenta)->keys()->all())->isNotEmpty();
     }
 
     /**
@@ -83,8 +84,14 @@ class AccesoKardexEpp
         }
         $todos = self::personasDe($obra);
 
-        return self::proyectos($actor, false)->contains('id', $obra->id) ? $todos
+        return self::veTodos($actor, $obra) ? $todos
             : $todos->filter(fn ($p) => in_array($p['regimen'], AccesoTareo::REGIMENES_PRODUCCION, true));
+    }
+
+    /** ¿Ve a todas las personas de esa obra? Producción no: solo construcción civil. */
+    private static function veTodos(CuentaEmpleado|User $actor, Proyecto $obra): bool
+    {
+        return self::proyectos($actor, false)->contains('id', $obra->id);
     }
 
     /**
@@ -113,10 +120,11 @@ class AccesoKardexEpp
             ->sortBy([['activo', 'desc'], ['nombre_completo', 'asc']])->keyBy('dni');
     }
 
-    /** Trabajadores activos sin DNI: no pueden tener kardex hasta que Recursos Humanos lo complete. */
-    public static function sinDni(Proyecto $obra): int
+    /** Trabajadores activos (de los que ve el actor) sin DNI: no pueden tener kardex hasta que Recursos Humanos lo complete. */
+    public static function sinDni(CuentaEmpleado|User $actor, Proyecto $obra): int
     {
-        return Trabajador::where('proyecto_id', $obra->id)->where('activo', true)->whereNull('dni')->count();
+        return Trabajador::where('proyecto_id', $obra->id)->where('activo', true)->whereNull('dni')
+            ->when(! self::veTodos($actor, $obra), fn ($q) => $q->whereIn('regimen', AccesoTareo::REGIMENES_PRODUCCION))->count();
     }
 
     /** ¿Coincide con lo que se busca en ese campo (nombre_completo o dni)? Partes de palabras, sin importar tildes ni orden. */

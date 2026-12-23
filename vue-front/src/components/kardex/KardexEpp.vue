@@ -12,7 +12,11 @@ import TablaFolio from '@/components/kardex/TablaFolio.vue'
  * la persona por nombre o DNI, escribe el número de folio, agrega los EPP uno
  * por uno y llena hasta 6 entregas (fecha, FIRMADO y N.º de vale). El folio se
  * guarda completo; lo corregido o borrado queda en el historial.
+ * quien: 'almacen' (lo llena) | 'empleado' (residente, Producción, RRHH y
+ * administrador corporativo) | 'staff' (gerente): solo ven.
  */
+const props = defineProps({ quien: { type: String, default: 'almacen' } })
+const soloVer = computed(() => props.quien !== 'almacen')
 const cargando = ref(true)
 const sinAcceso = ref('')
 const op = ref(null)
@@ -45,9 +49,9 @@ const hora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZone: '
 onMounted(async () => {
   window.addEventListener('beforeunload', alCerrarPestana)
   try {
-    op.value = await opcionesKardex()
-    proyectoId.value = op.value.proyectos[0].id
-    await cargarPersonas()
+    op.value = await opcionesKardex(props.quien)
+    proyectoId.value = op.value.proyectos[0]?.id ?? null
+    if (proyectoId.value) await cargarPersonas()
   } catch (e) {
     if (e?.response?.status === 403) sinAcceso.value = errorDe(e, 'No tienes acceso a esta pantalla.')
     else ElMessage.error(errorDe(e, 'No se pudo cargar el kardex de EPP.'))
@@ -62,7 +66,7 @@ async function cargarPersonas() {
   const mio = ++turno
   buscando.value = true
   try {
-    const r = await personasKardex(proyectoId.value, por.value, buscar.value.trim())
+    const r = await personasKardex(props.quien, proyectoId.value, por.value, buscar.value.trim())
     if (mio !== turno) return // ya se buscó otra cosa
     personas.value = r.data
     total.value = r.total
@@ -85,7 +89,7 @@ function buscarYa() {
 async function abrir(p) {
   abriendo.value = true
   try {
-    k.value = await verKardex(proyectoId.value, p.dni)
+    k.value = await verKardex(props.quien, proyectoId.value, p.dni)
     mostrarFolio(k.value.folios.at(-1)?.id ?? null)
   } catch (e) {
     ElMessage.error(errorDe(e, 'No se pudo abrir el kardex.'))
@@ -115,7 +119,7 @@ function mostrarFolio(id) {
   errores.value = {}
   numero.value = folio.value ? String(folio.value.numero) : ''
   items.value = (folio.value?.items || []).map(fila)
-  editando.value = !folio.value
+  editando.value = !folio.value && !soloVer.value
   original.value = foto()
 }
 const datos = () => ({
@@ -211,14 +215,16 @@ async function borrar() {
   <div v-loading="cargando || abriendo">
     <div class="flex items-center gap-2 text-brand-primary dark:text-white mb-1">
       <el-icon :size="20"><FirstAidKit /></el-icon>
-      <h2 class="text-lg font-semibold">Kardex de EPP</h2>
+      <h2 class="text-lg font-semibold">{{ soloVer ? 'Ver kardex de EPP' : 'Kardex de EPP' }}</h2>
     </div>
 
     <el-alert v-if="sinAcceso" type="info" :closable="false" show-icon :title="sinAcceso" data-sin-acceso />
 
+    <el-empty v-else-if="op && !op.proyectos.length" description="Todavía no hay proyectos." :image-size="70" data-sin-proyectos />
+
     <!-- ───────── Buscar a la persona ───────── -->
     <template v-else-if="op && !k">
-      <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">Busca al trabajador o al personal de la obra y abre su kardex.</p>
+      <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">Busca al trabajador o al personal de la obra y abre su kardex.<span v-if="soloVer" class="text-amber-600" data-solo-ver> Solo puedes verlo: lo llena el almacenero de la obra.</span></p>
       <div class="flex flex-wrap items-center gap-3 mb-3">
         <el-select v-if="op.proyectos.length > 1" v-model="proyectoId" class="!w-72" data-campo="proyecto" @change="buscarYa">
           <el-option v-for="p in op.proyectos" :key="p.id" :value="p.id" :label="`${p.codigo} — ${p.nombre}`" />
@@ -232,7 +238,7 @@ async function borrar() {
         <el-button type="primary" :icon="Search" :loading="buscando" data-boton="buscar" @click="buscarYa">Buscar</el-button>
       </div>
       <el-alert v-if="obra?.sin_dni" type="warning" :closable="false" show-icon class="!mb-3" data-sin-dni
-        :title="`${obra.sin_dni} trabajador(es) activo(s) de esta obra no tienen DNI y no salen aquí: pide a Recursos Humanos que lo registre.`" />
+        :title="`${obra.sin_dni} trabajador(es) activo(s) de esta obra no tienen DNI y no salen aquí: Recursos Humanos debe registrarlo.`" />
 
       <el-table :data="personas" border data-tabla-personas empty-text="No se encontró a nadie." @row-click="abrir">
         <el-table-column label="DNI" prop="dni" width="130" />
@@ -261,31 +267,36 @@ async function borrar() {
 
       <div class="flex flex-wrap items-center gap-2 mb-3" data-folios>
         <el-button v-for="f in k.folios" :key="f.id" size="small" :type="f.id === folioId ? 'primary' : ''" :data-folio="f.numero" @click="cambiarFolio(f.id)">Folio {{ f.numero }}</el-button>
-        <el-button size="small" :icon="Plus" :type="folioId === null ? 'primary' : ''" data-boton="nuevo-folio" @click="cambiarFolio(null)">Nuevo folio</el-button>
+        <el-button v-if="!soloVer" size="small" :icon="Plus" :type="folioId === null ? 'primary' : ''" data-boton="nuevo-folio" @click="cambiarFolio(null)">Nuevo folio</el-button>
       </div>
 
-      <div class="inline-flex items-center gap-3 rounded-md px-4 py-2 mb-3 text-sm font-bold numero-folio">
-        <label for="numero-folio">NÚMERO DE FOLIO</label>
-        <input v-if="editando" id="numero-folio" v-model="numero" type="text" inputmode="numeric" maxlength="6" class="w-24 rounded px-2 py-1 text-center bg-white text-gray-900" :class="{ 'ring-2 ring-red-600': errores.numero }" data-campo="numero" />
-        <span v-else class="text-lg" data-numero>{{ numero }}</span>
-      </div>
+      <el-empty v-if="soloVer && !folio" description="El almacenero todavía no llenó el kardex de esta persona." :image-size="70" data-sin-kardex />
+      <template v-else>
+        <div class="inline-flex items-center gap-3 rounded-md px-4 py-2 mb-3 text-sm font-bold numero-folio">
+          <label for="numero-folio">NÚMERO DE FOLIO</label>
+          <input v-if="editando" id="numero-folio" v-model="numero" type="text" inputmode="numeric" maxlength="6" class="w-24 rounded px-2 py-1 text-center bg-white text-gray-900" :class="{ 'ring-2 ring-red-600': errores.numero }" data-campo="numero" />
+          <span v-else class="text-lg" data-numero>{{ numero }}</span>
+        </div>
 
-      <el-alert v-if="listaErrores.length" type="error" :closable="false" show-icon class="!mb-3" title="Corrige esto y vuelve a guardar:" data-errores>
-        <ul class="list-disc pl-4"><li v-for="t in listaErrores" :key="t">{{ t }}</li></ul>
-      </el-alert>
+        <el-alert v-if="listaErrores.length" type="error" :closable="false" show-icon class="!mb-3" title="Corrige esto y vuelve a guardar:" data-errores>
+          <ul class="list-disc pl-4"><li v-for="t in listaErrores" :key="t">{{ t }}</li></ul>
+        </el-alert>
 
-      <TablaFolio :items="items" :editando="editando" :max="op.max_entregas" :condicion="op.condicion" :hoy="op.hoy" :errores="errores" :sugerencias="k.sugerencias" @quitar="quitarItem" />
+        <TablaFolio :items="items" :editando="editando" :max="op.max_entregas" :condicion="op.condicion" :hoy="op.hoy" :errores="errores" :sugerencias="k.sugerencias" @quitar="quitarItem" />
+      </template>
       <p v-if="editando" class="text-xs text-gray-500 mt-2">Al poner la fecha, la condición sale sola: {{ op.condicion }}. El N.º de vale es opcional.</p>
 
       <div class="flex flex-wrap items-center gap-2 mt-4">
-        <el-button type="primary" :icon="Plus" :disabled="guardando" data-boton="agregar-item" @click="agregarItem">Agregar ítem</el-button>
-        <el-button v-if="!editando" type="success" :icon="Edit" data-boton="editar-item" @click="editando = true">Editar ítem</el-button>
-        <template v-else>
-          <el-button type="warning" :icon="Check" :loading="guardando" data-boton="guardar" @click="guardar">Guardar</el-button>
-          <el-button v-if="folio || k.folios.length || items.length" :disabled="guardando" data-boton="cancelar" @click="cancelar">Cancelar</el-button>
+        <template v-if="!soloVer">
+          <el-button type="primary" :icon="Plus" :disabled="guardando" data-boton="agregar-item" @click="agregarItem">Agregar ítem</el-button>
+          <el-button v-if="!editando" type="success" :icon="Edit" data-boton="editar-item" @click="editando = true">Editar ítem</el-button>
+          <template v-else>
+            <el-button type="warning" :icon="Check" :loading="guardando" data-boton="guardar" @click="guardar">Guardar</el-button>
+            <el-button v-if="folio || k.folios.length || items.length" :disabled="guardando" data-boton="cancelar" @click="cancelar">Cancelar</el-button>
+          </template>
         </template>
         <div class="flex-1" />
-        <el-button v-if="folio && !editando && !conEntregas" :icon="Delete" type="danger" plain data-boton="borrar-folio" @click="borrar">Borrar folio</el-button>
+        <el-button v-if="!soloVer && folio && !editando && !conEntregas" :icon="Delete" type="danger" plain data-boton="borrar-folio" @click="borrar">Borrar folio</el-button>
         <el-button v-if="k.historial.length" :icon="Clock" data-boton="historial" @click="verHistorial = true">Correcciones ({{ k.historial.length }})</el-button>
       </div>
       <p v-if="folio" class="text-xs text-gray-400 mt-3" data-actualizado>Abierto en {{ folio.proyecto }} · último cambio: {{ folio.actualizado_nombre }} · {{ hora(folio.actualizado_en) }}</p>

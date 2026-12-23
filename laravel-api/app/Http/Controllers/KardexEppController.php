@@ -12,6 +12,7 @@ use App\Models\Proyecto;
 use App\Services\AccesoKardexEpp;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -28,12 +29,11 @@ class KardexEppController extends Controller
 
     public function opciones(Request $request)
     {
-        $llena = AccesoKardexEpp::llena($request->user());
-        abort_if($llena->isEmpty(), 403, 'El kardex de EPP lo llena el responsable del almacén de la obra: no tienes un almacén de proyecto a cargo.');
+        $actor = $request->user();
 
         return response()->json([
-            'proyectos' => Proyecto::whereIn('id', $llena->keys())->orderBy('codigo')->get()
-                ->map(fn (Proyecto $p) => ['id' => $p->id, 'codigo' => $p->codigo, 'nombre' => $p->nombre, 'sin_dni' => AccesoKardexEpp::sinDni($p)])->values(),
+            'proyectos' => $this->obras($request)
+                ->map(fn (Proyecto $p) => ['id' => $p->id, 'codigo' => $p->codigo, 'nombre' => $p->nombre, 'sin_dni' => AccesoKardexEpp::sinDni($actor, $p)])->values(),
             'hoy' => CarbonImmutable::now(EppFolio::ZONA)->toDateString(),
             'max_entregas' => EppFolio::MAX_ENTREGAS,
             'max_items' => EppFolio::MAX_ITEMS,
@@ -44,7 +44,7 @@ class KardexEppController extends Controller
     /** Buscador: ?proyecto_id, por = nombre|dni, buscar. */
     public function personas(Request $request)
     {
-        [$obra] = $this->obra($request);
+        $obra = $this->obraParaVer($request);
         $campo = $request->query('por') === 'dni' ? 'dni' : 'nombre_completo';
         $buscar = mb_substr($request->string('buscar')->toString(), 0, 200);
         $personas = AccesoKardexEpp::personas($request->user(), $obra)->filter(fn ($p) => AccesoKardexEpp::coincide($p, $buscar, $campo));
@@ -59,7 +59,7 @@ class KardexEppController extends Controller
 
     public function ver(Request $request, string $dni)
     {
-        [$obra] = $this->obra($request);
+        $obra = $this->obraParaVer($request);
 
         return response()->json($this->respuesta($obra, $this->persona($request, $obra, $dni)));
     }
@@ -82,6 +82,20 @@ class KardexEppController extends Controller
         $f->borrar($quien);
 
         return response()->json($this->respuesta($obra, $persona) + ['message' => "Folio {$f->numero} borrado."]);
+    }
+
+    /** Obras que se eligen en la pantalla. @return Collection<int, Proyecto> */
+    protected function obras(Request $request): Collection
+    {
+        $llena = AccesoKardexEpp::llena($request->user());
+        abort_if($llena->isEmpty(), 403, 'El kardex de EPP lo llena el responsable del almacén de la obra: no tienes un almacén de proyecto a cargo.');
+
+        return Proyecto::whereIn('id', $llena->keys())->orderBy('codigo')->get();
+    }
+
+    protected function obraParaVer(Request $request): Proyecto
+    {
+        return $this->obra($request)[0];
     }
 
     /** La obra pedida, si la llena quien entró. @return array{0: Proyecto, 1: Empleado} */
