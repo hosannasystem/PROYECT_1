@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\EstadoPersonal;
 use App\Models\FichaTrabajador;
 use App\Models\Proyecto;
 use App\Models\RrhhCategoria;
@@ -65,6 +66,8 @@ class TrabajadorController extends Controller
             'tipos' => collect(Trabajador::TIPOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             'categorias' => RrhhConfiguracion::categorias($request->user()->empresa_id),
             'roosters' => RrhhConfiguracion::roosters($request->user()->empresa_id),
+            // Quiénes usan «Estado de personal».
+            'operadores' => collect(EstadoPersonal::TIPOS_OPERADOR)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
         ]);
     }
 

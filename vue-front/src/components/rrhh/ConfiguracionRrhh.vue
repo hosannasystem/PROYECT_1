@@ -7,6 +7,7 @@ import { errorDe } from '@/utils/trasladoAlmacen'
 import LeyendaTareo from '@/components/rrhh/LeyendaTareo.vue'
 import LeyendaRooster from '@/components/rrhh/LeyendaRooster.vue'
 import HorarioTrabajo from '@/components/rrhh/HorarioTrabajo.vue'
+import LeyendaEstado from '@/components/rrhh/LeyendaEstado.vue'
 import IndicadoresTrabajador from '@/components/rrhh/IndicadoresTrabajador.vue'
 
 /**
@@ -19,6 +20,7 @@ import IndicadoresTrabajador from '@/components/rrhh/IndicadoresTrabajador.vue'
  * - Leyenda del rooster: letras del rooster, su color y cómo cuentan.
  * - Horario de trabajo (turnos por proyecto), Rooster, Categorías (construcción
  *   civil) y Plazo y feriados (para justificar faltas): los usa el tareo.
+ * - Estado de personal: leyenda con que operadores y conductores dicen por qué están parados.
  * - Indicadores: la tabla con que las áreas evalúan al personal de obra.
  * quien: 'empleado' (Recursos Humanos: edita) | 'staff' (gerente: solo ve).
  */
@@ -34,6 +36,7 @@ const requisitos = ref([])
 const formatos = ref([])
 const leyenda = ref({ leyenda: [], horas_mes: { comun: 240, rcc: 300 } })
 const leyendaRooster = ref({ leyenda_rooster: [], cuentas_rooster: [] })
+const leyendaEstado = ref([])
 const info = ref({})
 const categorias = ref([])
 const indicadores = ref({ indicadores: [], puntajes: [] })
@@ -50,6 +53,7 @@ function aplicar(d) {
   formatos.value = d.formatos.map((f) => ({ ...f }))
   leyenda.value = { leyenda: d.leyenda || [], horas_mes: d.horas_mes }
   leyendaRooster.value = { leyenda_rooster: d.leyenda_rooster || [], cuentas_rooster: d.cuentas_rooster || [] }
+  leyendaEstado.value = d.leyenda_estado || []
   indicadores.value = { indicadores: d.indicadores || [], puntajes: d.puntajes || [] }
   categorias.value = (d.categorias || []).map((c) => ({ ...c }))
   roosters.value = (d.roosters || []).map((r) => ({ ...r }))
@@ -120,7 +124,7 @@ const activos = computed(() => requisitos.value.filter((r) => r.activo).length)
     <div class="mb-4">
       <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Configuración de RRHH</h2>
       <p class="text-sm text-gray-500 dark:text-gray-400">
-        Mensajes que el trabajador lee y acepta al entrar, requisitos de ingreso, datos de los formatos impresos y lo que usan el tareo y el rooster (leyendas, horario, ciclos de rooster, categorías, plazo y feriados), y los indicadores para evaluar al personal.
+        Mensajes que el trabajador lee y acepta al entrar, requisitos de ingreso, datos de los formatos impresos y lo que usan el tareo y el rooster (leyendas, horario, ciclos de rooster, categorías, plazo y feriados), la leyenda de estado de personal y los indicadores para evaluar al personal.
         <span v-if="!puedeEditar && !cargando" class="text-amber-600" data-solo-ver>Solo puedes verla: la edita Recursos Humanos.</span>
       </p>
       <p v-if="info.nombre" class="text-xs text-gray-400 mt-1" data-actualizado>Último cambio: {{ info.nombre }} · {{ fechaHora(info.en) }}</p>
@@ -404,6 +408,11 @@ const activos = computed(() => requisitos.value.filter((r) => r.activo).length)
             <el-button type="primary" :icon="Check" :loading="guardando === 'plazo'" data-boton="guardar-plazo" @click="guardar('plazo')">Guardar plazo y feriados</el-button>
           </div>
         </div>
+      </el-tab-pane>
+
+      <!-- ───────── Estado de personal ───────── -->
+      <el-tab-pane label="Estado de personal" name="estado-personal">
+        <LeyendaEstado :leyenda="leyendaEstado" :puede-editar="puedeEditar" @guardado="aplicar" />
       </el-tab-pane>
 
       <!-- ───────── Indicadores para trabajador ───────── -->

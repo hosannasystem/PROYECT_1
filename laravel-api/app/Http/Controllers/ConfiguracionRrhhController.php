@@ -12,7 +12,7 @@ use Illuminate\Support\Collection;
 /**
  * «Configuración de RRHH» de la empresa: mensajes de condiciones para el
  * trabajador, requisitos de ingreso y código/versión/fecha de los formatos
- * impresos, leyenda de tareo e indicadores de conducta. La edita Recursos Humanos (/empleado/rrhh-configuracion, áreas
+ * impresos, leyendas de tareo y de estado de personal, e indicadores de conducta. La edita Recursos Humanos (/empleado/rrhh-configuracion, áreas
  * con el módulo Recursos Humanos); el gerente solo la ve
  * (/staff/rrhh-configuracion).
  */
@@ -86,6 +86,14 @@ class ConfiguracionRrhhController extends Controller
         RrhhConfiguracion::guardarIndicadores($empresa, $request->input('indicadores'), $this->quien($request));
 
         return response()->json(RrhhConfiguracion::datos($empresa) + ['puede_editar' => true, 'message' => 'Tabla de indicadores guardada.']);
+    }
+
+    public function guardarLeyendaEstado(Request $request)
+    {
+        $empresa = $request->user()->empresa_id;
+        RrhhConfiguracion::guardarLeyendaEstado($empresa, $request->input('leyenda_estado'), $this->quien($request));
+
+        return response()->json(RrhhConfiguracion::datos($empresa) + ['puede_editar' => true, 'message' => 'Leyenda de estado de personal guardada.']);
     }
 
     public function guardarRoosters(Request $request)

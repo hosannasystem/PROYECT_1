@@ -1055,6 +1055,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:recursos_humanos'])
     Route::put('/leyenda-rooster', [ConfiguracionRrhhController::class, 'guardarLeyendaRooster']);
     Route::put('/categorias', [ConfiguracionRrhhController::class, 'guardarCategorias']);
     Route::put('/indicadores', [ConfiguracionRrhhController::class, 'guardarIndicadores']);
+    Route::put('/leyenda-estado', [ConfiguracionRrhhController::class, 'guardarLeyendaEstado']);
     Route::put('/roosters', [ConfiguracionRrhhController::class, 'guardarRoosters']);
     Route::put('/plazo', [ConfiguracionRrhhController::class, 'guardarPlazo']);
     Route::get('/turnos', [ConfiguracionRrhhController::class, 'turnos']);
