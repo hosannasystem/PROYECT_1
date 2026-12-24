@@ -218,6 +218,20 @@ class EstadoPersonal extends Model
         });
     }
 
+    /**
+     * Antes de corregir el DNI de un trabajador: sus paradas lo siguen, y una
+     * persona no puede quedar con dos abiertas (la suya y la de otra ficha).
+     */
+    public static function revisarCambioDni(Trabajador $t): void
+    {
+        self::cerrarVencidas($t->empresa_id);
+        $abiertas = self::where('empresa_id', $t->empresa_id)->whereNull('fin')->whereNull('anulado_en');
+        if ((clone $abiertas)->where('trabajador_id', $t->id)->exists()
+            && $abiertas->where('dni', $t->dni)->where('trabajador_id', '!=', $t->id)->exists()) {
+            throw ValidationException::withMessages(['dni' => "El DNI {$t->dni} ya tiene otra parada abierta en «Estado de personal»: primero termina o anula una de las dos."]);
+        }
+    }
+
     // ── Cierre automático ──
 
     /**

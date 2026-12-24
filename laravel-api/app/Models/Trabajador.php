@@ -35,6 +35,11 @@ class Trabajador extends Model
 
     protected static function booted(): void
     {
+        static::updating(function (Trabajador $t) {
+            if ($t->isDirty('dni') && $t->dni) {
+                EstadoPersonal::revisarCambioDni($t);
+            }
+        });
         // Si se corrige el DNI, su kardex de EPP, sus acciones y su marca lo siguen.
         static::updated(function (Trabajador $t) {
             if ($t->wasChanged('dni')) {
