@@ -111,6 +111,7 @@ class RrhhConfiguracion extends Model
             'horas_mes' => self::horasMes($empresaId),
             'leyenda_rooster' => self::leyendaRooster($empresaId),
             'cuentas_rooster' => collect(RrhhLeyendaRooster::CUENTAS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values()->all(),
+            'leyenda_estado' => self::leyendaEstado($empresaId),
             'categorias' => self::categorias($empresaId),
             'indicadores' => self::indicadores($empresaId),
             'puntajes' => RrhhIndicador::leyenda(),
@@ -582,6 +583,87 @@ class RrhhConfiguracion extends Model
                 $l->abreviatura = $f['abreviatura'];
                 $l->color = $f['color'];
                 $l->cuenta = $f['cuenta'];
+                $l->activo = $f['activo'];
+                $l->save();
+            }
+            self::marcar($empresaId, $quien);
+        });
+    }
+
+    // ── Leyenda de estado de personal ──
+
+    public const MAX_LEYENDA_ESTADO = 20;
+
+    public static function leyendaEstado(int $empresaId, bool $soloActivos = false): array
+    {
+        return RrhhLeyendaEstado::where('empresa_id', $empresaId)
+            ->when($soloActivos, fn ($q) => $q->where('activo', true))
+            ->orderBy('orden')->orderBy('id')->get()
+            ->map(fn ($l) => $l->paraLista())->all();
+    }
+
+    /**
+     * Guarda la leyenda de estado de personal completa (en el orden en que
+     * viene). Con id = corregir; sin id = nuevo; el que no viene se borra (o
+     * se desactiva si ya se usó). Código y nombre no se repiten. El ítem
+     * «trabajando» se puede renombrar, pero no quitar ni desactivar.
+     *
+     * @param  array<int, mixed>  $filas  [{id?, codigo, nombre, activo?}]
+     */
+    public static function guardarLeyendaEstado(int $empresaId, $filas, ?string $quien): void
+    {
+        $existentes = RrhhLeyendaEstado::where('empresa_id', $empresaId)->get()->keyBy('id');
+        $vistos = ['codigo' => [], 'nombre' => []];
+        $limpias = self::leerLista('leyenda_estado', $filas, $existentes, self::MAX_LEYENDA_ESTADO, 'ítems', function ($f, $n, $i, &$err) use (&$vistos) {
+            $codigo = self::nombreLimpio($f['codigo'] ?? '');
+            $nombre = self::nombreLimpio($f['nombre'] ?? '');
+            if (! preg_match('/^[\p{Lu}0-9]{1,5}$/u', $codigo)) {
+                $err["leyenda_estado.$i.codigo"] = "Ítem $n: el código lleva solo letras o números, sin espacios (de 1 a 5).";
+            } elseif (isset($vistos['codigo'][$codigo])) {
+                $err["leyenda_estado.$i.codigo"] = "Ítem $n: el código «{$codigo}» ya lo usa el ítem {$vistos['codigo'][$codigo]}.";
+            }
+            if ($nombre === '') {
+                $err["leyenda_estado.$i.nombre"] = "Ítem $n: escribe el nombre (o quita el ítem).";
+            } elseif (mb_strlen($nombre) > 60) {
+                $err["leyenda_estado.$i.nombre"] = "Ítem $n: el nombre es muy largo (hasta 60).";
+            } elseif (isset($vistos['nombre'][$nombre])) {
+                $err["leyenda_estado.$i.nombre"] = "Ítem $n: «{$nombre}» está repetido.";
+            }
+            $vistos['codigo'][$codigo] ??= $n;
+            $vistos['nombre'][$nombre] ??= $n;
+
+            return ['codigo' => $codigo, 'nombre' => $nombre];
+        });
+        $porId = collect($limpias)->whereNotNull('id')->keyBy('id');
+        $trabajando = $existentes->firstWhere('trabajando', true);
+        if ($trabajando && ! ($porId[$trabajando->id]['activo'] ?? false)) {
+            throw ValidationException::withMessages(['leyenda_estado' => "«{$trabajando->nombre}» es el estado por defecto: no se puede quitar ni desactivar."]);
+        }
+        $salen = $existentes->reject(fn ($l) => $porId->has($l->id));
+        // El que ya se usó queda desactivado: su código y su nombre siguen ocupados.
+        foreach ($salen->filter->enUso() as $l) {
+            if (isset($vistos['codigo'][$l->codigo]) || isset($vistos['nombre'][$l->nombre])) {
+                throw ValidationException::withMessages(['leyenda_estado' => "«{$l->codigo} {$l->nombre}» ya se usó y quedará desactivado: no repitas su código ni su nombre en otro ítem."]);
+            }
+        }
+
+        DB::transaction(function () use ($empresaId, $limpias, $existentes, $salen, $quien) {
+            $extra = 0;
+            foreach ($salen as $l) {
+                if ($l->enUso()) {
+                    $l->activo = false;
+                    $l->orden = 1000 + (++$extra);
+                    $l->save();
+                } else {
+                    $l->delete();
+                }
+            }
+            foreach ($limpias as $i => $f) {
+                $l = $f['id'] ? $existentes[$f['id']] : new RrhhLeyendaEstado;
+                $l->empresa_id = $empresaId;
+                $l->orden = $i + 1;
+                $l->codigo = $f['codigo'];
+                $l->nombre = $f['nombre'];
                 $l->activo = $f['activo'];
                 $l->save();
             }

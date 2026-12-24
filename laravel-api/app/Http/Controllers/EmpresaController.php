@@ -6,6 +6,7 @@ use App\Models\Area;
 use App\Models\CondicionPago;
 use App\Models\RrhhCategoria;
 use App\Models\RrhhIndicador;
+use App\Models\RrhhLeyendaEstado;
 use App\Models\RrhhLeyendaRooster;
 use App\Models\RrhhLeyendaTareo;
 use App\Models\RrhhRooster;
@@ -89,6 +90,7 @@ class EmpresaController extends Controller
                 RrhhRooster::crearIniciales($empresa->id);
                 RrhhLeyendaRooster::crearIniciales($empresa->id);
                 RrhhIndicador::crearIniciales($empresa->id);
+                RrhhLeyendaEstado::crearIniciales($empresa->id);
 
                 return [$empresa, $gerente, $passwordTemporal];
             });

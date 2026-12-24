@@ -135,7 +135,7 @@ class TrabajadorController extends Controller
     {
         abort_unless($trabajador->empresa_id === $request->user()->empresa_id, 404);
         $this->lista($request, $trabajador->proyecto_id, true);
-        abort_if($trabajador->enUso(), 409, 'Este trabajador ya figura en vales: no se puede borrar. Pásalo a inactivo.');
+        abort_if($trabajador->enUso(), 409, 'Este trabajador ya figura en vales o en el estado de personal: no se puede borrar. Pásalo a inactivo.');
         $trabajador->delete();
 
         return response()->json(['message' => 'Trabajador borrado.']);

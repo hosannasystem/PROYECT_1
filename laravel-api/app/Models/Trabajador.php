@@ -41,6 +41,9 @@ class Trabajador extends Model
                 EppKardex::alCambiarDni($t->empresa_id, $t->getPrevious()['dni'] ?? null, $t->dni);
                 AccionTrabajador::alCambiarDni($t->empresa_id, $t->getPrevious()['dni'] ?? null, $t->dni);
                 TrabajadorRecomendacion::alCambiarDni($t->empresa_id, $t->getPrevious()['dni'] ?? null, $t->dni);
+                if ($t->dni) {
+                    EstadoPersonal::where('trabajador_id', $t->id)->update(['dni' => $t->dni]);
+                }
             }
         });
     }
@@ -95,11 +98,13 @@ class Trabajador extends Model
 
     /**
      * ¿Ya se usa en algún documento? Entonces no se puede borrar (se pasa a
-     * inactivo). Hoy: figura como responsable en algún vale retornable.
+     * inactivo). Hoy: figura como responsable en algún vale retornable o tiene
+     * paradas en «Estado de personal».
      */
     public function enUso(): bool
     {
-        return ValeSalidaResponsable::where('trabajador_id', $this->id)->exists();
+        return ValeSalidaResponsable::where('trabajador_id', $this->id)->exists()
+            || EstadoPersonal::where('trabajador_id', $this->id)->exists();
     }
 
     /**
@@ -150,14 +155,15 @@ class Trabajador extends Model
         return ['codigo' => $codigo, 'nombre_completo' => $nombre, 'dni' => $dni ?: null, 'cargo' => $cargo ?: null];
     }
 
-    public const CAMPOS_TAREO = ['regimen', 'tipo_trabajador', 'rrhh_categoria_id', 'rrhh_turno_id', 'rrhh_rooster_id', 'rooster_inicio'];
+    public const CAMPOS_TAREO = ['regimen', 'tipo_trabajador', 'rrhh_categoria_id', 'rrhh_turno_id', 'rrhh_rooster_id', 'rooster_inicio', 'operador_tipo'];
 
     public const TIPOS = ['empleado' => 'Empleado', 'obrero' => 'Obrero'];
 
     /**
      * Revisa los datos que usa el tareo (solo los que vienen en $d):
      * régimen, tipo de trabajador, categoría (solo construcción civil), turno
-     * (del proyecto), rooster y el día en que empezó su ciclo. Lo desactivado
+     * (del proyecto), rooster y el día en que empezó su ciclo, y si es operador
+     * o conductor (para «Estado de personal»). Lo desactivado
      * no se puede elegir, salvo que ya lo tuviera.
      *
      * @return array<string, mixed>
@@ -178,6 +184,12 @@ class Trabajador extends Model
             $r['tipo_trabajador'] = $vacio($d['tipo_trabajador']) ? null : (string) $d['tipo_trabajador'];
             if ($r['tipo_trabajador'] !== null && ! isset(self::TIPOS[$r['tipo_trabajador']])) {
                 $err[$clave.'tipo_trabajador'] = $pre.'El tipo de trabajador es empleado u obrero.';
+            }
+        }
+        if (array_key_exists('operador_tipo', $d)) {
+            $r['operador_tipo'] = $vacio($d['operador_tipo']) ? null : (is_string($d['operador_tipo']) ? $d['operador_tipo'] : '?');
+            if ($r['operador_tipo'] !== null && ! isset(EstadoPersonal::TIPOS_OPERADOR[$r['operador_tipo']])) {
+                $err[$clave.'operador_tipo'] = $pre.'Elige operador de maquinaria pesada o conductor de equipo liviano (o déjalo vacío).';
             }
         }
         // Una opción de una lista: de la empresa (o del proyecto) y activa, salvo que ya la tuviera.
@@ -269,6 +281,7 @@ class Trabajador extends Model
             'rrhh_turno_id' => $this->rrhh_turno_id,
             'rrhh_rooster_id' => $this->rrhh_rooster_id,
             'rooster_inicio' => $this->rooster_inicio?->toDateString(),
+            'operador_tipo' => $this->operador_tipo,
             'actualizado_nombre' => $this->actualizado_nombre,
             'actualizado_en' => $this->updated_at?->toIso8601String(),
         ];
