@@ -33,6 +33,13 @@ export default [
     meta: { actor: 'trabajador' },
   },
   {
+    // Operadores y conductores: trabajando o parado.
+    path: '/trabajador/mi-estado',
+    name: 'trabajador-mi-estado',
+    component: () => import('@/views/trabajador/MiEstado.vue'),
+    meta: { actor: 'trabajador' },
+  },
+  {
     path: '/trabajador/mis-herramientas',
     name: 'trabajador-mis-herramientas',
     component: () => import('@/views/trabajador/MisHerramientas.vue'),

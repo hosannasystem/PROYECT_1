@@ -158,6 +158,18 @@ class EstadoPersonal extends Model
         });
     }
 
+    /** El trabajador avisa que seguirá parado varios días (o que ya no): solo en la que tiene abierta. */
+    public function marcarVariosDias(CuentaTrabajador $cuenta, bool $varios): self
+    {
+        abort_unless($this->empresa_id === $cuenta->empresa_id && $this->dni === $cuenta->numero_documento, 404);
+
+        return $this->conBloqueo(function (self $e) use ($varios) {
+            abort_if($e->fin !== null, 409, 'Esta parada ya terminó.');
+            $e->varios_dias = $varios;
+            $e->save();
+        });
+    }
+
     // ── Recursos Humanos ──
 
     /** Corrige estado, inicio, fin o motivo (solo lo que viene) y anota cada cambio. */

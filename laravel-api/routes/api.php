@@ -43,6 +43,7 @@ use App\Http\Controllers\InventarioFinalController;
 use App\Http\Controllers\KardexEppController;
 use App\Http\Controllers\MaterialController;
 use App\Http\Controllers\MaterialExcelController;
+use App\Http\Controllers\MiEstadoController;
 use App\Http\Controllers\MiFichaTrabajadorController;
 use App\Http\Controllers\MiRoosterController;
 use App\Http\Controllers\MisAlmacenesController;
@@ -157,6 +158,11 @@ Route::middleware(['auth:sanctum', 'actor:trabajador'])->prefix('trabajador')->g
     Route::post('/justificaciones/{justificacion}/mensajes', [MiTareoController::class, 'escribir'])->whereNumber('justificacion');
     // «Mis herramientas»: lo que tiene a su cargo y lo que ya devolvió, solo ver.
     Route::get('/herramientas', [MisHerramientasController::class, 'index']);
+    // «Mi estado»: operadores y conductores anotan cuándo están parados.
+    Route::get('/estado', [MiEstadoController::class, 'index']);
+    Route::post('/estado', [MiEstadoController::class, 'store']);
+    Route::put('/estado/{estado}/fin', [MiEstadoController::class, 'finalizar'])->whereNumber('estado');
+    Route::put('/estado/{estado}/varios-dias', [MiEstadoController::class, 'variosDias'])->whereNumber('estado');
     // «Mi rooster»: ve su fila de cada rooster (cualquier estado), solo ver.
     Route::get('/rooster', [MiRoosterController::class, 'index']);
     Route::get('/rooster/{rooster}', [MiRoosterController::class, 'ver'])->whereNumber('rooster');

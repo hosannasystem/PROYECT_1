@@ -287,6 +287,7 @@ class CuentaTrabajador extends Authenticatable
     {
         $empresa = $this->empresa;
         $proyecto = $this->proyecto;
+        $parada = EstadoPersonal::abierta($this->empresa_id, $this->numero_documento);
 
         return [
             'id' => $this->id,
@@ -297,6 +298,9 @@ class CuentaTrabajador extends Authenticatable
             'correo' => $this->correo,
             'empresa' => $empresa ? ['razon_social' => $empresa->razon_social, 'logo_url' => $empresa->logo_url] : null,
             'proyecto' => $proyecto ? ['codigo' => $proyecto->codigo, 'nombre' => $proyecto->nombre] : null,
+            // «Mi estado»: solo operadores y conductores (o quien aún tiene una parada abierta).
+            'usa_estado' => $parada !== null || EstadoPersonal::operadorDe($this) !== null,
+            'parado' => $parada ? ['nombre' => $parada->estado->nombre, 'inicio' => $parada->paraLista()['inicio']] : null,
             'debe_cambiar_password' => (bool) $this->debe_cambiar_password,
             'debe_aceptar_mensajes' => $this->debeAceptarMensajes(),
             'mensajes_aceptados_en' => $this->mensajes_aceptados_en?->toIso8601String(),
