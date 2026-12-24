@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\EstadoPersonal;
 use App\Models\FichaTrabajador;
 use App\Models\Proyecto;
 use App\Models\RrhhCategoria;
@@ -65,6 +66,8 @@ class TrabajadorController extends Controller
             'tipos' => collect(Trabajador::TIPOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             'categorias' => RrhhConfiguracion::categorias($request->user()->empresa_id),
             'roosters' => RrhhConfiguracion::roosters($request->user()->empresa_id),
+            // Quiénes usan «Estado de personal».
+            'operadores' => collect(EstadoPersonal::TIPOS_OPERADOR)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
         ]);
     }
 
@@ -135,7 +138,7 @@ class TrabajadorController extends Controller
     {
         abort_unless($trabajador->empresa_id === $request->user()->empresa_id, 404);
         $this->lista($request, $trabajador->proyecto_id, true);
-        abort_if($trabajador->enUso(), 409, 'Este trabajador ya figura en vales: no se puede borrar. Pásalo a inactivo.');
+        abort_if($trabajador->enUso(), 409, 'Este trabajador ya figura en vales o en el estado de personal: no se puede borrar. Pásalo a inactivo.');
         $trabajador->delete();
 
         return response()->json(['message' => 'Trabajador borrado.']);

@@ -121,6 +121,8 @@ const NAV = computed(() => {
   if (authStore.empleado?.ve_tareo) opciones.push({ to: '/empleado/ver-tareo', label: 'Ver tareo', icon: View })
   // «Ver fuerza laboral» (solo ver): administrador corporativo, RRHH, residente, Producción y Control de proyecto.
   if (authStore.empleado?.ve_fuerza_laboral) opciones.push({ to: '/empleado/fuerza-laboral', label: 'Ver fuerza laboral', icon: DataLine })
+  // «Ver estado de personal» (operadores y conductores): los mismos; solo RRHH corrige.
+  if (authStore.empleado?.ve_fuerza_laboral) opciones.push({ to: '/empleado/estado-personal', label: 'Ver estado de personal', icon: Van })
   // «Ver kardex de EPP» (solo ver): residente, Producción, RRHH y administrador corporativo.
   if (authStore.empleado?.ve_kardex_epp) opciones.push({ to: '/empleado/ver-kardex-epp', label: 'Ver kardex de EPP', icon: FirstAidKit })
   // «Acciones del trabajador»: las registra y concilia cada área de la obra.

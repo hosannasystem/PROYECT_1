@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, ChatLineSquare, Lock, Document, Checked, Calendar, Timer, Suitcase } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, ChatLineSquare, Lock, Document, Checked, Calendar, Timer, Suitcase, Van } from '@element-plus/icons-vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 
@@ -22,15 +22,17 @@ const t = computed(() => authStore.trabajador)
 const empresa = computed(() => t.value?.empresa || null)
 const iniciales = computed(() => (t.value?.nombre_completo || '').split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase() || '··')
 
-const NAV = [
+const NAV = computed(() => [
   { to: '/trabajador', label: 'Inicio', corto: 'Inicio', icon: House },
+  // Solo operadores de maquinaria pesada y conductores de equipo liviano.
+  ...(t.value?.usa_estado ? [{ to: '/trabajador/mi-estado', label: 'Mi estado', corto: 'Mi estado', icon: Van }] : []),
   { to: '/trabajador/mi-ficha', label: 'Mi ficha', corto: 'Mi ficha', icon: Document },
   { to: '/trabajador/mis-requisitos', label: 'Mis requisitos', corto: 'Requisitos', icon: Checked },
   { to: '/trabajador/mi-tareo', label: 'Mi tareo', corto: 'Tareo', icon: Calendar },
   { to: '/trabajador/mi-rooster', label: 'Mi rooster', corto: 'Rooster', icon: Timer },
   { to: '/trabajador/mis-herramientas', label: 'Mis herramientas', corto: 'Herramientas', icon: Suitcase },
   { to: '/trabajador/mensajes', label: 'Mensajes de RRHH', corto: 'Mensajes', icon: ChatLineSquare },
-]
+])
 
 async function salir() {
   await authStore.logout()

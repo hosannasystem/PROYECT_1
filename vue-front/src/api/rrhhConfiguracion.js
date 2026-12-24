@@ -55,6 +55,11 @@ export function guardarIndicadoresRrhh(indicadores) {
   return request({ url: '/empleado/rrhh-configuracion/indicadores', method: 'put', data: { indicadores } })
 }
 
+/** leyenda de estado de personal: [{ id?, codigo, nombre, activo }] (en orden) */
+export function guardarLeyendaEstadoRrhh(leyenda) {
+  return request({ url: '/empleado/rrhh-configuracion/leyenda-estado', method: 'put', data: { leyenda_estado: leyenda } })
+}
+
 /** roosters: [{ id?, nombre, dias_trabajo, dias_libres, dia_salida, dia_retorno, activo }] */
 export function guardarRoostersRrhh(roosters) {
   return request({ url: '/empleado/rrhh-configuracion/roosters', method: 'put', data: { roosters } })

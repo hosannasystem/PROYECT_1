@@ -31,6 +31,7 @@ use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\EnvioAlmacenController;
 use App\Http\Controllers\EnvioRequerimientoController;
+use App\Http\Controllers\EstadoPersonalController;
 use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\FichaTrabajadorController;
 use App\Http\Controllers\FlujoAprobacionController;
@@ -43,6 +44,7 @@ use App\Http\Controllers\InventarioFinalController;
 use App\Http\Controllers\KardexEppController;
 use App\Http\Controllers\MaterialController;
 use App\Http\Controllers\MaterialExcelController;
+use App\Http\Controllers\MiEstadoController;
 use App\Http\Controllers\MiFichaTrabajadorController;
 use App\Http\Controllers\MiRoosterController;
 use App\Http\Controllers\MisAlmacenesController;
@@ -157,6 +159,11 @@ Route::middleware(['auth:sanctum', 'actor:trabajador'])->prefix('trabajador')->g
     Route::post('/justificaciones/{justificacion}/mensajes', [MiTareoController::class, 'escribir'])->whereNumber('justificacion');
     // «Mis herramientas»: lo que tiene a su cargo y lo que ya devolvió, solo ver.
     Route::get('/herramientas', [MisHerramientasController::class, 'index']);
+    // «Mi estado»: operadores y conductores anotan cuándo están parados.
+    Route::get('/estado', [MiEstadoController::class, 'index']);
+    Route::post('/estado', [MiEstadoController::class, 'store']);
+    Route::put('/estado/{estado}/fin', [MiEstadoController::class, 'finalizar'])->whereNumber('estado');
+    Route::put('/estado/{estado}/varios-dias', [MiEstadoController::class, 'variosDias'])->whereNumber('estado');
     // «Mi rooster»: ve su fila de cada rooster (cualquier estado), solo ver.
     Route::get('/rooster', [MiRoosterController::class, 'index']);
     Route::get('/rooster/{rooster}', [MiRoosterController::class, 'ver'])->whereNumber('rooster');
@@ -1055,6 +1062,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:recursos_humanos'])
     Route::put('/leyenda-rooster', [ConfiguracionRrhhController::class, 'guardarLeyendaRooster']);
     Route::put('/categorias', [ConfiguracionRrhhController::class, 'guardarCategorias']);
     Route::put('/indicadores', [ConfiguracionRrhhController::class, 'guardarIndicadores']);
+    Route::put('/leyenda-estado', [ConfiguracionRrhhController::class, 'guardarLeyendaEstado']);
     Route::put('/roosters', [ConfiguracionRrhhController::class, 'guardarRoosters']);
     Route::put('/plazo', [ConfiguracionRrhhController::class, 'guardarPlazo']);
     Route::get('/turnos', [ConfiguracionRrhhController::class, 'turnos']);
@@ -1128,6 +1136,21 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::get('/{tareo}', [VerTareoController::class, 'ver'])->whereNumber('tareo');
         Route::get('/{tareo}/excel', [VerTareoController::class, 'excel'])->whereNumber('tareo');
         Route::get('/{tareo}/pdf', [VerTareoController::class, 'pdf'])->whereNumber('tareo');
+    });
+}
+
+// «Ver estado de personal»: la ven los mismos que la fuerza laboral; solo
+// Recursos Humanos de la obra corrige o anula.
+foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sanctum', 'actor:staff', 'permission:empleados.administrar']] as $actor => $mw) {
+    Route::middleware($mw)->prefix("$actor/estado-personal")->group(function () use ($actor) {
+        Route::get('/opciones', [EstadoPersonalController::class, 'opciones']);
+        Route::get('/', [EstadoPersonalController::class, 'ver']);
+        Route::get('/excel', [EstadoPersonalController::class, 'excel']);
+        Route::get('/{estado}/cambios', [EstadoPersonalController::class, 'cambios'])->whereNumber('estado');
+        if ($actor === 'empleado') {
+            Route::put('/{estado}', [EstadoPersonalController::class, 'corregir'])->whereNumber('estado');
+            Route::post('/{estado}/anular', [EstadoPersonalController::class, 'anular'])->whereNumber('estado');
+        }
     });
 }
 

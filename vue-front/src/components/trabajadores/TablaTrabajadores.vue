@@ -30,8 +30,9 @@ const cargando = ref(false)
 const buscar = ref('')
 const verInactivos = ref(true)
 // Listas para los datos del tareo (régimen, tipo, categoría, rooster) y turnos del proyecto.
-const listas = ref({ regimenes: [], tipos: [], categorias: [], roosters: [] })
+const listas = ref({ regimenes: [], tipos: [], categorias: [], roosters: [], operadores: [] })
 const turnos = ref([])
+const OPERADOR = { maquinaria_pesada: 'Operador', equipo_liviano: 'Conductor' }
 const TIPO = { empleado: 'Empleado', obrero: 'Obrero' }
 const nombreDe = (lista, id) => (id ? lista.find((x) => x.id === id)?.nombre : '')
 // Lo activo, más lo que ya tenía elegido (aunque esté desactivado).
@@ -50,7 +51,7 @@ async function cargarOpciones() {
     const r = await opcionesTrabajadores(props.quien)
     proyectos.value = r.proyectos
     editaAlguno.value = r.puede_editar
-    listas.value = { regimenes: r.regimenes || [], tipos: r.tipos || [], categorias: r.categorias || [], roosters: r.roosters || [] }
+    listas.value = { regimenes: r.regimenes || [], tipos: r.tipos || [], categorias: r.categorias || [], roosters: r.roosters || [], operadores: r.operadores || [] }
     const desdeUrl = Number(route.query.proyecto)
     proyectoId.value = proyectos.value.some((p) => p.id === desdeUrl) ? desdeUrl : proyectos.value[0]?.id ?? null
     if (!proyectoId.value) cargando.value = false
@@ -89,7 +90,7 @@ const guardando = ref(false)
 
 function abrir(fila = null) {
   editado.value = fila
-  const tareo = (f) => ({ regimen: f?.regimen ?? null, tipo_trabajador: f?.tipo_trabajador ?? null, rrhh_categoria_id: f?.rrhh_categoria_id ?? null, rrhh_turno_id: f?.rrhh_turno_id ?? null, rrhh_rooster_id: f?.rrhh_rooster_id ?? null, rooster_inicio: f?.rooster_inicio ?? null })
+  const tareo = (f) => ({ regimen: f?.regimen ?? null, tipo_trabajador: f?.tipo_trabajador ?? null, rrhh_categoria_id: f?.rrhh_categoria_id ?? null, rrhh_turno_id: f?.rrhh_turno_id ?? null, rrhh_rooster_id: f?.rrhh_rooster_id ?? null, rooster_inicio: f?.rooster_inicio ?? null, operador_tipo: f?.operador_tipo ?? null })
   form.value = fila
     ? { codigo: fila.codigo, nombre_completo: fila.nombre_completo, dni: fila.dni || '', cargo: fila.cargo || '', activo: fila.activo, ...tareo(fila) }
     : { codigo: siguiente.value, nombre_completo: '', dni: '', cargo: '', activo: true, ...tareo(null) }
@@ -273,7 +274,12 @@ onMounted(cargarOpciones)
         </el-table-column>
         <el-table-column label="Nombres y apellidos" prop="nombre_completo" min-width="240" />
         <el-table-column label="DNI" prop="dni" width="100" />
-        <el-table-column label="Cargo" prop="cargo" min-width="140" />
+        <el-table-column label="Cargo" prop="cargo" min-width="140">
+          <template #default="{ row }">
+            {{ row.cargo }}
+            <el-tag v-if="row.operador_tipo" size="small" type="success" :title="listas.operadores.find((o) => o.valor === row.operador_tipo)?.texto" :data-operador="row.codigo">{{ OPERADOR[row.operador_tipo] }}</el-tag>
+          </template>
+        </el-table-column>
         <el-table-column label="Para el tareo" min-width="190">
           <template #default="{ row }">
             <div v-if="row.regimen || row.tipo_trabajador" class="text-xs leading-5" :data-tareo="row.codigo">
@@ -377,6 +383,16 @@ onMounted(cargarOpciones)
             </el-form-item>
           </div>
           <div class="text-xs text-gray-400">El turno sirve para calcular las horas cuando cambian la entrada o la salida; con el rooster, el tareo propone sus días libres (DL).</div>
+        </div>
+        <div class="border-t border-gray-200 dark:border-gray-700 pt-3 mt-3">
+          <div class="text-sm font-semibold mb-2">Para «Estado de personal»</div>
+          <el-form-item label="¿Maneja un equipo?" :error="errores.operador_tipo" class="!mb-1">
+            <el-select v-model="form.operador_tipo" clearable placeholder="No es operador ni conductor" class="!w-full" data-campo="operador_tipo">
+              <el-option v-for="o in listas.operadores" :key="o.valor" :value="o.valor" :label="o.texto" />
+            </el-select>
+          </el-form-item>
+          <div class="text-xs text-gray-400">Solo ellos indican si están trabajando o parados (sin equipo, sin frente de trabajo…).</div>
+          <div v-if="form.operador_tipo && !form.dni" class="text-xs text-amber-600 mt-1" data-aviso-dni>Ponle su DNI: sin él no puede entrar con su cuenta a indicar su estado.</div>
         </div>
       </el-form>
       <template #footer>
