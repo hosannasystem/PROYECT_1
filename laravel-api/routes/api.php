@@ -31,6 +31,7 @@ use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\EnvioAlmacenController;
 use App\Http\Controllers\EnvioRequerimientoController;
+use App\Http\Controllers\EstadoPersonalController;
 use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\FichaTrabajadorController;
 use App\Http\Controllers\FlujoAprobacionController;
@@ -1135,6 +1136,21 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::get('/{tareo}', [VerTareoController::class, 'ver'])->whereNumber('tareo');
         Route::get('/{tareo}/excel', [VerTareoController::class, 'excel'])->whereNumber('tareo');
         Route::get('/{tareo}/pdf', [VerTareoController::class, 'pdf'])->whereNumber('tareo');
+    });
+}
+
+// «Ver estado de personal»: la ven los mismos que la fuerza laboral; solo
+// Recursos Humanos de la obra corrige o anula.
+foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sanctum', 'actor:staff', 'permission:empleados.administrar']] as $actor => $mw) {
+    Route::middleware($mw)->prefix("$actor/estado-personal")->group(function () use ($actor) {
+        Route::get('/opciones', [EstadoPersonalController::class, 'opciones']);
+        Route::get('/', [EstadoPersonalController::class, 'ver']);
+        Route::get('/excel', [EstadoPersonalController::class, 'excel']);
+        Route::get('/{estado}/cambios', [EstadoPersonalController::class, 'cambios'])->whereNumber('estado');
+        if ($actor === 'empleado') {
+            Route::put('/{estado}', [EstadoPersonalController::class, 'corregir'])->whereNumber('estado');
+            Route::post('/{estado}/anular', [EstadoPersonalController::class, 'anular'])->whereNumber('estado');
+        }
     });
 }
 

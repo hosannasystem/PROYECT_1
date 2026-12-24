@@ -266,9 +266,21 @@ class EstadoPersonal extends Model
         if (! $varios) {
             return ['minutos' => self::entre($inicio, $fin), 'dias' => 1, 'varios_dias' => false];
         }
+
+        return ['minutos' => self::minutosDeTurno($inicio, $fin, $turno), 'dias' => self::diasEntre($inicio, $fin), 'varios_dias' => true];
+    }
+
+    /** Días del calendario, con el primero y el último. */
+    private static function diasEntre(CarbonImmutable $inicio, CarbonImmutable $fin): int
+    {
+        return intdiv(self::entre($inicio->startOfDay(), $fin->startOfDay()), 1440) + 1;
+    }
+
+    /** Minutos entre dos momentos que caen dentro de su turno, sin sus pausas. */
+    private static function minutosDeTurno(CarbonImmutable $inicio, CarbonImmutable $fin, ?RrhhTurno $turno): int
+    {
         $minutos = 0;
-        $hoy = $inicio->startOfDay();
-        for ($d = $hoy->subDay(); $d->lte($fin); $d = $d->addDay()) {
+        for ($d = $inicio->startOfDay()->subDay(); $d->lte($fin); $d = $d->addDay()) {
             [$a, $b] = self::jornada($turno, $d);
             $minutos += self::cruce($inicio, $fin, $a, $b);
             foreach ([['refrigerio_inicio', 'refrigerio_fin'], ['almuerzo_inicio', 'almuerzo_fin']] as [$i, $f]) {
@@ -285,7 +297,38 @@ class EstadoPersonal extends Model
             }
         }
 
-        return ['minutos' => max(0, $minutos), 'dias' => self::entre($hoy, $fin->startOfDay()) / 1440 + 1, 'varios_dias' => true];
+        return max(0, $minutos);
+    }
+
+    /**
+     * Lo que de esta parada cae entre dos fechas (incluidas), en hora de Lima.
+     * Una de varios días se corta en los bordes; una dentro de un turno va
+     * entera al día en que empezó (aunque pase la medianoche). Null = nada.
+     *
+     * @return array{minutos: int, fechas: array<int, string>}|null
+     */
+    public function enRango(CarbonImmutable $desde, CarbonImmutable $hasta, ?RrhhTurno $turno): ?array
+    {
+        $inicio = $this->enLima('inicio');
+        $fin = $this->enLima('fin') ?? CarbonImmutable::now(self::ZONA)->max($inicio);
+        $total = $this->fin ? ['minutos' => $this->minutos, 'varios_dias' => $this->varios_dias] : self::calcular($inicio, $fin, $turno);
+        $a = $desde->startOfDay();
+        $b = $hasta->startOfDay()->addDay();
+        if (! $total['varios_dias']) {
+            return $inicio->gte($a) && $inicio->lt($b) ? ['minutos' => $total['minutos'], 'fechas' => [$inicio->toDateString()]] : null;
+        }
+        if ($inicio->gte($b) || $fin->lt($a)) {
+            return null;
+        }
+        $corta = $inicio->lt($a) || $fin->gte($b);
+        $i = $inicio->max($a);
+        $f = $fin->min($b->subMinute());
+        $fechas = [];
+        for ($d = $i->startOfDay(); $d->lte($f); $d = $d->addDay()) {
+            $fechas[] = $d->toDateString();
+        }
+
+        return ['minutos' => $corta ? self::minutosDeTurno($i, $fin->min($b), $turno) : $total['minutos'], 'fechas' => $fechas];
     }
 
     /** A qué hora termina el turno en que cayó $inicio (fuera de su horario: a las 23:59 de ese día). */

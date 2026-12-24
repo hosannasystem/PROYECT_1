@@ -63,6 +63,12 @@ export default [
     meta: { actor: 'staff', permission: 'empleados.administrar' },
   },
   {
+    path: '/staff/estado-personal',
+    name: 'staff-estado-personal',
+    component: () => import('@/views/staff/EstadoPersonal.vue'),
+    meta: { actor: 'staff', permission: 'empleados.administrar' },
+  },
+  {
     path: '/staff/ver-kardex-epp',
     name: 'staff-ver-kardex-epp',
     component: () => import('@/views/staff/VerKardexEpp.vue'),
