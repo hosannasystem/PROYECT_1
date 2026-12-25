@@ -17,7 +17,7 @@ use Illuminate\Support\Collection;
  *   corporativo, todos).
  * - Residente de obra: el de su proyecto.
  * - Producción: el de su proyecto, solo construcción civil (igual que en el tareo).
- * - Control de proyecto (módulo de área «control_proyecto», aún por crear):
+ * - Control de proyecto (módulo de área «control_proyecto»):
  *   corporativo = todos; de obra = el de su proyecto.
  * Siempre por el proyecto principal (los adicionales usan el de su padre).
  */
@@ -26,8 +26,8 @@ class AccesoFuerzaLaboral
     /** Áreas de obra que la ven (por nombre). */
     public const AREAS_OBRA = [AccesoTareo::AREA_RESIDENTE, AccesoTareo::AREA_PRODUCCION];
 
-    /** Módulo de área de «Control de proyecto» (cuando se cree, sus empleados ya la ven). */
-    public const MODULO_CONTROL = 'control_proyecto';
+    /** Módulo de área de «Control de proyecto». */
+    public const MODULO_CONTROL = Area::MODULO_CONTROL_PROYECTO;
 
     /**
      * @param  bool  $conProduccion  contar también los que ve solo por ser de Producción

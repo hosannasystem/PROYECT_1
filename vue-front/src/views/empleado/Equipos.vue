@@ -4,12 +4,13 @@ import { ElMessage } from 'element-plus'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
 import DatosEquipos from '@/components/equipos/DatosEquipos.vue'
 import MasterEquipos from '@/components/equipos/MasterEquipos.vue'
+import TiemposEquipos from '@/components/equipos/TiemposEquipos.vue'
 import { opcionesEquipos, verEquipos } from '@/api/equipos'
 import { errorDe } from '@/utils/trasladoAlmacen'
 
 /**
- * «Equipos» (hoja modelo): 1. Crear datos de equipos y 2. Máster de equipos,
- * por proyecto. Digita el asistente del jefe de equipos (o el jefe, si no hay
+ * «Equipos» (hoja modelo): 1. Crear datos de equipos, 2. Máster de equipos
+ * y 3. Tiempos no productivos, por proyecto. Digita el asistente del jefe de equipos (o el jefe, si no hay
  * asistente); los demás solo miran.
  */
 const cargando = ref(true)
@@ -17,8 +18,9 @@ const opciones = ref(null)
 const proyectoId = ref(null)
 const datos = ref(null)
 const paso = ref('datos')
-const editando = ref({ datos: false, master: false })
-const ocupado = computed(() => editando.value.datos || editando.value.master)
+const editando = ref({ datos: false, master: false, tiempos: false })
+const ocupado = computed(() => Object.values(editando.value).some(Boolean))
+const bloqueado = (nombre) => ocupado.value && !editando.value[nombre]
 
 async function cargar() {
   cargando.value = true
@@ -65,11 +67,14 @@ onMounted(async () => {
 
     <div v-loading="cargando" class="min-h-40">
       <el-tabs v-if="datos" v-model="paso">
-        <el-tab-pane label="1. Crear datos de equipos" name="datos" :disabled="editando.master">
+        <el-tab-pane label="1. Crear datos de equipos" name="datos" :disabled="bloqueado('datos')">
           <DatosEquipos :proyecto-id="proyectoId" :datos="datos.datos" :condiciones="opciones.condiciones" :puede-editar="datos.puede_editar" @editando="(v) => (editando.datos = v)" @guardado="(r) => (datos = r)" />
         </el-tab-pane>
-        <el-tab-pane label="2. Máster de equipos" name="master" :disabled="editando.datos">
+        <el-tab-pane label="2. Máster de equipos" name="master" :disabled="bloqueado('master')">
           <MasterEquipos :proyecto-id="proyectoId" :datos="datos.datos" :equipos="datos.equipos" :tipos="opciones.tipos" :condiciones="opciones.condiciones" :puede-editar="datos.puede_editar" @editando="(v) => (editando.master = v)" @guardado="(r) => (datos = r)" />
+        </el-tab-pane>
+        <el-tab-pane label="3. Tiempos no productivos" name="tiempos" :disabled="bloqueado('tiempos')">
+          <TiemposEquipos :proyecto-id="proyectoId" :tiempos="datos.tiempos" :grupos="opciones.grupos_tiempo" :puede-editar="datos.puede_editar" @editando="(v) => (editando.tiempos = v)" @guardado="(r) => (datos = r)" />
         </el-tab-pane>
       </el-tabs>
     </div>

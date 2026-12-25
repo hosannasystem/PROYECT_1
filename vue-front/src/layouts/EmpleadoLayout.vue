@@ -36,6 +36,7 @@ const PROVEEDORES = { to: '/empleado/proveedores', label: 'Relación de proveedo
 const REQUERIMIENTOS = { to: '/empleado/requerimientos', label: 'Requerimientos', icon: Files }
 const PRECIOS_PROVEEDOR = { to: '/empleado/precios-proveedor', label: 'Precios de proveedor', icon: Sell }
 const EQUIPOS = { to: '/empleado/equipos', label: 'Equipos', icon: Van }
+const ACTIVIDADES_CONTROL = { to: '/empleado/actividades-control', label: 'Actividades de control', icon: Memo }
 const MODULOS_MENU = {
   almacen: [
     { to: '/empleado/requerimientos-almacen', label: 'Requerimientos del proyecto', icon: Files },
@@ -76,9 +77,10 @@ const MODULOS_MENU = {
   contabilidad: [TIPO_CAMBIO],
   recursos_humanos: [{ to: '/empleado/trabajadores', label: 'Trabajadores de obra', icon: User }, { to: '/empleado/ingreso-trabajadores', label: 'Ingreso de trabajadores', icon: UserFilled }, { to: '/empleado/tareo', label: 'Tareo', icon: Calendar }, { to: '/empleado/rooster', label: 'Rooster', icon: Timer }, { to: '/empleado/rrhh-configuracion', label: 'Configuración de RRHH', icon: Setting }],
   administracion: [REQUERIMIENTOS, { to: '/empleado/conformidad-almacen', label: 'Conformidad de almacén', icon: Finished }, TIPOS_REQUERIMIENTO, { to: '/empleado/tipos-compra', label: 'Tipos de compra', icon: ShoppingCart }, MATERIALES, PROVEEDORES],
-  equipos: [EQUIPOS],
-  equipos_asistente: [EQUIPOS],
-  equipos_control: [EQUIPOS],
+  equipos: [EQUIPOS, ACTIVIDADES_CONTROL],
+  equipos_asistente: [EQUIPOS, ACTIVIDADES_CONTROL],
+  equipos_control: [EQUIPOS, ACTIVIDADES_CONTROL],
+  control_proyecto: [ACTIVIDADES_CONTROL],
 }
 const { porAprobar, refrescar: refrescarPorAprobar } = usePorAprobar()
 onMounted(() => refrescarPorAprobar('empleado'))

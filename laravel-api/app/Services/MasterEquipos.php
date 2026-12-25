@@ -6,6 +6,7 @@ use App\Models\CuentaEmpleado;
 use App\Models\Equipo;
 use App\Models\EquipoAccesorio;
 use App\Models\EquipoDato;
+use App\Models\EquipoTiempo;
 use App\Models\Proveedor;
 use App\Models\Proyecto;
 use Closure;
@@ -14,7 +15,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * «Crear datos de equipos», «Máster de equipos» y accesorios de un proyecto.
+ * «Crear datos de equipos», «Máster de equipos», accesorios y tiempos no
+ * productivos de un proyecto.
  *
  * Cada lista se guarda con sus filas (nuevas sin id) y, aparte, los ids que se
  * quitan. Lo que no viene no se toca: si otra persona agregó un equipo
@@ -26,7 +28,11 @@ class MasterEquipos
 
     public static function ver(Proyecto $proyecto): array
     {
+        EquipoTiempo::asegurarIniciales($proyecto);
+
         return [
+            'tiempos' => EquipoTiempo::where('proyecto_id', $proyecto->id)->orderByRaw("grupo = 'mano_obra'")->orderBy('orden')->orderBy('id')->get()
+                ->map->only(['id', 'grupo', 'codigo', 'nombre', 'activo', 'actualizado_nombre']),
             'datos' => EquipoDato::where('proyecto_id', $proyecto->id)->withCount('equipos')->orderBy('orden')->orderBy('id')->get()
                 ->map(fn (EquipoDato $d) => [
                     'id' => $d->id, 'descripcion' => $d->descripcion, 'modelo' => $d->modelo, 'condicion' => $d->condicion,
@@ -178,6 +184,48 @@ class MasterEquipos
         $equipo->touch();
     }
 
+    public static function guardarTiempos(CuentaEmpleado $quien, Proyecto $proyecto, mixed $filas, mixed $quitar): void
+    {
+        self::guardar($proyecto, fn () => EquipoTiempo::where('proyecto_id', $proyecto->id)->get(), $filas, $quitar,
+            function (array $f, Closure $error) {
+                $grupo = self::texto($f['grupo'] ?? null);
+                $codigo = self::mayusculas($f['codigo'] ?? null);
+                $nombre = self::mayusculas($f['nombre'] ?? null);
+                if (! isset(EquipoTiempo::GRUPOS[$grupo ?? ''])) {
+                    $error('grupo', 'elige MAQUINARIA o MANO DE OBRA.');
+                }
+                if ($codigo === null || ! preg_match('/^[\p{Lu}0-9]{1,5}$/u', $codigo)) {
+                    $error('codigo', 'el código lleva solo letras o números, sin espacios (de 1 a 5).');
+                } elseif ($codigo === EquipoTiempo::TRABAJANDO) {
+                    $error('codigo', 'la T es «trabajando»: usa otro código.');
+                }
+                if ($nombre === null) {
+                    $error('nombre', 'escribe la descripción (o quita el ítem).');
+                }
+                self::largo($nombre, 120, 'nombre', $error);
+
+                return compact('grupo', 'codigo', 'nombre') + ['activo' => (bool) ($f['activo'] ?? true)];
+            },
+            function (Collection $quedan, Closure $error) {
+                if ($quedan->isEmpty()) {
+                    throw ValidationException::withMessages(['filas' => 'Deja por lo menos un tiempo no productivo.']);
+                }
+                foreach (['codigo' => 'el código', 'nombre' => 'la descripción'] as $campo => $que) {
+                    foreach ($quedan->whereNotNull($campo)->groupBy($campo)->filter(fn ($g) => $g->count() > 1) as $valor => $iguales) {
+                        foreach ($iguales->whereNotNull('fila') as $f) {
+                            $error($f['fila'], $campo, "$que «{$valor}» está repetido.");
+                        }
+                    }
+                }
+            },
+            fn () => null,
+            function (?EquipoTiempo $t, array $f, int $i) use ($quien, $proyecto) {
+                $t ??= new EquipoTiempo;
+                $t->fill($f + ['orden' => $i + 1]);
+                self::firmar($t, $quien, $proyecto);
+            });
+    }
+
     /**
      * Guarda una lista completa o nada. Los errores salen como
      * «filas.{n}.{campo}» para mostrarlos en su casilla.
@@ -200,7 +248,7 @@ class MasterEquipos
             // Uno por vez en el proyecto: dos personas no guardan el mismo código.
             Proyecto::whereKey($proyecto->id)->lockForUpdate()->first();
             $guardados = $existentes()->keyBy('id');
-            $salen = $guardados->only(array_filter($quitar, 'is_numeric'));
+            $salen = $guardados->only(array_filter($quitar, 'is_numeric'))->keyBy('id'); // only() pierde las llaves
             $errores = [];
             $error = function (int $i, string $campo, string $texto) use (&$errores) {
                 $errores["filas.$i.$campo"] ??= 'Ítem '.($i + 1).": $texto";
@@ -228,7 +276,7 @@ class MasterEquipos
                 throw ValidationException::withMessages($errores);
             }
 
-            DB::statement('SET CONSTRAINTS equipos_codigo_unico DEFERRED');
+            DB::statement('SET CONSTRAINTS equipos_codigo_unico, equipo_tiempos_codigo_unico DEFERRED');
             foreach ($salen as $m) {
                 $antesDeQuitar($m);
                 $m->delete();
@@ -236,12 +284,12 @@ class MasterEquipos
             foreach ($limpias as $i => $l) {
                 $escribir($l['modelo'], $l['valores'], $i);
             }
-            DB::statement('SET CONSTRAINTS equipos_codigo_unico IMMEDIATE');
+            DB::statement('SET CONSTRAINTS equipos_codigo_unico, equipo_tiempos_codigo_unico IMMEDIATE');
         });
     }
 
     /** Guarda solo si algo cambió, con el nombre de quien lo hizo. */
-    private static function firmar(EquipoDato|Equipo $m, CuentaEmpleado $quien, Proyecto $proyecto): void
+    private static function firmar(EquipoDato|Equipo|EquipoTiempo $m, CuentaEmpleado $quien, Proyecto $proyecto): void
     {
         $m->empresa_id = $proyecto->empresa_id;
         $m->proyecto_id = $proyecto->id;
@@ -252,14 +300,15 @@ class MasterEquipos
         $m->save();
     }
 
-    private static function texto(mixed $v): ?string
+    /** Texto sin espacios de más; null si queda vacío o no es un texto. */
+    public static function texto(mixed $v): ?string
     {
         $v = is_scalar($v) ? trim(preg_replace('/\s+/u', ' ', (string) $v) ?? '') : '';
 
         return $v === '' ? null : $v;
     }
 
-    private static function mayusculas(mixed $v): ?string
+    public static function mayusculas(mixed $v): ?string
     {
         $v = self::texto($v);
 

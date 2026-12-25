@@ -34,6 +34,11 @@ class Area extends Model
 
     public const AREAS_EQUIPOS = ['Jefe de equipos', 'Asistente de jefe de equipos', 'Controlador de equipos'];
 
+    /** Control de proyecto: crea las actividades de control (de obra o corporativa). */
+    public const CONTROL_PROYECTO = 'Control de proyecto';
+
+    public const MODULO_CONTROL_PROYECTO = 'control_proyecto';
+
     /** Áreas con las que empieza cada empresa (de sus hojas de Excel). */
     public const AREAS_INICIALES = [
         self::TIPO_CORPORATIVO => [
@@ -58,6 +63,7 @@ class Area extends Model
             'Maestro de obra',
             'Supervisor de campo',
             ...self::AREAS_EQUIPOS,
+            self::CONTROL_PROYECTO,
         ],
     ];
 
@@ -75,6 +81,7 @@ class Area extends Model
         self::MODULO_JEFE_EQUIPOS => 'Jefe de equipos',
         self::MODULO_ASISTENTE_EQUIPOS => 'Asistente de equipos',
         self::MODULO_CONTROLADOR => 'Controlador de equipos',
+        self::MODULO_CONTROL_PROYECTO => 'Control de proyecto',
     ];
 
     /** Los que solo puede usar un área de proyecto (nunca una corporativa). */
@@ -92,6 +99,7 @@ class Area extends Model
         'Jefe de equipos' => [self::MODULO_JEFE_EQUIPOS],
         'Asistente de jefe de equipos' => [self::MODULO_ASISTENTE_EQUIPOS],
         'Controlador de equipos' => [self::MODULO_CONTROLADOR],
+        self::CONTROL_PROYECTO => [self::MODULO_CONTROL_PROYECTO],
     ];
 
     /** empresa_id, tipo, del_sistema y modulos los fija el sistema, nunca el formulario. */

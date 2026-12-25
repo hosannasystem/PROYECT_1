@@ -21,6 +21,7 @@ const RUTA_MODULO = {
   equipos: '/empleado/equipos',
   equipos_asistente: '/empleado/equipos',
   equipos_control: '/empleado/equipos',
+  control_proyecto: '/empleado/actividades-control',
 }
 
 // Datos al día (pudo cambiar su área o sus lugares desde la última vez).

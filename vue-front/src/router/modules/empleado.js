@@ -287,6 +287,13 @@ export default [
     meta: { actor: 'empleado', modulo: ['equipos', 'equipos_asistente', 'equipos_control'] },
   },
   {
+    // «Actividades de control»: las cambia Control de proyecto; el personal de equipos las ve.
+    path: '/empleado/actividades-control',
+    name: 'empleado-actividades-control',
+    component: () => import('@/views/empleado/ActividadesControl.vue'),
+    meta: { actor: 'empleado', modulo: ['control_proyecto', 'equipos', 'equipos_asistente', 'equipos_control'] },
+  },
+  {
     // «Ver estado de personal»: los mismos que ven la fuerza laboral.
     path: '/empleado/estado-personal',
     name: 'empleado-estado-personal',
