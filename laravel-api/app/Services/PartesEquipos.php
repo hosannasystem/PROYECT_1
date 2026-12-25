@@ -399,7 +399,7 @@ class PartesEquipos
     }
 
     /** Número con hasta 2 decimales y punto. «19,500» no se adivina: se avisa. */
-    private static function numero(mixed $v, float $max, string $campo, array &$errores): ?float
+    public static function numero(mixed $v, float $max, string $campo, array &$errores): ?float
     {
         $t = MasterEquipos::texto($v);
         if ($t === null) {

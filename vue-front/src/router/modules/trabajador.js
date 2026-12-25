@@ -54,6 +54,13 @@ export default [
     meta: { actor: 'trabajador' },
   },
   {
+    // Cronograma de mantenimiento de su equipo y reporte en trabajo.
+    path: '/trabajador/mantenimiento',
+    name: 'trabajador-mantenimiento',
+    component: () => import('@/views/trabajador/Mantenimiento.vue'),
+    meta: { actor: 'trabajador' },
+  },
+  {
     // Hoja de parada del equipo que maneja.
     path: '/trabajador/paradas-equipo',
     name: 'trabajador-paradas',

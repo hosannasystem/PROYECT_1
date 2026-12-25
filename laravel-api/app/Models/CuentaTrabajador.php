@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\PerteneceAEmpresa;
+use App\Services\MantenimientosEquipos;
 use App\Services\OperadoresEquipos;
 use App\Services\ParadasEquipos;
 use App\Services\PartesEquipos;
@@ -313,6 +314,8 @@ class CuentaTrabajador extends Authenticatable
             // «Paradas de equipo»: los mismos, y quien dejó alguna sin terminar.
             'usa_paradas' => $operador || EquipoParada::deCuenta($this)->whereNull('realizado_en')->exists(),
             ...ParadasEquipos::avisos($this),
+            // Mantenimientos que ya tocan (o falta poco) en los equipos que maneja.
+            'mantenimientos_por_hacer' => MantenimientosEquipos::avisosDe($this),
             'parado' => $parada ? ['nombre' => $parada->estado->nombre, 'inicio' => $parada->paraLista()['inicio']] : null,
             'debe_cambiar_password' => (bool) $this->debe_cambiar_password,
             'debe_aceptar_mensajes' => $this->debeAceptarMensajes(),

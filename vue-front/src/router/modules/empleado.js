@@ -300,6 +300,13 @@ export default [
     meta: { actor: 'empleado', perfil: 've_partes_equipos', menu: '/empleado/partes-equipos' },
   },
   {
+    // «Mantenimiento de equipos»: cronogramas y reportes en trabajo.
+    path: '/empleado/mantenimiento-equipos',
+    name: 'empleado-mantenimiento-equipos',
+    component: () => import('@/views/empleado/MantenimientoEquipos.vue'),
+    meta: { actor: 'empleado', modulo: ['equipos', 'equipos_asistente', 'equipos_control'] },
+  },
+  {
     // «Paradas de equipos»: aprobar, llenar por el operador, soluciones y ver todas.
     path: '/empleado/paradas-equipos',
     name: 'empleado-paradas-equipos',

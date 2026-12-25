@@ -157,6 +157,9 @@ class MasterEquipos
                 if (EquipoAsignacion::where('equipo_id', $e->id)->exists()) {
                     throw ValidationException::withMessages(['quitar' => "«{$e->codigo}» ya tuvo operadores: no se puede quitar. Puedes desactivarlo."]);
                 }
+                if ($e->cronograma()->exists()) {
+                    throw ValidationException::withMessages(['quitar' => "«{$e->codigo}» ya tiene mantenimientos: no se puede quitar. Puedes desactivarlo."]);
+                }
             },
             function (?Equipo $e, array $f) use ($quien, $proyecto) {
                 $e ??= new Equipo;

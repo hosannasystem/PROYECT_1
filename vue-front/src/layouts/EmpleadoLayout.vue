@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { UserFilled, Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled, Wallet, Share, User, Clock, Setting, Calendar, View, Timer, DataLine, FirstAidKit, ChatLineSquare, VideoPause } from '@element-plus/icons-vue'
+import { UserFilled, Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled, Wallet, Share, User, Clock, Setting, Calendar, View, Timer, DataLine, FirstAidKit, ChatLineSquare, VideoPause, Tools } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 
@@ -134,6 +134,8 @@ const NAV = computed(() => {
     const i = opciones.findIndex((o) => o.to === '/empleado/equipos')
     opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/operadores-equipos', label: 'Operadores de equipos', icon: UserFilled })
   }
+  // «Mantenimiento de equipos»: los mismos que «Equipos».
+  if (opciones.includes(EQUIPOS)) opciones.splice(opciones.indexOf(EQUIPOS) + 1, 0, { to: '/empleado/mantenimiento-equipos', label: 'Mantenimiento', icon: Tools, pendientes: authStore.empleado.mantenimientos_pendientes })
   // «Partes de equipos» y «Paradas de equipos»: personal de equipos, Producción y Residente.
   if (authStore.empleado?.ve_partes_equipos) {
     const i = opciones.findIndex((o) => o.to === '/empleado/operadores-equipos')

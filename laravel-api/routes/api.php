@@ -45,10 +45,12 @@ use App\Http\Controllers\IngresoTrabajadoresController;
 use App\Http\Controllers\InventarioAlmacenController;
 use App\Http\Controllers\InventarioFinalController;
 use App\Http\Controllers\KardexEppController;
+use App\Http\Controllers\MantenimientoEquipoController;
 use App\Http\Controllers\MaterialController;
 use App\Http\Controllers\MaterialExcelController;
 use App\Http\Controllers\MiEstadoController;
 use App\Http\Controllers\MiFichaTrabajadorController;
+use App\Http\Controllers\MiMantenimientoController;
 use App\Http\Controllers\MiRoosterController;
 use App\Http\Controllers\MisAlmacenesController;
 use App\Http\Controllers\MisDatosProveedorController;
@@ -184,6 +186,11 @@ Route::middleware(['auth:sanctum', 'actor:trabajador'])->prefix('trabajador')->g
     Route::put('/partes/{parte}', [MisPartesController::class, 'guardar'])->whereNumber('parte');
     Route::post('/partes/{parte}/aceptar', [MisPartesController::class, 'aceptar'])->whereNumber('parte');
     Route::delete('/partes/{parte}', [MisPartesController::class, 'borrar'])->whereNumber('parte');
+    // «Mantenimiento»: cronograma de su equipo y reporte en trabajo.
+    Route::get('/mantenimiento', [MiMantenimientoController::class, 'index']);
+    Route::post('/mantenimiento/reportes', [MiMantenimientoController::class, 'reportar']);
+    Route::put('/mantenimiento/reportes/{reporte}', [MiMantenimientoController::class, 'corregir'])->whereNumber('reporte');
+    Route::delete('/mantenimiento/reportes/{reporte}', [MiMantenimientoController::class, 'borrar'])->whereNumber('reporte');
     // «Paradas de equipo»: la hoja de parada del equipo que maneja.
     Route::get('/paradas', [MisParadasController::class, 'index']);
     Route::post('/paradas', [MisParadasController::class, 'empezar']);
@@ -1178,6 +1185,14 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:equipos,equipos_asi
     Route::put('/{proyecto}/tiempos', [EquipoController::class, 'guardarTiempos'])->whereNumber('proyecto');
     Route::put('/{proyecto}/master', [EquipoController::class, 'guardarMaster'])->whereNumber('proyecto');
     Route::put('/{proyecto}/master/{equipo}/accesorios', [EquipoController::class, 'guardarAccesorios'])->whereNumber(['proyecto', 'equipo']);
+});
+
+// «Mantenimiento de equipos»: cronogramas y reportes en trabajo.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:equipos,equipos_asistente,equipos_control'])->prefix('empleado/mantenimiento-equipos')->group(function () {
+    Route::get('/{proyecto}', [MantenimientoEquipoController::class, 'ver'])->whereNumber('proyecto');
+    Route::put('/equipo/{equipo}', [MantenimientoEquipoController::class, 'guardar'])->whereNumber('equipo');
+    Route::post('/equipo/{equipo}/enviar', [MantenimientoEquipoController::class, 'enviar'])->whereNumber('equipo');
+    Route::post('/reporte/{reporte}/atender', [MantenimientoEquipoController::class, 'atender'])->whereNumber('reporte');
 });
 
 // «Partes de equipos» del personal de la obra (el controlador de la API revisa quién).
