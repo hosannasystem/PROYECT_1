@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { ChatLineSquare, Document, Checked, Suitcase, Van, SwitchFilled, Memo } from '@element-plus/icons-vue'
+import { ChatLineSquare, Document, Checked, Suitcase, Van, SwitchFilled, Memo, VideoPause } from '@element-plus/icons-vue'
 import TrabajadorLayout from '@/layouts/TrabajadorLayout.vue'
 import { useAuthStore } from '@/stores/AuthStore'
 import { misHerramientas } from '@/api/misHerramientas'
@@ -70,12 +70,31 @@ onMounted(async () => {
         <b>{{ t.partes_sin_terminar === 1 ? 'Dejaste 1 parte diario sin terminar.' : `Dejaste ${t.partes_sin_terminar} partes diarios sin terminar.` }}</b> Pulsa aquí para completarlo.
       </router-link>
 
+      <router-link v-if="t?.paradas_observadas" to="/trabajador/paradas-equipo" class="block rounded-2xl border border-red-300 bg-red-50 dark:bg-red-950/40 dark:border-red-800 p-4 text-sm text-red-700 dark:text-red-300" data-aviso="paradas-observadas">
+        <b>{{ t.paradas_observadas === 1 ? 'Te devolvieron 1 hoja de parada para corregir.' : `Te devolvieron ${t.paradas_observadas} hojas de parada para corregir.` }}</b> Pulsa aquí para ver el motivo.
+      </router-link>
+
+      <router-link v-if="t?.paradas_por_aceptar" to="/trabajador/paradas-equipo" class="block rounded-2xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 p-4 text-sm text-amber-800 dark:text-amber-300" data-aviso="paradas-por-aceptar">
+        <b>{{ t.paradas_por_aceptar === 1 ? 'Tienes 1 hoja de parada por aceptar.' : `Tienes ${t.paradas_por_aceptar} hojas de parada por aceptar.` }}</b> El controlador la llenó por ti: pulsa aquí para revisarla.
+      </router-link>
+
+      <router-link v-if="t?.paradas_sin_terminar" to="/trabajador/paradas-equipo" class="block rounded-2xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 p-4 text-sm text-amber-800 dark:text-amber-300" data-aviso="paradas-sin-terminar">
+        <b>{{ t.paradas_sin_terminar === 1 ? 'Tienes 1 hoja de parada sin terminar.' : `Tienes ${t.paradas_sin_terminar} hojas de parada sin terminar.` }}</b> Complétala cuando el equipo vuelva a trabajar.
+      </router-link>
+
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <router-link v-if="t?.usa_partes" to="/trabajador/partes-diarios" class="bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-5 flex gap-3 hover:ring-brand-primary/40" data-tarjeta="partes-diarios">
           <el-icon :size="24" class="text-brand-primary"><Memo /></el-icon>
           <div>
             <div class="font-medium">Partes diarios</div>
             <div class="text-xs text-gray-500">Anota el horómetro o kilometraje, el combustible y el trabajo de tu turno.</div>
+          </div>
+        </router-link>
+        <router-link v-if="t?.usa_paradas" to="/trabajador/paradas-equipo" class="bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-5 flex gap-3 hover:ring-brand-primary/40" data-tarjeta="paradas-equipo">
+          <el-icon :size="24" class="text-brand-primary"><VideoPause /></el-icon>
+          <div>
+            <div class="font-medium">Paradas de equipo</div>
+            <div class="text-xs text-gray-500">Si tu equipo se para, llena aquí su hoja de parada.</div>
           </div>
         </router-link>
         <router-link v-if="t?.usa_equipos" to="/trabajador/mis-equipos" class="bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-5 flex gap-3 hover:ring-brand-primary/40" data-tarjeta="mis-equipos">

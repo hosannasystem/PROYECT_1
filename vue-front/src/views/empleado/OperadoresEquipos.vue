@@ -8,6 +8,7 @@ import DetalleRecepcion from '@/components/equipos/DetalleRecepcion.vue'
 import { opcionesOperadoresEquipos, verOperadoresEquipos, historialEquipo, asignarOperador, terminarAsignacion, entregarPorOperador, confirmarEntrega } from '@/api/operadoresEquipos'
 import { fechaCorta } from '@/utils/requerimiento'
 import { errorDe } from '@/utils/trasladoAlmacen'
+import { fechaHora as horaParada } from '@/utils/estadoPersonal'
 
 /**
  * «Operadores de equipos»: quién maneja cada equipo de día y de noche, quién
@@ -125,6 +126,7 @@ async function abrirHistorial(e) {
             <template #default="{ row }">
               <div :data-equipo="row.codigo"><b>{{ row.codigo }}</b> <el-tag v-if="!row.activo" size="small" type="info">Inactivo</el-tag></div>
               <div class="text-xs text-gray-500">{{ row.descripcion }} {{ row.modelo }}</div>
+              <div v-if="row.parado" class="text-xs font-medium text-red-600" :data-parado="row.codigo">PARADO desde el {{ horaParada(row.parado.inicio) }} · {{ row.parado.motivos }}</div>
             </template>
           </el-table-column>
           <el-table-column v-for="(t, i) in ['DÍA', 'NOCHE']" :key="t" :label="`OPERADOR TURNO ${t}`" min-width="220">

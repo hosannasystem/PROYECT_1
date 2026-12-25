@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\PerteneceAEmpresa;
 use App\Services\OperadoresEquipos;
+use App\Services\ParadasEquipos;
 use App\Services\PartesEquipos;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -309,6 +310,9 @@ class CuentaTrabajador extends Authenticatable
             'usa_partes' => $operador || EquipoParte::deCuenta($this)->whereNull('realizado_en')->exists(),
             'equipos_por_recibir' => OperadoresEquipos::porRecibir($this),
             ...PartesEquipos::avisos($this),
+            // «Paradas de equipo»: los mismos, y quien dejó alguna sin terminar.
+            'usa_paradas' => $operador || EquipoParada::deCuenta($this)->whereNull('realizado_en')->exists(),
+            ...ParadasEquipos::avisos($this),
             'parado' => $parada ? ['nombre' => $parada->estado->nombre, 'inicio' => $parada->paraLista()['inicio']] : null,
             'debe_cambiar_password' => (bool) $this->debe_cambiar_password,
             'debe_aceptar_mensajes' => $this->debeAceptarMensajes(),

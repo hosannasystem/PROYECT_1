@@ -8,6 +8,7 @@ import { verMisEquipos, recibirEquipo, entregarEquipo } from '@/api/operadoresEq
 import { useAuthStore } from '@/stores/AuthStore'
 import { fechaCorta } from '@/utils/requerimiento'
 import { errorDe } from '@/utils/trasladoAlmacen'
+import { fechaHora as horaParada } from '@/utils/estadoPersonal'
 
 /** «Mis equipos» del operador o conductor: recibe el equipo que le asignaron y lo entrega al cambiar de guardia o al irse. */
 const authStore = useAuthStore()
@@ -68,6 +69,7 @@ const paraEntregar = (r) => r.items.map((i) => ({ id: i.id, descripcion: i.descr
           <el-tag :type="e.recepcion ? 'success' : e.lo_tiene ? 'info' : 'warning'" data-situacion>{{ e.recepcion ? 'A tu cargo' : e.lo_tiene ? 'Lo tiene otro' : 'Por recibir' }}</el-tag>
         </div>
 
+        <p v-if="e.parado" class="text-sm font-medium text-red-600" data-parado>PARADO desde el {{ horaParada(e.parado.inicio) }} · {{ e.parado.motivos }} (hoja n.º {{ e.parado.numero }})</p>
         <p v-if="e.lo_tiene" class="text-sm text-gray-500">Ahora lo tiene <b>{{ e.lo_tiene }}</b>. Podrás recibirlo cuando lo entregue.</p>
 
         <template v-if="abierto === e.asignacion_id">

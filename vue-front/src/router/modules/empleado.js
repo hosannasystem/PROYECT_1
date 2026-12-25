@@ -300,6 +300,19 @@ export default [
     meta: { actor: 'empleado', perfil: 've_partes_equipos', menu: '/empleado/partes-equipos' },
   },
   {
+    // «Paradas de equipos»: aprobar, llenar por el operador, soluciones y ver todas.
+    path: '/empleado/paradas-equipos',
+    name: 'empleado-paradas-equipos',
+    component: () => import('@/views/empleado/ParadasEquipos.vue'),
+    meta: { actor: 'empleado', perfil: 've_partes_equipos' },
+  },
+  {
+    path: '/empleado/paradas-equipos/:id(\\d+)',
+    name: 'empleado-parada-equipo',
+    component: () => import('@/views/empleado/ParadaEquipo.vue'),
+    meta: { actor: 'empleado', perfil: 've_partes_equipos', menu: '/empleado/paradas-equipos' },
+  },
+  {
     // «Operadores de equipos»: asignar, y entregas y recepciones.
     path: '/empleado/operadores-equipos',
     name: 'empleado-operadores-equipos',

@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, ChatLineSquare, Lock, Document, Checked, Calendar, Timer, Suitcase, Van, SwitchFilled, Memo } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, ChatLineSquare, Lock, Document, Checked, Calendar, Timer, Suitcase, Van, SwitchFilled, Memo, VideoPause } from '@element-plus/icons-vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 
@@ -28,6 +28,7 @@ const NAV = computed(() => [
   ...(t.value?.usa_estado ? [{ to: '/trabajador/mi-estado', label: 'Mi estado', corto: 'Mi estado', icon: SwitchFilled }] : []),
   ...(t.value?.usa_equipos ? [{ to: '/trabajador/mis-equipos', label: 'Mis equipos', corto: 'Equipos', icon: Van }] : []),
   ...(t.value?.usa_partes ? [{ to: '/trabajador/partes-diarios', label: 'Partes diarios', corto: 'Partes', icon: Memo }] : []),
+  ...(t.value?.usa_paradas ? [{ to: '/trabajador/paradas-equipo', label: 'Paradas de equipo', corto: 'Paradas', icon: VideoPause }] : []),
   { to: '/trabajador/mi-ficha', label: 'Mi ficha', corto: 'Mi ficha', icon: Document },
   { to: '/trabajador/mis-requisitos', label: 'Mis requisitos', corto: 'Requisitos', icon: Checked },
   { to: '/trabajador/mi-tareo', label: 'Mi tareo', corto: 'Tareo', icon: Calendar },

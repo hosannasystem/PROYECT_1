@@ -5,13 +5,14 @@ import { useAuthStore } from '@/stores/AuthStore'
 import { errorDe } from '@/utils/trasladoAlmacen'
 
 /**
- * Un parte diario abierto: cargarlo, guardarlo, borrarlo y no perder lo
+ * Un parte diario (o una hoja de parada) abierto: cargarlo, guardarlo, borrarlo y no perder lo
  * escrito. Lo usan el operador y el personal de la obra.
  * - api: { ver(id), guardar(id, datos), borrar(id) }
  * - lista: nombre de la ruta a la que vuelve
+ * - hoja: { llave, titulo, nombre } si no es un parte diario
  * - alAbrir(parte) => true si se abre para llenar
  */
-export function useParteDiario({ api, lista, alAbrir }) {
+export function useParteDiario({ api, lista, alAbrir, hoja = { llave: 'parte', titulo: 'Parte diario', nombre: 'el parte' } }) {
   const route = useRoute()
   const router = useRouter()
   const authStore = useAuthStore()
@@ -26,10 +27,10 @@ export function useParteDiario({ api, lista, alAbrir }) {
   onMounted(async () => {
     window.addEventListener('beforeunload', alCerrar)
     try {
-      parte.value = (await api.ver(route.params.id)).parte
+      parte.value = (await api.ver(route.params.id))[hoja.llave]
       editando.value = alAbrir(parte.value)
     } catch (e) {
-      ElMessage.error(errorDe(e, 'No se pudo cargar el parte.'))
+      ElMessage.error(errorDe(e, `No se pudo cargar ${hoja.nombre}.`))
       router.replace({ name: lista })
     } finally {
       cargando.value = false
@@ -37,17 +38,17 @@ export function useParteDiario({ api, lista, alAbrir }) {
   })
   onBeforeUnmount(() => window.removeEventListener('beforeunload', alCerrar))
 
-  const preguntar = (texto, si) => ElMessageBox.confirm(texto, 'Parte diario', { confirmButtonText: si, cancelButtonText: 'Cancelar', type: 'warning' }).then(() => true, () => false)
+  const preguntar = (texto, si) => ElMessageBox.confirm(texto, hoja.titulo, { confirmButtonText: si, cancelButtonText: 'Cancelar', type: 'warning' }).then(() => true, () => false)
   onBeforeRouteLeave(async () => !cambios.value || (await preguntar('Hay cambios sin guardar. ¿Salir y perderlos?', 'Salir')))
 
-  /** Envía una acción que devuelve el parte; true si salió bien. */
+  /** Envía una acción que devuelve la hoja; true si salió bien. */
   async function enviar(peticion) {
     if (guardando.value) return false
     guardando.value = true
     errores.value = {}
     try {
       const r = await peticion()
-      parte.value = r.parte
+      parte.value = r[hoja.llave]
       cambios.value = false
       window.scrollTo({ top: 0 })
       ElMessage.success(r.message)
@@ -70,7 +71,7 @@ export function useParteDiario({ api, lista, alAbrir }) {
     }
   }
   async function borrar() {
-    if (!(await preguntar(`¿Borrar el parte n.º ${parte.value.numero}? Se pierde lo que se llenó.`, 'Borrar'))) return
+    if (!(await preguntar(`¿Borrar ${hoja.nombre} n.º ${parte.value.numero}? Se pierde lo que se llenó.`, 'Borrar'))) return
     try {
       ElMessage.success((await api.borrar(parte.value.id)).message)
       cambios.value = false

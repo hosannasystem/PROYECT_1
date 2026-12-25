@@ -7,6 +7,7 @@ use App\Models\CuentaEmpleado;
 use App\Models\CuentaTrabajador;
 use App\Models\Equipo;
 use App\Models\EquipoAsignacion;
+use App\Models\EquipoParada;
 use App\Models\EquipoParte;
 use App\Models\EquipoTiempo;
 use App\Models\Proyecto;
@@ -255,7 +256,7 @@ class PartesEquipos
                 $p->digitado_nombre = $controlador->nombreCompleto();
                 $p->digitado_en = $completo ? now() : null;
             } elseif ($completo && $p->realizado_en === null) {
-                self::firmar($p);
+                $p->firmarOperador();
             }
             if ($completo) {
                 $p->observado = false;
@@ -273,30 +274,22 @@ class PartesEquipos
         });
     }
 
-    /** El operador acepta el parte que el controlador llenó por él; o el jefe de equipos, si el operador ya no puede. */
-    public static function aceptar(EquipoParte $parte, mixed $version, ?CuentaEmpleado $jefe = null): EquipoParte
+    /** El operador acepta el parte (o la hoja de parada) que el controlador llenó por él; o el jefe de equipos, si el operador ya no puede. */
+    public static function aceptar(EquipoParte|EquipoParada $parte, mixed $version, ?CuentaEmpleado $jefe = null): EquipoParte|EquipoParada
     {
         return DB::transaction(function () use ($parte, $version, $jefe) {
-            $p = EquipoParte::whereKey($parte->id)->lockForUpdate()->firstOrFail();
+            $p = $parte::whereKey($parte->id)->lockForUpdate()->firstOrFail();
             if ($p->situacion() !== 'por_aceptar') {
-                self::lanzar(['parte' => $p->realizado_en ? 'Ya aceptaste este parte.' : 'El controlador todavía no terminó de llenarlo.']);
+                self::lanzar([$p::LLAVE => $p->realizado_en ? $p::ESTE.' ya fue aceptad'.$p::O.'.' : 'El controlador todavía no terminó de llenarl'.$p::O.'.']);
             }
             $p->exigirVersion($version);
-            self::firmar($p);
+            $p->firmarOperador();
             $p->aceptado_nombre = $jefe?->nombreCompleto();
             $p->version++;
             $p->save();
 
             return $p;
         });
-    }
-
-    /** Lo realiza el operador, aunque lo haya llenado el controlador. */
-    private static function firmar(EquipoParte $p): void
-    {
-        $p->realizado_en = now();
-        $p->realizado_nombre = $p->operador;
-        $p->realizado_cargo = ($p->tipo === 'liviano' ? 'CONDUCTOR' : 'OPERADOR').' DE '.$p->equipo_nombre;
     }
 
     /** Sin terminar: el operador borra el suyo; el controlador, solo el que llenó él. */
@@ -341,7 +334,7 @@ class PartesEquipos
      *
      * @param  list<string>|null  $cuentan  campos que dicen si la fila tiene algo (todos, si es null)
      */
-    private static function filas(mixed $filas, string $nombre, array &$errores, callable $leer, ?array $cuentan = null): array
+    public static function filas(mixed $filas, string $nombre, array &$errores, callable $leer, ?array $cuentan = null): array
     {
         if ($filas === null) {
             return [];
@@ -436,7 +429,7 @@ class PartesEquipos
         return (int) $t;
     }
 
-    private static function texto(mixed $v, int $max, string $campo, array &$errores, bool $mayusculas = false): ?string
+    public static function texto(mixed $v, int $max, string $campo, array &$errores, bool $mayusculas = false): ?string
     {
         $t = $mayusculas ? MasterEquipos::mayusculas($v) : MasterEquipos::texto($v);
         if (mb_strlen((string) $t) > $max) {

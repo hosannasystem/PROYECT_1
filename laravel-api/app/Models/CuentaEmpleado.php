@@ -182,6 +182,8 @@ class CuentaEmpleado extends Authenticatable
             // «Partes de equipos»: personal de equipos, Producción y Residente; y cuántos le toca aprobar.
             've_partes_equipos' => $vePartes = AprobacionPartes::proyectos($this)->isNotEmpty(),
             'partes_por_aprobar' => $vePartes ? AprobacionPartes::porAprobar($this)->count() : 0,
+            // «Paradas de equipos»: los mismos.
+            'paradas_por_aprobar' => $vePartes ? AprobacionPartes::porAprobar($this, EquipoParada::class)->count() : 0,
             // «Operadores de equipos»: jefe de equipos, asistente y Producción asignan; el controlador mira.
             've_operadores_equipos' => OperadoresEquipos::proyectos($this)->isNotEmpty(),
             // «Stock de mi área»: solo si lo que pidió su área tiene stock en algún almacén.

@@ -54,6 +54,7 @@ use App\Http\Controllers\MisAlmacenesController;
 use App\Http\Controllers\MisDatosProveedorController;
 use App\Http\Controllers\MisEquiposController;
 use App\Http\Controllers\MisHerramientasController;
+use App\Http\Controllers\MisParadasController;
 use App\Http\Controllers\MisPartesController;
 use App\Http\Controllers\MisRequerimientosController;
 use App\Http\Controllers\MiTareoController;
@@ -61,6 +62,7 @@ use App\Http\Controllers\MonedaController;
 use App\Http\Controllers\OperadorEquipoController;
 use App\Http\Controllers\OrdenController;
 use App\Http\Controllers\OrdenesProveedorController;
+use App\Http\Controllers\ParadaEquipoController;
 use App\Http\Controllers\ParteEquipoController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\PreciosCotizarController;
@@ -182,6 +184,13 @@ Route::middleware(['auth:sanctum', 'actor:trabajador'])->prefix('trabajador')->g
     Route::put('/partes/{parte}', [MisPartesController::class, 'guardar'])->whereNumber('parte');
     Route::post('/partes/{parte}/aceptar', [MisPartesController::class, 'aceptar'])->whereNumber('parte');
     Route::delete('/partes/{parte}', [MisPartesController::class, 'borrar'])->whereNumber('parte');
+    // «Paradas de equipo»: la hoja de parada del equipo que maneja.
+    Route::get('/paradas', [MisParadasController::class, 'index']);
+    Route::post('/paradas', [MisParadasController::class, 'empezar']);
+    Route::get('/paradas/{parada}', [MisParadasController::class, 'ver'])->whereNumber('parada');
+    Route::put('/paradas/{parada}', [MisParadasController::class, 'guardar'])->whereNumber('parada');
+    Route::post('/paradas/{parada}/aceptar', [MisParadasController::class, 'aceptar'])->whereNumber('parada');
+    Route::delete('/paradas/{parada}', [MisParadasController::class, 'borrar'])->whereNumber('parada');
     // «Mi rooster»: ve su fila de cada rooster (cualquier estado), solo ver.
     Route::get('/rooster', [MiRoosterController::class, 'index']);
     Route::get('/rooster/{rooster}', [MiRoosterController::class, 'ver'])->whereNumber('rooster');
@@ -1184,6 +1193,22 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/partes-e
     Route::post('/{parte}/aceptar', [ParteEquipoController::class, 'aceptar'])->whereNumber('parte');
     Route::post('/{parte}/aprobar', [ParteEquipoController::class, 'aprobar'])->whereNumber('parte');
     Route::post('/{parte}/devolver', [ParteEquipoController::class, 'devolver'])->whereNumber('parte');
+});
+
+// «Paradas de equipos» del personal de la obra (el controlador de la API revisa quién).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/paradas-equipos')->group(function () {
+    Route::get('/opciones', [ParadaEquipoController::class, 'opciones']);
+    Route::get('/por-aprobar', [ParadaEquipoController::class, 'porAprobar']);
+    Route::get('/proyecto/{proyecto}', [ParadaEquipoController::class, 'lista'])->whereNumber('proyecto');
+    Route::get('/proyecto/{proyecto}/por-parar', [ParadaEquipoController::class, 'porParar'])->whereNumber('proyecto');
+    Route::post('/proyecto/{proyecto}', [ParadaEquipoController::class, 'empezar'])->whereNumber('proyecto');
+    Route::get('/{parada}', [ParadaEquipoController::class, 'ver'])->whereNumber('parada');
+    Route::put('/{parada}', [ParadaEquipoController::class, 'guardar'])->whereNumber('parada');
+    Route::delete('/{parada}', [ParadaEquipoController::class, 'borrar'])->whereNumber('parada');
+    Route::post('/{parada}/aceptar', [ParadaEquipoController::class, 'aceptar'])->whereNumber('parada');
+    Route::post('/{parada}/aprobar', [ParadaEquipoController::class, 'aprobar'])->whereNumber('parada');
+    Route::post('/{parada}/devolver', [ParadaEquipoController::class, 'devolver'])->whereNumber('parada');
+    Route::put('/{parada}/soluciones', [ParadaEquipoController::class, 'solucionar'])->whereNumber('parada');
 });
 
 // «Operadores de equipos»: asignar, y entregas y recepciones (el controlador de la API revisa quién).

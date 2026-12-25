@@ -6,6 +6,7 @@ use App\Models\Concerns\PerteneceAEmpresa;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /** «2. Máster de equipos»: cada equipo que llegó al proyecto, con su código. */
 class Equipo extends Model
@@ -38,6 +39,12 @@ class Equipo extends Model
     public function asignaciones(): HasMany
     {
         return $this->hasMany(EquipoAsignacion::class);
+    }
+
+    /** La hoja de parada sin fin: si la tiene, el equipo está parado. */
+    public function paradaAbierta(): HasOne
+    {
+        return $this->hasOne(EquipoParada::class)->whereNull('fin');
     }
 
     public function accesorios(): HasMany

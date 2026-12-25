@@ -54,6 +54,19 @@ export default [
     meta: { actor: 'trabajador' },
   },
   {
+    // Hoja de parada del equipo que maneja.
+    path: '/trabajador/paradas-equipo',
+    name: 'trabajador-paradas',
+    component: () => import('@/views/trabajador/ParadasEquipo.vue'),
+    meta: { actor: 'trabajador' },
+  },
+  {
+    path: '/trabajador/paradas-equipo/:id(\\d+)',
+    name: 'trabajador-parada',
+    component: () => import('@/views/trabajador/ParadaEquipo.vue'),
+    meta: { actor: 'trabajador' },
+  },
+  {
     path: '/trabajador/partes-diarios/:id(\\d+)',
     name: 'trabajador-parte',
     component: () => import('@/views/trabajador/ParteDiario.vue'),

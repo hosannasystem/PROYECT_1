@@ -7,6 +7,7 @@ use App\Models\CuentaEmpleado;
 use App\Models\CuentaTrabajador;
 use App\Models\Equipo;
 use App\Models\EquipoAsignacion;
+use App\Models\EquipoParada;
 use App\Models\EquipoParte;
 use App\Models\EquipoRecepcion;
 use App\Models\EstadoPersonal;
@@ -65,7 +66,7 @@ class OperadoresEquipos
 
     public static function ver(CuentaEmpleado $cuenta, Proyecto $p): array
     {
-        $equipos = Equipo::where('proyecto_id', $p->id)->with(['dato', 'accesorios'])->orderBy('id')->get();
+        $equipos = Equipo::where('proyecto_id', $p->id)->with(['dato', 'accesorios', 'paradaAbierta'])->orderBy('id')->get();
         $asignaciones = EquipoAsignacion::whereIn('equipo_id', $equipos->pluck('id'))->whereNull('hasta')->with('trabajador')->get()->groupBy('equipo_id');
         $recepciones = EquipoRecepcion::whereIn('equipo_id', $equipos->pluck('id'))->where(fn ($q) => $q->whereNull('entregado_el')->orWhereNull('confirmado_en'))
             ->with(['asignacion', 'items'])->orderBy('id')->get()->groupBy('equipo_id');
@@ -86,6 +87,7 @@ class OperadoresEquipos
 
                 return self::equipo($e) + [
                     'activo' => $e->activo,
+                    'parado' => $e->paradaAbierta?->aviso(),
                     'turnos' => collect(EquipoAsignacion::TURNOS)->map(fn ($texto, $turno) => ['turno' => $turno, 'texto' => $texto, 'asignacion' => isset($suyas[$turno]) ? self::asignacion($suyas[$turno]) : null])->values(),
                     'lo_tiene' => $r->firstWhere('entregado_el', null)?->paraLista(),
                     'por_confirmar' => $r->whereNotNull('entregado_el')->map->paraLista()->values(),
@@ -107,7 +109,7 @@ class OperadoresEquipos
     public static function misEquipos(CuentaTrabajador $cuenta): array
     {
         $hoy = ActividadesControl::hoy();
-        $asignaciones = self::pendientesDe($cuenta)->with(['equipo.dato', 'equipo.accesorios', 'equipo.proyecto', 'recepciones.items'])->orderBy('id')->get();
+        $asignaciones = self::pendientesDe($cuenta)->with(['equipo.dato', 'equipo.accesorios', 'equipo.proyecto', 'equipo.paradaAbierta', 'recepciones.items'])->orderBy('id')->get();
         $enManos = EquipoRecepcion::whereIn('equipo_id', $asignaciones->pluck('equipo_id'))->whereNull('entregado_el')->with('asignacion')->get()->keyBy('equipo_id');
 
         return [
@@ -128,6 +130,7 @@ class OperadoresEquipos
                     'recepcion' => $mia ? $a->recepciones->firstWhere('id', $mia->id)->setRelation('asignacion', $a)->paraLista() : null,
                     // Lo tiene otro (o él mismo en el otro turno): primero hay que entregarlo.
                     'lo_tiene' => $loTiene && ! $mia ? $loTiene->asignacion->nombre_completo : null,
+                    'parado' => $e->paradaAbierta?->aviso(),
                     'puede_recibir' => ! $loTiene && $e->activo,
                     'ultima_entrega' => ! $mia && $ultima ? $ultima->setRelation('asignacion', $a)->paraLista() : null,
                     'accesorios' => $e->accesorios->map->only(['id', 'descripcion', 'cantidad', 'condicion']),
@@ -187,7 +190,7 @@ class OperadoresEquipos
                 // Termina el día antes; si ese día ya hizo su parte (cambio a media jornada), ese mismo día.
                 $conParte = self::ultimoParte($ultima);
                 if ($conParte > $desde) {
-                    self::lanzar(['desde' => "{$ultima->nombre_completo} ya hizo partes hasta el ".date('d/m/Y', strtotime($conParte)).': elige esa fecha o una posterior.']);
+                    self::lanzar(['desde' => "{$ultima->nombre_completo} ya hizo partes o paradas hasta el ".date('d/m/Y', strtotime($conParte)).': elige esa fecha o una posterior.']);
                 }
                 $ultima->hasta = max($ultima->desde->toDateString(), date('Y-m-d', strtotime("$desde -1 day")), (string) $conParte);
                 $ultima->terminado_nombre = $quien->nombreCompleto();
@@ -221,7 +224,7 @@ class OperadoresEquipos
                 self::lanzar(['hasta' => "Elige una fecha entre el {$a->desde->format('d/m/Y')} y hoy."]);
             }
             if (self::ultimoParte($a) > $hasta) {
-                self::lanzar(['hasta' => 'Ya hizo partes hasta el '.date('d/m/Y', strtotime(self::ultimoParte($a))).': elige esa fecha o una posterior.']);
+                self::lanzar(['hasta' => 'Ya hizo partes o paradas hasta el '.date('d/m/Y', strtotime(self::ultimoParte($a))).': elige esa fecha o una posterior.']);
             }
             $a->hasta = $hasta;
             $a->terminado_nombre = $quien->nombreCompleto();
@@ -324,10 +327,10 @@ class OperadoresEquipos
 
     // ── Ayudas ──
 
-    /** Fecha del último parte diario de esa asignación. */
+    /** Día del último parte diario o de la última parada de esa asignación. */
     private static function ultimoParte(EquipoAsignacion $a): ?string
     {
-        return EquipoParte::where('equipo_asignacion_id', $a->id)->max('fecha');
+        return max(EquipoParte::where('equipo_asignacion_id', $a->id)->max('fecha'), EquipoParada::where('equipo_asignacion_id', $a->id)->max('dia'));
     }
 
     /** Uno por vez en cada equipo. */
