@@ -31,6 +31,7 @@ use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\EnvioAlmacenController;
 use App\Http\Controllers\EnvioRequerimientoController;
+use App\Http\Controllers\EquipoController;
 use App\Http\Controllers\EquipoFlujoController;
 use App\Http\Controllers\EstadoPersonalController;
 use App\Http\Controllers\FaseProyectoController;
@@ -1142,6 +1143,16 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::get('/{tareo}/pdf', [VerTareoController::class, 'pdf'])->whereNumber('tareo');
     });
 }
+
+// «Equipos»: datos, máster y accesorios de cada proyecto (jefe de equipos, su
+// asistente y el controlador; el controlador de la API revisa quién digita).
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:equipos,equipos_asistente,equipos_control'])->prefix('empleado/equipos')->group(function () {
+    Route::get('/opciones', [EquipoController::class, 'opciones']);
+    Route::get('/{proyecto}', [EquipoController::class, 'ver'])->whereNumber('proyecto');
+    Route::put('/{proyecto}/datos', [EquipoController::class, 'guardarDatos'])->whereNumber('proyecto');
+    Route::put('/{proyecto}/master', [EquipoController::class, 'guardarMaster'])->whereNumber('proyecto');
+    Route::put('/{proyecto}/master/{equipo}/accesorios', [EquipoController::class, 'guardarAccesorios'])->whereNumber(['proyecto', 'equipo']);
+});
 
 // «Ver estado de personal»: la ven los mismos que la fuerza laboral; solo
 // Recursos Humanos de la obra corrige o anula.

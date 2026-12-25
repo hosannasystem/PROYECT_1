@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\PerteneceAEmpresa;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /** «2. Máster de equipos»: cada equipo que llegó al proyecto, con su código. */
 class Equipo extends Model
@@ -32,5 +33,10 @@ class Equipo extends Model
     public function dato(): BelongsTo
     {
         return $this->belongsTo(EquipoDato::class, 'equipo_dato_id');
+    }
+
+    public function accesorios(): HasMany
+    {
+        return $this->hasMany(EquipoAccesorio::class)->orderBy('orden')->orderBy('id');
     }
 }

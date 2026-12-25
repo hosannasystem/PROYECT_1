@@ -18,6 +18,9 @@ const RUTA_MODULO = {
   logistica: '/empleado/tipos-orden',
   contabilidad: '/empleado/tipos-cambio',
   administracion: '/empleado/tipos-requerimiento',
+  equipos: '/empleado/equipos',
+  equipos_asistente: '/empleado/equipos',
+  equipos_control: '/empleado/equipos',
 }
 
 // Datos al día (pudo cambiar su área o sus lugares desde la última vez).

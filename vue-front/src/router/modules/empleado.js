@@ -280,6 +280,13 @@ export default [
     meta: { actor: 'empleado', perfil: 've_fuerza_laboral' },
   },
   {
+    // «Equipos»: datos, máster y accesorios (jefe de equipos, asistente y controlador).
+    path: '/empleado/equipos',
+    name: 'empleado-equipos',
+    component: () => import('@/views/empleado/Equipos.vue'),
+    meta: { actor: 'empleado', modulo: ['equipos', 'equipos_asistente', 'equipos_control'] },
+  },
+  {
     // «Ver estado de personal»: los mismos que ven la fuerza laboral.
     path: '/empleado/estado-personal',
     name: 'empleado-estado-personal',
