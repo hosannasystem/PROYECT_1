@@ -207,7 +207,7 @@ class ActividadesControl
     {
         DB::transaction(function () use ($quien, $actividad, $fecha) {
             $p = self::ultimoPeriodo($actividad);
-            $fecha = self::fecha($fecha) ?? self::error('Elige la fecha en que terminó.');
+            $fecha = MasterEquipos::fecha($fecha) ?? self::error('Elige la fecha en que terminó.');
             if ($p->hasta) {
                 self::error('Esta actividad ya está terminada.');
             }
@@ -232,7 +232,7 @@ class ActividadesControl
     {
         DB::transaction(function () use ($quien, $actividad, $fecha) {
             $p = self::ultimoPeriodo($actividad);
-            $fecha = self::fecha($fecha) ?? self::error('Elige desde qué fecha vuelve a ejecutarse.');
+            $fecha = MasterEquipos::fecha($fecha) ?? self::error('Elige desde qué fecha vuelve a ejecutarse.');
             if (! $p->hasta) {
                 self::error('Esta actividad ya está activa.');
             }
@@ -271,7 +271,7 @@ class ActividadesControl
         if ($periodos?->last()?->hasta) {
             return null;
         }
-        $fecha = $valor === null || $valor === '' ? ($periodos?->last()?->desde->toDateString() ?? self::hoy()) : self::fecha($valor);
+        $fecha = $valor === null || $valor === '' ? ($periodos?->last()?->desde->toDateString() ?? self::hoy()) : MasterEquipos::fecha($valor);
         $anterior = $periodos && $periodos->count() > 1 ? $periodos[$periodos->count() - 2]->hasta : null;
         if ($fecha === null) {
             $errores[$clave] = 'La fecha no es válida.';
@@ -287,13 +287,6 @@ class ActividadesControl
         Proyecto::whereKey($actividad->proyecto_id)->lockForUpdate()->first();
 
         return $actividad->periodos()->get()->last();
-    }
-
-    private static function fecha(mixed $v): ?string
-    {
-        $v = MasterEquipos::texto($v);
-
-        return $v !== null && (date_create_immutable_from_format('!Y-m-d', $v) ?: null)?->format('Y-m-d') === $v ? $v : null;
     }
 
     private static function error(string $texto): never

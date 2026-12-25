@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { ChatLineSquare, Document, Checked, Suitcase, Van } from '@element-plus/icons-vue'
+import { ChatLineSquare, Document, Checked, Suitcase, Van, SwitchFilled } from '@element-plus/icons-vue'
 import TrabajadorLayout from '@/layouts/TrabajadorLayout.vue'
 import { useAuthStore } from '@/stores/AuthStore'
 import { misHerramientas } from '@/api/misHerramientas'
@@ -54,9 +54,20 @@ onMounted(async () => {
         <b>Figuras «{{ t.parado.nombre }}»</b> desde el {{ fechaHora(t.parado.inicio) }}. Si ya volviste a trabajar, pulsa aquí y pon la hora.
       </router-link>
 
+      <router-link v-if="t?.equipos_por_recibir" to="/trabajador/mis-equipos" class="block rounded-2xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 p-4 text-sm text-amber-800 dark:text-amber-300" data-aviso="equipo-por-recibir">
+        <b>{{ t.equipos_por_recibir === 1 ? 'Tienes 1 equipo por recibir.' : `Tienes ${t.equipos_por_recibir} equipos por recibir.` }}</b> Pulsa aquí para revisar sus accesorios y recibirlo.
+      </router-link>
+
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <router-link v-if="t?.usa_estado" to="/trabajador/mi-estado" class="bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-5 flex gap-3 hover:ring-brand-primary/40" data-tarjeta="mi-estado">
+        <router-link v-if="t?.usa_equipos" to="/trabajador/mis-equipos" class="bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-5 flex gap-3 hover:ring-brand-primary/40" data-tarjeta="mis-equipos">
           <el-icon :size="24" class="text-brand-primary"><Van /></el-icon>
+          <div>
+            <div class="font-medium">Mis equipos</div>
+            <div class="text-xs text-gray-500">Recibe y entrega el equipo que manejas, con sus accesorios.</div>
+          </div>
+        </router-link>
+        <router-link v-if="t?.usa_estado" to="/trabajador/mi-estado" class="bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-5 flex gap-3 hover:ring-brand-primary/40" data-tarjeta="mi-estado">
+          <el-icon :size="24" class="text-brand-primary"><SwitchFilled /></el-icon>
           <div>
             <div class="font-medium">Cambiar mi estado</div>
             <div class="text-xs text-gray-500">Avisa si estás parado: sin equipo, sin frente de trabajo…</div>

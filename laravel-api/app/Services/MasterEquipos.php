@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\CuentaEmpleado;
 use App\Models\Equipo;
 use App\Models\EquipoAccesorio;
+use App\Models\EquipoAsignacion;
 use App\Models\EquipoDato;
 use App\Models\EquipoTiempo;
 use App\Models\Proveedor;
@@ -39,11 +40,12 @@ class MasterEquipos
                     'activo' => $d->activo, 'equipos' => $d->equipos_count,
                     'actualizado_nombre' => $d->actualizado_nombre, 'actualizado_en' => $d->updated_at?->toIso8601String(),
                 ]),
-            'equipos' => Equipo::where('proyecto_id', $proyecto->id)->with(['dato', 'accesorios'])->orderBy('id')->get()
+            'equipos' => Equipo::where('proyecto_id', $proyecto->id)->with(['dato', 'accesorios'])->withExists('asignaciones')->orderBy('id')->get()
                 ->map(fn (Equipo $e) => $e->only([
                     'id', 'equipo_dato_id', 'tipo', 'codigo', 'proveedor', 'proveedor_ruc', 'proveedor_correo', 'proveedor_celular',
                     'propietario', 'propietario_ruc', 'activo', 'actualizado_nombre',
                 ]) + [
+                    'en_uso' => $e->asignaciones_exists,
                     'descripcion' => $e->dato->descripcion, 'modelo' => $e->dato->modelo, 'condicion' => $e->dato->condicion,
                     'fecha_llegada' => $e->fecha_llegada?->toDateString(), 'actualizado_en' => $e->updated_at?->toIso8601String(),
                     'accesorios' => $e->accesorios->map->only(['id', 'descripcion', 'cantidad', 'condicion', 'comentario']),
@@ -133,9 +135,12 @@ class MasterEquipos
                 if ($r['proveedor_celular'] !== null && ! preg_match('/^\+?[0-9 ]{6,19}$/', $r['proveedor_celular'])) {
                     $error('proveedor_celular', 'el celular lleva solo números (6 o más).');
                 }
-                $r['fecha_llegada'] = self::texto($f['fecha_llegada'] ?? null);
-                if ($r['fecha_llegada'] !== null && (date_create_immutable_from_format('!Y-m-d', $r['fecha_llegada']) ?: null)?->format('Y-m-d') !== $r['fecha_llegada']) {
+                $r['fecha_llegada'] = self::fecha($f['fecha_llegada'] ?? null);
+                if ($r['fecha_llegada'] === null && self::texto($f['fecha_llegada'] ?? null) !== null) {
                     $error('fecha_llegada', 'la fecha no es válida.');
+                }
+                if (! $r['activo'] && $antes?->activo && EquipoAsignacion::where('equipo_id', $antes->id)->whereNull('hasta')->exists()) {
+                    $error('codigo', 'tiene un operador asignado: termina primero su asignación en «Operadores de equipos».');
                 }
 
                 return $r;
@@ -147,7 +152,11 @@ class MasterEquipos
                     }
                 }
             },
-            fn () => null,
+            function (Equipo $e) {
+                if (EquipoAsignacion::where('equipo_id', $e->id)->exists()) {
+                    throw ValidationException::withMessages(['quitar' => "«{$e->codigo}» ya tuvo operadores: no se puede quitar. Puedes desactivarlo."]);
+                }
+            },
             function (?Equipo $e, array $f) use ($quien, $proyecto) {
                 $e ??= new Equipo;
                 $e->fill($f);
@@ -306,6 +315,14 @@ class MasterEquipos
         $v = is_scalar($v) ? trim(preg_replace('/\s+/u', ' ', (string) $v) ?? '') : '';
 
         return $v === '' ? null : $v;
+    }
+
+    /** Fecha «2026-12-25» que existe en el calendario; si no, null. */
+    public static function fecha(mixed $v): ?string
+    {
+        $v = self::texto($v);
+
+        return $v !== null && (date_create_immutable_from_format('!Y-m-d', $v) ?: null)?->format('Y-m-d') === $v ? $v : null;
     }
 
     public static function mayusculas(mixed $v): ?string

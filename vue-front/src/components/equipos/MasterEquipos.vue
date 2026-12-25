@@ -121,8 +121,8 @@ const equipoAbierto = computed(() => props.equipos.find((e) => e.id === conAcces
         <template #default="{ row }"><el-switch v-model="row.activo" data-campo="activo" /></template>
       </el-table-column>
       <el-table-column v-if="editando" width="65" align="center">
-        <template #default="{ $index }">
-          <el-button size="small" type="danger" plain :icon="Delete" title="Quitar" data-boton="quitar" @click="sacar($index)" />
+        <template #default="{ row, $index }">
+          <el-button size="small" type="danger" plain :icon="Delete" :disabled="row.en_uso" :title="row.en_uso ? 'Ya tuvo operadores: puedes desactivarlo' : 'Quitar'" data-boton="quitar" @click="sacar($index)" />
         </template>
       </el-table-column>
     </el-table>

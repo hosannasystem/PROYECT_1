@@ -14,6 +14,7 @@ use App\Services\AlcanceStock;
 use App\Services\AprobacionOrdenes;
 use App\Services\AprobacionPrecios;
 use App\Services\MisHerramientas;
+use App\Services\OperadoresEquipos;
 use DomainException;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -177,6 +178,8 @@ class CuentaEmpleado extends Authenticatable
             've_rooster' => AccesoRooster::veAlgo($this),
             // «Ver fuerza laboral» (solo ver): administrador corporativo, RRHH, residente, Producción y Control de proyecto.
             've_fuerza_laboral' => AccesoFuerzaLaboral::veAlgo($this),
+            // «Operadores de equipos»: jefe de equipos, asistente y Producción asignan; el controlador mira.
+            've_operadores_equipos' => OperadoresEquipos::proyectos($this)->isNotEmpty(),
             // «Stock de mi área»: solo si lo que pidió su área tiene stock en algún almacén.
             'stock_mi_area' => AlcanceStock::de($this, 'area')?->tieneStock() ?? false,
             // «Presupuesto de obra»: residente de obra y administrador corporativo.

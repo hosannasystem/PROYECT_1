@@ -35,6 +35,11 @@ class Equipo extends Model
         return $this->belongsTo(EquipoDato::class, 'equipo_dato_id');
     }
 
+    public function asignaciones(): HasMany
+    {
+        return $this->hasMany(EquipoAsignacion::class);
+    }
+
     public function accesorios(): HasMany
     {
         return $this->hasMany(EquipoAccesorio::class)->orderBy('orden')->orderBy('id');

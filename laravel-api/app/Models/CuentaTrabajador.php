@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\PerteneceAEmpresa;
+use App\Services\OperadoresEquipos;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Support\Facades\DB;
@@ -300,6 +301,9 @@ class CuentaTrabajador extends Authenticatable
             'proyecto' => $proyecto ? ['codigo' => $proyecto->codigo, 'nombre' => $proyecto->nombre] : null,
             // «Mi estado»: solo operadores y conductores (o quien aún tiene una parada abierta).
             'usa_estado' => $parada !== null || EstadoPersonal::operadorDe($this) !== null,
+            // «Mis equipos»: operadores y conductores (o quien todavía no entregó un equipo).
+            'usa_equipos' => EstadoPersonal::operadorDe($this) !== null || OperadoresEquipos::pendientesDe($this)->exists(),
+            'equipos_por_recibir' => OperadoresEquipos::porRecibir($this),
             'parado' => $parada ? ['nombre' => $parada->estado->nombre, 'inicio' => $parada->paraLista()['inicio']] : null,
             'debe_cambiar_password' => (bool) $this->debe_cambiar_password,
             'debe_aceptar_mensajes' => $this->debeAceptarMensajes(),

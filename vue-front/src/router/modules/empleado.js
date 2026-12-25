@@ -287,6 +287,13 @@ export default [
     meta: { actor: 'empleado', modulo: ['equipos', 'equipos_asistente', 'equipos_control'] },
   },
   {
+    // «Operadores de equipos»: asignar, y entregas y recepciones.
+    path: '/empleado/operadores-equipos',
+    name: 'empleado-operadores-equipos',
+    component: () => import('@/views/empleado/OperadoresEquipos.vue'),
+    meta: { actor: 'empleado', perfil: 've_operadores_equipos' },
+  },
+  {
     // «Actividades de control»: las cambia Control de proyecto; el personal de equipos las ve.
     path: '/empleado/actividades-control',
     name: 'empleado-actividades-control',

@@ -1,0 +1,392 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Area;
+use App\Models\CuentaEmpleado;
+use App\Models\CuentaTrabajador;
+use App\Models\Equipo;
+use App\Models\EquipoAsignacion;
+use App\Models\EquipoRecepcion;
+use App\Models\EstadoPersonal;
+use App\Models\Proyecto;
+use App\Models\Trabajador;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Operadores de los equipos.
+ *
+ * - Asignar o cambiar de operador: el jefe de equipos, su asistente o
+ *   Producción de la obra. El controlador solo mira.
+ * - Recibir y entregar: el operador, desde su celular. Si él no puede (se fue,
+ *   no hay internet), la entrega la anotan el jefe o su asistente.
+ * - Confirmar una entrega: el operador que recibe el equipo después (al
+ *   recibirlo) o el jefe o su asistente.
+ */
+class OperadoresEquipos
+{
+    private const JEFATURA = [Area::MODULO_JEFE_EQUIPOS, Area::MODULO_ASISTENTE_EQUIPOS];
+
+    // ── Quién ──
+
+    /** @return Collection<int, Proyecto> */
+    public static function proyectos(CuentaEmpleado $cuenta): Collection
+    {
+        return AccesoEquipos::proyectos($cuenta)->concat(self::deProduccion($cuenta))->unique('id')->sortBy('codigo')->values();
+    }
+
+    public static function asigna(CuentaEmpleado $cuenta, Proyecto $p): bool
+    {
+        return self::confirma($cuenta, $p) || self::deProduccion($cuenta)->contains('id', $p->id);
+    }
+
+    /** Confirma entregas y las anota por el operador: jefe de equipos o su asistente. */
+    public static function confirma(CuentaEmpleado $cuenta, Proyecto $p): bool
+    {
+        return AccesoEquipos::proyectos($cuenta, self::JEFATURA)->contains('id', $p->id);
+    }
+
+    private static function deProduccion(CuentaEmpleado $cuenta): Collection
+    {
+        $ids = $cuenta->empleadosActivos()->whereNotNull('proyecto_id')
+            ->whereHas('area', fn ($q) => $q->where('tipo', Area::TIPO_PROYECTO)->where('nombre', AccesoTareo::AREA_PRODUCCION))->pluck('proyecto_id');
+
+        return Proyecto::where('empresa_id', $cuenta->empresa_id)->where(fn ($q) => $q->whereIn('id', $ids)->orWhereIn('proyecto_padre_id', $ids))->get();
+    }
+
+    /** Operadores y conductores que se pueden asignar (los marca RRHH en «Trabajadores de obra»). */
+    public static function operadores(Proyecto $p): Collection
+    {
+        return Trabajador::where('proyecto_id', Trabajador::proyectoDeLista($p)->id)->where('activo', true)
+            ->whereNotNull('operador_tipo')->whereNotNull('dni')->orderBy('nombre_completo')->get();
+    }
+
+    // ── Ver ──
+
+    public static function ver(CuentaEmpleado $cuenta, Proyecto $p): array
+    {
+        $equipos = Equipo::where('proyecto_id', $p->id)->with(['dato', 'accesorios'])->orderBy('id')->get();
+        $asignaciones = EquipoAsignacion::whereIn('equipo_id', $equipos->pluck('id'))->whereNull('hasta')->with('trabajador')->get()->groupBy('equipo_id');
+        $recepciones = EquipoRecepcion::whereIn('equipo_id', $equipos->pluck('id'))->where(fn ($q) => $q->whereNull('entregado_el')->orWhereNull('confirmado_en'))
+            ->with(['asignacion', 'items'])->orderBy('id')->get()->groupBy('equipo_id');
+
+        return [
+            'hoy' => ActividadesControl::hoy(),
+            'puede_asignar' => self::asigna($cuenta, $p),
+            'puede_confirmar' => self::confirma($cuenta, $p),
+            'motivos' => self::motivos(),
+            'operadores' => self::operadores($p)->map(fn (Trabajador $t) => [
+                'id' => $t->id, 'nombre' => $t->nombre_completo, 'tipo' => EstadoPersonal::TIPOS_OPERADOR[$t->operador_tipo],
+                // Los que manejan este tipo de equipo salen primero al asignar.
+                'maneja' => $t->operador_tipo === 'maquinaria_pesada' ? 'pesado' : 'liviano',
+            ])->values(),
+            'equipos' => $equipos->map(function (Equipo $e) use ($asignaciones, $recepciones) {
+                $suyas = ($asignaciones[$e->id] ?? collect())->keyBy('turno');
+                $r = $recepciones[$e->id] ?? collect();
+
+                return self::equipo($e) + [
+                    'activo' => $e->activo,
+                    'turnos' => collect(EquipoAsignacion::TURNOS)->map(fn ($texto, $turno) => ['turno' => $turno, 'texto' => $texto, 'asignacion' => isset($suyas[$turno]) ? self::asignacion($suyas[$turno]) : null])->values(),
+                    'lo_tiene' => $r->firstWhere('entregado_el', null)?->paraLista(),
+                    'por_confirmar' => $r->whereNotNull('entregado_el')->map->paraLista()->values(),
+                ];
+            })->values(),
+        ];
+    }
+
+    /** Todos los operadores y las entregas y recepciones de un equipo, lo último primero. */
+    public static function historial(Equipo $e): array
+    {
+        return self::equipo($e) + [
+            'asignaciones' => EquipoAsignacion::where('equipo_id', $e->id)->with('trabajador')->orderByDesc('desde')->orderByDesc('id')->get()->map(fn ($a) => self::asignacion($a)),
+            'recepciones' => EquipoRecepcion::where('equipo_id', $e->id)->with(['asignacion', 'items'])->orderByDesc('id')->get()->map->paraLista(),
+        ];
+    }
+
+    /** «Mis equipos» del operador: los asignados y los que todavía no entregó. */
+    public static function misEquipos(CuentaTrabajador $cuenta): array
+    {
+        $hoy = ActividadesControl::hoy();
+        $asignaciones = self::pendientesDe($cuenta)->with(['equipo.dato', 'equipo.accesorios', 'equipo.proyecto', 'recepciones.items'])->orderBy('id')->get();
+        $enManos = EquipoRecepcion::whereIn('equipo_id', $asignaciones->pluck('equipo_id'))->whereNull('entregado_el')->with('asignacion')->get()->keyBy('equipo_id');
+
+        return [
+            'hoy' => $hoy,
+            'motivos' => self::motivos(),
+            'equipos' => $asignaciones->map(function (EquipoAsignacion $a) use ($enManos) {
+                $e = $a->equipo;
+                $loTiene = $enManos[$e->id] ?? null;
+                $mia = $loTiene?->equipo_asignacion_id === $a->id ? $loTiene : null;
+                $ultima = $a->recepciones->last();
+
+                return self::equipo($e) + [
+                    'asignacion_id' => $a->id,
+                    'proyecto' => "{$e->proyecto->codigo} — {$e->proyecto->nombre}",
+                    'turno' => EquipoAsignacion::TURNOS[$a->turno],
+                    'desde' => $a->desde->toDateString(),
+                    'hasta' => $a->hasta?->toDateString(),
+                    'recepcion' => $mia ? $a->recepciones->firstWhere('id', $mia->id)->setRelation('asignacion', $a)->paraLista() : null,
+                    // Lo tiene otro (o él mismo en el otro turno): primero hay que entregarlo.
+                    'lo_tiene' => $loTiene && ! $mia ? $loTiene->asignacion->nombre_completo : null,
+                    'puede_recibir' => ! $loTiene && $e->activo,
+                    'ultima_entrega' => ! $mia && $ultima ? $ultima->setRelation('asignacion', $a)->paraLista() : null,
+                    'accesorios' => $e->accesorios->map->only(['id', 'descripcion', 'cantidad', 'condicion']),
+                ];
+            })->values(),
+        ];
+    }
+
+    /** Asignaciones vigentes de un trabajador activo, y las que terminaron sin que entregara el equipo. */
+    public static function pendientesDe(CuentaTrabajador $cuenta)
+    {
+        return EquipoAsignacion::deCuenta($cuenta)->where(fn ($q) => $q
+            ->where(fn ($v) => $v->vigentesEn(ActividadesControl::hoy())->whereHas('trabajador', fn ($t) => $t->where('activo', true)))
+            ->orWhereHas('recepciones', fn ($r) => $r->whereNull('entregado_el')));
+    }
+
+    /** ¿Cuántos equipos le asignaron y nadie tiene todavía? (aviso del Inicio). */
+    public static function porRecibir(CuentaTrabajador $cuenta): int
+    {
+        return collect(self::misEquipos($cuenta)['equipos'])->where('puede_recibir', true)->whereNull('ultima_entrega')->count();
+    }
+
+    // ── Asignar ──
+
+    /** @param  array<string, mixed>  $d  {trabajador_id, turno, desde} */
+    public static function asignar(CuentaEmpleado $quien, Equipo $equipo, array $d): EquipoAsignacion
+    {
+        return self::conEquipo($equipo, function (Equipo $equipo) use ($quien, $d) {
+            $hoy = ActividadesControl::hoy();
+            $errores = [];
+            $turno = is_string($d['turno'] ?? null) ? $d['turno'] : '';
+            if (! isset(EquipoAsignacion::TURNOS[$turno])) {
+                $errores['turno'] = 'Elige el turno: DÍA o NOCHE.';
+            }
+            $t = is_numeric($d['trabajador_id'] ?? null) ? self::operadores($equipo->proyecto)->firstWhere('id', (int) $d['trabajador_id']) : null;
+            if (! $t) {
+                $errores['trabajador_id'] = 'Elige un operador o conductor activo de la obra.';
+            }
+            $desde = MasterEquipos::fecha($d['desde'] ?? null);
+            if ($desde === null || $desde > $hoy) {
+                $errores['desde'] = $desde === null ? 'Elige desde qué fecha.' : 'La fecha no puede ser futura.';
+            }
+            if (! $equipo->activo) {
+                $errores['trabajador_id'] = 'Este equipo está inactivo: actívalo primero en el máster.';
+            }
+            self::lanzar($errores);
+
+            $ultima = EquipoAsignacion::where('equipo_id', $equipo->id)->where('turno', $turno)->orderByDesc('desde')->orderByDesc('id')->first();
+            if ($ultima && $ultima->hasta === null && $ultima->trabajador_id === $t->id) {
+                self::lanzar(['trabajador_id' => "{$t->nombre_completo} ya es el operador de este turno."]);
+            }
+            $limite = $ultima?->hasta ?? $ultima?->desde;
+            if ($limite && $desde < $limite->toDateString()) {
+                self::lanzar(['desde' => "Debe ser desde el {$limite->format('d/m/Y')}: antes lo tenía {$ultima->nombre_completo}."]);
+            }
+            if ($ultima && $ultima->hasta === null) {
+                $ultima->hasta = max($ultima->desde->toDateString(), $ultima->desde->isSameDay($desde) ? $desde : date('Y-m-d', strtotime("$desde -1 day")));
+                $ultima->terminado_nombre = $quien->nombreCompleto();
+                $ultima->save();
+            }
+            $a = new EquipoAsignacion;
+            $a->empresa_id = $equipo->empresa_id;
+            $a->proyecto_id = $equipo->proyecto_id;
+            $a->equipo_id = $equipo->id;
+            $a->trabajador_id = $t->id;
+            $a->nombre_completo = $t->nombre_completo;
+            $a->turno = $turno;
+            $a->desde = $desde;
+            $a->asignado_nombre = $quien->nombreCompleto();
+            $a->save();
+
+            return $a;
+        });
+    }
+
+    /** Deja el turno sin operador. Si él todavía tiene el equipo, le sigue saliendo para que lo entregue. */
+    public static function terminar(CuentaEmpleado $quien, EquipoAsignacion $asignacion, mixed $hasta): void
+    {
+        self::conEquipo($asignacion->equipo, function () use ($quien, $asignacion, $hasta) {
+            $a = $asignacion->fresh();
+            $hasta = MasterEquipos::fecha($hasta);
+            if ($a->hasta) {
+                self::lanzar(['hasta' => 'Esta asignación ya terminó. Recarga la página.']);
+            }
+            if ($hasta === null || $hasta > ActividadesControl::hoy() || $hasta < $a->desde->toDateString()) {
+                self::lanzar(['hasta' => "Elige una fecha entre el {$a->desde->format('d/m/Y')} y hoy."]);
+            }
+            $a->hasta = $hasta;
+            $a->terminado_nombre = $quien->nombreCompleto();
+            $a->save();
+        });
+    }
+
+    // ── Recibir, entregar y confirmar ──
+
+    /** @param  array<string, mixed>  $d  {fecha, items: [{accesorio_id, ok, condicion, comentario}]} */
+    public static function recibir(CuentaTrabajador $cuenta, EquipoAsignacion $asignacion, array $d): EquipoRecepcion
+    {
+        return self::conEquipo($asignacion->equipo, function (Equipo $equipo) use ($asignacion, $d) {
+            $a = $asignacion->fresh(['trabajador']);
+            $hoy = ActividadesControl::hoy();
+            if (($a->hasta && $a->hasta->toDateString() < $hoy) || ! $a->trabajador->activo || ! $equipo->activo) {
+                self::lanzar(['fecha' => 'Este equipo ya no está a tu cargo. Recarga la página.']);
+            }
+            $loTiene = EquipoRecepcion::where('equipo_id', $equipo->id)->whereNull('entregado_el')->with('asignacion')->first();
+            if ($loTiene) {
+                self::lanzar(['fecha' => "Todavía lo tiene {$loTiene->asignacion->nombre_completo}: primero debe entregarlo. Si no puede, avisa al jefe de equipos."]);
+            }
+            $ultimaEntrega = EquipoRecepcion::where('equipo_id', $equipo->id)->max('entregado_el');
+            $desde = max($a->desde->toDateString(), substr((string) $ultimaEntrega, 0, 10));
+            $errores = [];
+            $fecha = self::entre($d['fecha'] ?? null, $desde, $hoy, $errores);
+            $items = self::revisados($d['items'] ?? null, $equipo->accesorios, 'accesorio_id', $errores);
+            self::lanzar($errores);
+
+            $r = new EquipoRecepcion;
+            $r->equipo_id = $equipo->id;
+            $r->equipo_asignacion_id = $a->id;
+            $r->recibido_el = $fecha;
+            $r->recibido_en = now();
+            $r->save();
+            foreach ($equipo->accesorios->values() as $i => $x) {
+                [$ok, $condicion, $comentario] = $items[$x->id];
+                $r->items()->create(['orden' => $i + 1, 'descripcion' => $x->descripcion, 'cantidad' => $x->cantidad, 'recibe' => $ok, 'recibe_condicion' => $condicion, 'recibe_comentario' => $comentario]);
+            }
+            // Al recibirlo confirma lo que entregó el anterior (nadie confirma su propia entrega).
+            EquipoRecepcion::where('equipo_id', $equipo->id)->whereNotNull('entregado_el')->whereNull('confirmado_en')
+                ->whereHas('asignacion', fn ($q) => $q->where('trabajador_id', '<>', $a->trabajador_id))
+                ->update(['confirmado_en' => now(), 'confirmado_nombre' => $a->nombre_completo]);
+
+            return $r;
+        });
+    }
+
+    /**
+     * El operador entrega el equipo; o el jefe de equipos (o su asistente) la
+     * anota por él, y entonces queda confirmada.
+     *
+     * @param  array<string, mixed>  $d  {fecha, motivo, items: [{item_id, ok, condicion, comentario}]}
+     */
+    public static function entregar(CuentaTrabajador|CuentaEmpleado $quien, EquipoRecepcion $recepcion, array $d): void
+    {
+        self::conEquipo($recepcion->equipo, function () use ($quien, $recepcion, $d) {
+            $r = $recepcion->fresh(['items', 'asignacion']);
+            if ($r->entregado_el) {
+                self::lanzar(['fecha' => 'Este equipo ya fue entregado. Recarga la página.']);
+            }
+            $errores = [];
+            $fecha = self::entre($d['fecha'] ?? null, $r->recibido_el->toDateString(), ActividadesControl::hoy(), $errores);
+            $motivo = is_string($d['motivo'] ?? null) ? $d['motivo'] : '';
+            if (! isset(EquipoRecepcion::MOTIVOS[$motivo])) {
+                $errores['motivo'] = 'Elige por qué se entrega.';
+            }
+            $items = self::revisados($d['items'] ?? null, $r->items, 'item_id', $errores);
+            self::lanzar($errores);
+
+            $porJefe = $quien instanceof CuentaEmpleado;
+            $r->entregado_el = $fecha;
+            $r->entregado_en = now();
+            $r->motivo = $motivo;
+            $r->entregado_nombre = $porJefe ? $quien->nombreCompleto() : $r->asignacion->nombre_completo;
+            if ($porJefe) {
+                $r->confirmado_en = now();
+                $r->confirmado_nombre = $quien->nombreCompleto();
+            }
+            $r->save();
+            foreach ($r->items as $x) {
+                [$ok, $condicion, $comentario] = $items[$x->id];
+                $x->update(['entrega' => $ok, 'entrega_condicion' => $condicion, 'entrega_comentario' => $comentario]);
+            }
+        });
+    }
+
+    public static function confirmar(CuentaEmpleado $quien, EquipoRecepcion $recepcion): void
+    {
+        self::conEquipo($recepcion->equipo, function () use ($quien, $recepcion) {
+            $r = $recepcion->fresh();
+            if (! $r->entregado_el || $r->confirmado_en) {
+                self::lanzar(['fecha' => $r->entregado_el ? 'Esta entrega ya está confirmada.' : 'El operador todavía no entregó el equipo.']);
+            }
+            $r->confirmado_en = now();
+            $r->confirmado_nombre = $quien->nombreCompleto();
+            $r->save();
+        });
+    }
+
+    // ── Ayudas ──
+
+    /** Uno por vez en cada equipo. */
+    private static function conEquipo(Equipo $equipo, callable $hacer): mixed
+    {
+        return DB::transaction(fn () => $hacer(Equipo::whereKey($equipo->id)->lockForUpdate()->firstOrFail()));
+    }
+
+    /**
+     * Lee la revisión de cada accesorio. Deben venir todos.
+     *
+     * @return array<int, array{0: bool, 1: ?string, 2: ?string}> por id
+     */
+    private static function revisados(mixed $filas, Collection $esperados, string $llave, array &$errores): array
+    {
+        $porId = collect(is_array($filas) ? $filas : [])->filter(fn ($f) => is_array($f) && is_numeric($f[$llave] ?? null))->keyBy(fn ($f) => (int) $f[$llave]);
+        $r = [];
+        foreach ($esperados as $x) {
+            $f = $porId[$x->id] ?? null;
+            $ok = $f['ok'] ?? null;
+            $condicion = MasterEquipos::mayusculas($f['condicion'] ?? null);
+            $comentario = MasterEquipos::texto($f['comentario'] ?? null);
+            if (! is_bool($ok)) {
+                $errores["items.{$x->id}"] = 'Marca si está o falta.';
+            } elseif ($ok && $condicion === null) {
+                $errores["items.{$x->id}"] = 'Elige en qué condición está.';
+            } elseif (mb_strlen((string) $condicion) > 40 || mb_strlen((string) $comentario) > 200) {
+                $errores["items.{$x->id}"] = 'El texto es muy largo.';
+            }
+            $r[$x->id] = [$ok === true, $ok === true ? $condicion : null, $comentario];
+        }
+        if ($porId->keys()->diff($esperados->pluck('id'))->isNotEmpty()) {
+            $errores['fecha'] ??= 'Los accesorios de este equipo cambiaron. Recarga la página.';
+        }
+
+        return $r;
+    }
+
+    private static function entre(mixed $valor, string $desde, string $hasta, array &$errores): ?string
+    {
+        $f = MasterEquipos::fecha($valor);
+        if ($f === null || $f < $desde || $f > $hasta) {
+            $errores['fecha'] = $desde === $hasta ? 'La fecha debe ser la de hoy.' : 'Elige una fecha entre el '.date('d/m/Y', strtotime($desde)).' y hoy.';
+        }
+
+        return $f;
+    }
+
+    private static function lanzar(array $errores): void
+    {
+        if ($errores !== []) {
+            throw ValidationException::withMessages($errores);
+        }
+    }
+
+    private static function motivos(): Collection
+    {
+        return collect(EquipoRecepcion::MOTIVOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values();
+    }
+
+    private static function equipo(Equipo $e): array
+    {
+        return ['id' => $e->id, 'codigo' => $e->codigo, 'descripcion' => $e->dato->descripcion, 'modelo' => $e->dato->modelo, 'tipo' => $e->tipo];
+    }
+
+    private static function asignacion(EquipoAsignacion $a): array
+    {
+        return [
+            'id' => $a->id, 'trabajador_id' => $a->trabajador_id, 'nombre' => $a->nombre_completo, 'trabajador_activo' => $a->trabajador->activo,
+            'turno' => EquipoAsignacion::TURNOS[$a->turno], 'desde' => $a->desde->toDateString(), 'hasta' => $a->hasta?->toDateString(),
+            'asignado_nombre' => $a->asignado_nombre, 'terminado_nombre' => $a->terminado_nombre,
+        ];
+    }
+}

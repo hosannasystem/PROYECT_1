@@ -129,6 +129,11 @@ const NAV = computed(() => {
   if (authStore.empleado?.ve_fuerza_laboral) opciones.push({ to: '/empleado/fuerza-laboral', label: 'Ver fuerza laboral', icon: DataLine })
   // «Ver estado de personal» (operadores y conductores): los mismos; solo RRHH corrige.
   if (authStore.empleado?.ve_fuerza_laboral) opciones.push({ to: '/empleado/estado-personal', label: 'Ver estado de personal', icon: Van })
+  // «Operadores de equipos»: jefe de equipos, asistente y Producción asignan; el controlador mira.
+  if (authStore.empleado?.ve_operadores_equipos) {
+    const i = opciones.findIndex((o) => o.to === '/empleado/equipos')
+    opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/operadores-equipos', label: 'Operadores de equipos', icon: UserFilled })
+  }
   // «Ver kardex de EPP» (solo ver): residente, Producción, RRHH y administrador corporativo.
   if (authStore.empleado?.ve_kardex_epp) opciones.push({ to: '/empleado/ver-kardex-epp', label: 'Ver kardex de EPP', icon: FirstAidKit })
   // «Acciones del trabajador»: las registra y concilia cada área de la obra.

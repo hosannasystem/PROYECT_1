@@ -40,6 +40,13 @@ export default [
     meta: { actor: 'trabajador' },
   },
   {
+    // Operadores y conductores: reciben y entregan su equipo.
+    path: '/trabajador/mis-equipos',
+    name: 'trabajador-mis-equipos',
+    component: () => import('@/views/trabajador/MisEquipos.vue'),
+    meta: { actor: 'trabajador' },
+  },
+  {
     path: '/trabajador/mis-herramientas',
     name: 'trabajador-mis-herramientas',
     component: () => import('@/views/trabajador/MisHerramientas.vue'),
