@@ -45,6 +45,16 @@ class EquipoParte extends Model
         return $this->hasMany(EquipoParteAbastecimiento::class)->orderBy('orden');
     }
 
+    public function actividades(): HasMany
+    {
+        return $this->hasMany(EquipoParteActividad::class)->orderBy('orden');
+    }
+
+    public function tiempos(): HasMany
+    {
+        return $this->hasMany(EquipoParteTiempo::class)->orderBy('orden');
+    }
+
     public function scopeDeCuenta(Builder $q, CuentaTrabajador $cuenta): Builder
     {
         return $q->where('empresa_id', $cuenta->empresa_id)->whereHas('asignacion', fn ($a) => $a->deCuenta($cuenta));
@@ -97,7 +107,10 @@ class EquipoParte extends Model
             ],
             'abastecimientos' => $this->abastecimientos->map(fn ($a) => $a->only(['unidad', 'cantidad', 'interno', 'externo', 'vale']) + ['fecha' => $a->fecha->toDateString()]),
             'viajes' => $this->viajes->map->only(['descripcion', 'origen', 'destino', 'km', 'viajes']),
+            'actividades' => $this->actividades->map(fn ($a) => ['id' => $a->control_actividad_id] + $a->only(['grupo', 'codigo', 'nombre', 'minutos'])),
+            'tiempos' => $this->tiempos->map(fn ($t) => ['id' => $t->equipo_tiempo_id] + $t->only(['grupo', 'codigo', 'nombre', 'minutos'])),
             'estado' => $this->estado,
+            'estado_nombre' => $this->estado === EquipoTiempo::TRABAJANDO ? 'TRABAJANDO' : $this->tiempos->firstWhere('codigo', $this->estado)?->nombre,
             'observaciones' => $this->observaciones,
             'realizado' => $this->realizado_en ? ['nombre' => $this->realizado_nombre, 'cargo' => $this->realizado_cargo, 'en' => $this->realizado_en->toIso8601String()] : null,
         ];

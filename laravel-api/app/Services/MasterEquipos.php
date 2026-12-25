@@ -7,6 +7,7 @@ use App\Models\Equipo;
 use App\Models\EquipoAccesorio;
 use App\Models\EquipoAsignacion;
 use App\Models\EquipoDato;
+use App\Models\EquipoParteTiempo;
 use App\Models\EquipoTiempo;
 use App\Models\Proveedor;
 use App\Models\Proyecto;
@@ -32,8 +33,8 @@ class MasterEquipos
         EquipoTiempo::asegurarIniciales($proyecto);
 
         return [
-            'tiempos' => EquipoTiempo::where('proyecto_id', $proyecto->id)->orderByRaw("grupo = 'mano_obra'")->orderBy('orden')->orderBy('id')->get()
-                ->map->only(['id', 'grupo', 'codigo', 'nombre', 'activo', 'actualizado_nombre']),
+            'tiempos' => EquipoTiempo::where('proyecto_id', $proyecto->id)->orderByRaw("grupo = 'mano_obra'")->orderBy('orden')->orderBy('id')->withExists('partes as en_uso')->get()
+                ->map->only(['id', 'grupo', 'codigo', 'nombre', 'activo', 'en_uso', 'actualizado_nombre']),
             'datos' => EquipoDato::where('proyecto_id', $proyecto->id)->withCount('equipos')->orderBy('orden')->orderBy('id')->get()
                 ->map(fn (EquipoDato $d) => [
                     'id' => $d->id, 'descripcion' => $d->descripcion, 'modelo' => $d->modelo, 'condicion' => $d->condicion,
@@ -227,7 +228,11 @@ class MasterEquipos
                     }
                 }
             },
-            fn () => null,
+            function (EquipoTiempo $t) {
+                if (EquipoParteTiempo::where('equipo_tiempo_id', $t->id)->exists()) {
+                    throw ValidationException::withMessages(['quitar' => "«{$t->nombre}» ya se usó en partes diarios: no se puede quitar. Puedes desactivarlo."]);
+                }
+            },
             function (?EquipoTiempo $t, array $f, int $i) use ($quien, $proyecto) {
                 $t ??= new EquipoTiempo;
                 $t->fill($f + ['orden' => $i + 1]);

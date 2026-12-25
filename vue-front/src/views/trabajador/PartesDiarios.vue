@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus'
 import TrabajadorLayout from '@/layouts/TrabajadorLayout.vue'
 import { verPartes, empezarParte } from '@/api/partesEquipos'
 import { fechaCorta } from '@/utils/requerimiento'
+import { medida } from '@/utils/partesEquipos'
 import { errorDe } from '@/utils/trasladoAlmacen'
 
 /** «Partes diarios» del operador o conductor: empieza el de hoy (o el de ayer) y ve los que hizo. */
@@ -51,8 +52,7 @@ const TARJETA = 'bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 d
               <div class="text-sm">{{ p.equipo }} ({{ p.codigo }})</div>
               <div class="text-xs text-gray-400">{{ p.proyecto }}</div>
             </div>
-            <el-button v-if="p.tipo === 'liviano'" type="success" size="large" :loading="empezando === `${p.asignacion_id}-${p.fecha}`" :disabled="!!empezando" data-boton="empezar" @click="empezar(p)">Empezar parte</el-button>
-            <span v-else class="text-xs text-gray-500">El parte de los equipos pesados estará pronto.</span>
+            <el-button type="success" size="large" :loading="empezando === `${p.asignacion_id}-${p.fecha}`" :disabled="!!empezando" data-boton="empezar" @click="empezar(p)">Empezar parte</el-button>
           </div>
         </section>
         <el-alert v-else-if="!d.partes.length" type="info" :closable="false" show-icon data-sin-partes>Todavía no tienes un equipo asignado. Lo asigna el jefe de equipos o Producción.</el-alert>
@@ -62,7 +62,7 @@ const TARJETA = 'bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 d
           <button v-for="p in d.partes" :key="p.id" type="button" :class="TARJETA" class="w-full text-left flex items-center justify-between gap-3 hover:ring-brand-primary/40" :data-parte="p.numero" @click="abrir(p.id)">
             <span>
               <span class="block font-medium">N.º {{ p.numero }} · {{ fechaCorta(p.fecha) }} · {{ p.turno }}</span>
-              <span class="block text-sm text-gray-500">{{ p.equipo }} ({{ p.codigo }})<template v-if="p.total !== null"> · {{ p.total }} km</template></span>
+              <span class="block text-sm text-gray-500">{{ p.equipo }} ({{ p.codigo }})<template v-if="p.total !== null"> · {{ p.total }} {{ medida(p.tipo).unidad }}</template></span>
             </span>
             <el-tag :type="p.terminado ? 'success' : 'warning'">{{ p.terminado ? 'Terminado' : 'Sin terminar' }}</el-tag>
           </button>

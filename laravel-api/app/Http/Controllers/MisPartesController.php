@@ -19,25 +19,25 @@ class MisPartesController extends Controller
     {
         $this->suyo($request->user(), $parte);
 
-        return response()->json(['parte' => $parte->hoja()]);
+        return response()->json(['parte' => $this->hoja($parte)]);
     }
 
     public function empezar(Request $request)
     {
         $parte = PartesEquipos::empezar($request->user(), $request->input('asignacion_id'), $request->input('fecha'));
 
-        return response()->json(['message' => "Parte n.º {$parte->numero} empezado.", 'parte' => $parte->fresh()->hoja()], 201);
+        return response()->json(['message' => "Parte n.º {$parte->numero} empezado.", 'parte' => $this->hoja($parte)], 201);
     }
 
     public function guardar(Request $request, EquipoParte $parte)
     {
         $this->suyo($request->user(), $parte);
         $antes = $parte->realizado_en !== null;
-        $parte = PartesEquipos::guardar($parte, $request->only(['lectura_inicial', 'lectura_final', 'combustible', 'abastecimientos', 'viajes', 'observaciones', 'terminar']));
+        $parte = PartesEquipos::guardar($parte, $request->only(['lectura_inicial', 'lectura_final', 'combustible', 'abastecimientos', 'viajes', 'actividades', 'tiempos', 'observaciones', 'terminar']));
 
         return response()->json([
             'message' => $parte->realizado_en ? ($antes ? 'Parte corregido.' : 'Parte terminado.') : 'Guardado. Termínalo al final de tu turno.',
-            'parte' => $parte->fresh()->hoja(),
+            'parte' => $this->hoja($parte),
         ]);
     }
 
@@ -47,6 +47,12 @@ class MisPartesController extends Controller
         PartesEquipos::borrar($parte);
 
         return response()->json(['message' => 'Parte borrado.'] + PartesEquipos::ver($request->user()));
+    }
+
+    /** La hoja, con lo que puede marcar si es de equipo pesado. */
+    private function hoja(EquipoParte $parte): array
+    {
+        return $parte->fresh()->hoja() + ['opciones' => PartesEquipos::opciones($parte)];
     }
 
     /** El de otro operador se trata como inexistente. */

@@ -1,0 +1,55 @@
+<script setup>
+import { ref, computed, watch } from 'vue'
+import { Check } from '@element-plus/icons-vue'
+import { porGrupo } from '@/utils/partesEquipos'
+
+/**
+ * Lista del parte de equipo pesado para marcar con el dedo: actividades de
+ * control o tiempos no productivos. Al marcar una, pide sus horas y minutos.
+ * v-model: { [id]: { horas, minutos } }
+ */
+const props = defineProps({
+  opciones: { type: Array, default: () => [] },
+  nombre: { type: String, required: true }, // actividades | tiempos
+  obligatorio: { type: Boolean, default: false },
+  textoGrupo: { type: Function, default: (g) => g },
+  color: { type: String, default: '#00803c' },
+  errores: { type: Object, default: () => ({}) },
+})
+const marcados = defineModel({ type: Object, default: () => ({}) })
+const grupos = computed(() => porGrupo(props.opciones))
+// El aviso rojo se va apenas corrige las horas.
+const corregidos = ref({})
+watch(() => props.errores, () => (corregidos.value = {}))
+const err = (id) => (corregidos.value[id] ? null : props.errores[`${props.nombre}.${id}`]?.[0])
+function alternar(id) {
+  const { [id]: ya, ...resto } = marcados.value
+  marcados.value = ya ? resto : { ...marcados.value, [id]: { horas: '', minutos: '' } }
+}
+function poner(id, campo, v) {
+  corregidos.value[id] = true
+  marcados.value = { ...marcados.value, [id]: { ...marcados.value[id], [campo]: v } }
+}
+const CAJA = 'w-14 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-2 py-1.5 text-center text-sm'
+</script>
+
+<template>
+  <div class="rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700" :data-marcar="nombre">
+    <template v-for="([g, filas], n) in grupos" :key="g">
+      <div class="text-white text-sm font-semibold px-3 py-1.5" :style="{ background: color }">{{ n + 1 }}. {{ textoGrupo(g) }}</div>
+      <div v-for="o in filas" :key="o.id" class="border-b last:border-b-0 border-gray-100 dark:border-gray-800 px-3 py-2" :class="marcados[o.id] ? 'bg-sky-50 dark:bg-sky-950/40' : ''" :data-opcion="o.codigo">
+        <button type="button" class="w-full flex items-center gap-3 text-left py-1" :aria-pressed="!!marcados[o.id]" @click="alternar(o.id)">
+          <span class="h-6 w-6 shrink-0 rounded-md border-2 flex items-center justify-center" :class="marcados[o.id] ? 'bg-[#0070c0] border-[#0070c0] text-white' : 'border-gray-300 dark:border-gray-600'"><el-icon v-if="marcados[o.id]"><Check /></el-icon></span>
+          <b class="w-12 shrink-0 text-xs">{{ o.codigo }}</b>
+          <span class="text-sm">{{ o.nombre }}</span>
+        </button>
+        <div v-if="marcados[o.id]" class="flex items-center gap-2 pl-9 pt-1 text-sm">
+          <input :value="marcados[o.id].horas" inputmode="numeric" maxlength="2" placeholder="0" :class="CAJA" aria-label="Horas" data-campo="horas" @input="poner(o.id, 'horas', $event.target.value)" /> h
+          <input :value="marcados[o.id].minutos" inputmode="numeric" maxlength="2" placeholder="00" :class="CAJA" aria-label="Minutos" data-campo="minutos" @input="poner(o.id, 'minutos', $event.target.value)" /> min
+          <span v-if="!obligatorio" class="text-xs text-gray-400">(opcional)</span>
+        </div>
+        <div v-if="marcados[o.id] && err(o.id)" class="pl-9 pt-1 text-xs text-red-500" data-error>{{ err(o.id) }}</div>
+      </div>
+    </template>
+  </div>
+</template>

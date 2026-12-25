@@ -207,7 +207,7 @@ const periodo = (p) => (p.hasta ? `${fechaCorta(p.desde)} al ${fechaCorta(p.hast
                     <template v-if="editando">
                       <el-button size="small" :icon="Top" :disabled="i === 0" title="Subir grupo" @click="mover(grupos, i, -1)" />
                       <el-button size="small" :icon="Bottom" :disabled="i === grupos.length - 1" title="Bajar grupo" @click="mover(grupos, i, 1)" />
-                      <el-button size="small" type="danger" :icon="Delete" title="Quitar grupo" data-boton="quitar-grupo" @click="quitarGrupo(g)" />
+                      <el-button size="small" type="danger" :icon="Delete" :disabled="g.actividades.some((a) => a.en_uso)" :title="g.actividades.some((a) => a.en_uso) ? 'Tiene actividades usadas en partes diarios' : 'Quitar grupo'" data-boton="quitar-grupo" @click="quitarGrupo(g)" />
                     </template>
                   </td>
                 </tr>
@@ -229,7 +229,7 @@ const periodo = (p) => (p.hasta ? `${fechaCorta(p.desde)} al ${fechaCorta(p.hast
                     <td class="px-3 py-2 align-top whitespace-nowrap text-right [&_.el-button]:!ml-1">
                       <el-button size="small" :icon="Top" :disabled="j === 0" title="Subir" @click="mover(g.actividades, j, -1)" />
                       <el-button size="small" :icon="Bottom" :disabled="j === g.actividades.length - 1" title="Bajar" @click="mover(g.actividades, j, 1)" />
-                      <el-button size="small" type="danger" plain :icon="Delete" title="Quitar" data-boton="quitar-actividad" @click="quitarActividad(g, a)" />
+                      <el-button size="small" type="danger" plain :icon="Delete" :disabled="a.en_uso" :title="a.en_uso ? 'Ya se usó en partes diarios: puedes terminarla' : 'Quitar'" data-boton="quitar-actividad" @click="quitarActividad(g, a)" />
                     </td>
                   </template>
                   <template v-else>

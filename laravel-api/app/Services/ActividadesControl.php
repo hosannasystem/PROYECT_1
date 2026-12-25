@@ -7,6 +7,7 @@ use App\Models\ControlActividad;
 use App\Models\ControlActividadPeriodo;
 use App\Models\ControlGrupo;
 use App\Models\CuentaEmpleado;
+use App\Models\EquipoParteActividad;
 use App\Models\EstadoPersonal;
 use App\Models\Proyecto;
 use Carbon\CarbonImmutable;
@@ -50,6 +51,7 @@ class ActividadesControl
     public static function ver(Proyecto $proyecto): array
     {
         $hoy = self::hoy();
+        $enUso = EquipoParteActividad::whereIn('control_actividad_id', ControlActividad::where('proyecto_id', $proyecto->id)->select('id'))->distinct()->pluck('control_actividad_id')->flip();
 
         return [
             'hoy' => $hoy,
@@ -57,7 +59,7 @@ class ActividadesControl
                 ->map(fn (ControlGrupo $g) => [
                     'id' => $g->id,
                     'nombre' => $g->nombre,
-                    'actividades' => $g->actividades->map(function (ControlActividad $a) use ($hoy) {
+                    'actividades' => $g->actividades->map(function (ControlActividad $a) use ($hoy, $enUso) {
                         $ultimo = $a->periodos->last();
 
                         return [
@@ -69,6 +71,7 @@ class ActividadesControl
                                 'desde' => $p->desde->toDateString(), 'hasta' => $p->hasta?->toDateString(),
                                 'inicio_nombre' => $p->inicio_nombre, 'termino_nombre' => $p->termino_nombre,
                             ]),
+                            'en_uso' => $enUso->has($a->id),
                             'actualizado_nombre' => $a->actualizado_nombre,
                         ];
                     }),
@@ -166,6 +169,10 @@ class ActividadesControl
             }
 
             DB::statement('SET CONSTRAINTS control_actividades_codigo_unico DEFERRED');
+            $usadas = $aSalen->whereIn('id', EquipoParteActividad::whereIn('control_actividad_id', $aSalen->keys())->distinct()->pluck('control_actividad_id'));
+            if ($usadas->isNotEmpty()) {
+                throw ValidationException::withMessages(['grupos' => 'Ya se usó en partes diarios y no se puede quitar: '.$usadas->pluck('codigo')->implode(', ').'. Puedes terminarla.']);
+            }
             $aSalen->each->delete();
             foreach ($limpios as $i => [$grupo, $nombre, $actividades]) {
                 $grupo ??= new ControlGrupo;

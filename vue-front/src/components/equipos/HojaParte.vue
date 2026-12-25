@@ -1,8 +1,11 @@
 <script setup>
+import { computed } from 'vue'
 import { fechaCorta, fechaHora } from '@/utils/requerimiento'
+import { medida, horas, porGrupo, GRUPO_TIEMPO } from '@/utils/partesEquipos'
 
 /** «Parte de equipo diario» como en la hoja modelo, solo para leer. */
-defineProps({ parte: { type: Object, required: true }, logo: { type: String, default: null } })
+const props = defineProps({ parte: { type: Object, required: true }, logo: { type: String, default: null } })
+const mide = computed(() => medida(props.parte.tipo))
 const AZUL = 'bg-[#0070c0] text-white px-2 py-1 text-left font-medium'
 const OSCURO = 'bg-[#002060] text-white px-2 py-1 font-medium'
 const CELDA = 'border border-gray-200 dark:border-gray-700 px-2 py-1'
@@ -22,7 +25,7 @@ const CELDA = 'border border-gray-200 dark:border-gray-700 px-2 py-1'
     <div class="grid sm:grid-cols-2 gap-4 items-start">
       <table class="w-full border-collapse">
         <tbody>
-          <tr v-for="[k, v] in [['FECHA', fechaCorta(parte.fecha)], ['EQUIPO', parte.equipo], ['CÓDIGO', parte.codigo], ['OPERADOR', parte.operador], ['TURNO', parte.turno], ['KM INICIAL', parte.lectura_inicial], ['KM FINAL', parte.lectura_final], ['TOTAL KM', parte.total]]" :key="k">
+          <tr v-for="[k, v] in [['FECHA', fechaCorta(parte.fecha)], ['EQUIPO', parte.equipo], ['CÓDIGO', parte.codigo], ['OPERADOR', parte.operador], ['TURNO', parte.turno], [mide.inicial, parte.lectura_inicial], [mide.final, parte.lectura_final], [mide.total, parte.total]]" :key="k">
             <th :class="AZUL" class="w-28">{{ k }}</th>
             <td :class="CELDA">{{ v ?? '' }}</td>
           </tr>
@@ -36,11 +39,34 @@ const CELDA = 'border border-gray-200 dark:border-gray-700 px-2 py-1'
             <tr><td :class="CELDA">FINAL</td><td :class="CELDA">{{ parte.combustible.final_galon }}</td><td :class="CELDA">{{ parte.combustible.final_tablero }}</td></tr>
           </tbody>
         </table>
-        <div class="flex items-center justify-between"><span class="bg-[#833c0b] text-white px-3 py-1">ESTADO DE EQUIPO</span><b data-estado>{{ parte.estado }}{{ parte.estado === 'T' ? ' · TRABAJANDO' : '' }}</b></div>
+        <div class="flex items-center justify-between"><span class="bg-[#833c0b] text-white px-3 py-1">ESTADO DE EQUIPO</span><b data-estado>{{ [parte.estado, parte.estado_nombre].filter(Boolean).join(' · ') }}</b></div>
       </div>
     </div>
 
-    <div class="overflow-x-auto">
+    <div v-if="parte.tipo === 'pesado'" class="grid sm:grid-cols-2 gap-4 items-start">
+      <table class="w-full border-collapse" data-tabla="actividades">
+        <thead><tr class="[&>th]:bg-[#00602c] [&>th]:text-white [&>th]:px-2 [&>th]:py-1 text-left"><th class="w-16">ÍTEM</th><th>ACTIVIDADES DE CONTROL</th><th class="w-16">HORAS</th></tr></thead>
+        <tbody>
+          <template v-for="([g, filas], n) in porGrupo(parte.actividades)" :key="g">
+            <tr class="bg-[#00803c] text-white font-medium"><td class="px-2 py-1">{{ n + 1 }}</td><td class="px-2 py-1" colspan="2">{{ g }}</td></tr>
+            <tr v-for="a in filas" :key="a.id"><td :class="CELDA"><b>{{ a.codigo }}</b></td><td :class="CELDA">{{ a.nombre }}</td><td :class="CELDA">{{ horas(a.minutos) }}</td></tr>
+          </template>
+          <tr v-if="!parte.actividades.length"><td colspan="3" :class="CELDA" class="text-center text-gray-400">Ninguna</td></tr>
+        </tbody>
+      </table>
+      <table class="w-full border-collapse" data-tabla="tiempos">
+        <thead><tr class="[&>th]:bg-[#8a7a55] [&>th]:text-white [&>th]:px-2 [&>th]:py-1 text-left"><th class="w-16">CÓDIGO</th><th>TIEMPO NO PRODUCTIVO</th><th class="w-16">HORAS</th></tr></thead>
+        <tbody>
+          <template v-for="[g, filas] in porGrupo(parte.tiempos)" :key="g">
+            <tr class="bg-[#2e75b6] text-white font-medium"><td class="px-2 py-1" colspan="3">{{ GRUPO_TIEMPO[g] }}</td></tr>
+            <tr v-for="t in filas" :key="t.id"><td :class="CELDA"><b>{{ t.codigo }}</b></td><td :class="CELDA">{{ t.nombre }}</td><td :class="CELDA">{{ horas(t.minutos) }}</td></tr>
+          </template>
+          <tr v-if="!parte.tiempos.length"><td colspan="3" :class="CELDA" class="text-center text-gray-400">Ninguno</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div v-else class="overflow-x-auto">
       <table class="w-full min-w-[520px] border-collapse" data-tabla="viajes">
         <thead><tr class="[&>th]:bg-gray-500 [&>th]:text-white [&>th]:px-2 [&>th]:py-1 text-left"><th>ÍTEM</th><th>DESCRIPCIÓN</th><th>ORIGEN</th><th>DESTINO</th><th>KM</th><th>VIAJES</th></tr></thead>
         <tbody>

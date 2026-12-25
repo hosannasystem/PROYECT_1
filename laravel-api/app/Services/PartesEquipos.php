@@ -2,11 +2,14 @@
 
 namespace App\Services;
 
+use App\Models\ControlActividad;
 use App\Models\CuentaTrabajador;
 use App\Models\Equipo;
 use App\Models\EquipoAsignacion;
 use App\Models\EquipoParte;
+use App\Models\EquipoTiempo;
 use App\Models\Proyecto;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -17,6 +20,9 @@ use Illuminate\Validation\ValidationException;
  *   empezar el de hoy o el de ayer (a veces no hay internet).
  * - Lo guarda las veces que quiera, incompleto; para terminarlo debe estar
  *   completo. Terminado se puede corregir, siempre completo.
+ * - Liviano: kilometraje y viajes. Pesado: horómetro, actividades de control y
+ *   tiempos no productivos; el estado del equipo es T, o el código del tiempo
+ *   no productivo que más duró.
  * - El número lo da el sistema, por proyecto. Sin terminar se puede borrar.
  */
 class PartesEquipos
@@ -82,9 +88,6 @@ class PartesEquipos
             if (! $a->trabajador->activo || $fecha < $a->desde->toDateString() || ($a->hasta && $fecha > $a->hasta->toDateString())) {
                 self::lanzar(['fecha' => 'Ese día este equipo no estaba a tu cargo. Recarga la página.']);
             }
-            if ($equipo->tipo !== 'liviano') {
-                self::lanzar(['fecha' => 'El parte de los equipos pesados todavía no está disponible.']);
-            }
             $ya = EquipoParte::where('equipo_id', $equipo->id)->where('fecha', $fecha)->where('turno', $a->turno)->first();
             if ($ya) {
                 self::lanzar(['fecha' => "Ese día y turno ya tiene el parte n.º {$ya->numero}, de {$ya->operador}. Recarga la página."]);
@@ -101,12 +104,38 @@ class PartesEquipos
             $p->operador = $a->nombre_completo;
             $p->fecha = $fecha;
             $p->turno = $a->turno;
-            $p->estado = 'T';
+            $p->estado = EquipoTiempo::TRABAJANDO;
             $p->lectura_inicial = EquipoParte::anterior($equipo->id, $fecha, $a->turno)?->lectura_final;
             $p->save();
 
             return $p;
         });
+    }
+
+    /**
+     * Lo que se puede marcar en el parte de un equipo pesado: las actividades de
+     * control que se ejecutaban ese día y los tiempos no productivos activos, más
+     * lo que el parte ya tenía marcado. Null en un liviano.
+     *
+     * @return array{actividades: Collection, tiempos: Collection}|null
+     */
+    public static function opciones(EquipoParte $p): ?array
+    {
+        if ($p->tipo !== 'pesado') {
+            return null;
+        }
+        EquipoTiempo::asegurarIniciales($p->proyecto);
+
+        return [
+            // Lo ya marcado conserva el código y el nombre con que se guardó.
+            'actividades' => ControlActividad::where('proyecto_id', $p->proyecto_id)
+                ->where(fn ($q) => $q->activasEn($p->fecha->toDateString())->orWhereIn('id', $p->actividades()->pluck('control_actividad_id')))
+                ->with('grupo')->get()->sortBy(fn ($a) => [$a->grupo->orden, $a->grupo->id, $a->orden, $a->id])->values()
+                ->map(fn ($a) => ['id' => $a->id, 'grupo' => $a->grupo->nombre, 'codigo' => $a->codigo, 'nombre' => $a->nombre]),
+            'tiempos' => EquipoTiempo::where('proyecto_id', $p->proyecto_id)
+                ->where(fn ($q) => $q->where('activo', true)->orWhereIn('id', $p->tiempos()->pluck('equipo_tiempo_id')))
+                ->orderByRaw("grupo = 'mano_obra'")->orderBy('orden')->orderBy('id')->get()->map->only(['id', 'grupo', 'codigo', 'nombre']),
+        ];
     }
 
     /**
@@ -126,7 +155,11 @@ class PartesEquipos
             if ($inicial !== null && $final !== null && $final < $inicial) {
                 $errores['lectura_final'] = 'El final no puede ser menor que el inicial.';
             }
-            $viajes = self::filas($d['viajes'] ?? null, 'viajes', $errores, function (array $f, string $campo) use (&$errores, $completo) {
+            $pesado = $p->tipo === 'pesado';
+            if ($pesado && $inicial !== null && $final !== null && $final - $inicial > 24) {
+                $errores['lectura_final'] = 'Son más de 24 horas: revisa el horómetro inicial y el final.';
+            }
+            $viajes = $pesado ? [] : self::filas($d['viajes'] ?? null, 'viajes', $errores, function (array $f, string $campo) use (&$errores, $completo) {
                 $r = [
                     'descripcion' => self::texto($f['descripcion'] ?? null, 200, "$campo.descripcion", $errores, true),
                     'origen' => self::texto($f['origen'] ?? null, 120, "$campo.origen", $errores, true),
@@ -142,6 +175,9 @@ class PartesEquipos
 
                 return $r;
             });
+            $opciones = self::opciones($p);
+            $actividades = $pesado ? self::marcados($d['actividades'] ?? null, 'actividades', $opciones['actividades'], $p->actividades()->get()->keyBy('control_actividad_id'), false, $errores) : [];
+            $tiempos = $pesado ? self::marcados($d['tiempos'] ?? null, 'tiempos', $opciones['tiempos'], $p->tiempos()->get()->keyBy('equipo_tiempo_id'), true, $errores) : [];
             $hoy = ActividadesControl::hoy();
             $abastecimientos = self::filas($d['abastecimientos'] ?? null, 'abastecimientos', $errores, function (array $f, string $campo) use (&$errores, $hoy) {
                 $r = [
@@ -184,7 +220,10 @@ class PartesEquipos
                         $errores["combustible.$m"] ??= "Pon cuánto combustible había $cuando: en galones o según el tablero.";
                     }
                 }
-                if ($viajes === [] && ! isset($errores['viajes']) && ($final !== $inicial || $observaciones === null)) {
+                if ($pesado && $actividades === [] && $tiempos === [] && $opciones['actividades']->isNotEmpty()) {
+                    $errores['actividades'] ??= 'Marca al menos una actividad. Si no trabajó, anota el tiempo no productivo.';
+                }
+                if (! $pesado && $viajes === [] && ! isset($errores['viajes']) && ($final !== $inicial || $observaciones === null)) {
                     $errores['viajes'] = 'Agrega al menos un viaje. Si el equipo no se movió, deja el mismo kilometraje y explica en Observaciones.';
                 }
             }
@@ -196,13 +235,15 @@ class PartesEquipos
                 $p->{"combustible_$campo"} = $valor;
             }
             $p->observaciones = $observaciones;
+            // El que más duró (si empatan, el primero de la lista).
+            $p->estado = collect($tiempos)->sortByDesc('minutos')->first()['codigo'] ?? EquipoTiempo::TRABAJANDO;
             if ($completo && $p->realizado_en === null) {
                 $p->realizado_en = now();
                 $p->realizado_nombre = $p->operador;
                 $p->realizado_cargo = ($p->tipo === 'liviano' ? 'CONDUCTOR' : 'OPERADOR').' DE '.$p->equipo_nombre;
             }
             $p->save();
-            foreach (['viajes' => $viajes, 'abastecimientos' => $abastecimientos] as $relacion => $filas) {
+            foreach (['viajes' => $viajes, 'abastecimientos' => $abastecimientos, 'actividades' => $actividades, 'tiempos' => $tiempos] as $relacion => $filas) {
                 $p->$relacion()->delete();
                 foreach ($filas as $i => $f) {
                     $p->$relacion()->create(['orden' => $i + 1] + $f);
@@ -253,6 +294,48 @@ class PartesEquipos
             if (array_filter($con, fn ($v) => MasterEquipos::texto($v) !== null) !== []) {
                 $r[] = $leer($f, "$nombre.$i");
             }
+        }
+
+        return $r;
+    }
+
+    /**
+     * Lee lo marcado: [{id, horas, minutos}], una vez cada uno, en el orden de la lista.
+     *
+     * @param  Collection  $opciones  lo que se puede marcar
+     * @param  Collection  $antes  lo que el parte ya tenía, por id
+     */
+    private static function marcados(mixed $filas, string $nombre, Collection $opciones, Collection $antes, bool $conHoras, array &$errores): array
+    {
+        $filas ??= [];
+        if (! is_array($filas) || collect($filas)->contains(fn ($f) => ! is_array($f) || ! is_numeric($f['id'] ?? null))) {
+            $errores[$nombre] = 'La lista no es válida. Recarga la página.';
+
+            return [];
+        }
+        $marcados = collect($filas)->keyBy(fn ($f) => (int) $f['id']);
+        if ($marcados->keys()->diff($opciones->pluck('id'))->isNotEmpty()) {
+            $errores[$nombre] = 'La lista cambió. Recarga la página.';
+        }
+        $llave = $nombre === 'actividades' ? 'control_actividad_id' : 'equipo_tiempo_id';
+        $r = [];
+        foreach ($opciones as $o) {
+            if (! $f = $marcados->get($o['id'])) {
+                continue;
+            }
+            [$h, $m] = [MasterEquipos::texto($f['horas'] ?? null) ?? '0', MasterEquipos::texto($f['minutos'] ?? null) ?? '0'];
+            $total = preg_match('/^\d{1,2}$/', $h) && preg_match('/^[0-5]?\d$/', $m) ? $h * 60 + $m : null;
+            if ($total === null || $total > 1440) {
+                $errores["$nombre.{$o['id']}"] = 'Horas de 0 a 24 y minutos de 0 a 59.';
+                $total = null; // no cuenta en la suma
+            } elseif ($total === 0 && $conHoras) {
+                $errores["$nombre.{$o['id']}"] = 'Pon cuánto tiempo fue.';
+            }
+            $copia = $antes->get($o['id'])?->only(['grupo', 'codigo', 'nombre']) ?? array_intersect_key($o, array_flip(['grupo', 'codigo', 'nombre']));
+            $r[] = [$llave => $o['id'], 'minutos' => $total ?: null] + $copia;
+        }
+        if (! isset($errores[$nombre]) && collect($r)->sum('minutos') > 1440) {
+            $errores[$nombre] = 'Entre todos suman más de 24 horas.';
         }
 
         return $r;

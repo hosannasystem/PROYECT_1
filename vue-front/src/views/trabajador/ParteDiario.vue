@@ -3,7 +3,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import TrabajadorLayout from '@/layouts/TrabajadorLayout.vue'
-import FormParteLiviano from '@/components/equipos/FormParteLiviano.vue'
+import FormParte from '@/components/equipos/FormParte.vue'
 import HojaParte from '@/components/equipos/HojaParte.vue'
 import { verParte, guardarParte, borrarParte } from '@/api/partesEquipos'
 import { useAuthStore } from '@/stores/AuthStore'
@@ -93,12 +93,12 @@ async function cancelar() {
             <div class="text-sm">{{ fechaCorta(parte.fecha) }} · turno {{ parte.turno }} · {{ parte.operador }}</div>
             <div class="text-xs text-white/80">{{ parte.proyecto.codigo }} — {{ parte.proyecto.nombre }}</div>
           </div>
-          <FormParteLiviano :parte="parte" :errores="errores" :guardando="guardando" @guardar="guardar" @cambio="(v) => (cambios = v)">
+          <FormParte :parte="parte" :errores="errores" :guardando="guardando" @guardar="guardar" @cambio="(v) => (cambios = v)">
             <template #botones>
               <el-button v-if="parte.terminado" size="large" :disabled="guardando" data-boton="cancelar" @click="cancelar">Cancelar</el-button>
               <el-button v-else size="large" type="danger" plain :disabled="guardando" data-boton="borrar" @click="borrar">Borrar parte</el-button>
             </template>
-          </FormParteLiviano>
+          </FormParte>
         </template>
         <template v-else>
           <HojaParte :parte="parte" :logo="logo" />

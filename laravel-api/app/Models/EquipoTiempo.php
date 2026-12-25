@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\PerteneceAEmpresa;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -34,6 +35,12 @@ class EquipoTiempo extends Model
     protected function casts(): array
     {
         return ['orden' => 'integer', 'activo' => 'boolean'];
+    }
+
+    /** Los partes diarios donde se anotó. */
+    public function partes(): HasMany
+    {
+        return $this->hasMany(EquipoParteTiempo::class);
     }
 
     /** Un proyecto que todavía no tiene lista empieza con los de la hoja. */

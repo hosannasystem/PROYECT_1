@@ -67,7 +67,7 @@ onMounted(async () => {
           <el-icon :size="24" class="text-brand-primary"><Memo /></el-icon>
           <div>
             <div class="font-medium">Partes diarios</div>
-            <div class="text-xs text-gray-500">Anota el kilometraje, el combustible y los viajes de tu turno.</div>
+            <div class="text-xs text-gray-500">Anota el horómetro o kilometraje, el combustible y el trabajo de tu turno.</div>
           </div>
         </router-link>
         <router-link v-if="t?.usa_equipos" to="/trabajador/mis-equipos" class="bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-5 flex gap-3 hover:ring-brand-primary/40" data-tarjeta="mis-equipos">
