@@ -16,6 +16,7 @@ const props = defineProps({
   parte: { type: Object, required: true },
   errores: { type: Object, default: () => ({}) },
   guardando: { type: Boolean, default: false },
+  textoTerminar: { type: String, default: 'Terminar parte' },
 })
 const emit = defineEmits(['guardar', 'cambio'])
 
@@ -41,6 +42,7 @@ let base = JSON.stringify(f.value)
 watch(() => props.parte, (p) => { f.value = leer(p); base = JSON.stringify(f.value); emit('cambio', false) })
 watch(f, () => emit('cambio', JSON.stringify(f.value) !== base), { deep: true })
 
+const abierto = computed(() => ['sin_terminar', 'observado'].includes(props.parte.situacion))
 const err = (c) => props.errores[c]?.[0] || ''
 const num = (v) => (/^\d+(\.\d+)?$/.test(String(v).trim()) ? Number(v) : null)
 const redondo = (n) => Math.round(n * 100) / 100
@@ -161,8 +163,8 @@ const TITULO = 'font-semibold text-[#0070c0] dark:text-sky-400'
     </section>
 
     <div class="flex flex-col sm:flex-row gap-2 [&_.el-button]:!ml-0">
-      <el-button v-if="!parte.terminado" native-type="submit" size="large" :loading="guardando" data-boton="guardar">Guardar y seguir después</el-button>
-      <el-button type="primary" color="#002060" size="large" :loading="guardando" data-boton="terminar" @click="guardar(true)">{{ parte.terminado ? 'Guardar cambios' : 'Terminar parte' }}</el-button>
+      <el-button v-if="abierto" native-type="submit" size="large" :loading="guardando" data-boton="guardar">Guardar y seguir después</el-button>
+      <el-button type="primary" color="#002060" size="large" :loading="guardando" data-boton="terminar" @click="guardar(true)">{{ abierto ? textoTerminar : 'Guardar cambios' }}</el-button>
       <slot name="botones" />
     </div>
     <p class="text-xs text-gray-400">{{ fechaCorta(parte.fecha) }} · turno {{ parte.turno }}</p>

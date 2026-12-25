@@ -307,8 +307,8 @@ class CuentaTrabajador extends Authenticatable
             'usa_equipos' => $operador || OperadoresEquipos::pendientesDe($this)->exists(),
             // «Partes diarios»: los mismos, y quien dejó alguno sin terminar.
             'usa_partes' => $operador || EquipoParte::deCuenta($this)->whereNull('realizado_en')->exists(),
-            'partes_sin_terminar' => PartesEquipos::sinTerminar($this),
             'equipos_por_recibir' => OperadoresEquipos::porRecibir($this),
+            ...PartesEquipos::avisos($this),
             'parado' => $parada ? ['nombre' => $parada->estado->nombre, 'inicio' => $parada->paraLista()['inicio']] : null,
             'debe_cambiar_password' => (bool) $this->debe_cambiar_password,
             'debe_aceptar_mensajes' => $this->debeAceptarMensajes(),

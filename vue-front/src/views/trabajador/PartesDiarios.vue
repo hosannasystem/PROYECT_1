@@ -5,7 +5,7 @@ import { ElMessage } from 'element-plus'
 import TrabajadorLayout from '@/layouts/TrabajadorLayout.vue'
 import { verPartes, empezarParte } from '@/api/partesEquipos'
 import { fechaCorta } from '@/utils/requerimiento'
-import { medida } from '@/utils/partesEquipos'
+import { medida, COLOR_SITUACION } from '@/utils/partesEquipos'
 import { errorDe } from '@/utils/trasladoAlmacen'
 
 /** «Partes diarios» del operador o conductor: empieza el de hoy (o el de ayer) y ve los que hizo. */
@@ -64,7 +64,7 @@ const TARJETA = 'bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 d
               <span class="block font-medium">N.º {{ p.numero }} · {{ fechaCorta(p.fecha) }} · {{ p.turno }}</span>
               <span class="block text-sm text-gray-500">{{ p.equipo }} ({{ p.codigo }})<template v-if="p.total !== null"> · {{ p.total }} {{ medida(p.tipo).unidad }}</template></span>
             </span>
-            <el-tag :type="p.terminado ? 'success' : 'warning'">{{ p.terminado ? 'Terminado' : 'Sin terminar' }}</el-tag>
+            <el-tag :type="COLOR_SITUACION[p.situacion]">{{ p.situacion_texto }}</el-tag>
           </button>
           <p class="text-xs text-gray-400">Se muestran los de los últimos 60 días y los que no terminaste.</p>
         </section>

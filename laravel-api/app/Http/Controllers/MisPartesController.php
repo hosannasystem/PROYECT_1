@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\CuentaTrabajador;
+use App\Models\EquipoAsignacion;
 use App\Models\EquipoParte;
 use App\Services\PartesEquipos;
 use Illuminate\Http\Request;
@@ -24,7 +25,10 @@ class MisPartesController extends Controller
 
     public function empezar(Request $request)
     {
-        $parte = PartesEquipos::empezar($request->user(), $request->input('asignacion_id'), $request->input('fecha'));
+        $id = $request->input('asignacion_id');
+        $a = is_numeric($id) ? EquipoAsignacion::deCuenta($request->user())->find((int) $id) : null;
+        abort_unless((bool) $a, 404);
+        $parte = PartesEquipos::empezar($a, $request->input('fecha'));
 
         return response()->json(['message' => "Parte n.º {$parte->numero} empezado.", 'parte' => $this->hoja($parte)], 201);
     }
@@ -33,12 +37,21 @@ class MisPartesController extends Controller
     {
         $this->suyo($request->user(), $parte);
         $antes = $parte->realizado_en !== null;
-        $parte = PartesEquipos::guardar($parte, $request->only(['lectura_inicial', 'lectura_final', 'combustible', 'abastecimientos', 'viajes', 'actividades', 'tiempos', 'observaciones', 'terminar']));
+        $parte = PartesEquipos::guardar($parte, $request->only(PartesEquipos::CAMPOS));
 
         return response()->json([
             'message' => $parte->realizado_en ? ($antes ? 'Parte corregido.' : 'Parte terminado.') : 'Guardado. Termínalo al final de tu turno.',
             'parte' => $this->hoja($parte),
         ]);
+    }
+
+    /** Acepta el que llenó el controlador. */
+    public function aceptar(Request $request, EquipoParte $parte)
+    {
+        $this->suyo($request->user(), $parte);
+        $parte = PartesEquipos::aceptar($parte, $request->input('version'));
+
+        return response()->json(['message' => 'Parte aceptado.', 'parte' => $this->hoja($parte)]);
     }
 
     public function borrar(Request $request, EquipoParte $parte)

@@ -58,6 +58,14 @@ onMounted(async () => {
         <b>{{ t.equipos_por_recibir === 1 ? 'Tienes 1 equipo por recibir.' : `Tienes ${t.equipos_por_recibir} equipos por recibir.` }}</b> Pulsa aquí para revisar sus accesorios y recibirlo.
       </router-link>
 
+      <router-link v-if="t?.partes_observados" to="/trabajador/partes-diarios" class="block rounded-2xl border border-red-300 bg-red-50 dark:bg-red-950/40 dark:border-red-800 p-4 text-sm text-red-700 dark:text-red-300" data-aviso="partes-observados">
+        <b>{{ t.partes_observados === 1 ? 'Te devolvieron 1 parte diario para corregir.' : `Te devolvieron ${t.partes_observados} partes diarios para corregir.` }}</b> Pulsa aquí para ver el motivo.
+      </router-link>
+
+      <router-link v-if="t?.partes_por_aceptar" to="/trabajador/partes-diarios" class="block rounded-2xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 p-4 text-sm text-amber-800 dark:text-amber-300" data-aviso="partes-por-aceptar">
+        <b>{{ t.partes_por_aceptar === 1 ? 'Tienes 1 parte diario por aceptar.' : `Tienes ${t.partes_por_aceptar} partes diarios por aceptar.` }}</b> El controlador lo llenó por ti: pulsa aquí para revisarlo.
+      </router-link>
+
       <router-link v-if="t?.partes_sin_terminar" to="/trabajador/partes-diarios" class="block rounded-2xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 p-4 text-sm text-amber-800 dark:text-amber-300" data-aviso="partes-sin-terminar">
         <b>{{ t.partes_sin_terminar === 1 ? 'Dejaste 1 parte diario sin terminar.' : `Dejaste ${t.partes_sin_terminar} partes diarios sin terminar.` }}</b> Pulsa aquí para completarlo.
       </router-link>

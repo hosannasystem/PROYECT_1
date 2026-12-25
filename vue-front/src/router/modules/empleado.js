@@ -287,6 +287,19 @@ export default [
     meta: { actor: 'empleado', modulo: ['equipos', 'equipos_asistente', 'equipos_control'] },
   },
   {
+    // «Partes de equipos»: aprobar, llenar por el operador y ver todos.
+    path: '/empleado/partes-equipos',
+    name: 'empleado-partes-equipos',
+    component: () => import('@/views/empleado/PartesEquipos.vue'),
+    meta: { actor: 'empleado', perfil: 've_partes_equipos' },
+  },
+  {
+    path: '/empleado/partes-equipos/:id(\\d+)',
+    name: 'empleado-parte-equipo',
+    component: () => import('@/views/empleado/ParteEquipo.vue'),
+    meta: { actor: 'empleado', perfil: 've_partes_equipos', menu: '/empleado/partes-equipos' },
+  },
+  {
     // «Operadores de equipos»: asignar, y entregas y recepciones.
     path: '/empleado/operadores-equipos',
     name: 'empleado-operadores-equipos',

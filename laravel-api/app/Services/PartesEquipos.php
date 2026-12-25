@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\ControlActividad;
+use App\Models\CuentaEmpleado;
 use App\Models\CuentaTrabajador;
 use App\Models\Equipo;
 use App\Models\EquipoAsignacion;
@@ -19,7 +20,10 @@ use Illuminate\Validation\ValidationException;
  * - Lo realiza el operador asignado al equipo en esa fecha y turno. Puede
  *   empezar el de hoy o el de ayer (a veces no hay internet).
  * - Lo guarda las veces que quiera, incompleto; para terminarlo debe estar
- *   completo. Terminado se puede corregir, siempre completo.
+ *   completo. Terminado se puede corregir, siempre completo, hasta que alguien
+ *   lo apruebe (AprobacionPartes).
+ * - Si lo llena el controlador de equipos, el operador debe aceptarlo; si lo
+ *   corrige, queda aceptado.
  * - Liviano: kilometraje y viajes. Pesado: horómetro, actividades de control y
  *   tiempos no productivos; el estado del equipo es T, o el código del tiempo
  *   no productivo que más duró.
@@ -28,6 +32,9 @@ use Illuminate\Validation\ValidationException;
 class PartesEquipos
 {
     private const MAX_FILAS = 60;
+
+    /** Lo que se manda al guardar. */
+    public const CAMPOS = ['lectura_inicial', 'lectura_final', 'combustible', 'abastecimientos', 'viajes', 'actividades', 'tiempos', 'observaciones', 'terminar', 'version'];
 
     /** Lista del operador: los que puede empezar y los que ya tiene. */
     public static function ver(CuentaTrabajador $cuenta): array
@@ -39,14 +46,17 @@ class PartesEquipos
             'por_hacer' => self::porHacer($cuenta, $hoy),
             'partes' => EquipoParte::deCuenta($cuenta)
                 ->where(fn ($q) => $q->whereNull('realizado_en')->orWhere('fecha', '>=', self::dias($hoy, -60)))
-                ->orderByDesc('fecha')->orderByDesc('numero')->get()->map->resumen(),
+                ->with('proyecto')->orderByDesc('fecha')->orderByDesc('numero')->get()->map->resumen(),
         ];
     }
 
-    /** ¿Cuántos partes de días pasados dejó sin terminar? (aviso del Inicio). */
-    public static function sinTerminar(CuentaTrabajador $cuenta): int
+    /** Avisos del Inicio: los de días pasados sin terminar, los que debe aceptar y los que le devolvieron. */
+    public static function avisos(CuentaTrabajador $cuenta): array
     {
-        return EquipoParte::deCuenta($cuenta)->whereNull('realizado_en')->where('fecha', '<', ActividadesControl::hoy())->count();
+        $n = EquipoParte::deCuenta($cuenta)->whereNull('realizado_en')->get()
+            ->filter(fn ($p) => $p->situacion() !== 'sin_terminar' || $p->fecha->toDateString() < ActividadesControl::hoy())->countBy(fn ($p) => $p->situacion());
+
+        return ['partes_sin_terminar' => $n['sin_terminar'] ?? 0, 'partes_por_aceptar' => $n['por_aceptar'] ?? 0, 'partes_observados' => $n['observado'] ?? 0];
     }
 
     /** Equipos que manejó hoy o ayer y todavía no tienen su parte. */
@@ -71,22 +81,15 @@ class PartesEquipos
     }
 
     /** Empieza el parte: le da su número y propone el kilometraje con que terminó el anterior. */
-    public static function empezar(CuentaTrabajador $cuenta, mixed $asignacionId, mixed $fecha): EquipoParte
+    public static function empezar(EquipoAsignacion $a, mixed $fecha, ?CuentaEmpleado $controlador = null): EquipoParte
     {
-        $a = is_numeric($asignacionId) ? EquipoAsignacion::deCuenta($cuenta)->with(['equipo', 'trabajador'])->find((int) $asignacionId) : null;
-        abort_unless((bool) $a, 404);
-
-        return DB::transaction(function () use ($a, $fecha) {
+        return DB::transaction(function () use ($a, $fecha, $controlador) {
             $proyecto = Proyecto::whereKey($a->proyecto_id)->lockForUpdate()->firstOrFail(); // el número, uno por vez
             $equipo = Equipo::whereKey($a->equipo_id)->lockForUpdate()->with('dato')->firstOrFail();
             $a->refresh();
-            $hoy = ActividadesControl::hoy();
-            $fecha = MasterEquipos::fecha($fecha);
-            if ($fecha === null || ! in_array($fecha, [$hoy, self::dias($hoy, -1)], true)) {
-                self::lanzar(['fecha' => 'Solo puedes empezar el parte de hoy o el de ayer.']);
-            }
-            if (! $a->trabajador->activo || $fecha < $a->desde->toDateString() || ($a->hasta && $fecha > $a->hasta->toDateString())) {
-                self::lanzar(['fecha' => 'Ese día este equipo no estaba a tu cargo. Recarga la página.']);
+            $fecha = self::fechaPermitida($fecha, $controlador ? AprobacionPartes::DIAS_CONTROLADOR : 1);
+            if ((! $controlador && ! $a->trabajador->activo) || $fecha < $a->desde->toDateString() || ($a->hasta && $fecha > $a->hasta->toDateString())) {
+                self::lanzar(['fecha' => 'Ese día este equipo no estaba a '.($controlador ? 'cargo de ese operador' : 'tu cargo').'. Recarga la página.']);
             }
             $ya = EquipoParte::where('equipo_id', $equipo->id)->where('fecha', $fecha)->where('turno', $a->turno)->first();
             if ($ya) {
@@ -105,6 +108,7 @@ class PartesEquipos
             $p->fecha = $fecha;
             $p->turno = $a->turno;
             $p->estado = EquipoTiempo::TRABAJANDO;
+            $p->digitado_nombre = $controlador?->nombreCompleto();
             $p->lectura_inicial = EquipoParte::anterior($equipo->id, $fecha, $a->turno)?->lectura_final;
             $p->save();
 
@@ -142,12 +146,22 @@ class PartesEquipos
      * Guarda la hoja. Con «terminar» (o si ya estaba terminada) debe estar completa.
      *
      * @param  array<string, mixed>  $d
+     * @param  CuentaEmpleado|null  $controlador  si lo llena él por el operador
      */
-    public static function guardar(EquipoParte $parte, array $d): EquipoParte
+    public static function guardar(EquipoParte $parte, array $d, ?CuentaEmpleado $controlador = null): EquipoParte
     {
-        return DB::transaction(function () use ($parte, $d) {
+        return DB::transaction(function () use ($parte, $d, $controlador) {
             $p = EquipoParte::whereKey($parte->id)->lockForUpdate()->firstOrFail();
-            $completo = ($d['terminar'] ?? false) === true || $p->realizado_en !== null;
+            if ($p->paso > 0) {
+                self::lanzar(['parte' => 'Este parte ya fue aprobado: no se puede corregir.']);
+            }
+            if ($controlador && $p->realizado_en) {
+                self::lanzar(['parte' => 'El operador ya realizó este parte: solo él puede corregirlo.']);
+            }
+            if (array_key_exists('version', $d)) {
+                $p->exigirVersion($d['version']);
+            }
+            $completo = ($d['terminar'] ?? false) === true || $p->realizado_en !== null || $p->digitado_en !== null;
             $errores = [];
 
             $inicial = self::numero($d['lectura_inicial'] ?? null, 9999999, 'lectura_inicial', $errores);
@@ -237,11 +251,16 @@ class PartesEquipos
             $p->observaciones = $observaciones;
             // El que más duró (si empatan, el primero de la lista).
             $p->estado = collect($tiempos)->sortByDesc('minutos')->first()['codigo'] ?? EquipoTiempo::TRABAJANDO;
-            if ($completo && $p->realizado_en === null) {
-                $p->realizado_en = now();
-                $p->realizado_nombre = $p->operador;
-                $p->realizado_cargo = ($p->tipo === 'liviano' ? 'CONDUCTOR' : 'OPERADOR').' DE '.$p->equipo_nombre;
+            if ($controlador) {
+                $p->digitado_nombre = $controlador->nombreCompleto();
+                $p->digitado_en = $completo ? now() : null;
+            } elseif ($completo && $p->realizado_en === null) {
+                self::firmar($p);
             }
+            if ($completo) {
+                $p->observado = false;
+            }
+            $p->version++;
             $p->save();
             foreach (['viajes' => $viajes, 'abastecimientos' => $abastecimientos, 'actividades' => $actividades, 'tiempos' => $tiempos] as $relacion => $filas) {
                 $p->$relacion()->delete();
@@ -254,18 +273,63 @@ class PartesEquipos
         });
     }
 
-    public static function borrar(EquipoParte $parte): void
+    /** El operador acepta el parte que el controlador llenó por él; o el jefe de equipos, si el operador ya no puede. */
+    public static function aceptar(EquipoParte $parte, mixed $version, ?CuentaEmpleado $jefe = null): EquipoParte
     {
-        DB::transaction(function () use ($parte) {
+        return DB::transaction(function () use ($parte, $version, $jefe) {
+            $p = EquipoParte::whereKey($parte->id)->lockForUpdate()->firstOrFail();
+            if ($p->situacion() !== 'por_aceptar') {
+                self::lanzar(['parte' => $p->realizado_en ? 'Ya aceptaste este parte.' : 'El controlador todavía no terminó de llenarlo.']);
+            }
+            $p->exigirVersion($version);
+            self::firmar($p);
+            $p->aceptado_nombre = $jefe?->nombreCompleto();
+            $p->version++;
+            $p->save();
+
+            return $p;
+        });
+    }
+
+    /** Lo realiza el operador, aunque lo haya llenado el controlador. */
+    private static function firmar(EquipoParte $p): void
+    {
+        $p->realizado_en = now();
+        $p->realizado_nombre = $p->operador;
+        $p->realizado_cargo = ($p->tipo === 'liviano' ? 'CONDUCTOR' : 'OPERADOR').' DE '.$p->equipo_nombre;
+    }
+
+    /** Sin terminar: el operador borra el suyo; el controlador, solo el que llenó él. */
+    public static function borrar(EquipoParte $parte, ?CuentaEmpleado $controlador = null): void
+    {
+        DB::transaction(function () use ($parte, $controlador) {
             $p = EquipoParte::whereKey($parte->id)->lockForUpdate()->firstOrFail();
             if ($p->realizado_en) {
                 self::lanzar(['parte' => 'Este parte ya está terminado: no se puede borrar.']);
+            }
+            if ($p->aprobaciones()->exists()) {
+                self::lanzar(['parte' => 'Este parte fue devuelto para corregir: no se puede borrar.']);
+            }
+            if ($controlador ? $p->digitado_nombre === null : $p->digitado_en !== null) {
+                self::lanzar(['parte' => $controlador ? 'Este parte lo empezó el operador: solo él puede borrarlo.' : 'Este parte lo llenó el controlador: corrígelo o acéptalo.']);
             }
             $p->delete();
         });
     }
 
     // ── Ayudas ──
+
+    /** Hoy o hasta esos días atrás. */
+    public static function fechaPermitida(mixed $fecha, int $dias): string
+    {
+        $hoy = ActividadesControl::hoy();
+        $fecha = MasterEquipos::fecha($fecha);
+        if ($fecha === null || $fecha > $hoy || $fecha < self::dias($hoy, -$dias)) {
+            self::lanzar(['fecha' => $dias === 1 ? 'Solo puedes empezar el parte de hoy o el de ayer.' : "Elige una fecha de los últimos $dias días."]);
+        }
+
+        return $fecha;
+    }
 
     public static function nombreEquipo(Equipo $e): string
     {

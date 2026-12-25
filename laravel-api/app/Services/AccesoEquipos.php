@@ -29,6 +29,21 @@ class AccesoEquipos
             ->orderBy('codigo')->get();
     }
 
+    /**
+     * Lo mismo para las áreas de obra que se reconocen por su nombre (Producción, Residente).
+     *
+     * @param  list<string>  $areas
+     * @return Collection<int, Proyecto>
+     */
+    public static function proyectosDeAreas(CuentaEmpleado $cuenta, array $areas): Collection
+    {
+        $ids = $cuenta->empleadosActivos()->whereNotNull('proyecto_id')
+            ->whereHas('area', fn ($q) => $q->where('tipo', Area::TIPO_PROYECTO)->whereIn('nombre', $areas))->pluck('proyecto_id');
+
+        return Proyecto::where('empresa_id', $cuenta->empresa_id)->where(fn ($q) => $q->whereIn('id', $ids)->orWhereIn('proyecto_padre_id', $ids))
+            ->orderBy('codigo')->get();
+    }
+
     /** ¿El proyecto (o su principal) tiene un asistente activo y con acceso al sistema? */
     public static function tieneAsistente(Proyecto $proyecto): bool
     {

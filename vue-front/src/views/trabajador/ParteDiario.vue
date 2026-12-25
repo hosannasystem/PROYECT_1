@@ -1,81 +1,27 @@
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
-import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { computed } from 'vue'
 import TrabajadorLayout from '@/layouts/TrabajadorLayout.vue'
 import FormParte from '@/components/equipos/FormParte.vue'
 import HojaParte from '@/components/equipos/HojaParte.vue'
-import { verParte, guardarParte, borrarParte } from '@/api/partesEquipos'
+import CabeceraParte from '@/components/equipos/CabeceraParte.vue'
+import { verParte, guardarParte, borrarParte, aceptarParte } from '@/api/partesEquipos'
+import { useParteDiario } from '@/composables/useParteDiario'
+import { COLOR_SITUACION } from '@/utils/partesEquipos'
 import { useAuthStore } from '@/stores/AuthStore'
-import { fechaCorta } from '@/utils/requerimiento'
-import { errorDe } from '@/utils/trasladoAlmacen'
 
-/** Un parte diario del operador: lo llena durante el turno, lo termina y, si se equivocó, lo corrige. */
-const route = useRoute()
-const router = useRouter()
+/**
+ * Un parte diario del operador: lo llena durante el turno, lo termina y lo
+ * corrige mientras nadie lo apruebe. El que llenó el controlador, lo acepta.
+ */
 const authStore = useAuthStore()
-const parte = ref(null)
-const cargando = ref(true)
-const guardando = ref(false)
-const editando = ref(false)
-const cambios = ref(false)
-const errores = ref({})
 const logo = computed(() => authStore.trabajador?.empresa?.logo_url || null)
-
-const alCerrar = (e) => { if (cambios.value) e.preventDefault() }
-onMounted(async () => {
-  window.addEventListener('beforeunload', alCerrar)
-  try {
-    parte.value = (await verParte(route.params.id)).parte
-    editando.value = !parte.value.terminado
-  } catch (e) {
-    ElMessage.error(errorDe(e, 'No se pudo cargar el parte.'))
-    router.replace({ name: 'trabajador-partes' })
-  } finally {
-    cargando.value = false
-  }
+const { parte, cargando, guardando, editando, cambios, errores, enviar, guardar, borrar, cancelar } = useParteDiario({
+  api: { ver: verParte, guardar: guardarParte, borrar: borrarParte },
+  lista: 'trabajador-partes',
+  alAbrir: (p) => ['sin_terminar', 'observado'].includes(p.situacion),
 })
-onBeforeUnmount(() => window.removeEventListener('beforeunload', alCerrar))
-const preguntar = (texto, si) => ElMessageBox.confirm(texto, 'Parte diario', { confirmButtonText: si, cancelButtonText: 'Cancelar', type: 'warning' }).then(() => true, () => false)
-onBeforeRouteLeave(async () => !cambios.value || (await preguntar('Hay cambios sin guardar. ¿Salir y perderlos?', 'Salir')))
-
-async function guardar(datos) {
-  if (guardando.value) return
-  guardando.value = true
-  errores.value = {}
-  try {
-    const r = await guardarParte(parte.value.id, datos)
-    parte.value = r.parte
-    cambios.value = false
-    if (r.parte.terminado) editando.value = false
-    window.scrollTo({ top: 0 })
-    ElMessage.success(r.message)
-    authStore.fetchUser().catch(() => {}) // el aviso del Inicio
-  } catch (e) {
-    errores.value = e?.response?.data?.errors || {}
-    const n = Object.keys(errores.value).length
-    ElMessage.error(!e?.response ? 'No hay internet: no se guardó. No cierres esta página y vuelve a intentarlo cuando tengas señal.' : n > 1 ? `Faltan o están mal ${n} datos: mira lo marcado en rojo.` : errorDe(e, 'No se pudo guardar.'))
-    setTimeout(() => document.querySelector('[data-form] [data-error]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50)
-  } finally {
-    guardando.value = false
-  }
-}
-async function borrar() {
-  if (!(await preguntar(`¿Borrar el parte n.º ${parte.value.numero}? Se pierde lo que llenaste.`, 'Borrar'))) return
-  try {
-    ElMessage.success((await borrarParte(parte.value.id)).message)
-    cambios.value = false
-    router.replace({ name: 'trabajador-partes' })
-  } catch (e) {
-    ElMessage.error(errorDe(e, 'No se pudo borrar.'))
-  }
-}
-async function cancelar() {
-  if (cambios.value && !(await preguntar('Hay cambios sin guardar. ¿Descartarlos?', 'Descartar'))) return
-  cambios.value = false
-  errores.value = {}
-  editando.value = false
-}
+const abierto = computed(() => ['sin_terminar', 'observado'].includes(parte.value?.situacion))
+const aceptar = () => enviar(() => aceptarParte(parte.value.id, parte.value.version))
 </script>
 
 <template>
@@ -84,25 +30,27 @@ async function cancelar() {
       <template v-if="parte">
         <div class="flex items-center justify-between gap-3">
           <router-link :to="{ name: 'trabajador-partes' }" class="text-sm text-brand-primary dark:text-sky-400" data-boton="volver">← Mis partes</router-link>
-          <el-tag :type="parte.terminado ? 'success' : 'warning'" data-situacion>{{ parte.terminado ? 'Terminado' : 'Sin terminar' }}</el-tag>
+          <el-tag :type="COLOR_SITUACION[parte.situacion]" data-situacion>{{ parte.situacion_texto }}</el-tag>
         </div>
         <template v-if="editando">
-          <div class="rounded-2xl bg-[#0070c0] text-white p-4" data-cabecera>
-            <div class="text-xs text-white/80">PARTE DE EQUIPO DIARIO · N.º {{ parte.numero }}</div>
-            <div class="font-semibold text-lg">{{ parte.equipo }} ({{ parte.codigo }})</div>
-            <div class="text-sm">{{ fechaCorta(parte.fecha) }} · turno {{ parte.turno }} · {{ parte.operador }}</div>
-            <div class="text-xs text-white/80">{{ parte.proyecto.codigo }} — {{ parte.proyecto.nombre }}</div>
-          </div>
+          <CabeceraParte :parte="parte" />
           <FormParte :parte="parte" :errores="errores" :guardando="guardando" @guardar="guardar" @cambio="(v) => (cambios = v)">
             <template #botones>
-              <el-button v-if="parte.terminado" size="large" :disabled="guardando" data-boton="cancelar" @click="cancelar">Cancelar</el-button>
-              <el-button v-else size="large" type="danger" plain :disabled="guardando" data-boton="borrar" @click="borrar">Borrar parte</el-button>
+              <el-button v-if="!abierto" size="large" :disabled="guardando" data-boton="cancelar" @click="cancelar">Cancelar</el-button>
+              <el-button v-else-if="parte.situacion === 'sin_terminar'" size="large" type="danger" plain :disabled="guardando" data-boton="borrar" @click="borrar">Borrar parte</el-button>
             </template>
           </FormParte>
         </template>
         <template v-else>
+          <div v-if="parte.situacion === 'por_aceptar'" class="rounded-2xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 p-4 text-sm text-amber-800 dark:text-amber-300" data-por-aceptar>
+            <b>{{ parte.digitado.nombre }} llenó este parte por ti.</b> Revísalo: si está bien, acéptalo; si hay un error, corrígelo.
+          </div>
           <HojaParte :parte="parte" :logo="logo" />
-          <el-button type="warning" size="large" class="!w-full sm:!w-auto" data-boton="editar" @click="editando = true">Editar</el-button>
+          <div class="flex flex-col sm:flex-row gap-2 [&_.el-button]:!ml-0">
+            <el-button v-if="parte.situacion === 'por_aceptar'" type="success" size="large" :loading="guardando" data-boton="aceptar" @click="aceptar">Aceptar</el-button>
+            <el-button v-if="parte.corregible" type="warning" size="large" :disabled="guardando" data-boton="editar" @click="editando = true">{{ parte.situacion === 'por_aceptar' ? 'Corregir' : 'Editar' }}</el-button>
+          </div>
+          <p v-if="!parte.corregible" class="text-xs text-gray-500" data-bloqueado>Ya fue aprobado: no se puede corregir.</p>
         </template>
       </template>
     </div>

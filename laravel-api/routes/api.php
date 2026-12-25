@@ -61,6 +61,7 @@ use App\Http\Controllers\MonedaController;
 use App\Http\Controllers\OperadorEquipoController;
 use App\Http\Controllers\OrdenController;
 use App\Http\Controllers\OrdenesProveedorController;
+use App\Http\Controllers\ParteEquipoController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\PreciosCotizarController;
 use App\Http\Controllers\PreciosProveedorController;
@@ -179,6 +180,7 @@ Route::middleware(['auth:sanctum', 'actor:trabajador'])->prefix('trabajador')->g
     Route::post('/partes', [MisPartesController::class, 'empezar']);
     Route::get('/partes/{parte}', [MisPartesController::class, 'ver'])->whereNumber('parte');
     Route::put('/partes/{parte}', [MisPartesController::class, 'guardar'])->whereNumber('parte');
+    Route::post('/partes/{parte}/aceptar', [MisPartesController::class, 'aceptar'])->whereNumber('parte');
     Route::delete('/partes/{parte}', [MisPartesController::class, 'borrar'])->whereNumber('parte');
     // «Mi rooster»: ve su fila de cada rooster (cualquier estado), solo ver.
     Route::get('/rooster', [MiRoosterController::class, 'index']);
@@ -1167,6 +1169,21 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:equipos,equipos_asi
     Route::put('/{proyecto}/tiempos', [EquipoController::class, 'guardarTiempos'])->whereNumber('proyecto');
     Route::put('/{proyecto}/master', [EquipoController::class, 'guardarMaster'])->whereNumber('proyecto');
     Route::put('/{proyecto}/master/{equipo}/accesorios', [EquipoController::class, 'guardarAccesorios'])->whereNumber(['proyecto', 'equipo']);
+});
+
+// «Partes de equipos» del personal de la obra (el controlador de la API revisa quién).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/partes-equipos')->group(function () {
+    Route::get('/opciones', [ParteEquipoController::class, 'opciones']);
+    Route::get('/por-aprobar', [ParteEquipoController::class, 'porAprobar']);
+    Route::get('/proyecto/{proyecto}', [ParteEquipoController::class, 'lista'])->whereNumber('proyecto');
+    Route::get('/proyecto/{proyecto}/por-llenar', [ParteEquipoController::class, 'porLlenar'])->whereNumber('proyecto');
+    Route::post('/proyecto/{proyecto}', [ParteEquipoController::class, 'empezar'])->whereNumber('proyecto');
+    Route::get('/{parte}', [ParteEquipoController::class, 'ver'])->whereNumber('parte');
+    Route::put('/{parte}', [ParteEquipoController::class, 'guardar'])->whereNumber('parte');
+    Route::delete('/{parte}', [ParteEquipoController::class, 'borrar'])->whereNumber('parte');
+    Route::post('/{parte}/aceptar', [ParteEquipoController::class, 'aceptar'])->whereNumber('parte');
+    Route::post('/{parte}/aprobar', [ParteEquipoController::class, 'aprobar'])->whereNumber('parte');
+    Route::post('/{parte}/devolver', [ParteEquipoController::class, 'devolver'])->whereNumber('parte');
 });
 
 // «Operadores de equipos»: asignar, y entregas y recepciones (el controlador de la API revisa quién).

@@ -51,10 +51,7 @@ class OperadoresEquipos
 
     private static function deProduccion(CuentaEmpleado $cuenta): Collection
     {
-        $ids = $cuenta->empleadosActivos()->whereNotNull('proyecto_id')
-            ->whereHas('area', fn ($q) => $q->where('tipo', Area::TIPO_PROYECTO)->where('nombre', AccesoTareo::AREA_PRODUCCION))->pluck('proyecto_id');
-
-        return Proyecto::where('empresa_id', $cuenta->empresa_id)->where(fn ($q) => $q->whereIn('id', $ids)->orWhereIn('proyecto_padre_id', $ids))->get();
+        return AccesoEquipos::proyectosDeAreas($cuenta, [AccesoTareo::AREA_PRODUCCION]);
     }
 
     /** Operadores y conductores que se pueden asignar (los marca RRHH en «Trabajadores de obra»). */

@@ -134,6 +134,11 @@ const NAV = computed(() => {
     const i = opciones.findIndex((o) => o.to === '/empleado/equipos')
     opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/operadores-equipos', label: 'Operadores de equipos', icon: UserFilled })
   }
+  // «Partes de equipos»: personal de equipos, Producción y Residente.
+  if (authStore.empleado?.ve_partes_equipos) {
+    const i = opciones.findIndex((o) => o.to === '/empleado/operadores-equipos')
+    opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/partes-equipos', label: 'Partes de equipos', icon: Memo, pendientes: authStore.empleado.partes_por_aprobar })
+  }
   // «Ver kardex de EPP» (solo ver): residente, Producción, RRHH y administrador corporativo.
   if (authStore.empleado?.ve_kardex_epp) opciones.push({ to: '/empleado/ver-kardex-epp', label: 'Ver kardex de EPP', icon: FirstAidKit })
   // «Acciones del trabajador»: las registra y concilia cada área de la obra.
@@ -199,6 +204,7 @@ const NAV = computed(() => {
             <el-icon><component :is="item.icon" /></el-icon>
             <template #title>
               <span class="flex-1">{{ item.label }}</span>
+              <span v-if="item.pendientes" class="ml-2 min-w-5 px-1.5 rounded-full bg-red-500 text-white text-xs leading-5 text-center" data-pendientes>{{ item.pendientes }}</span>
               <span v-if="item.badge && porAprobar.pendientes" class="ml-2 min-w-5 px-1.5 rounded-full bg-red-500 text-white text-xs leading-5 text-center">{{ porAprobar.pendientes }}</span>
             </template>
           </el-menu-item>

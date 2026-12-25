@@ -87,10 +87,21 @@ const CELDA = 'border border-gray-200 dark:border-gray-700 px-2 py-1'
     </div>
 
     <div><span class="bg-[#002060] text-white px-2 py-1">OBSERVACIONES</span><p class="mt-2 whitespace-pre-wrap break-words">{{ parte.observaciones || '—' }}</p></div>
+    <section class="grid gap-3 sm:grid-cols-2" data-firmas>
+      <div v-for="x in parte.firmas" :key="x.rol" class="rounded-lg border px-3 py-2" :class="x.nombre ? 'border-green-500' : 'border-dashed border-gray-300 dark:border-gray-600'">
+        <div class="text-xs text-gray-500">{{ x.nombre ? 'APROBADO POR' : 'FALTA APROBAR' }}: {{ x.rol.toUpperCase() }}</div>
+        <template v-if="x.nombre"><b>{{ x.nombre }}</b><div class="text-xs">{{ fechaHora(x.en).texto }}</div></template>
+      </div>
+    </section>
+    <details v-if="parte.devoluciones.length && parte.situacion !== 'observado'" class="text-xs" data-devoluciones>
+      <summary class="cursor-pointer text-amber-700 dark:text-amber-400">Fue devuelto para corregir {{ parte.devoluciones.length === 1 ? '1 vez' : `${parte.devoluciones.length} veces` }}</summary>
+      <p v-for="(x, i) in parte.devoluciones" :key="i" class="mt-1 break-words">{{ fechaHora(x.en).texto }} · {{ x.nombre }} ({{ x.rol }}): {{ x.motivo }}</p>
+    </details>
     <footer v-if="parte.realizado" class="text-right" data-realizado>
       <div class="text-gray-500">REALIZADO POR:</div>
       <div class="font-semibold">{{ parte.realizado.nombre }}</div>
       <div>{{ parte.realizado.cargo }} · {{ fechaHora(parte.realizado.en).texto }}</div>
+      <div v-if="parte.digitado" class="text-xs text-gray-500">Lo llenó {{ parte.digitado.nombre }} y lo aceptó {{ parte.aceptado_nombre ? `${parte.aceptado_nombre} por el operador` : 'el operador' }}.</div>
     </footer>
   </article>
 </template>

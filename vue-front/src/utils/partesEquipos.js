@@ -12,3 +12,5 @@ export function porGrupo(filas) {
   for (const f of filas) m.set(f.grupo, [...(m.get(f.grupo) || []), f])
   return [...m]
 }
+/** Color de la etiqueta de cada situación del parte. */
+export const COLOR_SITUACION = { sin_terminar: 'warning', por_aceptar: 'warning', observado: 'danger', por_aprobar: 'primary', aprobado: 'success' }
