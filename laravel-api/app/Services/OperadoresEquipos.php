@@ -7,6 +7,7 @@ use App\Models\CuentaEmpleado;
 use App\Models\CuentaTrabajador;
 use App\Models\Equipo;
 use App\Models\EquipoAsignacion;
+use App\Models\EquipoParte;
 use App\Models\EquipoRecepcion;
 use App\Models\EstadoPersonal;
 use App\Models\Proyecto;
@@ -186,7 +187,12 @@ class OperadoresEquipos
                 self::lanzar(['desde' => "Debe ser desde el {$limite->format('d/m/Y')}: antes lo tenía {$ultima->nombre_completo}."]);
             }
             if ($ultima && $ultima->hasta === null) {
-                $ultima->hasta = max($ultima->desde->toDateString(), $ultima->desde->isSameDay($desde) ? $desde : date('Y-m-d', strtotime("$desde -1 day")));
+                // Termina el día antes; si ese día ya hizo su parte (cambio a media jornada), ese mismo día.
+                $conParte = self::ultimoParte($ultima);
+                if ($conParte > $desde) {
+                    self::lanzar(['desde' => "{$ultima->nombre_completo} ya hizo partes hasta el ".date('d/m/Y', strtotime($conParte)).': elige esa fecha o una posterior.']);
+                }
+                $ultima->hasta = max($ultima->desde->toDateString(), date('Y-m-d', strtotime("$desde -1 day")), (string) $conParte);
                 $ultima->terminado_nombre = $quien->nombreCompleto();
                 $ultima->save();
             }
@@ -216,6 +222,9 @@ class OperadoresEquipos
             }
             if ($hasta === null || $hasta > ActividadesControl::hoy() || $hasta < $a->desde->toDateString()) {
                 self::lanzar(['hasta' => "Elige una fecha entre el {$a->desde->format('d/m/Y')} y hoy."]);
+            }
+            if (self::ultimoParte($a) > $hasta) {
+                self::lanzar(['hasta' => 'Ya hizo partes hasta el '.date('d/m/Y', strtotime(self::ultimoParte($a))).': elige esa fecha o una posterior.']);
             }
             $a->hasta = $hasta;
             $a->terminado_nombre = $quien->nombreCompleto();
@@ -317,6 +326,12 @@ class OperadoresEquipos
     }
 
     // ── Ayudas ──
+
+    /** Fecha del último parte diario de esa asignación. */
+    private static function ultimoParte(EquipoAsignacion $a): ?string
+    {
+        return EquipoParte::where('equipo_asignacion_id', $a->id)->max('fecha');
+    }
 
     /** Uno por vez en cada equipo. */
     private static function conEquipo(Equipo $equipo, callable $hacer): mixed

@@ -47,6 +47,19 @@ export default [
     meta: { actor: 'trabajador' },
   },
   {
+    // Parte de equipo diario del operador o conductor.
+    path: '/trabajador/partes-diarios',
+    name: 'trabajador-partes',
+    component: () => import('@/views/trabajador/PartesDiarios.vue'),
+    meta: { actor: 'trabajador' },
+  },
+  {
+    path: '/trabajador/partes-diarios/:id(\\d+)',
+    name: 'trabajador-parte',
+    component: () => import('@/views/trabajador/ParteDiario.vue'),
+    meta: { actor: 'trabajador' },
+  },
+  {
     path: '/trabajador/mis-herramientas',
     name: 'trabajador-mis-herramientas',
     component: () => import('@/views/trabajador/MisHerramientas.vue'),

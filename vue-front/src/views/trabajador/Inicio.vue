@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { ChatLineSquare, Document, Checked, Suitcase, Van, SwitchFilled } from '@element-plus/icons-vue'
+import { ChatLineSquare, Document, Checked, Suitcase, Van, SwitchFilled, Memo } from '@element-plus/icons-vue'
 import TrabajadorLayout from '@/layouts/TrabajadorLayout.vue'
 import { useAuthStore } from '@/stores/AuthStore'
 import { misHerramientas } from '@/api/misHerramientas'
@@ -58,7 +58,18 @@ onMounted(async () => {
         <b>{{ t.equipos_por_recibir === 1 ? 'Tienes 1 equipo por recibir.' : `Tienes ${t.equipos_por_recibir} equipos por recibir.` }}</b> Pulsa aquí para revisar sus accesorios y recibirlo.
       </router-link>
 
+      <router-link v-if="t?.partes_sin_terminar" to="/trabajador/partes-diarios" class="block rounded-2xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 p-4 text-sm text-amber-800 dark:text-amber-300" data-aviso="partes-sin-terminar">
+        <b>{{ t.partes_sin_terminar === 1 ? 'Dejaste 1 parte diario sin terminar.' : `Dejaste ${t.partes_sin_terminar} partes diarios sin terminar.` }}</b> Pulsa aquí para completarlo.
+      </router-link>
+
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <router-link v-if="t?.usa_partes" to="/trabajador/partes-diarios" class="bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-5 flex gap-3 hover:ring-brand-primary/40" data-tarjeta="partes-diarios">
+          <el-icon :size="24" class="text-brand-primary"><Memo /></el-icon>
+          <div>
+            <div class="font-medium">Partes diarios</div>
+            <div class="text-xs text-gray-500">Anota el kilometraje, el combustible y los viajes de tu turno.</div>
+          </div>
+        </router-link>
         <router-link v-if="t?.usa_equipos" to="/trabajador/mis-equipos" class="bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-5 flex gap-3 hover:ring-brand-primary/40" data-tarjeta="mis-equipos">
           <el-icon :size="24" class="text-brand-primary"><Van /></el-icon>
           <div>

@@ -54,6 +54,7 @@ use App\Http\Controllers\MisAlmacenesController;
 use App\Http\Controllers\MisDatosProveedorController;
 use App\Http\Controllers\MisEquiposController;
 use App\Http\Controllers\MisHerramientasController;
+use App\Http\Controllers\MisPartesController;
 use App\Http\Controllers\MisRequerimientosController;
 use App\Http\Controllers\MiTareoController;
 use App\Http\Controllers\MonedaController;
@@ -173,6 +174,12 @@ Route::middleware(['auth:sanctum', 'actor:trabajador'])->prefix('trabajador')->g
     Route::get('/equipos', [MisEquiposController::class, 'index']);
     Route::post('/equipos/{asignacion}/recibir', [MisEquiposController::class, 'recibir'])->whereNumber('asignacion');
     Route::post('/equipos/recepcion/{recepcion}/entregar', [MisEquiposController::class, 'entregar'])->whereNumber('recepcion');
+    // «Partes diarios» del equipo que maneja.
+    Route::get('/partes', [MisPartesController::class, 'index']);
+    Route::post('/partes', [MisPartesController::class, 'empezar']);
+    Route::get('/partes/{parte}', [MisPartesController::class, 'ver'])->whereNumber('parte');
+    Route::put('/partes/{parte}', [MisPartesController::class, 'guardar'])->whereNumber('parte');
+    Route::delete('/partes/{parte}', [MisPartesController::class, 'borrar'])->whereNumber('parte');
     // «Mi rooster»: ve su fila de cada rooster (cualquier estado), solo ver.
     Route::get('/rooster', [MiRoosterController::class, 'index']);
     Route::get('/rooster/{rooster}', [MiRoosterController::class, 'ver'])->whereNumber('rooster');
