@@ -31,6 +31,7 @@ use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\EnvioAlmacenController;
 use App\Http\Controllers\EnvioRequerimientoController;
+use App\Http\Controllers\EquipoFlujoController;
 use App\Http\Controllers\EstadoPersonalController;
 use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\FichaTrabajadorController;
@@ -494,6 +495,9 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:aprobaciones.admin
     // Órdenes de compra y servicio (Bloque E2): quién las aprueba.
     Route::get('/staff/aprobacion-ordenes', [AprobacionOrdenesController::class, 'index']);
     Route::put('/staff/aprobacion-ordenes', [AprobacionOrdenesController::class, 'guardar']);
+    // Equipos: quién aprueba los partes diarios y las hojas de parada de cada proyecto (A, B o C).
+    Route::get('/staff/aprobacion-equipos', [EquipoFlujoController::class, 'index']);
+    Route::put('/staff/aprobacion-equipos/{proyecto}', [EquipoFlujoController::class, 'guardar'])->whereNumber('proyecto');
     Route::get('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'index']);
     Route::post('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'store']);
     Route::put('/staff/reemplazos-aprobacion/{reemplazo}', [ReemplazoAprobacionController::class, 'update']);

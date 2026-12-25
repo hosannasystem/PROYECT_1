@@ -19,6 +19,7 @@ const LISTAS = [
 
 const areas = ref([])
 const modulos = ref([]) // catálogo: [{ valor, texto }]
+const soloProyecto = ref([]) // módulos que no puede usar un área corporativa
 const guardandoModulo = ref(null) // 'areaId:modulo' mientras se guarda
 const cargando = ref(true)
 const nuevoNombre = reactive({ corporativo: '', proyecto: '' })
@@ -27,6 +28,7 @@ const agregando = reactive({ corporativo: false, proyecto: false })
 const renombrando = ref(null) // { id, nombre, error }
 
 const deTipo = (tipo) => areas.value.filter((a) => a.tipo === tipo).sort((a, b) => b.del_sistema - a.del_sistema || a.codigo - b.codigo)
+const modulosDe = (tipo) => modulos.value.filter((m) => tipo === 'proyecto' || !soloProyecto.value.includes(m.valor))
 const formatoCodigo = (n) => String(n ?? '').padStart(4, '0')
 const activas = (tipo) => deTipo(tipo).filter((a) => a.activo).length
 
@@ -36,6 +38,7 @@ async function cargar() {
     const respuesta = await listarAreas()
     areas.value = respuesta.data
     modulos.value = respuesta.modulos || []
+    soloProyecto.value = respuesta.modulos_solo_proyecto || []
   } catch {
     ElMessage.error('No se pudo cargar la lista de áreas.')
   } finally {
@@ -210,7 +213,7 @@ onMounted(cargar)
               <span class="flex-1 min-w-[9rem] truncate" :class="{ 'text-gray-400 line-through': !area.activo }" :title="area.nombre">{{ area.nombre }}</span>
               <template v-if="!area.del_sistema">
                 <el-checkbox
-                  v-for="m in modulos"
+                  v-for="m in modulosDe(area.tipo)"
                   :key="m.valor"
                   :model-value="(area.modulos || []).includes(m.valor)"
                   :disabled="guardandoModulo === `${area.id}:${m.valor}`"
