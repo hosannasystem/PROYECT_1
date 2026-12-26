@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\PerteneceAEmpresa;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
@@ -39,6 +40,12 @@ class Equipo extends Model
     public function asignaciones(): HasMany
     {
         return $this->hasMany(EquipoAsignacion::class);
+    }
+
+    /** Las actividades de control que le asignó Control de proyecto. */
+    public function actividadesControl(): BelongsToMany
+    {
+        return $this->belongsToMany(ControlActividad::class, 'equipo_control_actividades')->withTimestamps();
     }
 
     /** Su cronograma de mantenimiento. */

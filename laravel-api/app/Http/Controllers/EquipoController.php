@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Equipo;
 use App\Models\EquipoDato;
-use App\Models\EquipoTiempo;
 use App\Models\Proyecto;
 use App\Services\AccesoEquipos;
 use App\Services\MasterEquipos;
@@ -13,7 +12,8 @@ use Illuminate\Http\Request;
 /**
  * «Equipos» del proyecto: datos de equipos, máster, accesorios y tiempos no productivos. Los ven el
  * jefe de equipos, su asistente y el controlador; los digita el asistente
- * (o el jefe, si el proyecto no tiene asistente).
+ * (o el jefe, si el proyecto no tiene asistente). Los tiempos aquí solo se
+ * ven: los digita Control de proyecto (ActividadControlController).
  */
 class EquipoController extends Controller
 {
@@ -25,7 +25,6 @@ class EquipoController extends Controller
         return response()->json([
             'proyectos' => $proyectos->map(fn (Proyecto $p) => ['id' => $p->id, 'codigo' => $p->codigo, 'nombre' => $p->nombre])->values(),
             'condiciones' => collect(EquipoDato::CONDICIONES)->map(fn ($c, $v) => ['valor' => $v, 'texto' => $c[0], 'codigo' => $c[1]])->values(),
-            'grupos_tiempo' => collect(EquipoTiempo::GRUPOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             'tipos' => collect(Equipo::TIPOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
         ]);
     }
@@ -60,14 +59,6 @@ class EquipoController extends Controller
         MasterEquipos::guardarAccesorios($request->user(), $equipo, $request->input('filas'), $request->input('quitar'));
 
         return $this->respuesta($request, $proyecto, 'Accesorios guardados.');
-    }
-
-    public function guardarTiempos(Request $request, Proyecto $proyecto)
-    {
-        $this->revisar($request, $proyecto, true);
-        MasterEquipos::guardarTiempos($request->user(), $proyecto, $request->input('filas'), $request->input('quitar'));
-
-        return $this->respuesta($request, $proyecto, 'Tiempos no productivos guardados.');
     }
 
     private function revisar(Request $request, Proyecto $proyecto, bool $digita = false): void

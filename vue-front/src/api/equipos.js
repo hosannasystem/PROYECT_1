@@ -21,7 +21,7 @@ export function guardarCorreoEquipos(proyectoId, correo) {
 // «Equipos» del proyecto (jefe de equipos, asistente y controlador). En cada
 // guardado: filas = la lista en pantalla; quitar = ids que se eliminan.
 
-/** { proyectos, condiciones: [{ valor, texto, codigo }], tipos: [{ valor, texto }], grupos_tiempo: [{ valor, texto }] } */
+/** { proyectos, condiciones: [{ valor, texto, codigo }], tipos: [{ valor, texto }] } */
 export function opcionesEquipos() {
   return request({ url: '/empleado/equipos/opciones', method: 'get' })
 }
@@ -33,10 +33,6 @@ export function verEquipos(proyectoId) {
 
 export function guardarDatosEquipos(proyectoId, filas, quitar) {
   return request({ url: `/empleado/equipos/${proyectoId}/datos`, method: 'put', data: { filas, quitar } })
-}
-
-export function guardarTiemposEquipos(proyectoId, filas, quitar) {
-  return request({ url: `/empleado/equipos/${proyectoId}/tiempos`, method: 'put', data: { filas, quitar } })
 }
 
 export function guardarMasterEquipos(proyectoId, filas, quitar) {

@@ -30,11 +30,8 @@ class MasterEquipos
 
     public static function ver(Proyecto $proyecto): array
     {
-        EquipoTiempo::asegurarIniciales($proyecto);
-
         return [
-            'tiempos' => EquipoTiempo::where('proyecto_id', $proyecto->id)->orderByRaw("grupo = 'mano_obra'")->orderBy('orden')->orderBy('id')->withExists('partes as en_uso')->get()
-                ->map->only(['id', 'grupo', 'codigo', 'nombre', 'activo', 'en_uso', 'actualizado_nombre']),
+            'tiempos' => self::tiempos($proyecto),
             'datos' => EquipoDato::where('proyecto_id', $proyecto->id)->withCount('equipos')->orderBy('orden')->orderBy('id')->get()
                 ->map(fn (EquipoDato $d) => [
                     'id' => $d->id, 'descripcion' => $d->descripcion, 'modelo' => $d->modelo, 'condicion' => $d->condicion,
@@ -52,6 +49,15 @@ class MasterEquipos
                     'accesorios' => $e->accesorios->map->only(['id', 'descripcion', 'cantidad', 'condicion', 'comentario']),
                 ]),
         ];
+    }
+
+    /** Tiempos no productivos del proyecto (si no tiene, empieza con los de la hoja). */
+    public static function tiempos(Proyecto $proyecto): Collection
+    {
+        EquipoTiempo::asegurarIniciales($proyecto);
+
+        return EquipoTiempo::enOrden(EquipoTiempo::where('proyecto_id', $proyecto->id)->withExists('partes as en_uso'))
+            ->map->only(['id', 'grupo', 'codigo', 'nombre', 'activo', 'en_uso', 'actualizado_nombre']);
     }
 
     public static function guardarDatos(CuentaEmpleado $quien, Proyecto $proyecto, mixed $filas, mixed $quitar): void
@@ -203,23 +209,25 @@ class MasterEquipos
         $equipo->touch();
     }
 
+    /** Los guarda Control de proyecto (ActividadControlController). */
     public static function guardarTiempos(CuentaEmpleado $quien, Proyecto $proyecto, mixed $filas, mixed $quitar): void
     {
         self::guardar($proyecto, fn () => EquipoTiempo::where('proyecto_id', $proyecto->id)->get(), $filas, $quitar,
             function (array $f, Closure $error) {
-                $grupo = self::texto($f['grupo'] ?? null);
+                $grupo = self::mayusculas($f['grupo'] ?? null);
                 $codigo = self::mayusculas($f['codigo'] ?? null);
                 $nombre = self::mayusculas($f['nombre'] ?? null);
-                if (! isset(EquipoTiempo::GRUPOS[$grupo ?? ''])) {
-                    $error('grupo', 'elige MAQUINARIA o MANO DE OBRA.');
+                if ($grupo === null) {
+                    $error('grupo', 'escribe el nombre del ítem (MAQUINARIA, MANO DE OBRA…).');
                 }
+                self::largo($grupo, 60, 'grupo', $error);
                 if ($codigo === null || ! preg_match('/^[\p{Lu}0-9]{1,5}$/u', $codigo)) {
                     $error('codigo', 'el código lleva solo letras o números, sin espacios (de 1 a 5).');
                 } elseif ($codigo === EquipoTiempo::TRABAJANDO) {
                     $error('codigo', 'la T es «trabajando»: usa otro código.');
                 }
                 if ($nombre === null) {
-                    $error('nombre', 'escribe la descripción (o quita el ítem).');
+                    $error('nombre', 'escribe la descripción (o quita el subítem).');
                 }
                 self::largo($nombre, 120, 'nombre', $error);
 

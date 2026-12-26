@@ -22,6 +22,36 @@ export function terminarActividad(proyectoId, id, fecha) {
   return request({ url: `${BASE}/${proyectoId}/${id}/terminar`, method: 'post', data: { fecha } })
 }
 
-export function reactivarActividad(proyectoId, id, fecha) {
-  return request({ url: `${BASE}/${proyectoId}/${id}/reactivar`, method: 'post', data: { fecha } })
+/** hasta: null = sin fecha de término */
+export function reactivarActividad(proyectoId, id, fecha, hasta) {
+  return request({ url: `${BASE}/${proyectoId}/${id}/reactivar`, method: 'post', data: { fecha, hasta } })
+}
+
+/** { puede_editar, tiempos: [{ id, grupo, codigo, nombre, activo, en_uso }] } */
+export function verTiempos(proyectoId) {
+  return request({ url: `${BASE}/${proyectoId}/tiempos`, method: 'get' })
+}
+
+export function guardarTiempos(proyectoId, filas, quitar) {
+  return request({ url: `${BASE}/${proyectoId}/tiempos`, method: 'put', data: { filas, quitar } })
+}
+
+/** { partidas: [{ item, nivel, es_titulo, descripcion }] } */
+export function partidasPresupuesto(proyectoId) {
+  return request({ url: `${BASE}/${proyectoId}/presupuesto`, method: 'get' })
+}
+
+/** { puede_editar, equipos: [{ id, tipo, codigo, descripcion, operadores: [{ nombre, turno }], actividades: [ids] }] } */
+export function verEquiposActividades(proyectoId) {
+  return request({ url: `${BASE}/${proyectoId}/equipos`, method: 'get' })
+}
+
+/** agregar y quitar: ids de actividades. Lo que no viene no se toca. */
+export function asignarActividades(proyectoId, equipoId, agregar, quitar) {
+  return request({ url: `${BASE}/${proyectoId}/equipos/${equipoId}`, method: 'put', data: { agregar, quitar } })
+}
+
+/** marca: 'realizado' | 'falta' (solo Producción) */
+export function marcarActividad(proyectoId, id, marca) {
+  return request({ url: `${BASE}/${proyectoId}/${id}/marcar`, method: 'post', data: { marca } })
 }

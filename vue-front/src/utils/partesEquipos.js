@@ -1,5 +1,4 @@
 /** Partes diarios de equipos: textos según el tipo. */
-export const GRUPO_TIEMPO = { maquinaria: 'MAQUINARIA', mano_obra: 'MANO DE OBRA' }
 export const medida = (tipo) =>
   tipo === 'pesado'
     ? { titulo: 'Horómetro', inicial: 'HORÓMETRO INICIAL', final: 'HORÓMETRO FINAL', total: 'TOTAL HORAS', unidad: 'horas' }

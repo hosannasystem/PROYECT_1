@@ -25,7 +25,9 @@ use Illuminate\Validation\ValidationException;
  *   lo apruebe (AprobacionPartes).
  * - Si lo llena el controlador de equipos, el operador debe aceptarlo; si lo
  *   corrige, queda aceptado.
- * - Liviano: kilometraje y viajes. Pesado: horómetro y actividades de control.
+ * - Liviano: kilometraje y viajes. Pesado: horómetro.
+ * - Los dos: actividades de control (el liviano, si quiere: ya tiene sus viajes),
+ *   las asignadas a su equipo o, si no hay, todas las vigentes.
  * - Los dos: tiempos no productivos; el estado del equipo es T, o el código del
  *   tiempo no productivo que más duró.
  * - El número lo da el sistema, por proyecto. Sin terminar se puede borrar.
@@ -118,8 +120,9 @@ class PartesEquipos
     }
 
     /**
-     * Lo que se puede marcar en el parte: las actividades de control que se
-     * ejecutaban ese día (solo pesado) y los tiempos no productivos activos, más
+     * Lo que se puede marcar en el parte: las actividades de control de su
+     * equipo que se ejecutaban ese día (todas las del proyecto, si ese día no
+     * tenía ninguna asignada) y los tiempos no productivos activos, más
      * lo que el parte ya tenía marcado.
      *
      * @return array{actividades: Collection, tiempos: Collection}
@@ -127,16 +130,18 @@ class PartesEquipos
     public static function opciones(EquipoParte $p): array
     {
         EquipoTiempo::asegurarIniciales($p->proyecto);
+        $delDia = ControlActividad::where('proyecto_id', $p->proyecto_id)->activasEn($p->fecha->toDateString())->pluck('id');
+        $suyas = $delDia->intersect($p->equipo->actividadesControl()->pluck('control_actividades.id'));
+        $ids = ($suyas->isEmpty() ? $delDia : $suyas)->concat($p->actividades()->pluck('control_actividad_id'));
 
         return [
             // Lo ya marcado conserva el código y el nombre con que se guardó.
-            'actividades' => $p->tipo !== 'pesado' ? collect() : ControlActividad::where('proyecto_id', $p->proyecto_id)
-                ->where(fn ($q) => $q->activasEn($p->fecha->toDateString())->orWhereIn('id', $p->actividades()->pluck('control_actividad_id')))
+            'actividades' => ControlActividad::where('proyecto_id', $p->proyecto_id)->whereIn('id', $ids)
                 ->with('grupo')->get()->sortBy(fn ($a) => [$a->grupo->orden, $a->grupo->id, $a->orden, $a->id])->values()
                 ->map(fn ($a) => ['id' => $a->id, 'grupo' => $a->grupo->nombre, 'codigo' => $a->codigo, 'nombre' => $a->nombre]),
-            'tiempos' => EquipoTiempo::where('proyecto_id', $p->proyecto_id)
-                ->where(fn ($q) => $q->where('activo', true)->orWhereIn('id', $p->tiempos()->pluck('equipo_tiempo_id')))
-                ->orderByRaw("grupo = 'mano_obra'")->orderBy('orden')->orderBy('id')->get()->map->only(['id', 'grupo', 'codigo', 'nombre']),
+            'tiempos' => EquipoTiempo::enOrden(EquipoTiempo::where('proyecto_id', $p->proyecto_id)
+                ->where(fn ($q) => $q->where('activo', true)->orWhereIn('id', $p->tiempos()->pluck('equipo_tiempo_id'))))
+                ->map->only(['id', 'grupo', 'codigo', 'nombre']),
         ];
     }
 
@@ -188,7 +193,7 @@ class PartesEquipos
                 return $r;
             });
             $opciones = self::opciones($p);
-            $actividades = $pesado ? self::marcados($d['actividades'] ?? null, 'actividades', $opciones['actividades'], $p->actividades()->get()->keyBy('control_actividad_id'), false, $errores) : [];
+            $actividades = self::marcados($d['actividades'] ?? null, 'actividades', $opciones['actividades'], $p->actividades()->get()->keyBy('control_actividad_id'), false, $errores);
             $tiempos = self::marcados($d['tiempos'] ?? null, 'tiempos', $opciones['tiempos'], $p->tiempos()->get()->keyBy('equipo_tiempo_id'), true, $errores);
             $hoy = ActividadesControl::hoy();
             $abastecimientos = self::filas($d['abastecimientos'] ?? null, 'abastecimientos', $errores, function (array $f, string $campo) use (&$errores, $hoy) {

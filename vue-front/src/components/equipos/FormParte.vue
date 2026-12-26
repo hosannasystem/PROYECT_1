@@ -3,12 +3,12 @@ import { ref, computed, watch } from 'vue'
 import { Plus, Delete } from '@element-plus/icons-vue'
 import CampoParte from '@/components/equipos/CampoParte.vue'
 import MarcarConHoras from '@/components/equipos/MarcarConHoras.vue'
-import { medida, horas, GRUPO_TIEMPO } from '@/utils/partesEquipos'
+import { medida, horas } from '@/utils/partesEquipos'
 import { fechaCorta } from '@/utils/requerimiento'
 
 /**
  * Llenado del «Parte de equipo diario», para el celular. Liviano: kilometraje
- * y viajes. Pesado: horómetro y actividades de control. Los dos: combustible,
+ * y viajes. Pesado: horómetro. Los dos: combustible, actividades de control,
  * tiempos no productivos, abastecimiento y observaciones.
  * Emite guardar(datos) con terminar = true cuando pulsa «Terminar parte».
  */
@@ -93,18 +93,17 @@ const TITULO = 'font-semibold text-[#0070c0] dark:text-sky-400'
       </div>
     </section>
 
-    <template v-if="pesado">
-      <section :class="TARJETA">
-        <h2 :class="TITULO">Actividades de control</h2>
-        <p class="text-xs text-gray-500">Marca en qué trabajaste en este turno.</p>
-        <div v-if="err('actividades')" class="text-xs text-red-500" data-error>{{ err('actividades') }}</div>
-        <MarcarConHoras v-if="parte.opciones.actividades.length" v-model="f.actividades" nombre="actividades" :opciones="parte.opciones.actividades" :errores="errores" />
-        <p v-else class="text-sm text-amber-600" data-sin-actividades>Control de proyecto no tiene actividades activas para esta fecha. Escribe en Observaciones en qué trabajaste.</p>
-        <div v-if="suma(f.actividades)" class="text-xs text-gray-500 text-right" data-suma-actividades>Suman {{ horas(suma(f.actividades)) }} h</div>
-      </section>
-    </template>
+    <!-- El liviano las marca además de sus viajes; si ese día no hay, no se muestra. -->
+    <section v-if="pesado || parte.opciones.actividades.length" :class="TARJETA">
+      <h2 :class="TITULO">Actividades de control</h2>
+      <p class="text-xs text-gray-500">Marca en qué trabajaste en este turno.<template v-if="!pesado"> Si solo hiciste viajes, puedes dejarlo vacío.</template></p>
+      <div v-if="err('actividades')" class="text-xs text-red-500" data-error>{{ err('actividades') }}</div>
+      <MarcarConHoras v-if="parte.opciones.actividades.length" v-model="f.actividades" nombre="actividades" :opciones="parte.opciones.actividades" :errores="errores" />
+      <p v-else class="text-sm text-amber-600" data-sin-actividades>Control de proyecto no tiene actividades activas para esta fecha. Escribe en Observaciones en qué trabajaste.</p>
+      <div v-if="suma(f.actividades)" class="text-xs text-gray-500 text-right" data-suma-actividades>Suman {{ horas(suma(f.actividades)) }} h</div>
+    </section>
 
-    <section v-else :class="TARJETA">
+    <section v-if="!pesado" :class="TARJETA">
       <h2 :class="TITULO">Viajes</h2>
       <div v-if="err('viajes')" class="text-xs text-red-500" data-error>{{ err('viajes') }}</div>
       <div v-for="(v, i) in f.viajes" :key="i" class="rounded-xl border border-gray-200 dark:border-gray-700 p-3 space-y-2" :data-viaje="i + 1">
@@ -130,7 +129,7 @@ const TITULO = 'font-semibold text-[#0070c0] dark:text-sky-400'
       <h2 :class="TITULO">Tiempo no productivo</h2>
       <p class="text-xs text-gray-500">Solo si el equipo estuvo parado. Marca por qué y pon cuánto tiempo.</p>
       <div v-if="err('tiempos')" class="text-xs text-red-500" data-error>{{ err('tiempos') }}</div>
-      <MarcarConHoras v-model="f.tiempos" nombre="tiempos" obligatorio color="#2e75b6" :texto-grupo="(g) => GRUPO_TIEMPO[g]" :opciones="parte.opciones.tiempos" :errores="errores" />
+      <MarcarConHoras v-model="f.tiempos" nombre="tiempos" obligatorio color="#2e75b6" :opciones="parte.opciones.tiempos" :errores="errores" />
       <div class="flex justify-between items-center gap-3 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm">
         <span>ESTADO DE EQUIPO <span class="block text-xs text-gray-500">Se pone solo</span></span>
         <b class="text-right" :class="estado.codigo === 'T' ? 'text-green-700 dark:text-green-400' : 'text-red-600'" data-estado>{{ estado.codigo }} · {{ estado.nombre }}</b>
