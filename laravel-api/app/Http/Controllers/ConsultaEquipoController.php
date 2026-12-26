@@ -29,6 +29,8 @@ class ConsultaEquipoController extends Controller
         // Las celdas van ya escritas como en el PDF.
         $r['filas'] = array_map(fn ($f) => ['celdas' => array_map(fn ($v, $c) => ConsultasEquipos::leer($v, $c['clase']), $f['celdas'], $r['columnas'])] + $f, $r['filas']);
 
+        $r['total'] = array_map(fn ($f) => array_map(fn ($v, $c) => ConsultasEquipos::leer($v, $v === 'TOTAL' ? 'texto' : $c['clase']), $f, $r['columnas']), $r['total']);
+
         return response()->json($r + ['equipos' => ConsultasEquipos::equipos($proyecto)]);
     }
 

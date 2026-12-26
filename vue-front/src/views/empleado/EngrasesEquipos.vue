@@ -4,6 +4,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
 import FormEngrase from '@/components/equipos/FormEngrase.vue'
 import TablaEngrase from '@/components/equipos/TablaEngrase.vue'
+import AvisosEngrase from '@/components/equipos/AvisosEngrase.vue'
+import ConsultasEquipos from '@/components/equipos/ConsultasEquipos.vue'
 import { opcionesEquipos } from '@/api/equipos'
 import { verEngrases, borrarEngrase, aprobarEngrase } from '@/api/engrasesEquipos'
 import { useSinGuardar } from '@/composables/useSinGuardar'
@@ -12,7 +14,8 @@ import { fechaCorta, fechaHora } from '@/utils/requerimiento'
 import { errorDe } from '@/utils/trasladoAlmacen'
 
 /**
- * «Puntos de engrase»: 1 digitar, 2 revisar y aprobar, y los aprobados.
+ * «Puntos de engrase»: 1 digitar, 2 revisar y aprobar, 3 reporte, los
+ * aprobados y cuándo toca el próximo de cada equipo.
  * Digita el asistente del jefe de equipos (o el jefe) y aprueba el jefe.
  */
 const authStore = useAuthStore()
@@ -27,6 +30,7 @@ const cambios = ref(false)
 const ocupada = ref(null)
 const { seguir } = useSinGuardar(cambios, 'Puntos de engrase')
 const porAprobar = computed(() => (d.value?.hojas || []).filter((h) => !h.aprobado))
+const tocan = computed(() => (d.value?.equipos || []).filter((e) => ['vencido', 'pronto'].includes(e.estado)).length)
 const aprobadas = computed(() => (d.value?.hojas || []).filter((h) => h.aprobado))
 
 function limpiar() {
@@ -126,6 +130,12 @@ const TARJETA = 'bg-white dark:bg-gray-900 rounded-2xl ring-1 ring-gray-200/70 d
               </template>
             </section>
           </div>
+        </el-tab-pane>
+        <el-tab-pane name="reporte" label="3. Reporte">
+          <ConsultasEquipos v-if="pestana === 'reporte'" :key="proyectoId" quien="empleado" solo="engrase" :proyecto="proyectoId" />
+        </el-tab-pane>
+        <el-tab-pane name="proximo" :label="tocan ? `Próximo engrase (${tocan})` : 'Próximo engrase'">
+          <AvisosEngrase v-if="pestana === 'proximo'" :key="`${proyectoId}-${nueva}`" :proyecto-id="proyectoId" :equipos="d.equipos" :puede-editar="d.puede_digitar" @cambio="(v) => (cambios = v)" @guardado="llego" />
         </el-tab-pane>
         <el-tab-pane name="aprobados" :label="`Aprobados (${aprobadas.length})`">
           <p class="text-xs text-gray-500 mb-2">Se muestran los de los últimos {{ d.dias }} días.</p>

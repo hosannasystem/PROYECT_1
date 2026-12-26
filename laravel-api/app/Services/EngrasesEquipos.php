@@ -23,6 +23,9 @@ use Illuminate\Validation\ValidationException;
  * - El material sale del catálogo de Logística (se copian código, nombre y
  *   unidad). NO descuenta del almacén: eso lo hace el vale de salida.
  * - Si la hora final es menor que la de inicio, el trabajo pasó la medianoche.
+ * - Aviso (opcional, por equipo): cada cuántas horas o km toca. Se cuenta desde
+ *   el último engrase digitado, aunque falte aprobarlo; avisa cuando falta la
+ *   décima parte.
  */
 class EngrasesEquipos
 {
@@ -35,7 +38,7 @@ class EngrasesEquipos
     {
         $hoy = ActividadesControl::hoy();
         $equipos = Equipo::where('proyecto_id', $p->id)->where('activo', true)->with('dato')->orderBy('codigo')->get();
-        $actuales = MantenimientosEquipos::actuales($equipos->pluck('id'));
+        $proximos = self::proximos($equipos);
 
         return [
             'puede_digitar' => self::cambia($cuenta, $p),
@@ -44,8 +47,7 @@ class EngrasesEquipos
             'dias' => self::DIAS,
             'equipos' => $equipos->map(fn (Equipo $e) => [
                 'id' => $e->id, 'codigo' => $e->codigo, 'nombre' => PartesEquipos::nombreEquipo($e), 'tipo' => $e->tipo,
-                'actual' => $actuales[$e->id]?->lectura_final ?? null, // horómetro o km del último parte
-            ]),
+            ] + $proximos[$e->id]),
             'hojas' => EquipoEngrase::where('proyecto_id', $p->id)
                 ->where(fn ($q) => $q->whereNull('aprobado_en')->orWhere('fecha', '>=', date('Y-m-d', strtotime("$hoy -".self::DIAS.' day'))))
                 ->with('items')->orderByDesc('fecha')->orderByDesc('id')->get()->map(fn (EquipoEngrase $h) => self::hoja($h)),
@@ -70,10 +72,47 @@ class EngrasesEquipos
         return AccesoEquipos::digita($cuenta, $p) || AccesoActas::aprueba($cuenta, $p);
     }
 
-    /** Número del menú: las que el jefe debe aprobar. */
+    /**
+     * Horómetro o km actual de cada equipo, su último engrase y cuánto falta para el próximo.
+     *
+     * @param  Collection<int, Equipo>  $equipos
+     */
+    private static function proximos(Collection $equipos): Collection
+    {
+        $ids = $equipos->pluck('id');
+        $partes = MantenimientosEquipos::actuales($ids);
+        $ultimos = EquipoEngrase::whereIn('equipo_id', $ids)->selectRaw('DISTINCT ON (equipo_id) equipo_engrases.*')
+            ->orderBy('equipo_id')->orderByDesc('fecha')->orderByDesc('id')->with('items')->get()->keyBy('equipo_id');
+
+        return $equipos->keyBy('id')->map(function (Equipo $e) use ($partes, $ultimos) {
+            $actual = $partes->get($e->id)?->lectura_final;
+            $u = $ultimos->get($e->id);
+            $lectura = $u?->items->max('lectura');
+            $toca = $e->engrase_cada && $lectura !== null ? round($lectura + $e->engrase_cada, 2) : null;
+            // Si engrasaron después del último parte, el equipo ya va por ahí.
+            $faltan = $toca === null ? null : round($toca - max($lectura, $actual ?? 0), 2);
+
+            return [
+                'actual' => $actual, // del último parte diario
+                'cada' => $e->engrase_cada,
+                'ultimo' => $u ? ['fecha' => $u->fecha->toDateString(), 'lectura' => $lectura] : null,
+                'proximo' => $toca, 'faltan' => $faltan,
+                'estado' => match (true) {
+                    $faltan === null => null,
+                    $faltan <= 0 => 'vencido',
+                    $faltan <= $e->engrase_cada / 10 => 'pronto',
+                    default => 'bien',
+                },
+            ];
+        });
+    }
+
+    /** Número del menú: las que el jefe debe aprobar y, para todos, los equipos que toca engrasar. */
     public static function pendientes(CuentaEmpleado $cuenta): int
     {
-        return EquipoEngrase::whereIn('proyecto_id', AccesoEquipos::proyectos($cuenta, [Area::MODULO_JEFE_EQUIPOS])->pluck('id'))->whereNull('aprobado_en')->count();
+        $equipos = Equipo::whereIn('proyecto_id', AccesoEquipos::proyectos($cuenta)->pluck('id'))->where('activo', true)->whereNotNull('engrase_cada')->get();
+
+        return self::proximos($equipos)->whereIn('estado', ['vencido', 'pronto'])->count() + EquipoEngrase::whereIn('proyecto_id', AccesoEquipos::proyectos($cuenta, [Area::MODULO_JEFE_EQUIPOS])->pluck('id'))->whereNull('aprobado_en')->count();
     }
 
     // ── Cambiar ──
@@ -133,6 +172,33 @@ class EngrasesEquipos
         return self::sinAprobar($hoja, $version, fn (EquipoEngrase $h) => $h->forceFill([
             'aprobado_nombre' => $quien->nombreCompleto(), 'aprobado_en' => now(), 'version' => $h->version + 1,
         ])->save());
+    }
+
+    /** Cada cuánto toca engrasar cada equipo: [{id, cada}]. Vacío = sin aviso. */
+    public static function guardarAvisos(Proyecto $p, mixed $filas): void
+    {
+        $errores = [];
+        $equipos = Equipo::where('proyecto_id', $p->id)->get()->keyBy('id');
+        $cambios = [];
+        foreach (is_array($filas) ? $filas : [] as $f) {
+            $e = is_array($f) && is_numeric($f['id'] ?? null) ? $equipos->get((int) $f['id']) : null;
+            if (! $e) {
+                $errores['filas'] = 'La lista cambió. Recarga la página.';
+
+                continue;
+            }
+            $cada = PartesEquipos::numero($f['cada'] ?? null, 999999, "cada.{$e->id}", $errores);
+            if ($cada === 0.0) {
+                $errores["cada.{$e->id}"] = 'Debe ser mayor que cero. Déjalo vacío si no quieres aviso.';
+            }
+            $cambios[$e->id] = $cada;
+        }
+        self::lanzar($errores);
+        DB::transaction(function () use ($cambios, $equipos) {
+            foreach ($cambios as $id => $cada) {
+                $equipos[$id]->forceFill(['engrase_cada' => $cada])->save();
+            }
+        });
     }
 
     // ── Ayudas ──

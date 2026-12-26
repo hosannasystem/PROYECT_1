@@ -15,6 +15,10 @@ export function crearEngrase(proyectoId, datos) {
 export function guardarEngrase(id, datos) {
   return request({ url: `${BASE}/hoja/${id}`, method: 'put', data: datos })
 }
+/** filas: [{ id, cada }]; cada vacío = sin aviso */
+export function guardarAvisosEngrase(proyectoId, filas) {
+  return request({ url: `${BASE}/${proyectoId}/avisos`, method: 'put', data: { filas } })
+}
 export function borrarEngrase(id, version) {
   return request({ url: `${BASE}/hoja/${id}`, method: 'delete', data: { version } })
 }

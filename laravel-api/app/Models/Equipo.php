@@ -23,7 +23,7 @@ class Equipo extends Model
 
     protected function casts(): array
     {
-        return ['fecha_llegada' => 'date:Y-m-d', 'activo' => 'boolean'];
+        return ['fecha_llegada' => 'date:Y-m-d', 'activo' => 'boolean', 'engrase_cada' => 'float'];
     }
 
     public function proyecto(): BelongsTo

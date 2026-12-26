@@ -9,13 +9,18 @@ import { errorDe } from '@/utils/trasladoAlmacen'
  * «Consultas de equipos» (solo ver): estado de hoy, combustible, horas, km e
  * historial de un equipo, con filtro por fechas y equipo, y Excel y PDF.
  */
-const props = defineProps({ quien: { type: String, required: true } }) // 'empleado' | 'staff'
-const REPORTES = [['estado', 'Estado de equipos'], ['combustible', 'Combustible'], ['horas', 'Horas trabajadas'], ['km', 'Km recorridos'], ['historial', 'Historial del equipo']]
+const props = defineProps({
+  quien: { type: String, required: true }, // 'empleado' | 'staff'
+  // Un solo reporte de un proyecto, dentro de otra pantalla (Puntos de engrase).
+  solo: { type: String, default: null },
+  proyecto: { type: Number, default: null },
+})
+const REPORTES = [['estado', 'Estado de equipos'], ['combustible', 'Combustible'], ['horas', 'Horas trabajadas'], ['km', 'Km recorridos'], ['engrase', 'Puntos de engrase'], ['historial', 'Historial del equipo']]
 const cargando = ref(true)
 const bajando = ref('')
 const proyectos = ref([])
 const proyectoId = ref(null)
-const reporte = ref('estado')
+const reporte = ref(props.solo || 'estado')
 const equipoId = ref(null)
 const equipos = ref([])
 const fechas = ref(null)
@@ -80,7 +85,7 @@ onMounted(async () => {
   try {
     const r = await opcionesConsultas(props.quien)
     proyectos.value = r.proyectos
-    proyectoId.value = r.proyectos[0].id
+    proyectoId.value = props.proyecto || r.proyectos[0].id
     fechas.value = [`${r.hoy.slice(0, 8)}01`, r.hoy]
     await cargar()
   } catch (e) {
@@ -95,14 +100,14 @@ const aLaDerecha = (c) => (['numero', 'minutos'].includes(c.clase) ? 'text-right
 
 <template>
   <div data-consultas>
-    <div class="mb-4">
+    <div v-if="!solo" class="mb-4">
       <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Consultas de equipos</h2>
-      <p class="text-sm text-gray-500 dark:text-gray-400">Salen de los partes diarios que llena el operador. Solo para ver.</p>
+      <p class="text-sm text-gray-500 dark:text-gray-400">Salen de lo que ya se digitó: partes diarios, paradas, engrases y mantenimientos. Solo para ver.</p>
     </div>
-    <el-select v-if="proyectos.length" v-model="proyectoId" class="!w-full sm:!w-96 mb-3" data-proyecto @change="cambiarProyecto">
+    <el-select v-if="proyectos.length && !solo" v-model="proyectoId" class="!w-full sm:!w-96 mb-3" data-proyecto @change="cambiarProyecto">
       <el-option v-for="p in proyectos" :key="p.id" :value="p.id" :label="`${p.codigo} — ${p.nombre}`" />
     </el-select>
-    <div v-if="proyectoId" class="flex flex-wrap gap-2 mb-3">
+    <div v-if="proyectoId && !solo" class="flex flex-wrap gap-2 mb-3">
       <button v-for="[r, x] in REPORTES" :key="r" type="button" :class="[BOTON, reporte === r ? 'bg-[#002060] border-[#002060] text-white' : 'border-gray-300 dark:border-gray-700']" :data-reporte="r" @click="cambiarReporte(r)">{{ x }}</button>
     </div>
     <div v-if="proyectoId" class="flex flex-wrap items-center gap-2 mb-3 [&_.el-button]:!ml-0">
@@ -123,7 +128,7 @@ const aLaDerecha = (c) => (['numero', 'minutos'].includes(c.clase) ? 'text-right
       <p v-else-if="!cargando && proyectoId && !d" class="text-sm text-gray-500" data-elige>Elige un equipo para ver todo lo que pasó con él.</p>
       <template v-if="d">
         <div v-if="d.totales.length" class="rounded-xl bg-[#0070c0] text-white px-4 py-3 font-semibold" data-totales>{{ d.totales.join(' · ') }}</div>
-        <p v-if="d.sin_contar" class="text-sm text-amber-600" data-sin-contar>No se {{ d.sin_contar === 1 ? 'cuenta 1 parte' : `cuentan ${d.sin_contar} partes` }} que el operador todavía no terminó o no aceptó.</p>
+        <p v-if="d.aviso" class="text-sm text-amber-600" data-sin-contar>{{ d.aviso }}</p>
         <p v-if="!d.filas.length" class="text-sm text-gray-500" data-vacio>{{ reporte === 'estado' ? 'No hay equipos en este proyecto.' : 'No hay datos en esas fechas.' }}</p>
         <div v-if="d.resumen.length > 1" class="overflow-x-auto">
           <table class="border-collapse text-xs sm:text-sm bg-white dark:bg-gray-900" data-resumen>
@@ -137,6 +142,9 @@ const aLaDerecha = (c) => (['numero', 'minutos'].includes(c.clase) ? 'text-right
             <tbody>
               <tr v-for="(f, i) in d.filas" :key="i" :class="f.alerta ? 'bg-red-50 dark:bg-red-950/40' : ''" :data-fila="i + 1" :data-alerta="f.alerta || undefined">
                 <td v-for="(v, j) in f.celdas" :key="j" :class="[CELDA, aLaDerecha(d.columnas[j]), d.columnas[j].clase !== 'texto' ? 'whitespace-nowrap' : 'min-w-20', d.columnas[j].titulo === 'DETALLE' ? 'min-w-64' : '']">{{ v }}</td>
+              </tr>
+              <tr v-for="(t, i) in d.total" :key="`t${i}`" class="bg-[#ffff00] text-black font-bold" data-total>
+                <td v-for="(v, j) in t" :key="j" :class="[CELDA, j ? aLaDerecha(d.columnas[j]) : 'text-left']">{{ v }}</td>
               </tr>
             </tbody>
           </table>

@@ -52,6 +52,14 @@ class EngraseEquipoController extends Controller
         return $this->respuesta($request, $engrase->proyecto, 'Puntos de engrase aprobados.', $engrase->id);
     }
 
+    public function guardarAvisos(Request $request, Proyecto $proyecto)
+    {
+        $this->revisar($request, $proyecto, true);
+        EngrasesEquipos::guardarAvisos($proyecto, $request->input('filas'));
+
+        return $this->respuesta($request, $proyecto, 'Avisos guardados.');
+    }
+
     private function revisar(Request $request, Proyecto $proyecto, bool $cambia = false): void
     {
         abort_unless($proyecto->empresa_id === $request->user()->empresa_id, 404);

@@ -1203,6 +1203,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:equipos,equipos_asi
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:equipos,equipos_asistente,equipos_control'])->prefix('empleado/engrases-equipos')->group(function () {
     Route::get('/{proyecto}', [EngraseEquipoController::class, 'ver'])->whereNumber('proyecto');
     Route::post('/{proyecto}', [EngraseEquipoController::class, 'crear'])->whereNumber('proyecto');
+    Route::put('/{proyecto}/avisos', [EngraseEquipoController::class, 'guardarAvisos'])->whereNumber('proyecto');
     Route::put('/hoja/{engrase}', [EngraseEquipoController::class, 'guardar'])->whereNumber('engrase');
     Route::delete('/hoja/{engrase}', [EngraseEquipoController::class, 'borrar'])->whereNumber('engrase');
     Route::post('/hoja/{engrase}/aprobar', [EngraseEquipoController::class, 'aprobar'])->whereNumber('engrase');
