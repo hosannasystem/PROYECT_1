@@ -12,7 +12,6 @@ const props = defineProps({
   opciones: { type: Array, default: () => [] },
   nombre: { type: String, required: true }, // actividades | tiempos
   obligatorio: { type: Boolean, default: false },
-  textoGrupo: { type: Function, default: (g) => g },
   color: { type: String, default: '#00803c' },
   errores: { type: Object, default: () => ({}) },
 })
@@ -36,7 +35,7 @@ const CAJA = 'w-14 rounded-lg border border-gray-300 dark:border-gray-700 bg-whi
 <template>
   <div class="rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700" :data-marcar="nombre">
     <template v-for="([g, filas], n) in grupos" :key="g">
-      <div class="text-white text-sm font-semibold px-3 py-1.5" :style="{ background: color }">{{ n + 1 }}. {{ textoGrupo(g) }}</div>
+      <div class="text-white text-sm font-semibold px-3 py-1.5" :style="{ background: color }">{{ n + 1 }}. {{ g }}</div>
       <div v-for="o in filas" :key="o.id" class="border-b last:border-b-0 border-gray-100 dark:border-gray-800 px-3 py-2" :class="marcados[o.id] ? 'bg-sky-50 dark:bg-sky-950/40' : ''" :data-opcion="o.codigo">
         <button type="button" class="w-full flex items-center gap-3 text-left py-1" :aria-pressed="!!marcados[o.id]" @click="alternar(o.id)">
           <span class="h-6 w-6 shrink-0 rounded-md border-2 flex items-center justify-center" :class="marcados[o.id] ? 'bg-[#0070c0] border-[#0070c0] text-white' : 'border-gray-300 dark:border-gray-600'"><el-icon v-if="marcados[o.id]"><Check /></el-icon></span>

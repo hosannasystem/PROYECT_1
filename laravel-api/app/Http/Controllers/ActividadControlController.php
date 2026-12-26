@@ -5,11 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\ControlActividad;
 use App\Models\Proyecto;
 use App\Services\ActividadesControl;
+use App\Services\MasterEquipos;
 use Illuminate\Http\Request;
 
 /**
- * «Actividades de control»: las crea, termina y reactiva Control de proyecto;
- * el personal de equipos solo las ve.
+ * «Actividades de control» y «Tiempos no productivos»: los digita Control de
+ * proyecto; el personal de equipos solo los ve.
  */
 class ActividadControlController extends Controller
 {
@@ -23,10 +24,24 @@ class ActividadControlController extends Controller
 
     public function ver(Request $request, Proyecto $proyecto)
     {
-        abort_unless($proyecto->empresa_id === $request->user()->empresa_id, 404);
-        abort_unless(ActividadesControl::proyectos($request->user())->contains('id', $proyecto->id), 403, 'No tienes acceso a las actividades de control de ese proyecto.');
+        $this->revisarQueVe($request, $proyecto);
 
         return $this->respuesta($request, $proyecto);
+    }
+
+    public function tiempos(Request $request, Proyecto $proyecto)
+    {
+        $this->revisarQueVe($request, $proyecto);
+
+        return $this->respuestaTiempos($request, $proyecto);
+    }
+
+    public function guardarTiempos(Request $request, Proyecto $proyecto)
+    {
+        $this->revisar($request, $proyecto);
+        MasterEquipos::guardarTiempos($request->user(), $proyecto, $request->input('filas'), $request->input('quitar'));
+
+        return $this->respuestaTiempos($request, $proyecto, 'Tiempos no productivos guardados.');
     }
 
     public function guardar(Request $request, Proyecto $proyecto)
@@ -61,11 +76,25 @@ class ActividadControlController extends Controller
         return $this->respuesta($request, $proyecto, "«{$actividad->codigo}» activa otra vez.");
     }
 
+    private function revisarQueVe(Request $request, Proyecto $proyecto): void
+    {
+        abort_unless($proyecto->empresa_id === $request->user()->empresa_id, 404);
+        abort_unless(ActividadesControl::proyectos($request->user())->contains('id', $proyecto->id), 403, 'No tienes acceso a las actividades de control de ese proyecto.');
+    }
+
     private function revisar(Request $request, Proyecto $proyecto, ?ControlActividad $actividad = null): void
     {
         abort_unless($proyecto->empresa_id === $request->user()->empresa_id, 404);
-        abort_unless(ActividadesControl::proyectosQueEdita($request->user())->contains('id', $proyecto->id), 403, 'Solo Control de proyecto cambia las actividades de control.');
+        abort_unless(ActividadesControl::proyectosQueEdita($request->user())->contains('id', $proyecto->id), 403, 'Solo Control de proyecto cambia las actividades de control y los tiempos no productivos.');
         abort_if($actividad && $actividad->proyecto_id !== $proyecto->id, 404);
+    }
+
+    private function respuestaTiempos(Request $request, Proyecto $proyecto, ?string $mensaje = null)
+    {
+        return response()->json(($mensaje ? ['message' => $mensaje] : []) + [
+            'puede_editar' => ActividadesControl::proyectosQueEdita($request->user())->contains('id', $proyecto->id),
+            'tiempos' => MasterEquipos::tiempos($proyecto),
+        ]);
     }
 
     private function respuesta(Request $request, Proyecto $proyecto, ?string $mensaje = null)

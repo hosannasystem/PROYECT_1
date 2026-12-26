@@ -3,7 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { Plus, Delete } from '@element-plus/icons-vue'
 import CampoParte from '@/components/equipos/CampoParte.vue'
 import MarcarConHoras from '@/components/equipos/MarcarConHoras.vue'
-import { medida, horas, GRUPO_TIEMPO } from '@/utils/partesEquipos'
+import { medida, horas } from '@/utils/partesEquipos'
 import { fechaCorta } from '@/utils/requerimiento'
 
 /**
@@ -130,7 +130,7 @@ const TITULO = 'font-semibold text-[#0070c0] dark:text-sky-400'
       <h2 :class="TITULO">Tiempo no productivo</h2>
       <p class="text-xs text-gray-500">Solo si el equipo estuvo parado. Marca por qué y pon cuánto tiempo.</p>
       <div v-if="err('tiempos')" class="text-xs text-red-500" data-error>{{ err('tiempos') }}</div>
-      <MarcarConHoras v-model="f.tiempos" nombre="tiempos" obligatorio color="#2e75b6" :texto-grupo="(g) => GRUPO_TIEMPO[g]" :opciones="parte.opciones.tiempos" :errores="errores" />
+      <MarcarConHoras v-model="f.tiempos" nombre="tiempos" obligatorio color="#2e75b6" :opciones="parte.opciones.tiempos" :errores="errores" />
       <div class="flex justify-between items-center gap-3 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm">
         <span>ESTADO DE EQUIPO <span class="block text-xs text-gray-500">Se pone solo</span></span>
         <b class="text-right" :class="estado.codigo === 'T' ? 'text-green-700 dark:text-green-400' : 'text-red-600'" data-estado>{{ estado.codigo }} · {{ estado.nombre }}</b>

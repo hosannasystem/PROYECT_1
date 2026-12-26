@@ -134,9 +134,9 @@ class PartesEquipos
                 ->where(fn ($q) => $q->activasEn($p->fecha->toDateString())->orWhereIn('id', $p->actividades()->pluck('control_actividad_id')))
                 ->with('grupo')->get()->sortBy(fn ($a) => [$a->grupo->orden, $a->grupo->id, $a->orden, $a->id])->values()
                 ->map(fn ($a) => ['id' => $a->id, 'grupo' => $a->grupo->nombre, 'codigo' => $a->codigo, 'nombre' => $a->nombre]),
-            'tiempos' => EquipoTiempo::where('proyecto_id', $p->proyecto_id)
-                ->where(fn ($q) => $q->where('activo', true)->orWhereIn('id', $p->tiempos()->pluck('equipo_tiempo_id')))
-                ->orderByRaw("grupo = 'mano_obra'")->orderBy('orden')->orderBy('id')->get()->map->only(['id', 'grupo', 'codigo', 'nombre']),
+            'tiempos' => EquipoTiempo::enOrden(EquipoTiempo::where('proyecto_id', $p->proyecto_id)
+                ->where(fn ($q) => $q->where('activo', true)->orWhereIn('id', $p->tiempos()->pluck('equipo_tiempo_id'))))
+                ->map->only(['id', 'grupo', 'codigo', 'nombre']),
         ];
     }
 

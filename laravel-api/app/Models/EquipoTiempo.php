@@ -3,31 +3,33 @@
 namespace App\Models;
 
 use App\Models\Concerns\PerteneceAEmpresa;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Tiempo no productivo de los equipos de un proyecto (FM FALLAS MECÁNICAS).
  * Su código es el estado del equipo cuando el operador lo anota en su parte.
+ * Los digita Control de proyecto; «grupo» es el ítem que los junta, con nombre
+ * libre (MAQUINARIA, MANO DE OBRA…).
  */
 class EquipoTiempo extends Model
 {
     use PerteneceAEmpresa;
-
-    public const GRUPOS = ['maquinaria' => 'MAQUINARIA', 'mano_obra' => 'MANO DE OBRA'];
 
     /** «Trabajando»: el estado por defecto del equipo; ningún tiempo puede usar esta letra. */
     public const TRABAJANDO = 'T';
 
     /** Los de la hoja: [grupo, código, nombre]. */
     public const INICIALES = [
-        ['maquinaria', 'FM', 'FALLAS MECÁNICAS'],
-        ['maquinaria', 'RLL', 'REPARACIÓN DE LLANTAS'],
-        ['maquinaria', 'EI', 'EQUIPOS INOPERATIVOS'],
-        ['maquinaria', 'CE', 'CALENTAMIENTO DE EQUIPOS'],
-        ['mano_obra', 'RO', 'RENDIMIENTO BAJO DE OPERADOR'],
-        ['mano_obra', 'FO', 'FALTA DE OPERADOR'],
+        ['MAQUINARIA', 'FM', 'FALLAS MECÁNICAS'],
+        ['MAQUINARIA', 'RLL', 'REPARACIÓN DE LLANTAS'],
+        ['MAQUINARIA', 'EI', 'EQUIPOS INOPERATIVOS'],
+        ['MAQUINARIA', 'CE', 'CALENTAMIENTO DE EQUIPOS'],
+        ['MANO DE OBRA', 'RO', 'RENDIMIENTO BAJO DE OPERADOR'],
+        ['MANO DE OBRA', 'FO', 'FALTA DE OPERADOR'],
     ];
 
     protected $fillable = ['orden', 'grupo', 'codigo', 'nombre', 'activo'];
@@ -41,6 +43,12 @@ class EquipoTiempo extends Model
     public function partes(): HasMany
     {
         return $this->hasMany(EquipoParteTiempo::class);
+    }
+
+    /** Los del proyecto en su orden, juntos por ítem (cada ítem va donde está su primero). */
+    public static function enOrden(Builder $q): Collection
+    {
+        return $q->orderBy('orden')->orderBy('id')->get()->groupBy('grupo')->flatten(1)->values();
     }
 
     /** Un proyecto que todavía no tiene lista empieza con los de la hoja. */

@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import FirmasHoja from '@/components/equipos/FirmasHoja.vue'
 import { fechaCorta } from '@/utils/requerimiento'
-import { medida, horas, porGrupo, GRUPO_TIEMPO } from '@/utils/partesEquipos'
+import { medida, horas, porGrupo } from '@/utils/partesEquipos'
 
 /** «Parte de equipo diario» como en la hoja modelo, solo para leer. */
 const props = defineProps({ parte: { type: Object, required: true }, logo: { type: String, default: null } })
@@ -59,7 +59,7 @@ const CELDA = 'border border-gray-200 dark:border-gray-700 px-2 py-1'
         <thead><tr class="[&>th]:bg-[#8a7a55] [&>th]:text-white [&>th]:px-2 [&>th]:py-1 text-left"><th class="w-16">CÓDIGO</th><th>TIEMPO NO PRODUCTIVO</th><th class="w-16">HORAS</th></tr></thead>
         <tbody>
           <template v-for="[g, filas] in porGrupo(parte.tiempos)" :key="g">
-            <tr class="bg-[#2e75b6] text-white font-medium"><td class="px-2 py-1" colspan="3">{{ GRUPO_TIEMPO[g] }}</td></tr>
+            <tr class="bg-[#2e75b6] text-white font-medium"><td class="px-2 py-1" colspan="3">{{ g }}</td></tr>
             <tr v-for="t in filas" :key="t.id"><td :class="CELDA"><b>{{ t.codigo }}</b></td><td :class="CELDA">{{ t.nombre }}</td><td :class="CELDA">{{ horas(t.minutos) }}</td></tr>
           </template>
           <tr v-if="!parte.tiempos.length"><td colspan="3" :class="CELDA" class="text-center text-gray-400">Ninguno</td></tr>

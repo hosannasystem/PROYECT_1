@@ -10,7 +10,8 @@ import { errorDe } from '@/utils/trasladoAlmacen'
 
 /**
  * «Equipos» (hoja modelo): 1. Crear datos de equipos, 2. Máster de equipos
- * y 3. Tiempos no productivos, por proyecto. Digita el asistente del jefe de equipos (o el jefe, si no hay
+ * y 3. Tiempos no productivos (solo para ver: los digita Control de proyecto),
+ * por proyecto. Digita el asistente del jefe de equipos (o el jefe, si no hay
  * asistente); los demás solo miran.
  */
 const cargando = ref(true)
@@ -18,7 +19,7 @@ const opciones = ref(null)
 const proyectoId = ref(null)
 const datos = ref(null)
 const paso = ref('datos')
-const editando = ref({ datos: false, master: false, tiempos: false })
+const editando = ref({ datos: false, master: false })
 const ocupado = computed(() => Object.values(editando.value).some(Boolean))
 const bloqueado = (nombre) => ocupado.value && !editando.value[nombre]
 
@@ -74,7 +75,7 @@ onMounted(async () => {
           <MasterEquipos :proyecto-id="proyectoId" :datos="datos.datos" :equipos="datos.equipos" :tipos="opciones.tipos" :condiciones="opciones.condiciones" :puede-editar="datos.puede_editar" @editando="(v) => (editando.master = v)" @guardado="(r) => (datos = r)" />
         </el-tab-pane>
         <el-tab-pane label="3. Tiempos no productivos" name="tiempos" :disabled="bloqueado('tiempos')">
-          <TiemposEquipos :proyecto-id="proyectoId" :tiempos="datos.tiempos" :grupos="opciones.grupos_tiempo" :puede-editar="datos.puede_editar" @editando="(v) => (editando.tiempos = v)" @guardado="(r) => (datos = r)" />
+          <TiemposEquipos :proyecto-id="proyectoId" :tiempos="datos.tiempos" />
         </el-tab-pane>
       </el-tabs>
     </div>

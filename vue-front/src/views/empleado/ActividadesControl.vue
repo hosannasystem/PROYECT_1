@@ -1,17 +1,19 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Edit, Check, Delete, Top, Bottom, Tickets } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
+import TiemposEquipos from '@/components/equipos/TiemposEquipos.vue'
 import PartidasPresupuesto from '@/components/equipos/PartidasPresupuesto.vue'
-import { opcionesActividades, verActividades, guardarActividades, terminarActividad, reactivarActividad } from '@/api/actividadesControl'
+import { verTiempos, opcionesActividades, verActividades, guardarActividades, terminarActividad, reactivarActividad } from '@/api/actividadesControl'
 import { fechaCorta } from '@/utils/requerimiento'
 import { errorDe } from '@/utils/trasladoAlmacen'
 
 /**
  * «Actividades de control» (hoja modelo): grupos numerados con sus
  * actividades y su vigencia (desde y hasta). Control de proyecto las digita o
- * las copia del presupuesto, y puede terminarlas antes o volver a activarlas. El parte diario de un equipo pesado
+ * las copia del presupuesto, y puede terminarlas antes o volver a activarlas.
+ * En la segunda pestaña digita los tiempos no productivos. El parte diario de un equipo pesado
  * ofrece las que estaban activas ese día.
  */
 const cargando = ref(true)
@@ -27,6 +29,23 @@ const quitarGrupos = ref([])
 const quitarActividades = ref([])
 const errores = ref({})
 let clave = 0
+
+// ── Tiempos no productivos ──
+const paso = ref('actividades')
+const tiempos = ref(null)
+const editandoTiempos = ref(false)
+watch([paso, proyectoId], async () => {
+  tiempos.value = null
+  if (paso.value !== 'tiempos' || !proyectoId.value) return
+  const p = proyectoId.value
+  try {
+    const r = await verTiempos(p)
+    if (p === proyectoId.value) tiempos.value = r
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudieron cargar los tiempos no productivos.'))
+    paso.value = 'actividades'
+  }
+})
 
 // ── Vigencia para varias a la vez ──
 const vigencia = ref({ desde: null, hasta: null })
@@ -47,7 +66,9 @@ function ponerVigencia() {
   ElMessage.success(`Fechas puestas a ${n.length} ${n.length === 1 ? 'actividad' : 'actividades'}. Falta «Guardar».`)
 }
 
-const ESTADOS = { activa: { texto: 'Activa', tipo: 'success' }, programada: { texto: 'Programada', tipo: 'warning' }, terminada: { texto: 'Terminada', tipo: 'info' } }
+const ESTADOS = { activa: { texto: 'Activa', tipo: 'success' }, programada: { texto: 'Programada', tipo: 'warning' }, terminada: { texto: 'Terminada', tipo: 'info' }, ultimo: { texto: 'Último día', tipo: 'warning' } }
+// La que termina hoy todavía cuenta hoy: se muestra aparte y se puede deshacer.
+const etiqueta = (a) => ESTADOS[a.estado === 'activa' && a.hasta === datos.value.hoy ? 'ultimo' : a.estado]
 
 function poner(r) {
   datos.value = r
@@ -204,22 +225,29 @@ const periodo = (p) => (p.hasta ? `${fechaCorta(p.desde)} al ${fechaCorta(p.hast
       <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Actividades de control</h2>
       <p class="text-sm text-gray-500 dark:text-gray-400">
         Actividades que se ejecutan en la obra. El operador de equipo pesado verá en su parte diario las que estén vigentes ese día.
-        <template v-if="datos && !datos.puede_editar">Solo para ver: las cambia Control de proyecto.</template>
+        <template v-if="datos && !datos.puede_editar">Solo para ver: las actividades y los tiempos los cambia Control de proyecto.</template>
       </p>
     </div>
 
     <div class="flex flex-wrap items-center gap-3 mb-3">
-      <el-select v-model="proyectoId" :disabled="editando" class="!w-full sm:!w-96" data-proyecto @change="cargar">
+      <el-select v-model="proyectoId" :disabled="editando || editandoTiempos" class="!w-full sm:!w-96" data-proyecto @change="cargar">
         <el-option v-for="p in proyectos" :key="p.id" :value="p.id" :label="`${p.codigo} — ${p.nombre}`" />
       </el-select>
-      <el-radio-group v-if="!editando" v-model="ver" size="small" data-ver>
+      <el-radio-group v-if="!editando && paso === 'actividades'" v-model="ver" size="small" data-ver>
         <el-radio-button value="todas">Todas</el-radio-button>
         <el-radio-button value="activas">Activas</el-radio-button>
         <el-radio-button value="terminadas">Terminadas</el-radio-button>
       </el-radio-group>
     </div>
 
-    <div v-loading="cargando" class="min-h-40">
+    <el-tabs v-model="paso">
+      <el-tab-pane label="1. Actividades de control" name="actividades" :disabled="editandoTiempos" />
+      <el-tab-pane label="2. Tiempos no productivos" name="tiempos" :disabled="editando" />
+    </el-tabs>
+    <div v-if="paso === 'tiempos'" v-loading="!tiempos" class="min-h-40">
+      <TiemposEquipos v-if="tiempos" :proyecto-id="proyectoId" :tiempos="tiempos.tiempos" :puede-editar="tiempos.puede_editar" @editando="(v) => (editandoTiempos = v)" @guardado="(r) => (tiempos = r)" />
+    </div>
+    <div v-else v-loading="cargando" class="min-h-40">
       <template v-if="datos">
         <div v-if="editando" class="rounded-xl border border-emerald-600/40 bg-emerald-50 dark:bg-emerald-950/30 p-3 mb-3 text-sm" data-vigencia>
           <div class="font-semibold mb-2">Fecha de vigencia para varias</div>
@@ -293,10 +321,10 @@ const periodo = (p) => (p.hasta ? `${fechaCorta(p.desde)} al ${fechaCorta(p.hast
                     <td class="px-3 py-2 font-semibold align-top">{{ a.codigo }}</td>
                     <td class="px-3 py-2 align-top">{{ a.nombre }}</td>
                     <td class="px-3 py-2 align-top text-xs text-gray-500"><div v-for="p in a.periodos" :key="p.desde">{{ periodo(p) }}</div></td>
-                    <td class="px-3 py-2 align-top"><el-tag :type="ESTADOS[a.estado].tipo" size="small" data-estado>{{ ESTADOS[a.estado].texto }}</el-tag></td>
+                    <td class="px-3 py-2 align-top"><el-tag :type="etiqueta(a).tipo" size="small" data-estado>{{ etiqueta(a).texto }}</el-tag></td>
                     <td v-if="datos.puede_editar" class="px-3 py-2 align-top text-right">
-                      <el-button v-if="a.estado === 'activa'" size="small" type="warning" plain data-boton="terminar" @click="abrirCambio('terminar', a)">Terminar</el-button>
-                      <el-button v-else-if="a.estado === 'terminada'" size="small" type="success" plain data-boton="reactivar" @click="abrirCambio('reactivar', a)">Activar otra vez</el-button>
+                      <el-button v-if="etiqueta(a) === ESTADOS.activa" size="small" type="warning" plain data-boton="terminar" @click="abrirCambio('terminar', a)">Terminar</el-button>
+                      <el-button v-else-if="a.estado !== 'programada'" size="small" type="success" plain data-boton="reactivar" @click="abrirCambio('reactivar', a)">Activar otra vez</el-button>
                     </td>
                   </template>
                 </tr>
