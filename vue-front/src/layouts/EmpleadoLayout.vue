@@ -139,7 +139,7 @@ const NAV = computed(() => {
   // «Actas de inspección»: personal de equipos, administradores, Producción y Control de proyecto.
   if (authStore.empleado?.ve_actas_equipos) {
     const i = opciones.findIndex((o) => o.to === '/empleado/mantenimiento-equipos')
-    opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/actas-equipos', label: 'Actas de inspección', icon: DocumentChecked })
+    opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/actas-equipos', label: 'Actas de inspección', icon: DocumentChecked, pendientes: authStore.empleado.actas_pendientes })
   }
   // «Partes de equipos» y «Paradas de equipos»: personal de equipos, Producción y Residente.
   if (authStore.empleado?.ve_partes_equipos) {

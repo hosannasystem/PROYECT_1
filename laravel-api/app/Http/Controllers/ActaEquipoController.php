@@ -6,6 +6,7 @@ use App\Models\Equipo;
 use App\Models\EquipoActa;
 use App\Models\Proyecto;
 use App\Services\AccesoActas;
+use App\Services\ActaEquipoDocumento;
 use App\Services\ActasEquipos;
 use Illuminate\Http\Request;
 
@@ -54,7 +55,7 @@ class ActaEquipoController extends Controller
     public function guardar(Request $request, EquipoActa $acta)
     {
         $this->revisar($request, $acta->proyecto, true);
-        $acta = ActasEquipos::guardar($request->user(), $acta, $request->only(['fecha', 'contenido', 'observaciones', 'version']));
+        $acta = ActasEquipos::guardar($request->user(), $acta, $request->only(['fecha', 'contenido', 'observaciones', 'fotos', 'version']));
 
         return response()->json(['message' => 'Acta guardada.'] + ActasEquipos::acta($request->user(), $acta));
     }
@@ -65,6 +66,53 @@ class ActaEquipoController extends Controller
         ActasEquipos::borrar($acta, $request->input('version'));
 
         return response()->json(['message' => 'Acta eliminada.']);
+    }
+
+    /** Las fotos llegan en el formulario, viajan en el correo y no se guardan. */
+    public function enviar(Request $request, EquipoActa $acta)
+    {
+        $this->revisar($request, $acta->proyecto, true);
+        set_time_limit(120);
+        $acta = ActasEquipos::enviar($request->user(), $acta, $request->file('fotos'), $request->input('version'));
+
+        return response()->json(['message' => "Acta enviada a {$acta->enviado_correo}. Ahora la aprueba el jefe de equipos."] + ActasEquipos::acta($request->user(), $acta));
+    }
+
+    public function aprobar(Request $request, EquipoActa $acta)
+    {
+        $this->revisarJefe($request, $acta);
+        $acta = ActasEquipos::aprobar($request->user(), $acta, $request->input('version'));
+
+        return response()->json(['message' => 'Acta aprobada.'] + ActasEquipos::acta($request->user(), $acta));
+    }
+
+    public function devolver(Request $request, EquipoActa $acta)
+    {
+        $this->revisarJefe($request, $acta);
+        $acta = ActasEquipos::devolver($request->user(), $acta, $request->input('motivo'), $request->input('version'));
+
+        return response()->json(['message' => 'Acta devuelta para corregir.'] + ActasEquipos::acta($request->user(), $acta));
+    }
+
+    public function pdf(Request $request, EquipoActa $acta, ActaEquipoDocumento $documento)
+    {
+        $this->revisar($request, $acta->proyecto);
+        $pdf = $documento->pdf($acta);
+
+        return response($pdf['contenido'], 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => 'inline; filename="'.$pdf['nombre'].'"', 'Cache-Control' => 'no-store, private, max-age=0']);
+    }
+
+    public function excel(Request $request, EquipoActa $acta, ActaEquipoDocumento $documento)
+    {
+        $this->revisar($request, $acta->proyecto);
+
+        return $documento->excel($acta);
+    }
+
+    private function revisarJefe(Request $request, EquipoActa $acta): void
+    {
+        $this->revisar($request, $acta->proyecto);
+        abort_unless(AccesoActas::aprueba($request->user(), $acta->proyecto), 403, 'Las actas las aprueba el jefe de equipos.');
     }
 
     private function revisar(Request $request, Proyecto $proyecto, bool $digita = false): void

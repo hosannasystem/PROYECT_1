@@ -11,6 +11,7 @@ use App\Services\AccesoKardexEpp;
 use App\Services\AccesoRooster;
 use App\Services\AccesoTareo;
 use App\Services\AccesoTrabajadores;
+use App\Services\ActasEquipos;
 use App\Services\AlcanceStock;
 use App\Services\AprobacionOrdenes;
 use App\Services\AprobacionPartes;
@@ -190,6 +191,7 @@ class CuentaEmpleado extends Authenticatable
             'mantenimientos_pendientes' => MantenimientosEquipos::pendientes($this),
             // «Actas de inspección»: personal de equipos (las llena), y administradores, Producción y Control de proyecto (solo ver).
             've_actas_equipos' => AccesoActas::proyectos($this)->isNotEmpty(),
+            'actas_pendientes' => ActasEquipos::pendientes($this),
             // «Operadores de equipos»: jefe de equipos, asistente y Producción asignan; el controlador mira.
             've_operadores_equipos' => OperadoresEquipos::proyectos($this)->isNotEmpty(),
             // «Stock de mi área»: solo si lo que pidió su área tiene stock en algún almacén.

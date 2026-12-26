@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import ModeloActa from '@/components/equipos/ModeloActa.vue'
 import { opcionesActas, verActas, crearActa } from '@/api/actasEquipos'
+import { SITUACIONES } from '@/utils/actasEquipos'
 import { useSinGuardar } from '@/composables/useSinGuardar'
 import { fechaCorta } from '@/utils/requerimiento'
 import { errorDe } from '@/utils/trasladoAlmacen'
@@ -108,7 +109,7 @@ const BOTON = 'rounded-lg border px-4 py-2 text-sm font-medium'
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
               <router-link v-for="a in actas" :key="a.id" :to="`/${quien}/actas-equipos/${a.id}`" class="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-3 text-sm hover:border-[#0070c0]" :data-acta="a.id">
                 <span class="flex items-center justify-between gap-2"><b>{{ a.equipo_codigo }}</b>
-                  <el-tag size="small" :type="a.faltan ? 'warning' : 'success'">{{ a.faltan ? `Faltan ${a.faltan}` : 'Llenada' }}</el-tag>
+                  <el-tag size="small" :type="SITUACIONES[a.situacion].tipo" data-situacion>{{ SITUACIONES[a.situacion].texto }}<template v-if="a.situacion === 'borrador' && a.faltan"> · faltan {{ a.faltan }}</template></el-tag>
                 </span>
                 <span class="block text-xs text-gray-500">{{ a.equipo_nombre }}</span>
                 <span class="block text-xs text-gray-500 mt-1">N.° {{ a.numero }} · {{ fechaCorta(a.fecha) }} · {{ a.elaborado_nombre }}</span>

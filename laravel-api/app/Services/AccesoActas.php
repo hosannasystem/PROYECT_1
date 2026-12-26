@@ -35,6 +35,12 @@ class AccesoActas
         return $actor instanceof CuentaEmpleado && AccesoEquipos::digita($actor, $proyecto);
     }
 
+    /** La aprueba o devuelve el jefe de equipos de ese proyecto. */
+    public static function aprueba(CuentaEmpleado|User $actor, Proyecto $proyecto): bool
+    {
+        return $actor instanceof CuentaEmpleado && AccesoEquipos::proyectos($actor, [Area::MODULO_JEFE_EQUIPOS])->contains('id', $proyecto->id);
+    }
+
     private static function veTodos(CuentaEmpleado $cuenta): bool
     {
         return AprobacionPrecios::administradoresCorporativos($cuenta->empresa_id)->where('cuenta_empleado_id', $cuenta->id)->exists()

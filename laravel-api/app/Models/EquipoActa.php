@@ -13,6 +13,9 @@ class EquipoActa extends Model
 
     public const CLASES = ['ingreso' => 'INGRESO', 'mensual' => 'MENSUAL', 'salida' => 'SALIDA'];
 
+    /** Cuántas fotos caben en un acta (viajan juntas en un solo correo). */
+    public const MAX_FOTOS = 20;
+
     private const REVISION = ['ok' => 'OK', 'mal' => 'MAL', 'na' => 'N/A'];
 
     private const ESTADO = ['titulo' => 'ESTADO', 'max' => 60, 'bajo_clase' => true, 'sugerencias' => ['BUENO', 'REGULAR', 'MALO']];
@@ -79,7 +82,23 @@ class EquipoActa extends Model
 
     protected function casts(): array
     {
-        return ['fecha' => 'date:Y-m-d', 'contenido' => 'array', 'numero' => 'integer', 'version' => 'integer'];
+        return ['fecha' => 'date:Y-m-d', 'contenido' => 'array', 'numero' => 'integer', 'version' => 'integer', 'fotos' => 'array', 'envios' => 'integer', 'enviado_en' => 'datetime', 'aprobado_en' => 'datetime'];
+    }
+
+    /** borrador → por_aprobar → aprobada; si el jefe la devuelve: devuelta → por_aprobar. */
+    public function situacion(): string
+    {
+        return match (true) {
+            $this->aprobado_en !== null => 'aprobada',
+            $this->enviado_en !== null => 'por_aprobar',
+            $this->devuelto_motivo !== null => 'devuelta',
+            default => 'borrador',
+        };
+    }
+
+    public function titulo(): string
+    {
+        return 'Acta de inspección de '.$this->clase." N.° {$this->numero}";
     }
 
     public function proyecto(): BelongsTo

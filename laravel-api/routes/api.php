@@ -1204,11 +1204,16 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::get('/opciones', [ActaEquipoController::class, 'opciones']);
         Route::get('/proyecto/{proyecto}', [ActaEquipoController::class, 'lista'])->whereNumber('proyecto');
         Route::get('/{acta}', [ActaEquipoController::class, 'ver'])->whereNumber('acta');
+        Route::get('/{acta}/pdf', [ActaEquipoController::class, 'pdf'])->whereNumber('acta');
+        Route::get('/{acta}/excel', [ActaEquipoController::class, 'excel'])->whereNumber('acta');
         if ($actor === 'empleado') {
             Route::post('/proyecto/{proyecto}', [ActaEquipoController::class, 'crear'])->whereNumber('proyecto');
             Route::put('/proyecto/{proyecto}/modelo/{tipo}', [ActaEquipoController::class, 'guardarModelo'])->whereNumber('proyecto');
             Route::put('/{acta}', [ActaEquipoController::class, 'guardar'])->whereNumber('acta');
             Route::delete('/{acta}', [ActaEquipoController::class, 'borrar'])->whereNumber('acta');
+            Route::post('/{acta}/enviar', [ActaEquipoController::class, 'enviar'])->whereNumber('acta');
+            Route::post('/{acta}/aprobar', [ActaEquipoController::class, 'aprobar'])->whereNumber('acta');
+            Route::post('/{acta}/devolver', [ActaEquipoController::class, 'devolver'])->whereNumber('acta');
         }
     });
 }

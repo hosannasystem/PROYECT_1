@@ -19,3 +19,11 @@ export async function quitarFilas({ filas, desde, cuantas }) {
   filas.splice(desde, cuantas)
   return true
 }
+
+/** Texto y color de cada situación. */
+export const SITUACIONES = {
+  borrador: { texto: 'Borrador', tipo: 'info' },
+  devuelta: { texto: 'Devuelta: por corregir', tipo: 'danger' },
+  por_aprobar: { texto: 'Por aprobar', tipo: 'warning' },
+  aprobada: { texto: 'Aprobada', tipo: 'success' },
+}

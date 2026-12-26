@@ -28,11 +28,29 @@ export function verActa(quien, id) {
   return request({ url: `/${quien}/actas-equipos/${id}`, method: 'get' })
 }
 
-/** datos: { fecha, contenido, observaciones, version } */
+/** datos: { fecha, contenido, observaciones, fotos: [{ nombre, comentario }], version } */
 export function guardarActa(id, datos) {
   return request({ url: `/empleado/actas-equipos/${id}`, method: 'put', data: datos })
 }
 
 export function borrarActa(id, version) {
   return request({ url: `/empleado/actas-equipos/${id}`, method: 'delete', data: { version } })
+}
+
+/** Manda el PDF con las fotos al correo de equipos. fotos: [Blob JPEG], en el orden de los campos guardados. */
+export function enviarActa(id, fotos, version) {
+  const datos = new FormData()
+  datos.append('version', version)
+  fotos.forEach((f, i) => datos.append(`fotos[${i}]`, f, `foto-${i + 1}.jpg`))
+  return request({ url: `/empleado/actas-equipos/${id}/enviar`, method: 'post', data: datos, timeout: 120000 })
+}
+
+/** accion: 'aprobar' | 'devolver'; datos: { version, motivo } */
+export function decidirActa(id, accion, datos) {
+  return request({ url: `/empleado/actas-equipos/${id}/${accion}`, method: 'post', data: datos })
+}
+
+/** formato: 'pdf' | 'excel' (Blob, sin fotos) */
+export function descargarActa(quien, id, formato) {
+  return request({ url: `/${quien}/actas-equipos/${id}/${formato}`, method: 'get', responseType: 'blob', timeout: 60000 })
 }

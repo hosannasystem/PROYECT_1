@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Area;
 use App\Models\CuentaEmpleado;
 use App\Models\Equipo;
 use App\Models\EquipoActa;
@@ -10,6 +11,7 @@ use App\Models\EquipoCorreo;
 use App\Models\EquipoDato;
 use App\Models\Proyecto;
 use App\Models\User;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -22,6 +24,9 @@ use Illuminate\Validation\ValidationException;
  *   liviano), los datos ya registrados del equipo y los de su última acta.
  * - Un equipo puede tener varias del mismo tipo, también el mismo día.
  * - Se puede guardar a medias: «faltan» dice cuántas filas no se llenaron.
+ * - ENVIAR manda el PDF con las fotos al correo de equipos y la pasa al jefe,
+ *   que la aprueba o la devuelve con un motivo. Enviada ya no se cambia,
+ *   salvo que la devuelvan. Las fotos y el PDF NO se guardan.
  */
 class ActasEquipos
 {
@@ -46,13 +51,19 @@ class ActasEquipos
 
     public static function acta(CuentaEmpleado|User $actor, EquipoActa $a): array
     {
+        $editable = in_array($a->situacion(), ['borrador', 'devuelta'], true);
+
         return [
-            'puede_editar' => AccesoActas::llena($actor, $a->proyecto),
+            'puede_editar' => $editable && AccesoActas::llena($actor, $a->proyecto),
+            'puede_aprobar' => $a->situacion() === 'por_aprobar' && AccesoActas::aprueba($actor, $a->proyecto),
+            'correo' => EquipoCorreo::de($a->proyecto),
+            'max_fotos' => EquipoActa::MAX_FOTOS,
             'secciones' => self::secciones(),
             'hoy' => ActividadesControl::hoy(),
             'acta' => self::resumen($a) + [
                 'contenido' => $a->contenido,
                 'observaciones' => $a->observaciones,
+                'fotos' => $a->fotos ?? [],
                 'version' => $a->version,
             ],
         ];
@@ -67,7 +78,21 @@ class ActasEquipos
             'fecha' => $a->fecha->toDateString(), 'elaborado_nombre' => $a->elaborado_nombre,
             'actualizado_en' => $a->updated_at->toIso8601String(),
             'faltan' => array_sum(self::faltan($a->contenido)),
+            'situacion' => $a->situacion(),
+            'enviado' => $a->enviado_en ? ['nombre' => $a->enviado_nombre, 'cargo' => $a->enviado_cargo, 'en' => $a->enviado_en->toIso8601String(), 'correo' => $a->enviado_correo] : null,
+            'aprobado' => $a->aprobado_en ? ['nombre' => $a->aprobado_nombre, 'cargo' => $a->aprobado_cargo, 'en' => $a->aprobado_en->toIso8601String()] : null,
+            'devuelto' => $a->devuelto_motivo ? ['nombre' => $a->devuelto_nombre, 'motivo' => $a->devuelto_motivo] : null,
         ];
+    }
+
+    /** Número del menú: las que el jefe debe aprobar y las devueltas que hay que corregir. */
+    public static function pendientes(CuentaEmpleado $cuenta): int
+    {
+        $jefe = AccesoEquipos::proyectos($cuenta, [Area::MODULO_JEFE_EQUIPOS]);
+        $llena = AccesoEquipos::proyectos($cuenta, [Area::MODULO_JEFE_EQUIPOS, Area::MODULO_ASISTENTE_EQUIPOS])->filter(fn (Proyecto $p) => AccesoEquipos::digita($cuenta, $p));
+
+        return EquipoActa::whereIn('proyecto_id', $jefe->pluck('id'))->whereNotNull('enviado_en')->whereNull('aprobado_en')->count()
+            + EquipoActa::whereIn('proyecto_id', $llena->pluck('id'))->whereNotNull('devuelto_motivo')->count();
     }
 
     /** Las tablas del acta como listas, para que la pantalla respete el orden. */
@@ -162,6 +187,7 @@ class ActasEquipos
             $a->equipo_codigo = $e->codigo;
             $a->contenido = self::contenidoInicial($p, $e);
             $a->elaborado_nombre = $quien->nombreCompleto();
+            $a->fotos = [];
             $a->version = 1;
             $a->save();
 
@@ -197,10 +223,12 @@ class ActasEquipos
     public static function guardar(CuentaEmpleado $quien, EquipoActa $acta, array $datos): EquipoActa
     {
         return self::conActa($acta, $datos['version'] ?? null, function (EquipoActa $a) use ($quien, $datos) {
+            self::exigirEditable($a);
             $errores = [];
             $fecha = self::fecha($datos['fecha'] ?? null, $errores);
             $a->contenido = self::leer($datos['contenido'] ?? null, false, $errores);
             $a->observaciones = self::parrafo($datos['observaciones'] ?? null, 2000, 'observaciones', $errores);
+            $a->fotos = self::leerFotos($datos['fotos'] ?? [], $errores);
             self::lanzar($errores);
             $a->fecha = $fecha;
             $a->elaborado_nombre = $quien->nombreCompleto();
@@ -213,13 +241,138 @@ class ActasEquipos
 
     public static function borrar(EquipoActa $acta, mixed $version): void
     {
-        self::conActa($acta, $version, fn (EquipoActa $a) => $a->delete());
+        self::conActa($acta, $version, function (EquipoActa $a) {
+            self::exigirEditable($a);
+            $a->delete();
+        });
+    }
+
+    // ── Enviar y aprobar ──
+
+    /**
+     * Manda el PDF con las fotos al correo de equipos y, solo si salió, deja
+     * el acta por aprobar.
+     *
+     * @param  mixed  $archivos  las fotos, en el orden de los campos guardados
+     */
+    public static function enviar(CuentaEmpleado $quien, EquipoActa $acta, mixed $archivos, mixed $version): EquipoActa
+    {
+        return self::conActa($acta, $version, function (EquipoActa $a) use ($quien, $archivos) {
+            self::exigirEditable($a);
+            $faltan = array_sum(self::faltan($a->contenido));
+            if ($faltan > 0) {
+                self::lanzar(['faltan' => $faltan === 1 ? 'Falta 1 fila por llenar: llénala o elimínala, y guarda.' : "Faltan $faltan filas por llenar: llénalas o elimínalas, y guarda."]);
+            }
+            $correo = EquipoCorreo::de($a->proyecto);
+            if ($correo === null) {
+                self::lanzar(['correo' => 'El gerente aún no registró el correo de equipos de este proyecto (en «Aprobación de equipos»).']);
+            }
+            $fotos = self::imagenes($a, $archivos);
+            $a->enviado_en = now();
+            $a->enviado_nombre = $quien->nombreCompleto();
+            $a->enviado_cargo = self::cargo($quien, $a->proyecto, [Area::MODULO_ASISTENTE_EQUIPOS, Area::MODULO_JEFE_EQUIPOS]);
+            $a->enviado_correo = $correo;
+            $a->devuelto_motivo = $a->devuelto_nombre = null;
+            $motivo = app(CorreoEmpresa::class)->enviarActaEquipo($a, app(ActaEquipoDocumento::class)->pdf($a, $fotos), count($fotos));
+            if ($motivo !== null) {
+                self::lanzar(['correo' => "No se envió: $motivo"]);
+            }
+            $a->envios++;
+            $a->version++;
+            $a->save();
+
+            return $a;
+        });
+    }
+
+    public static function aprobar(CuentaEmpleado $jefe, EquipoActa $acta, mixed $version): EquipoActa
+    {
+        return self::conActa($acta, $version, function (EquipoActa $a) use ($jefe) {
+            self::exigirPorAprobar($a);
+            $a->aprobado_en = now();
+            $a->aprobado_nombre = $jefe->nombreCompleto();
+            $a->aprobado_cargo = self::cargo($jefe, $a->proyecto, [Area::MODULO_JEFE_EQUIPOS]);
+            $a->version++;
+            $a->save();
+
+            return $a;
+        });
+    }
+
+    public static function devolver(CuentaEmpleado $jefe, EquipoActa $acta, mixed $motivo, mixed $version): EquipoActa
+    {
+        return self::conActa($acta, $version, function (EquipoActa $a) use ($jefe, $motivo) {
+            self::exigirPorAprobar($a);
+            $errores = [];
+            $motivo = self::parrafo($motivo, 500, 'motivo', $errores);
+            if ($motivo === null) {
+                $errores['motivo'] = 'Escribe qué se debe corregir.';
+            }
+            self::lanzar($errores);
+            $a->devuelto_motivo = $motivo;
+            $a->devuelto_nombre = $jefe->nombreCompleto();
+            $a->enviado_en = $a->enviado_nombre = $a->enviado_cargo = $a->enviado_correo = null;
+            $a->version++;
+            $a->save();
+
+            return $a;
+        });
+    }
+
+    private static function exigirEditable(EquipoActa $a): void
+    {
+        if (! in_array($a->situacion(), ['borrador', 'devuelta'], true)) {
+            self::lanzar(['acta' => $a->situacion() === 'aprobada' ? 'El acta ya está aprobada: no se puede cambiar.' : 'El acta ya se envió: solo se corrige si el jefe la devuelve.']);
+        }
+    }
+
+    private static function exigirPorAprobar(EquipoActa $a): void
+    {
+        if ($a->situacion() !== 'por_aprobar') {
+            self::lanzar(['acta' => 'Esta acta no está por aprobar. Recarga la página.']);
+        }
+    }
+
+    /** Con qué cargo firma: su área en esa obra (o en la principal). */
+    private static function cargo(CuentaEmpleado $quien, Proyecto $p, array $modulos): ?string
+    {
+        $areas = $quien->empleadosActivos()->whereIn('proyecto_id', array_filter([$p->id, $p->proyecto_padre_id]))->with('area')->get()->pluck('area')->filter();
+
+        return collect($modulos)->map(fn ($m) => $areas->first(fn (Area $x) => in_array($m, $x->modulos ?? [], true))?->nombre)->filter()->first();
+    }
+
+    /** @return list<string> las fotos (JPEG ya achicado por la pantalla), una por cada campo */
+    private static function imagenes(EquipoActa $a, mixed $archivos): array
+    {
+        $archivos = is_array($archivos) ? $archivos : [];
+        $errores = [];
+        $r = [];
+        foreach ($a->fotos as $i => $x) {
+            $f = $archivos[$i] ?? null;
+            if (! $f instanceof UploadedFile || ! $f->isValid()) {
+                $errores["fotos.$i.imagen"] = 'Sube la foto o elimina este campo.';
+
+                continue;
+            }
+            $datos = @getimagesize($f->getRealPath());
+            if ($f->getSize() > 1024 * 1024 || ! $datos || $datos[2] !== IMAGETYPE_JPEG || $datos[0] * $datos[1] > 4_000_000) {
+                $errores["fotos.$i.imagen"] = 'Esta foto no sirve: vuelve a subirla.';
+
+                continue;
+            }
+            $r[] = $f->getContent();
+        }
+        if (count($archivos) > count($a->fotos)) {
+            $errores['fotos'] = 'Hay más fotos que campos guardados. Guarda el acta y envía otra vez.';
+        }
+        self::lanzar($errores);
+
+        return $r;
     }
 
     private static function conActa(EquipoActa $acta, mixed $version, callable $hacer): mixed
     {
         return DB::transaction(function () use ($acta, $version, $hacer) {
-            Proyecto::whereKey($acta->proyecto_id)->lockForUpdate()->firstOrFail();
             $a = EquipoActa::whereKey($acta->id)->lockForUpdate()->firstOrFail();
             self::revisarVersion($version, $a->version, 'Otra persona cambió esta acta mientras la tenías abierta. Recarga la página.');
 
@@ -299,6 +452,27 @@ class ActasEquipos
         }
 
         return $v;
+    }
+
+    /** Nombre y comentario de cada campo de foto. @return list<array{nombre: ?string, comentario: ?string}> */
+    private static function leerFotos(mixed $filas, array &$errores): array
+    {
+        if (! is_array($filas) || count($filas) > EquipoActa::MAX_FOTOS) {
+            $errores['fotos'] = 'Máximo '.EquipoActa::MAX_FOTOS.' fotos.';
+
+            return [];
+        }
+        $r = [];
+        foreach (array_values($filas) as $i => $f) {
+            $f = is_array($f) ? $f : [];
+            $nombre = PartesEquipos::texto($f['nombre'] ?? null, 80, "fotos.$i.nombre", $errores, true);
+            if ($nombre === null) {
+                $errores["fotos.$i.nombre"] ??= 'Escribe el nombre.';
+            }
+            $r[] = ['nombre' => $nombre, 'comentario' => PartesEquipos::texto($f['comentario'] ?? null, 200, "fotos.$i.comentario", $errores, true)];
+        }
+
+        return $r;
     }
 
     /** Texto de varias líneas. */
