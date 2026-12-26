@@ -1,9 +1,9 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, nextTick, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Goods, Suitcase, Stamp, Switch, Checked, PriceTag, Files, Sell, Fold, Expand, Menu, Promotion, DocumentChecked, DocumentCopy, Finished, Histogram, Postcard, Wallet, Share, Printer, Setting, Calendar, DataLine, FirstAidKit, ChatLineSquare, Notebook } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Goods, Suitcase, Stamp, Switch, Checked, PriceTag, Files, Sell, Fold, Expand, Menu, Promotion, DocumentChecked, DocumentCopy, Finished, Histogram, Postcard, Wallet, Share, Printer, Setting, Calendar, DataLine, FirstAidKit, ChatLineSquare, Notebook, Search, CircleClose } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 import PerfilDialog from '@/components/PerfilDialog.vue'
@@ -125,10 +125,45 @@ function puedeVer(item) {
   return permisos.some((p) => authStore.hasPermission(p))
 }
 
-const menu = computed(() =>
+// Buscador del menú: sin distinguir tildes ni mayúsculas. Al escribir, las
+// carpetas se cambian por la lista de opciones que coinciden (si coincide el
+// nombre de una carpeta, salen todas las suyas).
+const busqueda = ref('')
+const campoBusqueda = ref(null)
+const normalizar = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+const palabras = computed(() => normalizar(busqueda.value).split(/\s+/).filter(Boolean))
+
+const menuCompleto = computed(() =>
   NAV.map((n) => (n.items ? { ...n, items: n.items.filter(puedeVer) } : n))
     .filter((n) => (n.items ? n.items.length : puedeVer(n))),
 )
+const menu = computed(() => {
+  if (!palabras.value.length) return menuCompleto.value
+  const coincide = (texto) => palabras.value.every((p) => normalizar(texto).includes(p))
+  return menuCompleto.value.flatMap((n) =>
+    n.items ? (coincide(n.label) ? n.items : n.items.filter((i) => coincide(i.label))) : coincide(n.label) ? [n] : [],
+  )
+})
+
+function abrirPrimero() {
+  if (!palabras.value.length || !menu.value.length) return
+  const destino = menu.value[0].to
+  alElegir()
+  router.push(destino)
+}
+function alElegir() {
+  busqueda.value = ''
+  mobileAbierto.value = false
+}
+async function buscarDesdeColapsado() {
+  colapsado.value = false
+  await nextTick()
+  campoBusqueda.value?.focus()
+}
+function alternarColapsado() {
+  busqueda.value = ''
+  colapsado.value = !colapsado.value
+}
 
 // Número de requerimientos por aprobar (solo para quien puede aprobar).
 const { porAprobar, refrescar: refrescarPorAprobar } = usePorAprobar()
@@ -160,15 +195,46 @@ onMounted(() => {
         </template>
       </div>
 
+      <div class="px-2 pt-2">
+        <button
+          v-if="colapsado"
+          class="w-full h-10 flex items-center justify-center rounded-lg text-white/70 hover:text-white hover:bg-white/10"
+          title="Buscar en el menú"
+          aria-label="Buscar en el menú"
+          @click="buscarDesdeColapsado"
+        >
+          <el-icon><Search /></el-icon>
+        </button>
+        <div v-else class="h-10 flex items-center gap-2 px-3 rounded-lg bg-white/10 focus-within:ring-1 focus-within:ring-white/50">
+          <el-icon class="shrink-0 text-white/70"><Search /></el-icon>
+          <input
+            ref="campoBusqueda"
+            v-model="busqueda"
+            type="text"
+            autocomplete="off"
+            placeholder="Buscar en el menú"
+            aria-label="Buscar en el menú"
+            class="flex-1 min-w-0 bg-transparent outline-none text-sm text-white placeholder:text-white/60"
+            @keydown.enter.prevent="abrirPrimero"
+            @keydown.esc="busqueda = ''"
+          />
+          <button v-if="busqueda" class="shrink-0 flex text-white/70 hover:text-white" title="Borrar" aria-label="Borrar la búsqueda" @click="busqueda = ''; campoBusqueda?.focus()">
+            <el-icon><CircleClose /></el-icon>
+          </button>
+        </div>
+      </div>
+
       <div class="flex-1 overflow-y-auto overflow-x-hidden">
+        <p v-if="!menu.length" class="px-4 py-4 text-sm text-white/70">No hay opciones con «{{ busqueda.trim() }}».</p>
         <el-menu
+          :key="palabras.length ? 'busqueda' : 'carpetas'"
           class="brand-menu border-none py-2"
           :default-active="route.meta.menu || route.path"
           :collapse="colapsado"
           :collapse-transition="false"
           unique-opened
           router
-          @select="mobileAbierto = false"
+          @select="alElegir"
         >
           <template v-for="item in menu" :key="item.grupo || item.to">
             <el-sub-menu v-if="item.items" :index="item.grupo">
@@ -202,7 +268,7 @@ onMounted(() => {
 
       <button
         class="h-12 hidden md:flex items-center justify-center border-t border-white/10 text-white/70 hover:text-white"
-        @click="colapsado = !colapsado"
+        @click="alternarColapsado"
       >
         <el-icon><component :is="colapsado ? Expand : Fold" /></el-icon>
       </button>
