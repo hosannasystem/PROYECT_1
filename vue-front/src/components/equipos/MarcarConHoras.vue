@@ -40,7 +40,7 @@ const CAJA = 'w-14 rounded-lg border border-gray-300 dark:border-gray-700 bg-whi
       <div v-for="o in filas" :key="o.id" class="border-b last:border-b-0 border-gray-100 dark:border-gray-800 px-3 py-2" :class="marcados[o.id] ? 'bg-sky-50 dark:bg-sky-950/40' : ''" :data-opcion="o.codigo">
         <button type="button" class="w-full flex items-center gap-3 text-left py-1" :aria-pressed="!!marcados[o.id]" @click="alternar(o.id)">
           <span class="h-6 w-6 shrink-0 rounded-md border-2 flex items-center justify-center" :class="marcados[o.id] ? 'bg-[#0070c0] border-[#0070c0] text-white' : 'border-gray-300 dark:border-gray-600'"><el-icon v-if="marcados[o.id]"><Check /></el-icon></span>
-          <b class="w-12 shrink-0 text-xs">{{ o.codigo }}</b>
+          <b class="min-w-12 max-w-28 break-all shrink-0 text-xs">{{ o.codigo }}</b>
           <span class="text-sm">{{ o.nombre }}</span>
         </button>
         <div v-if="marcados[o.id]" class="flex items-center gap-2 pl-9 pt-1 text-sm">

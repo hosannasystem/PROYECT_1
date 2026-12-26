@@ -46,11 +46,11 @@ const CELDA = 'border border-gray-200 dark:border-gray-700 px-2 py-1'
 
     <div v-if="parte.tipo === 'pesado' || parte.tiempos.length" class="grid sm:grid-cols-2 gap-4 items-start">
       <table v-if="parte.tipo === 'pesado'" class="w-full border-collapse" data-tabla="actividades">
-        <thead><tr class="[&>th]:bg-[#00602c] [&>th]:text-white [&>th]:px-2 [&>th]:py-1 text-left"><th class="w-16">ÍTEM</th><th>ACTIVIDADES DE CONTROL</th><th class="w-16">HORAS</th></tr></thead>
+        <thead><tr class="[&>th]:bg-[#00602c] [&>th]:text-white [&>th]:px-2 [&>th]:py-1 text-left"><th class="w-20">ÍTEM</th><th>ACTIVIDADES DE CONTROL</th><th class="w-16">HORAS</th></tr></thead>
         <tbody>
           <template v-for="([g, filas], n) in porGrupo(parte.actividades)" :key="g">
             <tr class="bg-[#00803c] text-white font-medium"><td class="px-2 py-1">{{ n + 1 }}</td><td class="px-2 py-1" colspan="2">{{ g }}</td></tr>
-            <tr v-for="a in filas" :key="a.id"><td :class="CELDA"><b>{{ a.codigo }}</b></td><td :class="CELDA">{{ a.nombre }}</td><td :class="CELDA">{{ horas(a.minutos) }}</td></tr>
+            <tr v-for="a in filas" :key="a.id"><td :class="CELDA" class="break-all"><b>{{ a.codigo }}</b></td><td :class="CELDA">{{ a.nombre }}</td><td :class="CELDA">{{ horas(a.minutos) }}</td></tr>
           </template>
           <tr v-if="!parte.actividades.length"><td colspan="3" :class="CELDA" class="text-center text-gray-400">Ninguna</td></tr>
         </tbody>

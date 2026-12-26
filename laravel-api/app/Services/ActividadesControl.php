@@ -9,6 +9,7 @@ use App\Models\ControlGrupo;
 use App\Models\CuentaEmpleado;
 use App\Models\EquipoParteActividad;
 use App\Models\EstadoPersonal;
+use App\Models\PresupuestoPartida;
 use App\Models\Proyecto;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -19,6 +20,10 @@ use Illuminate\Validation\ValidationException;
  * «Actividades de control» de un proyecto. Las crea y actualiza el área
  * Control de proyecto (la de obra, las de su proyecto y sus adicionales; la
  * corporativa, todas). El personal de equipos las ve.
+ *
+ * Vigencia: desde y hasta (opcional, también futuro). Una actividad es
+ * «programada» antes de empezar, «activa» hasta su último día incluido y
+ * «terminada» después. Se digitan a mano o se copian del presupuesto.
  */
 class ActividadesControl
 {
@@ -64,7 +69,7 @@ class ActividadesControl
 
                         return [
                             'id' => $a->id, 'codigo' => $a->codigo, 'nombre' => $a->nombre,
-                            'estado' => $ultimo->hasta ? 'terminada' : ($ultimo->desde->toDateString() > $hoy ? 'programada' : 'activa'),
+                            'estado' => self::paso($ultimo) ? 'terminada' : ($ultimo->desde->toDateString() > $hoy ? 'programada' : 'activa'),
                             'desde' => $ultimo->desde->toDateString(),
                             'hasta' => $ultimo->hasta?->toDateString(),
                             'periodos' => $a->periodos->map(fn ($p) => [
@@ -134,8 +139,8 @@ class ActividadesControl
                         continue;
                     }
                     $f = ['codigo' => MasterEquipos::mayusculas($a['codigo'] ?? null), 'nombre' => MasterEquipos::mayusculas($a['nombre'] ?? null)];
-                    if ($f['codigo'] === null || ! preg_match('/^[\p{Lu}0-9.\-]{1,10}$/u', $f['codigo'])) {
-                        $errores["$clave.codigo"] = 'El código lleva letras o números, sin espacios (de 1 a 10).';
+                    if ($f['codigo'] === null || ! preg_match('/^[\p{Lu}0-9.\-]{1,20}$/u', $f['codigo'])) {
+                        $errores["$clave.codigo"] = 'El código lleva letras o números, sin espacios (de 1 a 20).';
                     } else {
                         $codigos[$f['codigo']][] = $clave;
                     }
@@ -143,7 +148,7 @@ class ActividadesControl
                         $errores["$clave.nombre"] = $f['nombre'] === null ? 'Escribe la actividad (o quítala).' : 'La actividad es muy larga (hasta 200 letras).';
                     }
                     $desde = self::desde($actividad ?: null, $a['desde'] ?? null, $errores, "$clave.desde");
-                    $actividades[] = [$actividad ?: null, $f, $desde];
+                    $actividades[] = [$actividad ?: null, $f, $desde, self::hasta($actividad ?: null, $a, $desde, $errores, "$clave.hasta")];
                 }
                 $limpios[] = [$grupo ?: null, $nombre, $actividades];
             }
@@ -179,7 +184,7 @@ class ActividadesControl
                 $grupo->empresa_id = $proyecto->empresa_id;
                 $grupo->proyecto_id = $proyecto->id;
                 $grupo->fill(['orden' => $i + 1, 'nombre' => $nombre])->save();
-                foreach ($actividades as $j => [$actividad, $f, $desde]) {
+                foreach ($actividades as $j => [$actividad, $f, $desde, $hasta]) {
                     $actividad ??= new ControlActividad;
                     $actividad->empresa_id = $proyecto->empresa_id;
                     $actividad->proyecto_id = $proyecto->id;
@@ -194,8 +199,12 @@ class ActividadesControl
                             $p->control_actividad_id = $actividad->id;
                             $p->desde = $desde;
                             $p->inicio_nombre = $quien->nombreCompleto();
-                            $p->save();
                         }
+                        if ($p->hasta?->toDateString() !== $hasta) {
+                            $p->hasta = $hasta;
+                            $p->termino_nombre = $hasta ? $quien->nombreCompleto() : null;
+                        }
+                        $p->save();
                     }
                 }
             }
@@ -209,13 +218,24 @@ class ActividadesControl
         });
     }
 
-    /** Marca la actividad como terminada: su último día de ejecución es $fecha. */
+    /**
+     * Partidas del presupuesto del proyecto, para elegir cuáles se agregan.
+     *
+     * @return list<array{item: string, nivel: int, es_titulo: bool, descripcion: string}>
+     */
+    public static function delPresupuesto(Proyecto $proyecto): array
+    {
+        return PresupuestoPartida::whereHas('presupuesto', fn ($q) => $q->where('proyecto_id', $proyecto->id))->orderBy('orden')
+            ->get(['item', 'nivel', 'es_titulo', 'descripcion'])->map->only(['item', 'nivel', 'es_titulo', 'descripcion'])->all();
+    }
+
+    /** Marca la actividad como terminada: su último día de ejecución es $fecha (también si tenía un «hasta» posterior). */
     public static function terminar(CuentaEmpleado $quien, ControlActividad $actividad, mixed $fecha): void
     {
         DB::transaction(function () use ($quien, $actividad, $fecha) {
             $p = self::ultimoPeriodo($actividad);
             $fecha = MasterEquipos::fecha($fecha) ?? self::error('Elige la fecha en que terminó.');
-            if ($p->hasta) {
+            if (self::paso($p)) {
                 self::error('Esta actividad ya está terminada.');
             }
             if ($fecha > self::hoy()) {
@@ -235,25 +255,37 @@ class ActividadesControl
      * corrige un término puesto por error), continúa el mismo período; si no,
      * empieza otro y el anterior queda en el historial.
      */
-    public static function reactivar(CuentaEmpleado $quien, ControlActividad $actividad, mixed $fecha): void
+    public static function reactivar(CuentaEmpleado $quien, ControlActividad $actividad, mixed $fecha, mixed $hasta = null): void
     {
-        DB::transaction(function () use ($quien, $actividad, $fecha) {
+        DB::transaction(function () use ($quien, $actividad, $fecha, $hasta) {
             $p = self::ultimoPeriodo($actividad);
             $fecha = MasterEquipos::fecha($fecha) ?? self::error('Elige desde qué fecha vuelve a ejecutarse.');
             if (! $p->hasta) {
                 self::error('Esta actividad ya está activa.');
             }
-            if ($fecha <= $p->hasta->addDay()->toDateString()) {
-                $p->hasta = null;
-                $p->termino_nombre = null;
-            } else {
+            $sinHasta = $hasta === null || $hasta === '';
+            $hasta = MasterEquipos::fecha($hasta);
+            if (! $sinHasta && ($hasta === null || $hasta < $fecha)) {
+                self::error('La fecha «hasta» debe ser igual o posterior a «desde». Déjala vacía si no sabes cuándo termina.');
+            }
+            if ($fecha > $p->hasta->addDay()->toDateString()) {
                 $p = new ControlActividadPeriodo;
                 $p->control_actividad_id = $actividad->id;
                 $p->desde = $fecha;
                 $p->inicio_nombre = $quien->nombreCompleto();
+            } elseif ($hasta !== null && $hasta < $p->desde->toDateString()) {
+                self::error('«Hasta» no puede ser antes de su inicio ('.$p->desde->format('d/m/Y').').');
             }
+            $p->hasta = $hasta;
+            $p->termino_nombre = $hasta ? $quien->nombreCompleto() : null;
             $p->save();
         });
+    }
+
+    /** ¿Ya pasó su último día? */
+    private static function paso(ControlActividadPeriodo $p): bool
+    {
+        return $p->hasta !== null && $p->hasta->toDateString() < self::hoy();
     }
 
     /** La fila guardada, null si es nueva o false si ya no existe, se quita o vino dos veces. */
@@ -275,7 +307,7 @@ class ActividadesControl
     private static function desde(?ControlActividad $a, mixed $valor, array &$errores, string $clave): ?string
     {
         $periodos = $a?->periodos;
-        if ($periodos?->last()?->hasta) {
+        if ($periodos?->last() && self::paso($periodos->last())) {
             return null;
         }
         $fecha = $valor === null || $valor === '' ? ($periodos?->last()?->desde->toDateString() ?? self::hoy()) : MasterEquipos::fecha($valor);
@@ -287,6 +319,27 @@ class ActividadesControl
         }
 
         return $fecha;
+    }
+
+    /** Fecha «hasta» por guardar: la que ya tenía si no viene; null = sin fecha de término. */
+    private static function hasta(?ControlActividad $a, array $fila, ?string $desde, array &$errores, string $clave): ?string
+    {
+        $antes = $a?->periodos->last()?->hasta?->toDateString();
+        if (! array_key_exists('hasta', $fila) || isset($errores[str_replace('.hasta', '.desde', $clave)])) {
+            $hasta = $antes;
+        } elseif ($fila['hasta'] === null || $fila['hasta'] === '') {
+            return null;
+        } else {
+            $hasta = MasterEquipos::fecha($fila['hasta']);
+            if ($hasta === null) {
+                $errores[$clave] = 'La fecha no es válida.';
+            }
+        }
+        if ($hasta !== null && $desde !== null && $hasta < $desde) {
+            $errores[$clave] = 'Debe ser igual o posterior a «desde».';
+        }
+
+        return $hasta;
     }
 
     private static function ultimoPeriodo(ControlActividad $actividad): ControlActividadPeriodo

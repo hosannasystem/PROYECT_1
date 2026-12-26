@@ -22,6 +22,12 @@ export function terminarActividad(proyectoId, id, fecha) {
   return request({ url: `${BASE}/${proyectoId}/${id}/terminar`, method: 'post', data: { fecha } })
 }
 
-export function reactivarActividad(proyectoId, id, fecha) {
-  return request({ url: `${BASE}/${proyectoId}/${id}/reactivar`, method: 'post', data: { fecha } })
+/** hasta: null = sin fecha de término */
+export function reactivarActividad(proyectoId, id, fecha, hasta) {
+  return request({ url: `${BASE}/${proyectoId}/${id}/reactivar`, method: 'post', data: { fecha, hasta } })
+}
+
+/** { partidas: [{ item, nivel, es_titulo, descripcion }] } */
+export function partidasPresupuesto(proyectoId) {
+  return request({ url: `${BASE}/${proyectoId}/presupuesto`, method: 'get' })
 }

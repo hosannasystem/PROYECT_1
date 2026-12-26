@@ -37,18 +37,26 @@ class ActividadControlController extends Controller
         return $this->respuesta($request, $proyecto, 'Actividades de control guardadas.');
     }
 
+    /** Partidas del presupuesto, para «Agregar desde presupuesto». */
+    public function presupuesto(Request $request, Proyecto $proyecto)
+    {
+        $this->revisar($request, $proyecto);
+
+        return response()->json(['partidas' => ActividadesControl::delPresupuesto($proyecto)]);
+    }
+
     public function terminar(Request $request, Proyecto $proyecto, ControlActividad $actividad)
     {
         $this->revisar($request, $proyecto, $actividad);
         ActividadesControl::terminar($request->user(), $actividad, $request->input('fecha'));
 
-        return $this->respuesta($request, $proyecto, "«{$actividad->codigo}» terminada.");
+        return $this->respuesta($request, $proyecto, "«{$actividad->codigo}»: su último día es el ".$actividad->periodos()->get()->last()->hasta->format('d/m/Y').'.');
     }
 
     public function reactivar(Request $request, Proyecto $proyecto, ControlActividad $actividad)
     {
         $this->revisar($request, $proyecto, $actividad);
-        ActividadesControl::reactivar($request->user(), $actividad, $request->input('fecha'));
+        ActividadesControl::reactivar($request->user(), $actividad, $request->input('fecha'), $request->input('hasta'));
 
         return $this->respuesta($request, $proyecto, "«{$actividad->codigo}» activa otra vez.");
     }

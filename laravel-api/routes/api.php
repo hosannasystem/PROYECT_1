@@ -1287,6 +1287,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:control_proyecto,eq
     Route::get('/opciones', [ActividadControlController::class, 'opciones']);
     Route::get('/{proyecto}', [ActividadControlController::class, 'ver'])->whereNumber('proyecto');
     Route::put('/{proyecto}', [ActividadControlController::class, 'guardar'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/presupuesto', [ActividadControlController::class, 'presupuesto'])->whereNumber('proyecto');
     Route::post('/{proyecto}/{actividad}/terminar', [ActividadControlController::class, 'terminar'])->whereNumber(['proyecto', 'actividad']);
     Route::post('/{proyecto}/{actividad}/reactivar', [ActividadControlController::class, 'reactivar'])->whereNumber(['proyecto', 'actividad']);
 });
