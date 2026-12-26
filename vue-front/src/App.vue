@@ -6,14 +6,15 @@ import ChatFlotante from '@/components/chat/ChatFlotante.vue'
 
 /**
  * El chat va aquí, fuera de las pantallas: sigue abierto al pasar de una a
- * otra. Lo tienen los empleados y el gerente; los trabajadores de obra, no.
+ * otra. Lo tienen los empleados, el gerente y los proveedores; los
+ * trabajadores de obra, no.
  */
 const route = useRoute()
 const auth = useAuthStore()
 const chat = computed(() => {
-  if (!['empleado', 'staff'].includes(auth.actor) || !route.path.startsWith(`/${auth.actor}`) || route.path.endsWith('cambiar-password')) return null
+  if (!['empleado', 'staff', 'proveedor'].includes(auth.actor) || !route.path.startsWith(`/${auth.actor}`) || route.path.endsWith('cambiar-password')) return null
   if (auth.actor === 'staff') return auth.hasRole('gerente') ? { actor: 'staff', id: auth.user?.id } : null
-  return { actor: 'empleado', id: auth.empleado?.id }
+  return { actor: auth.actor, id: auth[auth.actor]?.id }
 })
 </script>
 

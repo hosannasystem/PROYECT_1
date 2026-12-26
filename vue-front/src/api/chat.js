@@ -26,3 +26,8 @@ export function escribirChat(actor, desde, con, texto) {
 export function leidoChat(actor, desde, con, hasta) {
   return request({ url: `/${actor}/chat/leido`, method: 'post', data: { desde, con, hasta } })
 }
+
+/** Para el contador rojo: { total, por_punto: { clave: n } } */
+export function sinLeerChat(actor) {
+  return request({ url: `/${actor}/chat/sin-leer`, method: 'get' })
+}

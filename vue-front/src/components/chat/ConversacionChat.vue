@@ -14,8 +14,9 @@ const props = defineProps({
   actor: { type: String, required: true },
   desde: { type: String, required: true },
   contacto: { type: Object, required: true },
+  unica: { type: Boolean, default: false }, // sin lista a la cual volver (el proveedor)
 })
-const emit = defineEmits(['volver', 'leido']) // volver(último mensaje)
+const emit = defineEmits(['volver', 'leido']) // volver(último mensaje), leido(sin leer que quedan)
 
 const CADA = 4000
 const MAX = 2000
@@ -44,8 +45,7 @@ async function marcarLeido() {
   if (!ajeno || ajeno.id <= leidoHasta) return
   leidoHasta = ajeno.id
   try {
-    await leidoChat(props.actor, props.desde, props.contacto.clave, ajeno.id)
-    emit('leido')
+    emit('leido', await leidoChat(props.actor, props.desde, props.contacto.clave, ajeno.id))
   } catch {
     leidoHasta = 0 // lo intenta otra vez con el siguiente pedido
   }
@@ -148,7 +148,7 @@ const filas = computed(() =>
 <template>
   <div class="flex flex-col h-full min-h-0" data-chat="conversacion">
     <div class="flex items-center gap-2 px-3 py-2 border-b border-gray-200 dark:border-gray-800">
-      <button type="button" class="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800" title="Volver a las áreas" aria-label="Volver a las áreas" data-boton="chat-volver" @click="emit('volver', mensajes.at(-1))"><el-icon><ArrowLeft /></el-icon></button>
+      <button v-if="!unica" type="button" class="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800" title="Volver a la lista" aria-label="Volver a la lista" data-boton="chat-volver" @click="emit('volver', mensajes.at(-1))"><el-icon><ArrowLeft /></el-icon></button>
       <div class="min-w-0">
         <div class="font-semibold truncate" data-chat-con>{{ contacto.nombre }}</div>
         <div class="text-xs text-gray-500 truncate">{{ contacto.lugar }}</div>
