@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\AccesoEmpleadoController;
 use App\Http\Controllers\AccionTrabajadorController;
+use App\Http\Controllers\ActaEquipoController;
+use App\Http\Controllers\ActividadControlController;
 use App\Http\Controllers\AlmacenController;
 use App\Http\Controllers\AprobacionOrdenController;
 use App\Http\Controllers\AprobacionOrdenesController;
@@ -19,6 +21,7 @@ use App\Http\Controllers\CondicionPagoController;
 use App\Http\Controllers\ConfiguracionRrhhController;
 use App\Http\Controllers\ConformidadAlmacenController;
 use App\Http\Controllers\ConformidadProveedorController;
+use App\Http\Controllers\ConsultaEquipoController;
 use App\Http\Controllers\CorreoEnvioController;
 use App\Http\Controllers\CorreoRecepcionController;
 use App\Http\Controllers\CotizacionController;
@@ -31,6 +34,8 @@ use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\EnvioAlmacenController;
 use App\Http\Controllers\EnvioRequerimientoController;
+use App\Http\Controllers\EquipoController;
+use App\Http\Controllers\EquipoFlujoController;
 use App\Http\Controllers\EstadoPersonalController;
 use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\FichaTrabajadorController;
@@ -42,19 +47,27 @@ use App\Http\Controllers\IngresoTrabajadoresController;
 use App\Http\Controllers\InventarioAlmacenController;
 use App\Http\Controllers\InventarioFinalController;
 use App\Http\Controllers\KardexEppController;
+use App\Http\Controllers\MantenimientoEquipoController;
 use App\Http\Controllers\MaterialController;
 use App\Http\Controllers\MaterialExcelController;
 use App\Http\Controllers\MiEstadoController;
 use App\Http\Controllers\MiFichaTrabajadorController;
+use App\Http\Controllers\MiMantenimientoController;
 use App\Http\Controllers\MiRoosterController;
 use App\Http\Controllers\MisAlmacenesController;
 use App\Http\Controllers\MisDatosProveedorController;
+use App\Http\Controllers\MisEquiposController;
 use App\Http\Controllers\MisHerramientasController;
+use App\Http\Controllers\MisParadasController;
+use App\Http\Controllers\MisPartesController;
 use App\Http\Controllers\MisRequerimientosController;
 use App\Http\Controllers\MiTareoController;
 use App\Http\Controllers\MonedaController;
+use App\Http\Controllers\OperadorEquipoController;
 use App\Http\Controllers\OrdenController;
 use App\Http\Controllers\OrdenesProveedorController;
+use App\Http\Controllers\ParadaEquipoController;
+use App\Http\Controllers\ParteEquipoController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\PreciosCotizarController;
 use App\Http\Controllers\PreciosProveedorController;
@@ -164,6 +177,29 @@ Route::middleware(['auth:sanctum', 'actor:trabajador'])->prefix('trabajador')->g
     Route::post('/estado', [MiEstadoController::class, 'store']);
     Route::put('/estado/{estado}/fin', [MiEstadoController::class, 'finalizar'])->whereNumber('estado');
     Route::put('/estado/{estado}/varios-dias', [MiEstadoController::class, 'variosDias'])->whereNumber('estado');
+    // «Mis equipos»: el operador recibe y entrega los que tiene asignados.
+    Route::get('/equipos', [MisEquiposController::class, 'index']);
+    Route::post('/equipos/{asignacion}/recibir', [MisEquiposController::class, 'recibir'])->whereNumber('asignacion');
+    Route::post('/equipos/recepcion/{recepcion}/entregar', [MisEquiposController::class, 'entregar'])->whereNumber('recepcion');
+    // «Partes diarios» del equipo que maneja.
+    Route::get('/partes', [MisPartesController::class, 'index']);
+    Route::post('/partes', [MisPartesController::class, 'empezar']);
+    Route::get('/partes/{parte}', [MisPartesController::class, 'ver'])->whereNumber('parte');
+    Route::put('/partes/{parte}', [MisPartesController::class, 'guardar'])->whereNumber('parte');
+    Route::post('/partes/{parte}/aceptar', [MisPartesController::class, 'aceptar'])->whereNumber('parte');
+    Route::delete('/partes/{parte}', [MisPartesController::class, 'borrar'])->whereNumber('parte');
+    // «Mantenimiento»: cronograma de su equipo y reporte en trabajo.
+    Route::get('/mantenimiento', [MiMantenimientoController::class, 'index']);
+    Route::post('/mantenimiento/reportes', [MiMantenimientoController::class, 'reportar']);
+    Route::put('/mantenimiento/reportes/{reporte}', [MiMantenimientoController::class, 'corregir'])->whereNumber('reporte');
+    Route::delete('/mantenimiento/reportes/{reporte}', [MiMantenimientoController::class, 'borrar'])->whereNumber('reporte');
+    // «Paradas de equipo»: la hoja de parada del equipo que maneja.
+    Route::get('/paradas', [MisParadasController::class, 'index']);
+    Route::post('/paradas', [MisParadasController::class, 'empezar']);
+    Route::get('/paradas/{parada}', [MisParadasController::class, 'ver'])->whereNumber('parada');
+    Route::put('/paradas/{parada}', [MisParadasController::class, 'guardar'])->whereNumber('parada');
+    Route::post('/paradas/{parada}/aceptar', [MisParadasController::class, 'aceptar'])->whereNumber('parada');
+    Route::delete('/paradas/{parada}', [MisParadasController::class, 'borrar'])->whereNumber('parada');
     // «Mi rooster»: ve su fila de cada rooster (cualquier estado), solo ver.
     Route::get('/rooster', [MiRoosterController::class, 'index']);
     Route::get('/rooster/{rooster}', [MiRoosterController::class, 'ver'])->whereNumber('rooster');
@@ -494,6 +530,10 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:aprobaciones.admin
     // Órdenes de compra y servicio (Bloque E2): quién las aprueba.
     Route::get('/staff/aprobacion-ordenes', [AprobacionOrdenesController::class, 'index']);
     Route::put('/staff/aprobacion-ordenes', [AprobacionOrdenesController::class, 'guardar']);
+    // Equipos: quién aprueba los partes diarios y las hojas de parada de cada proyecto (A, B o C).
+    Route::get('/staff/aprobacion-equipos', [EquipoFlujoController::class, 'index']);
+    Route::put('/staff/aprobacion-equipos/{proyecto}', [EquipoFlujoController::class, 'guardar'])->whereNumber('proyecto');
+    Route::put('/staff/aprobacion-equipos/{proyecto}/correo', [EquipoFlujoController::class, 'guardarCorreo'])->whereNumber('proyecto');
     Route::get('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'index']);
     Route::post('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'store']);
     Route::put('/staff/reemplazos-aprobacion/{reemplazo}', [ReemplazoAprobacionController::class, 'update']);
@@ -1138,6 +1178,107 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::get('/{tareo}/pdf', [VerTareoController::class, 'pdf'])->whereNumber('tareo');
     });
 }
+
+// «Equipos»: datos, máster y accesorios de cada proyecto (jefe de equipos, su
+// asistente y el controlador; el controlador de la API revisa quién digita).
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:equipos,equipos_asistente,equipos_control'])->prefix('empleado/equipos')->group(function () {
+    Route::get('/opciones', [EquipoController::class, 'opciones']);
+    Route::get('/{proyecto}', [EquipoController::class, 'ver'])->whereNumber('proyecto');
+    Route::put('/{proyecto}/datos', [EquipoController::class, 'guardarDatos'])->whereNumber('proyecto');
+    Route::put('/{proyecto}/tiempos', [EquipoController::class, 'guardarTiempos'])->whereNumber('proyecto');
+    Route::put('/{proyecto}/master', [EquipoController::class, 'guardarMaster'])->whereNumber('proyecto');
+    Route::put('/{proyecto}/master/{equipo}/accesorios', [EquipoController::class, 'guardarAccesorios'])->whereNumber(['proyecto', 'equipo']);
+});
+
+// «Mantenimiento de equipos»: cronogramas y reportes en trabajo.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:equipos,equipos_asistente,equipos_control'])->prefix('empleado/mantenimiento-equipos')->group(function () {
+    Route::get('/{proyecto}', [MantenimientoEquipoController::class, 'ver'])->whereNumber('proyecto');
+    Route::put('/equipo/{equipo}', [MantenimientoEquipoController::class, 'guardar'])->whereNumber('equipo');
+    Route::post('/equipo/{equipo}/enviar', [MantenimientoEquipoController::class, 'enviar'])->whereNumber('equipo');
+    Route::post('/reporte/{reporte}/atender', [MantenimientoEquipoController::class, 'atender'])->whereNumber('reporte');
+});
+
+// «Actas de inspección»: ingreso, mensual y salida, y sus listas modelo. El
+// gerente solo mira; el controlador de la API revisa a los demás.
+foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sanctum', 'actor:staff', 'permission:empleados.administrar']] as $actor => $mw) {
+    Route::middleware($mw)->prefix("$actor/actas-equipos")->group(function () use ($actor) {
+        Route::get('/opciones', [ActaEquipoController::class, 'opciones']);
+        Route::get('/proyecto/{proyecto}', [ActaEquipoController::class, 'lista'])->whereNumber('proyecto');
+        Route::get('/{acta}', [ActaEquipoController::class, 'ver'])->whereNumber('acta');
+        Route::get('/{acta}/pdf', [ActaEquipoController::class, 'pdf'])->whereNumber('acta');
+        Route::get('/{acta}/excel', [ActaEquipoController::class, 'excel'])->whereNumber('acta');
+        if ($actor === 'empleado') {
+            Route::post('/proyecto/{proyecto}', [ActaEquipoController::class, 'crear'])->whereNumber('proyecto');
+            Route::put('/proyecto/{proyecto}/modelo/{tipo}', [ActaEquipoController::class, 'guardarModelo'])->whereNumber('proyecto');
+            Route::put('/{acta}', [ActaEquipoController::class, 'guardar'])->whereNumber('acta');
+            Route::delete('/{acta}', [ActaEquipoController::class, 'borrar'])->whereNumber('acta');
+            Route::post('/{acta}/enviar', [ActaEquipoController::class, 'enviar'])->whereNumber('acta');
+            Route::post('/{acta}/aprobar', [ActaEquipoController::class, 'aprobar'])->whereNumber('acta');
+            Route::post('/{acta}/devolver', [ActaEquipoController::class, 'devolver'])->whereNumber('acta');
+        }
+    });
+}
+
+// «Consultas de equipos» (solo ver): estado, combustible, horas, km e historial. Los mismos que ven las actas.
+foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sanctum', 'actor:staff', 'permission:empleados.administrar']] as $actor => $mw) {
+    Route::middleware($mw)->prefix("$actor/consultas-equipos")->group(function () {
+        Route::get('/opciones', [ConsultaEquipoController::class, 'opciones']);
+        Route::get('/proyecto/{proyecto}/{reporte}', [ConsultaEquipoController::class, 'ver'])->whereNumber('proyecto');
+        Route::get('/proyecto/{proyecto}/{reporte}/pdf', [ConsultaEquipoController::class, 'pdf'])->whereNumber('proyecto');
+        Route::get('/proyecto/{proyecto}/{reporte}/excel', [ConsultaEquipoController::class, 'excel'])->whereNumber('proyecto');
+    });
+}
+
+// «Partes de equipos» del personal de la obra (el controlador de la API revisa quién).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/partes-equipos')->group(function () {
+    Route::get('/opciones', [ParteEquipoController::class, 'opciones']);
+    Route::get('/por-aprobar', [ParteEquipoController::class, 'porAprobar']);
+    Route::get('/proyecto/{proyecto}', [ParteEquipoController::class, 'lista'])->whereNumber('proyecto');
+    Route::get('/proyecto/{proyecto}/por-llenar', [ParteEquipoController::class, 'porLlenar'])->whereNumber('proyecto');
+    Route::post('/proyecto/{proyecto}', [ParteEquipoController::class, 'empezar'])->whereNumber('proyecto');
+    Route::get('/{parte}', [ParteEquipoController::class, 'ver'])->whereNumber('parte');
+    Route::put('/{parte}', [ParteEquipoController::class, 'guardar'])->whereNumber('parte');
+    Route::delete('/{parte}', [ParteEquipoController::class, 'borrar'])->whereNumber('parte');
+    Route::post('/{parte}/aceptar', [ParteEquipoController::class, 'aceptar'])->whereNumber('parte');
+    Route::post('/{parte}/aprobar', [ParteEquipoController::class, 'aprobar'])->whereNumber('parte');
+    Route::post('/{parte}/devolver', [ParteEquipoController::class, 'devolver'])->whereNumber('parte');
+});
+
+// «Paradas de equipos» del personal de la obra (el controlador de la API revisa quién).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/paradas-equipos')->group(function () {
+    Route::get('/opciones', [ParadaEquipoController::class, 'opciones']);
+    Route::get('/por-aprobar', [ParadaEquipoController::class, 'porAprobar']);
+    Route::get('/proyecto/{proyecto}', [ParadaEquipoController::class, 'lista'])->whereNumber('proyecto');
+    Route::get('/proyecto/{proyecto}/por-parar', [ParadaEquipoController::class, 'porParar'])->whereNumber('proyecto');
+    Route::post('/proyecto/{proyecto}', [ParadaEquipoController::class, 'empezar'])->whereNumber('proyecto');
+    Route::get('/{parada}', [ParadaEquipoController::class, 'ver'])->whereNumber('parada');
+    Route::put('/{parada}', [ParadaEquipoController::class, 'guardar'])->whereNumber('parada');
+    Route::delete('/{parada}', [ParadaEquipoController::class, 'borrar'])->whereNumber('parada');
+    Route::post('/{parada}/aceptar', [ParadaEquipoController::class, 'aceptar'])->whereNumber('parada');
+    Route::post('/{parada}/aprobar', [ParadaEquipoController::class, 'aprobar'])->whereNumber('parada');
+    Route::post('/{parada}/devolver', [ParadaEquipoController::class, 'devolver'])->whereNumber('parada');
+    Route::put('/{parada}/soluciones', [ParadaEquipoController::class, 'solucionar'])->whereNumber('parada');
+});
+
+// «Operadores de equipos»: asignar, y entregas y recepciones (el controlador de la API revisa quién).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/operadores-equipos')->group(function () {
+    Route::get('/opciones', [OperadorEquipoController::class, 'opciones']);
+    Route::get('/{proyecto}', [OperadorEquipoController::class, 'ver'])->whereNumber('proyecto');
+    Route::get('/equipo/{equipo}/historial', [OperadorEquipoController::class, 'historial'])->whereNumber('equipo');
+    Route::post('/equipo/{equipo}/asignar', [OperadorEquipoController::class, 'asignar'])->whereNumber('equipo');
+    Route::post('/asignacion/{asignacion}/terminar', [OperadorEquipoController::class, 'terminar'])->whereNumber('asignacion');
+    Route::post('/recepcion/{recepcion}/entregar', [OperadorEquipoController::class, 'entregar'])->whereNumber('recepcion');
+    Route::post('/recepcion/{recepcion}/confirmar', [OperadorEquipoController::class, 'confirmar'])->whereNumber('recepcion');
+});
+
+// «Actividades de control»: las cambia Control de proyecto; el personal de equipos las ve.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:control_proyecto,equipos,equipos_asistente,equipos_control'])->prefix('empleado/actividades-control')->group(function () {
+    Route::get('/opciones', [ActividadControlController::class, 'opciones']);
+    Route::get('/{proyecto}', [ActividadControlController::class, 'ver'])->whereNumber('proyecto');
+    Route::put('/{proyecto}', [ActividadControlController::class, 'guardar'])->whereNumber('proyecto');
+    Route::post('/{proyecto}/{actividad}/terminar', [ActividadControlController::class, 'terminar'])->whereNumber(['proyecto', 'actividad']);
+    Route::post('/{proyecto}/{actividad}/reactivar', [ActividadControlController::class, 'reactivar'])->whereNumber(['proyecto', 'actividad']);
+});
 
 // «Ver estado de personal»: la ven los mismos que la fuerza laboral; solo
 // Recursos Humanos de la obra corrige o anula.

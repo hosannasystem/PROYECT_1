@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { UserFilled, Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled, Wallet, Share, User, Clock, Setting, Calendar, View, Timer, DataLine, FirstAidKit, ChatLineSquare } from '@element-plus/icons-vue'
+import { UserFilled, Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled, Wallet, Share, User, Clock, Setting, Calendar, View, Timer, DataLine, FirstAidKit, ChatLineSquare, VideoPause, Tools } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 
@@ -35,6 +35,8 @@ const MATERIALES = { to: '/empleado/materiales', label: 'Catálogo de materiales
 const PROVEEDORES = { to: '/empleado/proveedores', label: 'Relación de proveedores', icon: Suitcase }
 const REQUERIMIENTOS = { to: '/empleado/requerimientos', label: 'Requerimientos', icon: Files }
 const PRECIOS_PROVEEDOR = { to: '/empleado/precios-proveedor', label: 'Precios de proveedor', icon: Sell }
+const EQUIPOS = { to: '/empleado/equipos', label: 'Equipos', icon: Van }
+const ACTIVIDADES_CONTROL = { to: '/empleado/actividades-control', label: 'Actividades de control', icon: Memo }
 const MODULOS_MENU = {
   almacen: [
     { to: '/empleado/requerimientos-almacen', label: 'Requerimientos del proyecto', icon: Files },
@@ -75,6 +77,10 @@ const MODULOS_MENU = {
   contabilidad: [TIPO_CAMBIO],
   recursos_humanos: [{ to: '/empleado/trabajadores', label: 'Trabajadores de obra', icon: User }, { to: '/empleado/ingreso-trabajadores', label: 'Ingreso de trabajadores', icon: UserFilled }, { to: '/empleado/tareo', label: 'Tareo', icon: Calendar }, { to: '/empleado/rooster', label: 'Rooster', icon: Timer }, { to: '/empleado/rrhh-configuracion', label: 'Configuración de RRHH', icon: Setting }],
   administracion: [REQUERIMIENTOS, { to: '/empleado/conformidad-almacen', label: 'Conformidad de almacén', icon: Finished }, TIPOS_REQUERIMIENTO, { to: '/empleado/tipos-compra', label: 'Tipos de compra', icon: ShoppingCart }, MATERIALES, PROVEEDORES],
+  equipos: [EQUIPOS, ACTIVIDADES_CONTROL],
+  equipos_asistente: [EQUIPOS, ACTIVIDADES_CONTROL],
+  equipos_control: [EQUIPOS, ACTIVIDADES_CONTROL],
+  control_proyecto: [ACTIVIDADES_CONTROL],
 }
 const { porAprobar, refrescar: refrescarPorAprobar } = usePorAprobar()
 onMounted(() => refrescarPorAprobar('empleado'))
@@ -123,6 +129,23 @@ const NAV = computed(() => {
   if (authStore.empleado?.ve_fuerza_laboral) opciones.push({ to: '/empleado/fuerza-laboral', label: 'Ver fuerza laboral', icon: DataLine })
   // «Ver estado de personal» (operadores y conductores): los mismos; solo RRHH corrige.
   if (authStore.empleado?.ve_fuerza_laboral) opciones.push({ to: '/empleado/estado-personal', label: 'Ver estado de personal', icon: Van })
+  // «Operadores de equipos»: jefe de equipos, asistente y Producción asignan; el controlador mira.
+  if (authStore.empleado?.ve_operadores_equipos) {
+    const i = opciones.findIndex((o) => o.to === '/empleado/equipos')
+    opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/operadores-equipos', label: 'Operadores de equipos', icon: UserFilled })
+  }
+  // «Mantenimiento de equipos»: los mismos que «Equipos».
+  if (opciones.includes(EQUIPOS)) opciones.splice(opciones.indexOf(EQUIPOS) + 1, 0, { to: '/empleado/mantenimiento-equipos', label: 'Mantenimiento', icon: Tools, pendientes: authStore.empleado.mantenimientos_pendientes })
+  // «Actas de inspección» y «Consultas de equipos»: personal de equipos, administradores, Producción y Control de proyecto.
+  if (authStore.empleado?.ve_actas_equipos) {
+    const i = opciones.findIndex((o) => o.to === '/empleado/mantenimiento-equipos')
+    opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/actas-equipos', label: 'Actas de inspección', icon: DocumentChecked, pendientes: authStore.empleado.actas_pendientes }, { to: '/empleado/consultas-equipos', label: 'Consultas de equipos', icon: DataLine })
+  }
+  // «Partes de equipos» y «Paradas de equipos»: personal de equipos, Producción y Residente.
+  if (authStore.empleado?.ve_partes_equipos) {
+    const i = opciones.findIndex((o) => o.to === '/empleado/operadores-equipos')
+    opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/partes-equipos', label: 'Partes de equipos', icon: Memo, pendientes: authStore.empleado.partes_por_aprobar }, { to: '/empleado/paradas-equipos', label: 'Paradas de equipos', icon: VideoPause, pendientes: authStore.empleado.paradas_por_aprobar })
+  }
   // «Ver kardex de EPP» (solo ver): residente, Producción, RRHH y administrador corporativo.
   if (authStore.empleado?.ve_kardex_epp) opciones.push({ to: '/empleado/ver-kardex-epp', label: 'Ver kardex de EPP', icon: FirstAidKit })
   // «Acciones del trabajador»: las registra y concilia cada área de la obra.
@@ -188,6 +211,7 @@ const NAV = computed(() => {
             <el-icon><component :is="item.icon" /></el-icon>
             <template #title>
               <span class="flex-1">{{ item.label }}</span>
+              <span v-if="item.pendientes" class="ml-2 min-w-5 px-1.5 rounded-full bg-red-500 text-white text-xs leading-5 text-center" data-pendientes>{{ item.pendientes }}</span>
               <span v-if="item.badge && porAprobar.pendientes" class="ml-2 min-w-5 px-1.5 rounded-full bg-red-500 text-white text-xs leading-5 text-center">{{ porAprobar.pendientes }}</span>
             </template>
           </el-menu-item>

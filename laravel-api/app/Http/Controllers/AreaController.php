@@ -26,7 +26,7 @@ class AreaController extends Controller
             ->map(fn ($texto, $valor) => ['valor' => $valor, 'texto' => $texto])
             ->values();
 
-        return response()->json(['data' => $areas, 'modulos' => $modulos]);
+        return response()->json(['data' => $areas, 'modulos' => $modulos, 'modulos_solo_proyecto' => Area::MODULOS_SOLO_PROYECTO]);
     }
 
     public function store(Request $request)
@@ -118,6 +118,10 @@ class AreaController extends Controller
             'modulos' => ['present', 'array'],
             'modulos.*' => ['string', 'distinct', Rule::in(array_keys(Area::MODULOS))],
         ], ['modulos.*.in' => 'Ese módulo no existe.']);
+
+        if ($area->tipo !== Area::TIPO_PROYECTO && array_intersect($data['modulos'], Area::MODULOS_SOLO_PROYECTO) !== []) {
+            throw ValidationException::withMessages(['modulos' => ['Los módulos de equipos son solo para áreas de proyecto.']]);
+        }
 
         // Se guardan en el orden del catálogo, sin repetidos.
         $area->modulos = array_values(array_intersect(array_keys(Area::MODULOS), $data['modulos']));

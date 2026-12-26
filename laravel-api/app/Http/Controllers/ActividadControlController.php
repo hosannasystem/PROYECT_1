@@ -1,0 +1,69 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\ControlActividad;
+use App\Models\Proyecto;
+use App\Services\ActividadesControl;
+use Illuminate\Http\Request;
+
+/**
+ * «Actividades de control»: las crea, termina y reactiva Control de proyecto;
+ * el personal de equipos solo las ve.
+ */
+class ActividadControlController extends Controller
+{
+    public function opciones(Request $request)
+    {
+        $proyectos = ActividadesControl::proyectos($request->user());
+        abort_if($proyectos->isEmpty(), 403, 'No tienes acceso a las actividades de control de ningún proyecto.');
+
+        return response()->json(['proyectos' => $proyectos->map(fn (Proyecto $p) => ['id' => $p->id, 'codigo' => $p->codigo, 'nombre' => $p->nombre])->values()]);
+    }
+
+    public function ver(Request $request, Proyecto $proyecto)
+    {
+        abort_unless($proyecto->empresa_id === $request->user()->empresa_id, 404);
+        abort_unless(ActividadesControl::proyectos($request->user())->contains('id', $proyecto->id), 403, 'No tienes acceso a las actividades de control de ese proyecto.');
+
+        return $this->respuesta($request, $proyecto);
+    }
+
+    public function guardar(Request $request, Proyecto $proyecto)
+    {
+        $this->revisar($request, $proyecto);
+        ActividadesControl::guardar($request->user(), $proyecto, $request->input('grupos'), $request->input('quitar_grupos'), $request->input('quitar_actividades'));
+
+        return $this->respuesta($request, $proyecto, 'Actividades de control guardadas.');
+    }
+
+    public function terminar(Request $request, Proyecto $proyecto, ControlActividad $actividad)
+    {
+        $this->revisar($request, $proyecto, $actividad);
+        ActividadesControl::terminar($request->user(), $actividad, $request->input('fecha'));
+
+        return $this->respuesta($request, $proyecto, "«{$actividad->codigo}» terminada.");
+    }
+
+    public function reactivar(Request $request, Proyecto $proyecto, ControlActividad $actividad)
+    {
+        $this->revisar($request, $proyecto, $actividad);
+        ActividadesControl::reactivar($request->user(), $actividad, $request->input('fecha'));
+
+        return $this->respuesta($request, $proyecto, "«{$actividad->codigo}» activa otra vez.");
+    }
+
+    private function revisar(Request $request, Proyecto $proyecto, ?ControlActividad $actividad = null): void
+    {
+        abort_unless($proyecto->empresa_id === $request->user()->empresa_id, 404);
+        abort_unless(ActividadesControl::proyectosQueEdita($request->user())->contains('id', $proyecto->id), 403, 'Solo Control de proyecto cambia las actividades de control.');
+        abort_if($actividad && $actividad->proyecto_id !== $proyecto->id, 404);
+    }
+
+    private function respuesta(Request $request, Proyecto $proyecto, ?string $mensaje = null)
+    {
+        return response()->json(($mensaje ? ['message' => $mensaje] : [])
+            + ['puede_editar' => ActividadesControl::proyectosQueEdita($request->user())->contains('id', $proyecto->id)]
+            + ActividadesControl::ver($proyecto));
+    }
+}

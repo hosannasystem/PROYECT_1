@@ -2,18 +2,20 @@
 
 namespace App\Services;
 
+use App\Mail\ActaEquipoMail;
 use App\Mail\ComprobanteProveedorMail;
 use App\Mail\GuiaAlmacenMail;
-use App\Mail\ReingresoProveedorMail;
 use App\Mail\OrdenProveedorMail;
 use App\Mail\PruebaCorreoEnvioMail;
+use App\Mail\ReingresoProveedorMail;
 use App\Mail\RequerimientoProveedorMail;
 use App\Models\Comprobante;
 use App\Models\CorreoRecepcion;
-use App\Models\EnvioAlmacen;
-use App\Models\ReingresoAlmacen;
 use App\Models\Empresa;
+use App\Models\EnvioAlmacen;
+use App\Models\EquipoActa;
 use App\Models\Orden;
+use App\Models\ReingresoAlmacen;
 use App\Models\RequerimientoEnvio;
 use Illuminate\Contracts\Mail\Mailer;
 use Illuminate\Support\Facades\Log;
@@ -235,6 +237,28 @@ class CorreoEmpresa
         return $resultado;
     }
 
+    /**
+     * Manda el acta de inspección con sus fotos al correo de equipos del
+     * proyecto ($a->enviado_correo). El PDF no se guarda. Devuelve null si
+     * salió o el motivo si no.
+     *
+     * @param  array{nombre: string, contenido: string}  $pdf
+     */
+    public function enviarActaEquipo(EquipoActa $a, array $pdf, int $fotos): ?string
+    {
+        $empresa = Empresa::findOrFail($a->empresa_id);
+        if (! $empresa->tieneCorreoEnvio()) {
+            return 'El gerente aún no configuró el «Correo de envío» de la empresa.';
+        }
+        try {
+            $this->mailer($empresa)->to($a->enviado_correo)->send(new ActaEquipoMail($empresa, $a, $pdf, $fotos));
+
+            return null;
+        } catch (Throwable $e) {
+            return $this->motivo($e, $empresa);
+        }
+    }
+
     /** Qué pasó, en palabras simples (y en el log, el detalle técnico). */
     public function motivo(Throwable $e, Empresa $empresa): string
     {
@@ -243,15 +267,11 @@ class CorreoEmpresa
 
         return match (true) {
             str_contains($texto, '535') || str_contains($texto, '534') || stripos($texto, 'Username and Password not accepted') !== false
-                || stripos($texto, 'authenticat') !== false
-                => 'Gmail no aceptó el correo o la contraseña de aplicación. Revisa que sea una contraseña de aplicación (16 letras) creada en esa misma cuenta y que la verificación en dos pasos esté activa.',
+                || stripos($texto, 'authenticat') !== false => 'Gmail no aceptó el correo o la contraseña de aplicación. Revisa que sea una contraseña de aplicación (16 letras) creada en esa misma cuenta y que la verificación en dos pasos esté activa.',
             stripos($texto, 'Connection could not be established') !== false || stripos($texto, 'timed out') !== false
-                || stripos($texto, 'getaddrinfo') !== false || stripos($texto, 'Unable to connect') !== false
-                => 'No se pudo conectar con el servidor de Gmail. Revisa la conexión a internet del servidor e inténtalo otra vez.',
-            str_contains($texto, '550') || str_contains($texto, '553') || stripos($texto, 'does not comply with RFC') !== false
-                => 'Gmail no aceptó el destinatario: revisa que el correo esté bien escrito.',
-            str_contains($texto, '454') || str_contains($texto, '421') || str_contains($texto, '452')
-                => 'Gmail está limitando los envíos de esta cuenta por ahora. Inténtalo más tarde.',
+                || stripos($texto, 'getaddrinfo') !== false || stripos($texto, 'Unable to connect') !== false => 'No se pudo conectar con el servidor de Gmail. Revisa la conexión a internet del servidor e inténtalo otra vez.',
+            str_contains($texto, '550') || str_contains($texto, '553') || stripos($texto, 'does not comply with RFC') !== false => 'Gmail no aceptó el destinatario: revisa que el correo esté bien escrito.',
+            str_contains($texto, '454') || str_contains($texto, '421') || str_contains($texto, '452') => 'Gmail está limitando los envíos de esta cuenta por ahora. Inténtalo más tarde.',
             default => 'No se pudo enviar el correo ('.mb_substr($texto, 0, 120).').',
         };
     }

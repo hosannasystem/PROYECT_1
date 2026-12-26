@@ -25,6 +25,20 @@ class Area extends Model
 
     public const GERENTE_GENERAL = 'Gerente general';
 
+    /** Módulos de equipos: jefe, su asistente y el controlador. */
+    public const MODULO_JEFE_EQUIPOS = 'equipos';
+
+    public const MODULO_ASISTENTE_EQUIPOS = 'equipos_asistente';
+
+    public const MODULO_CONTROLADOR = 'equipos_control';
+
+    public const AREAS_EQUIPOS = ['Jefe de equipos', 'Asistente de jefe de equipos', 'Controlador de equipos'];
+
+    /** Control de proyecto: crea las actividades de control (de obra o corporativa). */
+    public const CONTROL_PROYECTO = 'Control de proyecto';
+
+    public const MODULO_CONTROL_PROYECTO = 'control_proyecto';
+
     /** Áreas con las que empieza cada empresa (de sus hojas de Excel). */
     public const AREAS_INICIALES = [
         self::TIPO_CORPORATIVO => [
@@ -48,6 +62,8 @@ class Area extends Model
             'Administrador de obra',
             'Maestro de obra',
             'Supervisor de campo',
+            ...self::AREAS_EQUIPOS,
+            self::CONTROL_PROYECTO,
         ],
     ];
 
@@ -62,7 +78,14 @@ class Area extends Model
         'administracion' => 'Administración',
         'recursos_humanos' => 'Recursos Humanos',
         'planillas' => 'Planillas',
+        self::MODULO_JEFE_EQUIPOS => 'Jefe de equipos',
+        self::MODULO_ASISTENTE_EQUIPOS => 'Asistente de equipos',
+        self::MODULO_CONTROLADOR => 'Controlador de equipos',
+        self::MODULO_CONTROL_PROYECTO => 'Control de proyecto',
     ];
+
+    /** Los que solo puede usar un área de proyecto (nunca una corporativa). */
+    public const MODULOS_SOLO_PROYECTO = [self::MODULO_JEFE_EQUIPOS, self::MODULO_ASISTENTE_EQUIPOS, self::MODULO_CONTROLADOR];
 
     /** Áreas iniciales que ya vienen con módulos marcados. */
     public const MODULOS_INICIALES = [
@@ -73,6 +96,10 @@ class Area extends Model
         'Administrador corporativo' => ['administracion'],
         'Administrador de obra' => ['administracion'],
         'Recursos humanos' => ['recursos_humanos'],
+        'Jefe de equipos' => [self::MODULO_JEFE_EQUIPOS],
+        'Asistente de jefe de equipos' => [self::MODULO_ASISTENTE_EQUIPOS],
+        'Controlador de equipos' => [self::MODULO_CONTROLADOR],
+        self::CONTROL_PROYECTO => [self::MODULO_CONTROL_PROYECTO],
     ];
 
     /** empresa_id, tipo, del_sistema y modulos los fija el sistema, nunca el formulario. */

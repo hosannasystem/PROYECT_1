@@ -3,6 +3,10 @@
 namespace App\Models;
 
 use App\Models\Concerns\PerteneceAEmpresa;
+use App\Services\MantenimientosEquipos;
+use App\Services\OperadoresEquipos;
+use App\Services\ParadasEquipos;
+use App\Services\PartesEquipos;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Support\Facades\DB;
@@ -288,6 +292,7 @@ class CuentaTrabajador extends Authenticatable
         $empresa = $this->empresa;
         $proyecto = $this->proyecto;
         $parada = EstadoPersonal::abierta($this->empresa_id, $this->numero_documento);
+        $operador = EstadoPersonal::operadorDe($this) !== null;
 
         return [
             'id' => $this->id,
@@ -299,7 +304,18 @@ class CuentaTrabajador extends Authenticatable
             'empresa' => $empresa ? ['razon_social' => $empresa->razon_social, 'logo_url' => $empresa->logo_url] : null,
             'proyecto' => $proyecto ? ['codigo' => $proyecto->codigo, 'nombre' => $proyecto->nombre] : null,
             // «Mi estado»: solo operadores y conductores (o quien aún tiene una parada abierta).
-            'usa_estado' => $parada !== null || EstadoPersonal::operadorDe($this) !== null,
+            'usa_estado' => $parada !== null || $operador,
+            // «Mis equipos»: operadores y conductores (o quien todavía no entregó un equipo).
+            'usa_equipos' => $operador || OperadoresEquipos::pendientesDe($this)->exists(),
+            // «Partes diarios»: los mismos, y quien dejó alguno sin terminar.
+            'usa_partes' => $operador || EquipoParte::deCuenta($this)->whereNull('realizado_en')->exists(),
+            'equipos_por_recibir' => OperadoresEquipos::porRecibir($this),
+            ...PartesEquipos::avisos($this),
+            // «Paradas de equipo»: los mismos, y quien dejó alguna sin terminar.
+            'usa_paradas' => $operador || EquipoParada::deCuenta($this)->whereNull('realizado_en')->exists(),
+            ...ParadasEquipos::avisos($this),
+            // Mantenimientos que ya tocan (o falta poco) en los equipos que maneja.
+            'mantenimientos_por_hacer' => MantenimientosEquipos::avisosDe($this),
             'parado' => $parada ? ['nombre' => $parada->estado->nombre, 'inicio' => $parada->paraLista()['inicio']] : null,
             'debe_cambiar_password' => (bool) $this->debe_cambiar_password,
             'debe_aceptar_mensajes' => $this->debeAceptarMensajes(),

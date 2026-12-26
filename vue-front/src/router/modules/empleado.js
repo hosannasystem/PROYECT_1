@@ -280,6 +280,80 @@ export default [
     meta: { actor: 'empleado', perfil: 've_fuerza_laboral' },
   },
   {
+    // «Equipos»: datos, máster y accesorios (jefe de equipos, asistente y controlador).
+    path: '/empleado/equipos',
+    name: 'empleado-equipos',
+    component: () => import('@/views/empleado/Equipos.vue'),
+    meta: { actor: 'empleado', modulo: ['equipos', 'equipos_asistente', 'equipos_control'] },
+  },
+  {
+    // «Partes de equipos»: aprobar, llenar por el operador y ver todos.
+    path: '/empleado/partes-equipos',
+    name: 'empleado-partes-equipos',
+    component: () => import('@/views/empleado/PartesEquipos.vue'),
+    meta: { actor: 'empleado', perfil: 've_partes_equipos' },
+  },
+  {
+    path: '/empleado/partes-equipos/:id(\\d+)',
+    name: 'empleado-parte-equipo',
+    component: () => import('@/views/empleado/ParteEquipo.vue'),
+    meta: { actor: 'empleado', perfil: 've_partes_equipos', menu: '/empleado/partes-equipos' },
+  },
+  {
+    // «Mantenimiento de equipos»: cronogramas y reportes en trabajo.
+    path: '/empleado/mantenimiento-equipos',
+    name: 'empleado-mantenimiento-equipos',
+    component: () => import('@/views/empleado/MantenimientoEquipos.vue'),
+    meta: { actor: 'empleado', modulo: ['equipos', 'equipos_asistente', 'equipos_control'] },
+  },
+  {
+    // «Consultas de equipos»: estado, combustible, horas, km e historial (los mismos que ven las actas).
+    path: '/empleado/consultas-equipos',
+    name: 'empleado-consultas-equipos',
+    component: () => import('@/views/empleado/ConsultasEquipos.vue'),
+    meta: { actor: 'empleado', perfil: 've_actas_equipos' },
+  },
+  {
+    // «Actas de inspección»: ingreso, mensual y salida.
+    path: '/empleado/actas-equipos',
+    name: 'empleado-actas-equipos',
+    component: () => import('@/views/empleado/ActasEquipos.vue'),
+    meta: { actor: 'empleado', perfil: 've_actas_equipos' },
+  },
+  {
+    path: '/empleado/actas-equipos/:id(\\d+)',
+    name: 'empleado-acta-equipo',
+    component: () => import('@/views/empleado/ActaEquipo.vue'),
+    meta: { actor: 'empleado', perfil: 've_actas_equipos' },
+  },
+  {
+    // «Paradas de equipos»: aprobar, llenar por el operador, soluciones y ver todas.
+    path: '/empleado/paradas-equipos',
+    name: 'empleado-paradas-equipos',
+    component: () => import('@/views/empleado/ParadasEquipos.vue'),
+    meta: { actor: 'empleado', perfil: 've_partes_equipos' },
+  },
+  {
+    path: '/empleado/paradas-equipos/:id(\\d+)',
+    name: 'empleado-parada-equipo',
+    component: () => import('@/views/empleado/ParadaEquipo.vue'),
+    meta: { actor: 'empleado', perfil: 've_partes_equipos', menu: '/empleado/paradas-equipos' },
+  },
+  {
+    // «Operadores de equipos»: asignar, y entregas y recepciones.
+    path: '/empleado/operadores-equipos',
+    name: 'empleado-operadores-equipos',
+    component: () => import('@/views/empleado/OperadoresEquipos.vue'),
+    meta: { actor: 'empleado', perfil: 've_operadores_equipos' },
+  },
+  {
+    // «Actividades de control»: las cambia Control de proyecto; el personal de equipos las ve.
+    path: '/empleado/actividades-control',
+    name: 'empleado-actividades-control',
+    component: () => import('@/views/empleado/ActividadesControl.vue'),
+    meta: { actor: 'empleado', modulo: ['control_proyecto', 'equipos', 'equipos_asistente', 'equipos_control'] },
+  },
+  {
     // «Ver estado de personal»: los mismos que ven la fuerza laboral.
     path: '/empleado/estado-personal',
     name: 'empleado-estado-personal',

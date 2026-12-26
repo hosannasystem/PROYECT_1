@@ -45,6 +45,8 @@ const NAV = [
   { to: '/staff/ver-tareo', label: 'Ver tareo', icon: Calendar, permission: 'empleados.administrar' },
   { to: '/staff/fuerza-laboral', label: 'Ver fuerza laboral', icon: DataLine, permission: 'empleados.administrar' },
   { to: '/staff/estado-personal', label: 'Ver estado de personal', icon: Van, permission: 'empleados.administrar' },
+  { to: '/staff/actas-equipos', label: 'Actas de inspección', icon: DocumentChecked, permission: 'empleados.administrar' },
+  { to: '/staff/consultas-equipos', label: 'Consultas de equipos', icon: DataLine, permission: 'empleados.administrar' },
   { to: '/staff/ver-kardex-epp', label: 'Ver kardex de EPP', icon: FirstAidKit, permission: 'empleados.administrar' },
   { to: '/staff/acciones-trabajador', label: 'Acciones del trabajador', icon: ChatLineSquare, permission: 'empleados.administrar' },
   { to: '/staff/historial-trabajador', label: 'Historial del trabajador', icon: Notebook, permission: 'empleados.administrar' },
@@ -77,6 +79,7 @@ const NAV = [
   { to: '/staff/reemplazos-aprobacion', label: 'Reemplazos por ausencia', icon: Switch, permission: 'aprobaciones.administrar' },
   { to: '/staff/aprobacion-precios', label: 'Aprobación de precios', icon: PriceTag, permission: 'aprobaciones.administrar' },
   { to: '/staff/aprobacion-ordenes', label: 'Aprobación de órdenes', icon: DocumentChecked, permission: 'aprobaciones.administrar' },
+  { to: '/staff/aprobacion-equipos', label: 'Aprobación de equipos', icon: Van, permission: 'aprobaciones.administrar' },
   { to: '/staff/roles', label: 'Roles y permisos', icon: Lock, permission: 'roles.administrar' },
 ]
 

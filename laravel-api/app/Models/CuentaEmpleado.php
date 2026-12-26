@@ -4,16 +4,21 @@ namespace App\Models;
 
 use App\Models\Concerns\PerteneceAEmpresa;
 use App\Services\AccesoAcciones;
+use App\Services\AccesoActas;
 use App\Services\AccesoFuerzaLaboral;
 use App\Services\AccesoHistorial;
 use App\Services\AccesoKardexEpp;
 use App\Services\AccesoRooster;
 use App\Services\AccesoTareo;
 use App\Services\AccesoTrabajadores;
+use App\Services\ActasEquipos;
 use App\Services\AlcanceStock;
 use App\Services\AprobacionOrdenes;
+use App\Services\AprobacionPartes;
 use App\Services\AprobacionPrecios;
+use App\Services\MantenimientosEquipos;
 use App\Services\MisHerramientas;
+use App\Services\OperadoresEquipos;
 use DomainException;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -177,6 +182,18 @@ class CuentaEmpleado extends Authenticatable
             've_rooster' => AccesoRooster::veAlgo($this),
             // «Ver fuerza laboral» (solo ver): administrador corporativo, RRHH, residente, Producción y Control de proyecto.
             've_fuerza_laboral' => AccesoFuerzaLaboral::veAlgo($this),
+            // «Partes de equipos»: personal de equipos, Producción y Residente; y cuántos le toca aprobar.
+            've_partes_equipos' => $vePartes = AprobacionPartes::proyectos($this)->isNotEmpty(),
+            'partes_por_aprobar' => $vePartes ? AprobacionPartes::porAprobar($this)->count() : 0,
+            // «Paradas de equipos»: los mismos.
+            'paradas_por_aprobar' => $vePartes ? AprobacionPartes::porAprobar($this, EquipoParada::class)->count() : 0,
+            // «Mantenimiento de equipos»: los que ya tocan o falta poco, y los reportes sin atender.
+            'mantenimientos_pendientes' => MantenimientosEquipos::pendientes($this),
+            // «Actas de inspección»: personal de equipos (las llena), y administradores, Producción y Control de proyecto (solo ver).
+            've_actas_equipos' => AccesoActas::proyectos($this)->isNotEmpty(),
+            'actas_pendientes' => ActasEquipos::pendientes($this),
+            // «Operadores de equipos»: jefe de equipos, asistente y Producción asignan; el controlador mira.
+            've_operadores_equipos' => OperadoresEquipos::proyectos($this)->isNotEmpty(),
             // «Stock de mi área»: solo si lo que pidió su área tiene stock en algún almacén.
             'stock_mi_area' => AlcanceStock::de($this, 'area')?->tieneStock() ?? false,
             // «Presupuesto de obra»: residente de obra y administrador corporativo.

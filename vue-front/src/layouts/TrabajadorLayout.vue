@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, ChatLineSquare, Lock, Document, Checked, Calendar, Timer, Suitcase, Van } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, ChatLineSquare, Lock, Document, Checked, Calendar, Timer, Suitcase, Van, SwitchFilled, Memo, VideoPause, Tools } from '@element-plus/icons-vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 
@@ -25,7 +25,11 @@ const iniciales = computed(() => (t.value?.nombre_completo || '').split(' ').map
 const NAV = computed(() => [
   { to: '/trabajador', label: 'Inicio', corto: 'Inicio', icon: House },
   // Solo operadores de maquinaria pesada y conductores de equipo liviano.
-  ...(t.value?.usa_estado ? [{ to: '/trabajador/mi-estado', label: 'Mi estado', corto: 'Mi estado', icon: Van }] : []),
+  ...(t.value?.usa_estado ? [{ to: '/trabajador/mi-estado', label: 'Mi estado', corto: 'Mi estado', icon: SwitchFilled }] : []),
+  ...(t.value?.usa_equipos ? [{ to: '/trabajador/mis-equipos', label: 'Mis equipos', corto: 'Equipos', icon: Van }] : []),
+  ...(t.value?.usa_partes ? [{ to: '/trabajador/partes-diarios', label: 'Partes diarios', corto: 'Partes', icon: Memo }] : []),
+  ...(t.value?.usa_paradas ? [{ to: '/trabajador/paradas-equipo', label: 'Paradas de equipo', corto: 'Paradas', icon: VideoPause }] : []),
+  ...(t.value?.usa_equipos ? [{ to: '/trabajador/mantenimiento', label: 'Mantenimiento', corto: 'Mantenim.', icon: Tools }] : []),
   { to: '/trabajador/mi-ficha', label: 'Mi ficha', corto: 'Mi ficha', icon: Document },
   { to: '/trabajador/mis-requisitos', label: 'Mis requisitos', corto: 'Requisitos', icon: Checked },
   { to: '/trabajador/mi-tareo', label: 'Mi tareo', corto: 'Tareo', icon: Calendar },
@@ -73,7 +77,7 @@ async function salir() {
           :key="item.to"
           :to="item.to"
           class="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-1 sm:px-2 py-1.5 sm:py-2 text-[11px] sm:text-sm whitespace-nowrap border-b-2"
-          :class="route.path === item.to ? 'border-white text-white font-medium' : 'border-transparent text-white/70 hover:text-white'"
+          :class="route.path === item.to || (item.to !== '/trabajador' && route.path.startsWith(`${item.to}/`)) ? 'border-white text-white font-medium' : 'border-transparent text-white/70 hover:text-white'"
         >
           <el-icon class="text-lg sm:text-sm"><component :is="item.icon" /></el-icon><span class="sm:hidden">{{ item.corto }}</span><span class="hidden sm:inline">{{ item.label }}</span>
         </router-link>

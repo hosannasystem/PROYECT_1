@@ -69,6 +69,26 @@ export default [
     meta: { actor: 'staff', permission: 'empleados.administrar' },
   },
   {
+    // «Consultas de equipos»: estado, combustible, horas, km e historial (los mismos que ven las actas).
+    path: '/staff/consultas-equipos',
+    name: 'staff-consultas-equipos',
+    component: () => import('@/views/staff/ConsultasEquipos.vue'),
+    meta: { actor: 'staff', permission: 'empleados.administrar' },
+  },
+  {
+    // «Actas de inspección» de equipos (gerente: solo ver).
+    path: '/staff/actas-equipos',
+    name: 'staff-actas-equipos',
+    component: () => import('@/views/staff/ActasEquipos.vue'),
+    meta: { actor: 'staff', permission: 'empleados.administrar' },
+  },
+  {
+    path: '/staff/actas-equipos/:id(\\d+)',
+    name: 'staff-acta-equipo',
+    component: () => import('@/views/staff/ActaEquipo.vue'),
+    meta: { actor: 'staff', permission: 'empleados.administrar' },
+  },
+  {
     path: '/staff/ver-kardex-epp',
     name: 'staff-ver-kardex-epp',
     component: () => import('@/views/staff/VerKardexEpp.vue'),
@@ -290,6 +310,12 @@ export default [
     path: '/staff/aprobacion-ordenes',
     name: 'staff-aprobacion-ordenes',
     component: () => import('@/views/staff/AprobacionOrdenes.vue'),
+    meta: { actor: 'staff', permission: 'aprobaciones.administrar' },
+  },
+  {
+    path: '/staff/aprobacion-equipos',
+    name: 'staff-aprobacion-equipos',
+    component: () => import('@/views/staff/AprobacionEquipos.vue'),
     meta: { actor: 'staff', permission: 'aprobaciones.administrar' },
   },
   {
