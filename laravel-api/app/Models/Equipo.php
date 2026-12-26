@@ -52,6 +52,11 @@ class Equipo extends Model
         return $this->hasMany(EquipoActa::class);
     }
 
+    public function engrases(): HasMany
+    {
+        return $this->hasMany(EquipoEngrase::class);
+    }
+
     /** La hoja de parada sin fin: si la tiene, el equipo está parado. */
     public function paradaAbierta(): HasOne
     {

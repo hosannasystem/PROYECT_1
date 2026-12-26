@@ -31,6 +31,7 @@ use App\Http\Controllers\DevolucionIngresoController;
 use App\Http\Controllers\DevolucionSalidaController;
 use App\Http\Controllers\EmpleadoController;
 use App\Http\Controllers\EmpresaController;
+use App\Http\Controllers\EngraseEquipoController;
 use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\EnvioAlmacenController;
 use App\Http\Controllers\EnvioRequerimientoController;
@@ -1196,6 +1197,15 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:equipos,equipos_asi
     Route::put('/equipo/{equipo}', [MantenimientoEquipoController::class, 'guardar'])->whereNumber('equipo');
     Route::post('/equipo/{equipo}/enviar', [MantenimientoEquipoController::class, 'enviar'])->whereNumber('equipo');
     Route::post('/reporte/{reporte}/atender', [MantenimientoEquipoController::class, 'atender'])->whereNumber('reporte');
+});
+
+// «Puntos de engrase»: digitar, revisar y aprobar.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:equipos,equipos_asistente,equipos_control'])->prefix('empleado/engrases-equipos')->group(function () {
+    Route::get('/{proyecto}', [EngraseEquipoController::class, 'ver'])->whereNumber('proyecto');
+    Route::post('/{proyecto}', [EngraseEquipoController::class, 'crear'])->whereNumber('proyecto');
+    Route::put('/hoja/{engrase}', [EngraseEquipoController::class, 'guardar'])->whereNumber('engrase');
+    Route::delete('/hoja/{engrase}', [EngraseEquipoController::class, 'borrar'])->whereNumber('engrase');
+    Route::post('/hoja/{engrase}/aprobar', [EngraseEquipoController::class, 'aprobar'])->whereNumber('engrase');
 });
 
 // «Actas de inspección»: ingreso, mensual y salida, y sus listas modelo. El

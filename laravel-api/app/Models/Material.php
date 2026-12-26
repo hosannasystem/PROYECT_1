@@ -45,13 +45,14 @@ class Material extends Model
     }
 
     /**
-     * ¿Ya lo usa algún requerimiento, cotización u orden? Entonces no se
+     * ¿Ya lo usa algún requerimiento, cotización, orden o punto de engrase? Entonces no se
      * puede borrar, solo desactivar. Hoy: requerimientos; cuando existan
      * cotizaciones y órdenes, se revisan aquí también.
      */
     public function enUso(): bool
     {
         return RequerimientoItem::where('material_id', $this->id)->exists()
-            || CotizacionItem::where('material_id', $this->id)->exists();
+            || CotizacionItem::where('material_id', $this->id)->exists()
+            || EquipoEngraseItem::where('material_id', $this->id)->exists();
     }
 }
