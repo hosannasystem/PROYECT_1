@@ -14,6 +14,7 @@ use App\Http\Controllers\Auth\EmpleadoAuthController;
 use App\Http\Controllers\Auth\ProveedorAuthController;
 use App\Http\Controllers\Auth\StaffAuthController;
 use App\Http\Controllers\Auth\TrabajadorAuthController;
+use App\Http\Controllers\ChatController;
 use App\Http\Controllers\CodificacionAlmacenController;
 use App\Http\Controllers\ComprobantesProveedorController;
 use App\Http\Controllers\ComprobantesRecibidosController;
@@ -1352,3 +1353,16 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/borrador
     Route::delete('/{borrador}', [RequerimientoBorradorController::class, 'destroy'])->whereNumber('borrador');
     Route::post('/{borrador}/descartar', [RequerimientoBorradorController::class, 'descartar'])->whereNumber('borrador');
 });
+
+// Chat (botón flotante): empleados, gerente y proveedores. Los trabajadores de obra
+// no tienen. Services\Chats decide quién habla con quién.
+foreach (['empleado', 'staff', 'proveedor'] as $actor) {
+    Route::middleware(['auth:sanctum', "actor:$actor"])->prefix("$actor/chat")->group(function () {
+        Route::get('/opciones', [ChatController::class, 'opciones']);
+        Route::get('/sin-leer', [ChatController::class, 'sinLeer']);
+        Route::get('/contactos', [ChatController::class, 'contactos']);
+        Route::get('/conversacion', [ChatController::class, 'conversacion']);
+        Route::post('/conversacion', [ChatController::class, 'escribir'])->middleware('throttle:60,1');
+        Route::post('/leido', [ChatController::class, 'leer']);
+    });
+}
