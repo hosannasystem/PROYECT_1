@@ -1197,15 +1197,21 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:equipos,equipos_asi
     Route::post('/reporte/{reporte}/atender', [MantenimientoEquipoController::class, 'atender'])->whereNumber('reporte');
 });
 
-// «Actas de inspección»: ingreso, mensual y salida, y sus listas modelo.
-Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:equipos,equipos_asistente,equipos_control'])->prefix('empleado/actas-equipos')->group(function () {
-    Route::get('/proyecto/{proyecto}', [ActaEquipoController::class, 'lista'])->whereNumber('proyecto');
-    Route::post('/proyecto/{proyecto}', [ActaEquipoController::class, 'crear'])->whereNumber('proyecto');
-    Route::put('/proyecto/{proyecto}/modelo/{tipo}', [ActaEquipoController::class, 'guardarModelo'])->whereNumber('proyecto');
-    Route::get('/{acta}', [ActaEquipoController::class, 'ver'])->whereNumber('acta');
-    Route::put('/{acta}', [ActaEquipoController::class, 'guardar'])->whereNumber('acta');
-    Route::delete('/{acta}', [ActaEquipoController::class, 'borrar'])->whereNumber('acta');
-});
+// «Actas de inspección»: ingreso, mensual y salida, y sus listas modelo. El
+// gerente solo mira; el controlador de la API revisa a los demás.
+foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sanctum', 'actor:staff', 'permission:empleados.administrar']] as $actor => $mw) {
+    Route::middleware($mw)->prefix("$actor/actas-equipos")->group(function () use ($actor) {
+        Route::get('/opciones', [ActaEquipoController::class, 'opciones']);
+        Route::get('/proyecto/{proyecto}', [ActaEquipoController::class, 'lista'])->whereNumber('proyecto');
+        Route::get('/{acta}', [ActaEquipoController::class, 'ver'])->whereNumber('acta');
+        if ($actor === 'empleado') {
+            Route::post('/proyecto/{proyecto}', [ActaEquipoController::class, 'crear'])->whereNumber('proyecto');
+            Route::put('/proyecto/{proyecto}/modelo/{tipo}', [ActaEquipoController::class, 'guardarModelo'])->whereNumber('proyecto');
+            Route::put('/{acta}', [ActaEquipoController::class, 'guardar'])->whereNumber('acta');
+            Route::delete('/{acta}', [ActaEquipoController::class, 'borrar'])->whereNumber('acta');
+        }
+    });
+}
 
 // «Partes de equipos» del personal de la obra (el controlador de la API revisa quién).
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/partes-equipos')->group(function () {

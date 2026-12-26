@@ -69,6 +69,19 @@ export default [
     meta: { actor: 'staff', permission: 'empleados.administrar' },
   },
   {
+    // «Actas de inspección» de equipos (gerente: solo ver).
+    path: '/staff/actas-equipos',
+    name: 'staff-actas-equipos',
+    component: () => import('@/views/staff/ActasEquipos.vue'),
+    meta: { actor: 'staff', permission: 'empleados.administrar' },
+  },
+  {
+    path: '/staff/actas-equipos/:id(\\d+)',
+    name: 'staff-acta-equipo',
+    component: () => import('@/views/staff/ActaEquipo.vue'),
+    meta: { actor: 'staff', permission: 'empleados.administrar' },
+  },
+  {
     path: '/staff/ver-kardex-epp',
     name: 'staff-ver-kardex-epp',
     component: () => import('@/views/staff/VerKardexEpp.vue'),

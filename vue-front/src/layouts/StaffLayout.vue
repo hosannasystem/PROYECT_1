@@ -45,6 +45,7 @@ const NAV = [
   { to: '/staff/ver-tareo', label: 'Ver tareo', icon: Calendar, permission: 'empleados.administrar' },
   { to: '/staff/fuerza-laboral', label: 'Ver fuerza laboral', icon: DataLine, permission: 'empleados.administrar' },
   { to: '/staff/estado-personal', label: 'Ver estado de personal', icon: Van, permission: 'empleados.administrar' },
+  { to: '/staff/actas-equipos', label: 'Actas de inspección', icon: DocumentChecked, permission: 'empleados.administrar' },
   { to: '/staff/ver-kardex-epp', label: 'Ver kardex de EPP', icon: FirstAidKit, permission: 'empleados.administrar' },
   { to: '/staff/acciones-trabajador', label: 'Acciones del trabajador', icon: ChatLineSquare, permission: 'empleados.administrar' },
   { to: '/staff/historial-trabajador', label: 'Historial del trabajador', icon: Notebook, permission: 'empleados.administrar' },

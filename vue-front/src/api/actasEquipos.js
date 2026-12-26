@@ -1,10 +1,16 @@
 import request from '@/utils/request'
 
 // «Actas de inspección» de los equipos: ingreso, mensual y salida.
+// quien: 'empleado' | 'staff' (el gerente solo mira).
+
+/** { proyectos: [{ id, codigo, nombre }] } */
+export function opcionesActas(quien) {
+  return request({ url: `/${quien}/actas-equipos/opciones`, method: 'get' })
+}
 
 /** { puede_editar, secciones, clases, correo, hoy, equipos, actas, modelos: { pesado, liviano } } */
-export function verActas(proyectoId) {
-  return request({ url: `/empleado/actas-equipos/proyecto/${proyectoId}`, method: 'get' })
+export function verActas(quien, proyectoId) {
+  return request({ url: `/${quien}/actas-equipos/proyecto/${proyectoId}`, method: 'get' })
 }
 
 /** datos: { equipo_id, clase, fecha }. Devuelve { message, acta, ... } */
@@ -18,8 +24,8 @@ export function guardarModeloActa(proyectoId, tipo, contenido, version) {
 }
 
 /** { puede_editar, secciones, hoy, acta: { ..., contenido: { seccion: [filas] }, observaciones, version } } */
-export function verActa(id) {
-  return request({ url: `/empleado/actas-equipos/${id}`, method: 'get' })
+export function verActa(quien, id) {
+  return request({ url: `/${quien}/actas-equipos/${id}`, method: 'get' })
 }
 
 /** datos: { fecha, contenido, observaciones, version } */

@@ -9,6 +9,7 @@ use App\Models\EquipoActaModelo;
 use App\Models\EquipoCorreo;
 use App\Models\EquipoDato;
 use App\Models\Proyecto;
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -19,6 +20,7 @@ use Illuminate\Validation\ValidationException;
  * - Las llena el asistente del jefe de equipos (o el jefe, si no hay).
  * - Un acta nueva empieza con los ítems de la lista modelo (pesado o
  *   liviano), los datos ya registrados del equipo y los de su última acta.
+ * - Un equipo puede tener varias del mismo tipo, también el mismo día.
  * - Se puede guardar a medias: «faltan» dice cuántas filas no se llenaron.
  */
 class ActasEquipos
@@ -27,10 +29,10 @@ class ActasEquipos
 
     // ── Ver ──
 
-    public static function ver(CuentaEmpleado $cuenta, Proyecto $p): array
+    public static function ver(CuentaEmpleado|User $actor, Proyecto $p): array
     {
         return [
-            'puede_editar' => AccesoEquipos::digita($cuenta, $p),
+            'puede_editar' => AccesoActas::llena($actor, $p),
             'secciones' => self::secciones(),
             'clases' => EquipoActa::CLASES,
             'correo' => EquipoCorreo::de($p),
@@ -42,10 +44,10 @@ class ActasEquipos
         ];
     }
 
-    public static function acta(CuentaEmpleado $cuenta, EquipoActa $a): array
+    public static function acta(CuentaEmpleado|User $actor, EquipoActa $a): array
     {
         return [
-            'puede_editar' => AccesoEquipos::digita($cuenta, $a->proyecto),
+            'puede_editar' => AccesoActas::llena($actor, $a->proyecto),
             'secciones' => self::secciones(),
             'hoy' => ActividadesControl::hoy(),
             'acta' => self::resumen($a) + [
@@ -152,7 +154,7 @@ class ActasEquipos
             $a->proyecto_id = $p->id;
             $a->equipo_id = $e->id;
             $a->clase = $clase;
-            $a->fecha = self::fecha($a, $fecha, $errores);
+            $a->fecha = self::fecha($fecha, $errores);
             self::lanzar($errores);
             $a->numero = (int) EquipoActa::where('proyecto_id', $p->id)->where('clase', $clase)->max('numero') + 1;
             $a->tipo = $e->tipo;
@@ -196,7 +198,7 @@ class ActasEquipos
     {
         return self::conActa($acta, $datos['version'] ?? null, function (EquipoActa $a) use ($quien, $datos) {
             $errores = [];
-            $fecha = self::fecha($a, $datos['fecha'] ?? null, $errores);
+            $fecha = self::fecha($datos['fecha'] ?? null, $errores);
             $a->contenido = self::leer($datos['contenido'] ?? null, false, $errores);
             $a->observaciones = self::parrafo($datos['observaciones'] ?? null, 2000, 'observaciones', $errores);
             self::lanzar($errores);
@@ -227,21 +229,13 @@ class ActasEquipos
 
     // ── Revisar lo escrito ──
 
-    /** No futura, y sin repetir: un acta del mismo tipo por equipo y día (la mensual, por mes). */
-    private static function fecha(EquipoActa $a, mixed $valor, array &$errores): ?string
+    private static function fecha(mixed $valor, array &$errores): ?string
     {
         $fecha = MasterEquipos::fecha($valor);
         if ($fecha === null) {
             $errores['fecha'] = 'Elige la fecha.';
         } elseif ($fecha > ActividadesControl::hoy()) {
             $errores['fecha'] = 'No puede ser futura.';
-        } else {
-            $mensual = $a->clase === 'mensual';
-            $otra = EquipoActa::where('equipo_id', $a->equipo_id)->where('clase', $a->clase)->when($a->exists, fn ($q) => $q->whereKeyNot($a->id))
-                ->whereBetween('fecha', $mensual ? [substr($fecha, 0, 8).'01', date('Y-m-t', strtotime($fecha))] : [$fecha, $fecha])->first();
-            if ($otra) {
-                $errores['fecha'] = 'Este equipo ya tiene '.($mensual ? 'el acta mensual de ese mes' : 'un acta de '.$a->clase.' de ese día')." (N.° {$otra->numero}).";
-            }
         }
 
         return $fecha;

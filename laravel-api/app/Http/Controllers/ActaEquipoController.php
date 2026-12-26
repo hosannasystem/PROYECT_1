@@ -5,13 +5,21 @@ namespace App\Http\Controllers;
 use App\Models\Equipo;
 use App\Models\EquipoActa;
 use App\Models\Proyecto;
-use App\Services\AccesoEquipos;
+use App\Services\AccesoActas;
 use App\Services\ActasEquipos;
 use Illuminate\Http\Request;
 
-/** «Actas de inspección» de los equipos de la obra. Las ve el personal de equipos; las llena el asistente (o el jefe). */
+/** «Actas de inspección» de los equipos. Quién las ve: AccesoActas; las llena el asistente del jefe de equipos (o el jefe). */
 class ActaEquipoController extends Controller
 {
+    public function opciones(Request $request)
+    {
+        $proyectos = AccesoActas::proyectos($request->user());
+        abort_if($proyectos->isEmpty(), 403, 'No tienes acceso a las actas de ningún proyecto.');
+
+        return response()->json(['proyectos' => $proyectos->map(fn (Proyecto $p) => ['id' => $p->id, 'codigo' => $p->codigo, 'nombre' => $p->nombre])->values()]);
+    }
+
     public function lista(Request $request, Proyecto $proyecto)
     {
         $this->revisar($request, $proyecto);
@@ -62,7 +70,7 @@ class ActaEquipoController extends Controller
     private function revisar(Request $request, Proyecto $proyecto, bool $digita = false): void
     {
         abort_unless($proyecto->empresa_id === $request->user()->empresa_id, 404);
-        abort_unless(AccesoEquipos::proyectos($request->user())->contains('id', $proyecto->id), 403, 'No tienes acceso a los equipos de ese proyecto.');
-        abort_if($digita && ! AccesoEquipos::digita($request->user(), $proyecto), 403, 'Las actas las llena el asistente del jefe de equipos (o el jefe, si no hay asistente).');
+        abort_unless(AccesoActas::proyectos($request->user())->contains('id', $proyecto->id), 403, 'No tienes acceso a las actas de ese proyecto.');
+        abort_if($digita && ! AccesoActas::llena($request->user(), $proyecto), 403, 'Las actas las llena el asistente del jefe de equipos (o el jefe, si no hay asistente).');
     }
 }

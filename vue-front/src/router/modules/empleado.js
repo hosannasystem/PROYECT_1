@@ -311,13 +311,13 @@ export default [
     path: '/empleado/actas-equipos',
     name: 'empleado-actas-equipos',
     component: () => import('@/views/empleado/ActasEquipos.vue'),
-    meta: { actor: 'empleado', modulo: ['equipos', 'equipos_asistente', 'equipos_control'] },
+    meta: { actor: 'empleado', perfil: 've_actas_equipos' },
   },
   {
     path: '/empleado/actas-equipos/:id(\\d+)',
     name: 'empleado-acta-equipo',
     component: () => import('@/views/empleado/ActaEquipo.vue'),
-    meta: { actor: 'empleado', modulo: ['equipos', 'equipos_asistente', 'equipos_control'] },
+    meta: { actor: 'empleado', perfil: 've_actas_equipos' },
   },
   {
     // «Paradas de equipos»: aprobar, llenar por el operador, soluciones y ver todas.

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\PerteneceAEmpresa;
 use App\Services\AccesoAcciones;
+use App\Services\AccesoActas;
 use App\Services\AccesoFuerzaLaboral;
 use App\Services\AccesoHistorial;
 use App\Services\AccesoKardexEpp;
@@ -187,6 +188,8 @@ class CuentaEmpleado extends Authenticatable
             'paradas_por_aprobar' => $vePartes ? AprobacionPartes::porAprobar($this, EquipoParada::class)->count() : 0,
             // «Mantenimiento de equipos»: los que ya tocan o falta poco, y los reportes sin atender.
             'mantenimientos_pendientes' => MantenimientosEquipos::pendientes($this),
+            // «Actas de inspección»: personal de equipos (las llena), y administradores, Producción y Control de proyecto (solo ver).
+            've_actas_equipos' => AccesoActas::proyectos($this)->isNotEmpty(),
             // «Operadores de equipos»: jefe de equipos, asistente y Producción asignan; el controlador mira.
             've_operadores_equipos' => OperadoresEquipos::proyectos($this)->isNotEmpty(),
             // «Stock de mi área»: solo si lo que pidió su área tiene stock en algún almacén.
