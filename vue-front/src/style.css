@@ -49,6 +49,11 @@ body {
   background-color: #f9fafb;
 }
 
+/* Con el botón del chat: que no tape lo último de cada pantalla. */
+body.con-chat main {
+  padding-bottom: 5.5rem;
+}
+
 html.dark body {
   background-color: #030712;
 }
