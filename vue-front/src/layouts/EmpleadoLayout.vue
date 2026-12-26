@@ -134,6 +134,8 @@ const NAV = computed(() => {
     const i = opciones.findIndex((o) => o.to === '/empleado/equipos')
     opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/operadores-equipos', label: 'Operadores de equipos', icon: UserFilled })
   }
+  // «Actividades de control»: Producción marca si están realizadas (los demás la tienen por su módulo).
+  if (authStore.empleado?.ve_actividades_control && !opciones.includes(ACTIVIDADES_CONTROL)) opciones.push(ACTIVIDADES_CONTROL)
   // «Mantenimiento de equipos» y «Puntos de engrase»: los mismos que «Equipos».
   if (opciones.includes(EQUIPOS)) opciones.splice(opciones.indexOf(EQUIPOS) + 1, 0, { to: '/empleado/mantenimiento-equipos', label: 'Mantenimiento', icon: Tools, pendientes: authStore.empleado.mantenimientos_pendientes }, { to: '/empleado/engrases-equipos', label: 'Puntos de engrase', icon: Operation, pendientes: authStore.empleado.engrases_pendientes })
   // «Actas de inspección» y «Consultas de equipos»: personal de equipos, administradores, Producción y Control de proyecto.

@@ -3,14 +3,17 @@
 namespace App\Http\Controllers;
 
 use App\Models\ControlActividad;
+use App\Models\Equipo;
 use App\Models\Proyecto;
 use App\Services\ActividadesControl;
+use App\Services\ActividadesEquipos;
 use App\Services\MasterEquipos;
 use Illuminate\Http\Request;
 
 /**
  * «Actividades de control» y «Tiempos no productivos»: los digita Control de
- * proyecto; el personal de equipos solo los ve.
+ * proyecto, que también asigna las actividades a los equipos. Producción marca
+ * si están realizadas. El personal de equipos solo mira.
  */
 class ActividadControlController extends Controller
 {
@@ -76,6 +79,34 @@ class ActividadControlController extends Controller
         return $this->respuesta($request, $proyecto, "«{$actividad->codigo}» activa otra vez.");
     }
 
+    /** Equipos del proyecto con las actividades que tiene cada uno. */
+    public function equipos(Request $request, Proyecto $proyecto)
+    {
+        $this->revisarQueVe($request, $proyecto);
+
+        return $this->respuestaEquipos($request, $proyecto);
+    }
+
+    public function asignar(Request $request, Proyecto $proyecto, Equipo $equipo)
+    {
+        $this->revisar($request, $proyecto);
+        abort_unless($equipo->proyecto_id === $proyecto->id, 404);
+        ActividadesEquipos::asignar($request->user(), $equipo, $request->input('agregar'), $request->input('quitar'));
+
+        return $this->respuestaEquipos($request, $proyecto, "Actividades de «{$equipo->codigo}» guardadas.");
+    }
+
+    /** Producción: realizado o falta. */
+    public function marcar(Request $request, Proyecto $proyecto, ControlActividad $actividad)
+    {
+        $this->revisarQueVe($request, $proyecto);
+        abort_unless(ActividadesEquipos::proyectosQueMarca($request->user())->contains('id', $proyecto->id), 403, 'Solo Producción marca si una actividad está realizada o falta.');
+        abort_unless($actividad->proyecto_id === $proyecto->id, 404);
+        ActividadesEquipos::marcar($request->user(), $actividad, $request->input('marca'));
+
+        return $this->respuesta($request, $proyecto, "«{$actividad->codigo}»: ".ActividadesEquipos::MARCAS[$request->input('marca')].'.');
+    }
+
     private function revisarQueVe(Request $request, Proyecto $proyecto): void
     {
         abort_unless($proyecto->empresa_id === $request->user()->empresa_id, 404);
@@ -87,6 +118,13 @@ class ActividadControlController extends Controller
         abort_unless($proyecto->empresa_id === $request->user()->empresa_id, 404);
         abort_unless(ActividadesControl::proyectosQueEdita($request->user())->contains('id', $proyecto->id), 403, 'Solo Control de proyecto cambia las actividades de control y los tiempos no productivos.');
         abort_if($actividad && $actividad->proyecto_id !== $proyecto->id, 404);
+    }
+
+    private function respuestaEquipos(Request $request, Proyecto $proyecto, ?string $mensaje = null)
+    {
+        return response()->json(($mensaje ? ['message' => $mensaje] : [])
+            + ['puede_editar' => ActividadesControl::proyectosQueEdita($request->user())->contains('id', $proyecto->id)]
+            + ActividadesEquipos::ver($proyecto));
     }
 
     private function respuestaTiempos(Request $request, Proyecto $proyecto, ?string $mensaje = null)
@@ -101,6 +139,7 @@ class ActividadControlController extends Controller
     {
         return response()->json(($mensaje ? ['message' => $mensaje] : [])
             + ['puede_editar' => ActividadesControl::proyectosQueEdita($request->user())->contains('id', $proyecto->id)]
+            + ['puede_marcar' => ActividadesEquipos::proyectosQueMarca($request->user())->contains('id', $proyecto->id)]
             + ActividadesControl::ver($proyecto));
     }
 }

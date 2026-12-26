@@ -1281,14 +1281,18 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/operador
     Route::post('/recepcion/{recepcion}/confirmar', [OperadorEquipoController::class, 'confirmar'])->whereNumber('recepcion');
 });
 
-// «Actividades de control»: las cambia Control de proyecto; el personal de equipos las ve.
-Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:control_proyecto,equipos,equipos_asistente,equipos_control'])->prefix('empleado/actividades-control')->group(function () {
+// «Actividades de control»: las cambia Control de proyecto, Producción marca si están
+// realizadas y el personal de equipos las ve (el controlador de la API revisa quién).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/actividades-control')->group(function () {
     Route::get('/opciones', [ActividadControlController::class, 'opciones']);
     Route::get('/{proyecto}', [ActividadControlController::class, 'ver'])->whereNumber('proyecto');
     Route::put('/{proyecto}', [ActividadControlController::class, 'guardar'])->whereNumber('proyecto');
     Route::get('/{proyecto}/presupuesto', [ActividadControlController::class, 'presupuesto'])->whereNumber('proyecto');
     Route::get('/{proyecto}/tiempos', [ActividadControlController::class, 'tiempos'])->whereNumber('proyecto');
     Route::put('/{proyecto}/tiempos', [ActividadControlController::class, 'guardarTiempos'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/equipos', [ActividadControlController::class, 'equipos'])->whereNumber('proyecto');
+    Route::put('/{proyecto}/equipos/{equipo}', [ActividadControlController::class, 'asignar'])->whereNumber(['proyecto', 'equipo']);
+    Route::post('/{proyecto}/{actividad}/marcar', [ActividadControlController::class, 'marcar'])->whereNumber(['proyecto', 'actividad']);
     Route::post('/{proyecto}/{actividad}/terminar', [ActividadControlController::class, 'terminar'])->whereNumber(['proyecto', 'actividad']);
     Route::post('/{proyecto}/{actividad}/reactivar', [ActividadControlController::class, 'reactivar'])->whereNumber(['proyecto', 'actividad']);
 });

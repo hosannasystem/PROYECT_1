@@ -7,6 +7,7 @@ import { medida, horas, porGrupo } from '@/utils/partesEquipos'
 /** «Parte de equipo diario» como en la hoja modelo, solo para leer. */
 const props = defineProps({ parte: { type: Object, required: true }, logo: { type: String, default: null } })
 const mide = computed(() => medida(props.parte.tipo))
+const conActividades = computed(() => props.parte.tipo === 'pesado' || props.parte.actividades.length > 0)
 const AZUL = 'bg-[#0070c0] text-white px-2 py-1 text-left font-medium'
 const OSCURO = 'bg-[#002060] text-white px-2 py-1 font-medium'
 const CELDA = 'border border-gray-200 dark:border-gray-700 px-2 py-1'
@@ -44,8 +45,8 @@ const CELDA = 'border border-gray-200 dark:border-gray-700 px-2 py-1'
       </div>
     </div>
 
-    <div v-if="parte.tipo === 'pesado' || parte.tiempos.length" class="grid sm:grid-cols-2 gap-4 items-start">
-      <table v-if="parte.tipo === 'pesado'" class="w-full border-collapse" data-tabla="actividades">
+    <div v-if="conActividades || parte.tiempos.length" class="grid sm:grid-cols-2 gap-4 items-start">
+      <table v-if="conActividades" class="w-full border-collapse" data-tabla="actividades">
         <thead><tr class="[&>th]:bg-[#00602c] [&>th]:text-white [&>th]:px-2 [&>th]:py-1 text-left"><th class="w-20">ÍTEM</th><th>ACTIVIDADES DE CONTROL</th><th class="w-16">HORAS</th></tr></thead>
         <tbody>
           <template v-for="([g, filas], n) in porGrupo(parte.actividades)" :key="g">

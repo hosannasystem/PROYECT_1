@@ -17,6 +17,11 @@ class ControlActividad extends Model
 
     protected $fillable = ['control_grupo_id', 'orden', 'codigo', 'nombre'];
 
+    protected function casts(): array
+    {
+        return ['marca_fecha' => 'date:Y-m-d'];
+    }
+
     public function proyecto(): BelongsTo
     {
         return $this->belongsTo(Proyecto::class);

@@ -12,6 +12,7 @@ use App\Services\AccesoRooster;
 use App\Services\AccesoTareo;
 use App\Services\AccesoTrabajadores;
 use App\Services\ActasEquipos;
+use App\Services\ActividadesControl;
 use App\Services\AlcanceStock;
 use App\Services\AprobacionOrdenes;
 use App\Services\AprobacionPartes;
@@ -197,6 +198,8 @@ class CuentaEmpleado extends Authenticatable
             'actas_pendientes' => ActasEquipos::pendientes($this),
             // «Operadores de equipos»: jefe de equipos, asistente y Producción asignan; el controlador mira.
             've_operadores_equipos' => OperadoresEquipos::proyectos($this)->isNotEmpty(),
+            // «Actividades de control»: Control de proyecto las cambia, Producción marca si están realizadas y el personal de equipos mira.
+            've_actividades_control' => ActividadesControl::proyectos($this)->isNotEmpty(),
             // «Stock de mi área»: solo si lo que pidió su área tiene stock en algún almacén.
             'stock_mi_area' => AlcanceStock::de($this, 'area')?->tieneStock() ?? false,
             // «Presupuesto de obra»: residente de obra y administrador corporativo.

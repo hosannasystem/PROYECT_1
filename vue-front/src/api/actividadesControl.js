@@ -40,3 +40,18 @@ export function guardarTiempos(proyectoId, filas, quitar) {
 export function partidasPresupuesto(proyectoId) {
   return request({ url: `${BASE}/${proyectoId}/presupuesto`, method: 'get' })
 }
+
+/** { puede_editar, equipos: [{ id, tipo, codigo, descripcion, operadores: [{ nombre, turno }], actividades: [ids] }] } */
+export function verEquiposActividades(proyectoId) {
+  return request({ url: `${BASE}/${proyectoId}/equipos`, method: 'get' })
+}
+
+/** agregar y quitar: ids de actividades. Lo que no viene no se toca. */
+export function asignarActividades(proyectoId, equipoId, agregar, quitar) {
+  return request({ url: `${BASE}/${proyectoId}/equipos/${equipoId}`, method: 'put', data: { agregar, quitar } })
+}
+
+/** marca: 'realizado' | 'falta' (solo Producción) */
+export function marcarActividad(proyectoId, id, marca) {
+  return request({ url: `${BASE}/${proyectoId}/${id}/marcar`, method: 'post', data: { marca } })
+}

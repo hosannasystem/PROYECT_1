@@ -4,7 +4,7 @@ import { Check } from '@element-plus/icons-vue'
 import { porGrupo } from '@/utils/partesEquipos'
 
 /**
- * Lista del parte de equipo pesado para marcar con el dedo: actividades de
+ * Lista del parte diario para marcar con el dedo: actividades de
  * control o tiempos no productivos. Al marcar una, pide sus horas y minutos.
  * v-model: { [id]: { horas, minutos } }
  */

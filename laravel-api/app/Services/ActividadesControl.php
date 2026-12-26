@@ -19,7 +19,8 @@ use Illuminate\Validation\ValidationException;
 /**
  * «Actividades de control» de un proyecto. Las crea y actualiza el área
  * Control de proyecto (la de obra, las de su proyecto y sus adicionales; la
- * corporativa, todas). El personal de equipos las ve.
+ * corporativa, todas). El personal de equipos y Producción las ven; Producción
+ * marca si están realizadas (ActividadesEquipos).
  *
  * Vigencia: desde y hasta (opcional, también futuro). Una actividad es
  * «programada» antes de empezar, «activa» hasta su último día incluido y
@@ -42,10 +43,10 @@ class ActividadesControl
         return $q->get();
     }
 
-    /** @return Collection<int, Proyecto> donde las ve (las edita o trabaja con equipos) */
+    /** @return Collection<int, Proyecto> donde las ve (las edita, trabaja con equipos o es Producción) */
     public static function proyectos(CuentaEmpleado $cuenta): Collection
     {
-        return self::proyectosQueEdita($cuenta)->concat(AccesoEquipos::proyectos($cuenta))->unique('id')->sortBy('codigo')->values();
+        return self::proyectosQueEdita($cuenta)->concat(AccesoEquipos::proyectos($cuenta))->concat(ActividadesEquipos::proyectosQueMarca($cuenta))->unique('id')->sortBy('codigo')->values();
     }
 
     public static function hoy(): string
@@ -64,12 +65,12 @@ class ActividadesControl
                 ->map(fn (ControlGrupo $g) => [
                     'id' => $g->id,
                     'nombre' => $g->nombre,
-                    'actividades' => $g->actividades->map(function (ControlActividad $a) use ($hoy, $enUso) {
+                    'actividades' => $g->actividades->map(function (ControlActividad $a) use ($enUso) {
                         $ultimo = $a->periodos->last();
 
                         return [
                             'id' => $a->id, 'codigo' => $a->codigo, 'nombre' => $a->nombre,
-                            'estado' => self::paso($ultimo) ? 'terminada' : ($ultimo->desde->toDateString() > $hoy ? 'programada' : 'activa'),
+                            'estado' => self::estado($a),
                             'desde' => $ultimo->desde->toDateString(),
                             'hasta' => $ultimo->hasta?->toDateString(),
                             'periodos' => $a->periodos->map(fn ($p) => [
@@ -78,6 +79,7 @@ class ActividadesControl
                             ]),
                             'en_uso' => $enUso->has($a->id),
                             'actualizado_nombre' => $a->actualizado_nombre,
+                            'marca' => $a->marca, 'marca_fecha' => $a->marca_fecha?->toDateString(), 'marca_nombre' => $a->marca_nombre,
                         ];
                     }),
                 ]),
@@ -177,6 +179,10 @@ class ActividadesControl
             $usadas = $aSalen->whereIn('id', EquipoParteActividad::whereIn('control_actividad_id', $aSalen->keys())->distinct()->pluck('control_actividad_id'));
             if ($usadas->isNotEmpty()) {
                 throw ValidationException::withMessages(['grupos' => 'Ya se usó en partes diarios y no se puede quitar: '.$usadas->pluck('codigo')->implode(', ').'. Puedes terminarla.']);
+            }
+            $hechas = $aSalen->where('marca', 'realizado');
+            if ($hechas->isNotEmpty()) {
+                throw ValidationException::withMessages(['grupos' => 'Producción ya la marcó como realizada y no se puede quitar: '.$hechas->pluck('codigo')->implode(', ').'. Puedes terminarla.']);
             }
             $aSalen->each->delete();
             foreach ($limpios as $i => [$grupo, $nombre, $actividades]) {
@@ -280,6 +286,14 @@ class ActividadesControl
             $p->termino_nombre = $hasta ? $quien->nombreCompleto() : null;
             $p->save();
         });
+    }
+
+    /** programada | activa | terminada, a la fecha de hoy (con sus períodos ya cargados). */
+    public static function estado(ControlActividad $a): string
+    {
+        $ultimo = $a->periodos->last();
+
+        return self::paso($ultimo) ? 'terminada' : ($ultimo->desde->toDateString() > self::hoy() ? 'programada' : 'activa');
     }
 
     /** ¿Ya pasó su último día? */
