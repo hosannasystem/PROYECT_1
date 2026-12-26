@@ -34,7 +34,7 @@ class ConsultaEquiposDocumento
         return $this->listado->generar(
             Empresa::findOrFail($p->empresa_id), $r['titulo'], $r['subtitulo'],
             array_map(fn ($c) => ['titulo' => $c['titulo'], 'ancho' => round($c['ancho'] * 100 / $ancho, 2).'%'], $r['columnas']),
-            array_map(fn ($f) => ['celdas' => array_map(fn ($v, $c) => ConsultasEquipos::leer($v, $c['clase']), $f['celdas'], $r['columnas'])], $r['filas']),
+            array_map(fn ($f) => ['celdas' => array_map(fn ($v, $c) => ConsultasEquipos::leer($v, $v === 'TOTAL' ? 'texto' : $c['clase']), $f['celdas'], $r['columnas']), 'total' => $f['total'] ?? false], [...$r['filas'], ...array_map(fn ($t) => ['celdas' => $t, 'total' => true], $r['total'])]),
             "equipos-$reporte-{$p->codigo}",
             [...$r['totales'], ...array_map(fn ($x) => "{$x['codigo']} {$x['equipo']}: {$x['partes']} ".($x['partes'] === 1 ? 'parte' : 'partes')." · {$x['total']}", $r['resumen']), ...self::aviso($r)],
         );
@@ -49,7 +49,7 @@ class ConsultaEquiposDocumento
             $hoja->setCellValueExplicit('A'.($f = $i + 1), $texto, DataType::TYPE_STRING);
             $hoja->getStyle("A$f")->getFont()->setBold(true)->setSize($i ? 11 : 14);
         }
-        $this->tabla($hoja, $f + 2, $r['columnas'], array_column($r['filas'], 'celdas'));
+        $this->tabla($hoja, $f + 2, $r['columnas'], array_column($r['filas'], 'celdas'), $r['total']);
         if ($r['resumen'] !== []) {
             $this->tabla($libro->createSheet()->setTitle('Por equipo'), 1, [
                 ['titulo' => 'CÓDIGO', 'ancho' => 8, 'clase' => 'texto'], ['titulo' => 'EQUIPO', 'ancho' => 16, 'clase' => 'texto'],
@@ -63,11 +63,11 @@ class ConsultaEquiposDocumento
 
     private static function aviso(array $r): array
     {
-        return $r['sin_contar'] ? [($r['sin_contar'] === 1 ? 'No se cuenta 1 parte' : "No se cuentan {$r['sin_contar']} partes").' que el operador todavía no terminó o no aceptó.'] : [];
+        return $r['aviso'] ? [$r['aviso']] : [];
     }
 
     /** Fechas, horas y cantidades van como tales, para poder sumar y filtrar; todo lo demás como TEXTO (nunca fórmula). */
-    private function tabla(Worksheet $hoja, int $f, array $columnas, array $filas): void
+    private function tabla(Worksheet $hoja, int $f, array $columnas, array $filas, array $total = []): void
     {
         $ini = $f;
         $ultima = Coordinate::stringFromColumnIndex(count($columnas));
@@ -76,14 +76,14 @@ class ConsultaEquiposDocumento
             $hoja->setCellValueExplicit("$letra$f", $c['titulo'], DataType::TYPE_STRING);
             $hoja->getColumnDimension($letra)->setWidth(max(11, $c['ancho'] * 1.8));
         }
-        foreach ($filas as $celdas) {
+        foreach ([...$filas, ...$total] as $celdas) {
             $f++;
             foreach ($celdas as $i => $v) {
                 if ($v === null || $v === '') {
                     continue;
                 }
                 $celda = Coordinate::stringFromColumnIndex($i + 1).$f;
-                match ($columnas[$i]['clase']) {
+                match ($v === 'TOTAL' ? 'texto' : $columnas[$i]['clase']) {
                     'fecha' => $hoja->setCellValue($celda, Date::PHPToExcel(new \DateTime("$v 00:00:00", new \DateTimeZone('UTC')))),
                     'minutos' => $hoja->setCellValue($celda, $v / 1440),
                     'numero' => $hoja->setCellValue($celda, $v),
@@ -103,7 +103,14 @@ class ConsultaEquiposDocumento
         $cabeza = $hoja->getStyle("A$ini:$ultima$ini");
         $cabeza->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('002060');
         $cabeza->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
-        $hoja->setAutoFilter("A$ini:$ultima$f");
+        // La fila TOTAL, amarilla como en la hoja modelo y fuera del filtro.
+        $datos = $f - count($total);
+        if ($total !== []) {
+            $fila = $hoja->getStyle('A'.($datos + 1).":$ultima$f");
+            $fila->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('FFFF00');
+            $fila->getFont()->setBold(true);
+        }
+        $hoja->setAutoFilter("A$ini:$ultima$datos");
         $hoja->freezePane('A'.($ini + 1));
     }
 }

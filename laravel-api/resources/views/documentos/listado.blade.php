@@ -22,6 +22,7 @@
         table.listado td { padding: 3px; border: 0.5px solid #d1d5db; vertical-align: top; word-wrap: break-word; }
         table.listado tr:nth-child(even) td { background: #f3f4f6; }
         table.listado tr.atenuada td { color: #9ca3af; }
+        table.listado tr.total-amarillo td { background: #ffff00; color: #000; font-weight: bold; }
         thead { display: table-header-group; }
         tr { page-break-inside: avoid; }
         .vacio { text-align: center; color: #6b7280; padding: 14px; }
@@ -60,7 +61,7 @@
         </thead>
         <tbody>
             @forelse ($filas as $fila)
-                <tr class="{{ ! empty($fila['atenuada']) ? 'atenuada' : '' }}">
+                <tr class="{{ ! empty($fila['total']) ? 'total-amarillo' : (! empty($fila['atenuada']) ? 'atenuada' : '') }}">
                     @foreach ($fila['celdas'] as $celda)
                         <td>{{ $celda }}</td>
                     @endforeach
@@ -71,7 +72,8 @@
         </tbody>
     </table>
 
-    <div class="total">Total: {{ count($filas) }} {{ count($filas) === 1 ? 'registro' : 'registros' }}</div>
+    @php $cuantas = count(array_filter($filas, fn ($f) => empty($f['total']))); @endphp
+    <div class="total">Total: {{ $cuantas }} {{ $cuantas === 1 ? 'registro' : 'registros' }}</div>
     @foreach ($pie ?? [] as $linea)
         <div class="total">{{ $linea }}</div>
     @endforeach

@@ -307,6 +307,13 @@ export default [
     meta: { actor: 'empleado', modulo: ['equipos', 'equipos_asistente', 'equipos_control'] },
   },
   {
+    // «Puntos de engrase»: digitar, revisar y aprobar.
+    path: '/empleado/engrases-equipos',
+    name: 'empleado-engrases-equipos',
+    component: () => import('@/views/empleado/EngrasesEquipos.vue'),
+    meta: { actor: 'empleado', modulo: ['equipos', 'equipos_asistente', 'equipos_control'] },
+  },
+  {
     // «Consultas de equipos»: estado, combustible, horas, km e historial (los mismos que ven las actas).
     path: '/empleado/consultas-equipos',
     name: 'empleado-consultas-equipos',

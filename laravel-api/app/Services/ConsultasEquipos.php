@@ -6,6 +6,7 @@ use App\Models\Equipo;
 use App\Models\EquipoActa;
 use App\Models\EquipoAsignacion;
 use App\Models\EquipoCronograma;
+use App\Models\EquipoEngrase;
 use App\Models\EquipoParada;
 use App\Models\EquipoParte;
 use App\Models\EquipoReporte;
@@ -23,6 +24,7 @@ use Illuminate\Validation\ValidationException;
  *
  * - Solo cuentan los partes que el operador ya realizó (o aceptó), aunque
  *   falte aprobarlos. «sin_contar» dice cuántos quedaron fuera.
+ * - Puntos de engrase: solo las hojas aprobadas; «aviso» dice cuántas faltan.
  * - Todos los reportes son una tabla igual (columnas, filas, totales), para que
  *   la pantalla, el PDF y el Excel muestren lo mismo.
  */
@@ -30,7 +32,7 @@ class ConsultasEquipos
 {
     public const REPORTES = [
         'estado' => 'ESTADO DE EQUIPOS', 'combustible' => 'COMBUSTIBLE', 'horas' => 'HORAS TRABAJADAS (EQUIPO PESADO)',
-        'km' => 'KILÓMETROS RECORRIDOS (EQUIPO LIVIANO)', 'historial' => 'HISTORIAL DEL EQUIPO',
+        'km' => 'KILÓMETROS RECORRIDOS (EQUIPO LIVIANO)', 'engrase' => 'PUNTOS DE ENGRASE', 'historial' => 'HISTORIAL DEL EQUIPO',
     ];
 
     private const MAX_DIAS = 366;
@@ -39,7 +41,7 @@ class ConsultasEquipos
      * Columnas: [título, ancho en el PDF, clase]. Clase: texto, numero, fecha
      * (Y-m-d) o minutos (se lee h:mm).
      *
-     * @return array{titulo: string, subtitulo: string, columnas: list<array>, filas: list<array{celdas: list<mixed>, alerta: bool}>, totales: list<string>, resumen: list<array>, sin_contar: int}
+     * @return array{titulo: string, subtitulo: string, columnas: list<array>, filas: list<array{celdas: list<mixed>, alerta: bool}>, totales: list<string>, total: list<list<mixed>>, resumen: list<array>, sin_contar: int, aviso: ?string}
      */
     public static function ver(Proyecto $p, string $reporte, mixed $desde, mixed $hasta, mixed $equipoId): array
     {
@@ -54,20 +56,30 @@ class ConsultasEquipos
             'combustible' => self::combustible(self::partes($p, $equipo, $desde, $hasta)->with('abastecimientos')->get()),
             'horas' => self::recorrido('pesado', self::partes($p, $equipo, $desde, $hasta, 'pesado')->with('tiempos')->get()),
             'km' => self::recorrido('liviano', self::partes($p, $equipo, $desde, $hasta, 'liviano')->with(['tiempos', 'viajes'])->get()),
+            'engrase' => self::engrase(self::rango(self::hojasEngrase($p, $equipo)->whereNotNull('aprobado_en'), 'fecha', $desde, $hasta)->with('items')->orderBy('fecha')->orderBy('equipo_codigo')->orderBy('id')->get()),
             'historial' => self::historial($equipo, $desde, $hasta),
+        };
+        $n = match ($reporte) {
+            'estado' => 0,
+            'engrase' => self::rango(self::hojasEngrase($p, $equipo)->whereNull('aprobado_en'), 'fecha', $desde, $hasta)->count(),
+            default => self::rango(self::base($p, $equipo, ['horas' => 'pesado', 'km' => 'liviano'][$reporte] ?? null)->whereNull('realizado_en'), 'fecha', $desde, $hasta)->count(),
         };
         $cuando = match (true) {
             $reporte === 'estado' => 'Al '.self::dia(ActividadesControl::hoy()),
             $desde !== null => 'Del '.self::dia($desde).' al '.self::dia($hasta),
             default => 'Todas las fechas',
         };
-        $tipo = ['horas' => 'pesado', 'km' => 'liviano'][$reporte] ?? null;
 
         return $r + [
             'titulo' => self::REPORTES[$reporte],
             'subtitulo' => "{$p->codigo} — {$p->nombre} · $cuando".($equipo ? " · {$equipo->codigo} ".PartesEquipos::nombreEquipo($equipo) : ''),
-            'totales' => [], 'resumen' => [],
-            'sin_contar' => $reporte === 'estado' ? 0 : self::rango(self::base($p, $equipo, $tipo)->whereNull('realizado_en'), 'fecha', $desde, $hasta)->count(),
+            'totales' => [], 'total' => [], 'resumen' => [],
+            'sin_contar' => $n,
+            'aviso' => match (true) {
+                $n === 0 => null,
+                $reporte === 'engrase' => $n === 1 ? 'No se cuenta 1 hoja de engrase que falta aprobar.' : "No se cuentan $n hojas de engrase que faltan aprobar.",
+                default => ($n === 1 ? 'No se cuenta 1 parte' : "No se cuentan $n partes").' que el operador todavía no terminó o no aceptó.',
+            },
         ];
     }
 
@@ -176,6 +188,28 @@ class ConsultasEquipos
         ];
     }
 
+    /** Puntos de engrase aprobados, con la fila TOTAL (una por unidad de medida). */
+    private static function engrase(Collection $hojas): array
+    {
+        $filas = [];
+        foreach ($hojas as $h) {
+            foreach ($h->items as $i) {
+                $filas[] = ['alerta' => false, 'celdas' => [
+                    count($filas) + 1, $h->fecha->toDateString(), $h->equipo_codigo, $h->equipo_nombre, $i->material_codigo, $i->material, $i->unidad, $i->cantidad,
+                    $i->descripcion, self::hora12($i->hora_inicio), self::hora12($i->hora_final), $i->lectura, $h->tipo === 'pesado' ? 'HORAS' : 'KM',
+                ]];
+            }
+        }
+
+        return [
+            'columnas' => self::columnas([['ÍTEM', 4, 'numero'], ['FECHA DE REALIZACIÓN', 8, 'fecha'], ['CÓDIGO', 8], ['TIPO DE EQUIPO', 13], ['CÓD. MATERIAL', 8], ['MATERIALES', 14], ['U.M.', 5], ['CANTIDAD', 7, 'numero'],
+                ['DESCRIPCIÓN DEL TRABAJO', 18], ['HRS. INICIO', 7], ['HRS. FINAL', 7], ['HORÓMETRO O KM', 8, 'numero'], ['MEDIDA', 6]]),
+            'filas' => $filas,
+            'total' => $hojas->flatMap->items->groupBy('unidad')->sortKeys()
+                ->map(fn ($g, $u) => ['TOTAL', null, null, null, null, null, $u, round($g->sum('cantidad'), 2), null, null, null, null, null])->values()->all(),
+        ];
+    }
+
     /** Todo lo que pasó con un equipo, lo último primero. */
     private static function historial(Equipo $e, ?string $desde, ?string $hasta): array
     {
@@ -203,6 +237,9 @@ class ConsultasEquipos
         }
         foreach (EquipoParte::where('equipo_id', $e->id)->whereNotNull('realizado_en')->with('tiempos')->orderBy('fecha')->orderBy('turno')->get() as $p) {
             $poner($p->fecha->toDateString(), 'PARTE DIARIO', "N.º {$p->numero}, turno ".EquipoAsignacion::TURNOS[$p->turno].': de '.self::num($p->lectura_inicial).' a '.self::num($p->lectura_final).' ('.self::num($p->total())." $mide). ".self::estadoDe($p).($p->observaciones ? ". {$p->observaciones}" : ''), $p->operador, EquipoParte::SITUACIONES[$p->situacion()], $p->estado !== 'T');
+        }
+        foreach (EquipoEngrase::where('equipo_id', $e->id)->with('items')->orderBy('id')->get() as $x) {
+            $poner($x->fecha->toDateString(), 'ENGRASE', $x->items->map(fn ($i) => "{$i->descripcion}: {$i->material} ".self::num($i->cantidad)." {$i->unidad}, a ".self::num($i->lectura)." $mide")->implode('. '), $x->digitado_nombre, $x->aprobado_en ? 'Aprobado' : 'Por aprobar');
         }
         foreach (EquipoReporte::where('equipo_id', $e->id)->orderBy('id')->get() as $r) {
             $poner($r->fecha->toDateString(), 'REPORTE EN TRABAJO', collect($r->items)->map(fn ($i) => $i['descripcion'].' ('.self::num($i['cantidad'])." {$i['unidad']})")->implode(', ').($r->respuesta ? ". Respuesta: {$r->respuesta}" : ''), $r->operador, $r->atendido_en ? 'Atendido' : 'Pendiente', $r->atendido_en === null);
@@ -248,6 +285,19 @@ class ConsultasEquipos
     private static function partes(Proyecto $p, ?Equipo $e, string $desde, string $hasta, ?string $tipo = null)
     {
         return self::rango(self::base($p, $e, $tipo)->whereNotNull('realizado_en'), 'fecha', $desde, $hasta)->orderBy('fecha')->orderBy('equipo_codigo')->orderBy('turno');
+    }
+
+    private static function hojasEngrase(Proyecto $p, ?Equipo $e)
+    {
+        return EquipoEngrase::where('proyecto_id', $p->id)->when($e, fn ($q) => $q->where('equipo_id', $e->id));
+    }
+
+    /** «13:10:00» → «1:10 p. m.» */
+    private static function hora12(string $h): string
+    {
+        $n = (int) substr($h, 0, 2);
+
+        return (($n % 12) ?: 12).':'.substr($h, 3, 2).($n < 12 ? ' a. m.' : ' p. m.');
     }
 
     private static function base(Proyecto $p, ?Equipo $e, ?string $tipo)

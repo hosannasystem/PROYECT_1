@@ -103,7 +103,7 @@ class MantenimientosEquipos
     }
 
     /** @return Collection<int, EquipoParte> último parte con lectura final, por equipo */
-    private static function actuales(Collection $ids): Collection
+    public static function actuales(Collection $ids): Collection
     {
         return EquipoParte::whereIn('equipo_id', $ids)->whereNotNull('lectura_final')->selectRaw('DISTINCT ON (equipo_id) equipo_id, lectura_final, fecha')
             ->orderBy('equipo_id')->orderByDesc('fecha')->orderByDesc('turno')->get()->keyBy('equipo_id');

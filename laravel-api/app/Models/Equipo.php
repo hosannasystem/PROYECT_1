@@ -23,7 +23,7 @@ class Equipo extends Model
 
     protected function casts(): array
     {
-        return ['fecha_llegada' => 'date:Y-m-d', 'activo' => 'boolean'];
+        return ['fecha_llegada' => 'date:Y-m-d', 'activo' => 'boolean', 'engrase_cada' => 'float'];
     }
 
     public function proyecto(): BelongsTo
@@ -50,6 +50,11 @@ class Equipo extends Model
     public function actas(): HasMany
     {
         return $this->hasMany(EquipoActa::class);
+    }
+
+    public function engrases(): HasMany
+    {
+        return $this->hasMany(EquipoEngrase::class);
     }
 
     /** La hoja de parada sin fin: si la tiene, el equipo está parado. */

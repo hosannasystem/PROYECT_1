@@ -16,6 +16,7 @@ use App\Services\AlcanceStock;
 use App\Services\AprobacionOrdenes;
 use App\Services\AprobacionPartes;
 use App\Services\AprobacionPrecios;
+use App\Services\EngrasesEquipos;
 use App\Services\MantenimientosEquipos;
 use App\Services\MisHerramientas;
 use App\Services\OperadoresEquipos;
@@ -189,6 +190,8 @@ class CuentaEmpleado extends Authenticatable
             'paradas_por_aprobar' => $vePartes ? AprobacionPartes::porAprobar($this, EquipoParada::class)->count() : 0,
             // «Mantenimiento de equipos»: los que ya tocan o falta poco, y los reportes sin atender.
             'mantenimientos_pendientes' => MantenimientosEquipos::pendientes($this),
+            // «Puntos de engrase»: las hojas que el jefe de equipos debe aprobar.
+            'engrases_pendientes' => EngrasesEquipos::pendientes($this),
             // «Actas de inspección»: personal de equipos (las llena), y administradores, Producción y Control de proyecto (solo ver).
             've_actas_equipos' => AccesoActas::proyectos($this)->isNotEmpty(),
             'actas_pendientes' => ActasEquipos::pendientes($this),
