@@ -44,8 +44,8 @@ const CELDA = 'border border-gray-200 dark:border-gray-700 px-2 py-1'
       </div>
     </div>
 
-    <div v-if="parte.tipo === 'pesado'" class="grid sm:grid-cols-2 gap-4 items-start">
-      <table class="w-full border-collapse" data-tabla="actividades">
+    <div v-if="parte.tipo === 'pesado' || parte.tiempos.length" class="grid sm:grid-cols-2 gap-4 items-start">
+      <table v-if="parte.tipo === 'pesado'" class="w-full border-collapse" data-tabla="actividades">
         <thead><tr class="[&>th]:bg-[#00602c] [&>th]:text-white [&>th]:px-2 [&>th]:py-1 text-left"><th class="w-16">ÍTEM</th><th>ACTIVIDADES DE CONTROL</th><th class="w-16">HORAS</th></tr></thead>
         <tbody>
           <template v-for="([g, filas], n) in porGrupo(parte.actividades)" :key="g">
@@ -67,7 +67,7 @@ const CELDA = 'border border-gray-200 dark:border-gray-700 px-2 py-1'
       </table>
     </div>
 
-    <div v-else class="overflow-x-auto">
+    <div v-if="parte.tipo !== 'pesado'" class="overflow-x-auto">
       <table class="w-full min-w-[520px] border-collapse" data-tabla="viajes">
         <thead><tr class="[&>th]:bg-gray-500 [&>th]:text-white [&>th]:px-2 [&>th]:py-1 text-left"><th>ÍTEM</th><th>DESCRIPCIÓN</th><th>ORIGEN</th><th>DESTINO</th><th>KM</th><th>VIAJES</th></tr></thead>
         <tbody>

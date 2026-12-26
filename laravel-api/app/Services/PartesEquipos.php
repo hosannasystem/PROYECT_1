@@ -25,9 +25,9 @@ use Illuminate\Validation\ValidationException;
  *   lo apruebe (AprobacionPartes).
  * - Si lo llena el controlador de equipos, el operador debe aceptarlo; si lo
  *   corrige, queda aceptado.
- * - Liviano: kilometraje y viajes. Pesado: horómetro, actividades de control y
- *   tiempos no productivos; el estado del equipo es T, o el código del tiempo
- *   no productivo que más duró.
+ * - Liviano: kilometraje y viajes. Pesado: horómetro y actividades de control.
+ * - Los dos: tiempos no productivos; el estado del equipo es T, o el código del
+ *   tiempo no productivo que más duró.
  * - El número lo da el sistema, por proyecto. Sin terminar se puede borrar.
  */
 class PartesEquipos
@@ -118,22 +118,19 @@ class PartesEquipos
     }
 
     /**
-     * Lo que se puede marcar en el parte de un equipo pesado: las actividades de
-     * control que se ejecutaban ese día y los tiempos no productivos activos, más
-     * lo que el parte ya tenía marcado. Null en un liviano.
+     * Lo que se puede marcar en el parte: las actividades de control que se
+     * ejecutaban ese día (solo pesado) y los tiempos no productivos activos, más
+     * lo que el parte ya tenía marcado.
      *
-     * @return array{actividades: Collection, tiempos: Collection}|null
+     * @return array{actividades: Collection, tiempos: Collection}
      */
-    public static function opciones(EquipoParte $p): ?array
+    public static function opciones(EquipoParte $p): array
     {
-        if ($p->tipo !== 'pesado') {
-            return null;
-        }
         EquipoTiempo::asegurarIniciales($p->proyecto);
 
         return [
             // Lo ya marcado conserva el código y el nombre con que se guardó.
-            'actividades' => ControlActividad::where('proyecto_id', $p->proyecto_id)
+            'actividades' => $p->tipo !== 'pesado' ? collect() : ControlActividad::where('proyecto_id', $p->proyecto_id)
                 ->where(fn ($q) => $q->activasEn($p->fecha->toDateString())->orWhereIn('id', $p->actividades()->pluck('control_actividad_id')))
                 ->with('grupo')->get()->sortBy(fn ($a) => [$a->grupo->orden, $a->grupo->id, $a->orden, $a->id])->values()
                 ->map(fn ($a) => ['id' => $a->id, 'grupo' => $a->grupo->nombre, 'codigo' => $a->codigo, 'nombre' => $a->nombre]),
@@ -192,7 +189,7 @@ class PartesEquipos
             });
             $opciones = self::opciones($p);
             $actividades = $pesado ? self::marcados($d['actividades'] ?? null, 'actividades', $opciones['actividades'], $p->actividades()->get()->keyBy('control_actividad_id'), false, $errores) : [];
-            $tiempos = $pesado ? self::marcados($d['tiempos'] ?? null, 'tiempos', $opciones['tiempos'], $p->tiempos()->get()->keyBy('equipo_tiempo_id'), true, $errores) : [];
+            $tiempos = self::marcados($d['tiempos'] ?? null, 'tiempos', $opciones['tiempos'], $p->tiempos()->get()->keyBy('equipo_tiempo_id'), true, $errores);
             $hoy = ActividadesControl::hoy();
             $abastecimientos = self::filas($d['abastecimientos'] ?? null, 'abastecimientos', $errores, function (array $f, string $campo) use (&$errores, $hoy) {
                 $r = [
@@ -238,8 +235,8 @@ class PartesEquipos
                 if ($pesado && $actividades === [] && $tiempos === [] && $opciones['actividades']->isNotEmpty()) {
                     $errores['actividades'] ??= 'Marca al menos una actividad. Si no trabajó, anota el tiempo no productivo.';
                 }
-                if (! $pesado && $viajes === [] && ! isset($errores['viajes']) && ($final !== $inicial || $observaciones === null)) {
-                    $errores['viajes'] = 'Agrega al menos un viaje. Si el equipo no se movió, deja el mismo kilometraje y explica en Observaciones.';
+                if (! $pesado && $viajes === [] && ! isset($errores['viajes']) && ($final !== $inicial || ($observaciones === null && $tiempos === []))) {
+                    $errores['viajes'] = 'Agrega al menos un viaje. Si el equipo no se movió, deja el mismo kilometraje y marca el tiempo no productivo o explica en Observaciones.';
                 }
             }
             self::lanzar($errores);

@@ -72,5 +72,8 @@
     </table>
 
     <div class="total">Total: {{ count($filas) }} {{ count($filas) === 1 ? 'registro' : 'registros' }}</div>
+    @foreach ($pie ?? [] as $linea)
+        <div class="total">{{ $linea }}</div>
+    @endforeach
 </body>
 </html>

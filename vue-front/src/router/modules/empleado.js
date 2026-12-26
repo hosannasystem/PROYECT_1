@@ -307,6 +307,13 @@ export default [
     meta: { actor: 'empleado', modulo: ['equipos', 'equipos_asistente', 'equipos_control'] },
   },
   {
+    // «Consultas de equipos»: estado, combustible, horas, km e historial (los mismos que ven las actas).
+    path: '/empleado/consultas-equipos',
+    name: 'empleado-consultas-equipos',
+    component: () => import('@/views/empleado/ConsultasEquipos.vue'),
+    meta: { actor: 'empleado', perfil: 've_actas_equipos' },
+  },
+  {
     // «Actas de inspección»: ingreso, mensual y salida.
     path: '/empleado/actas-equipos',
     name: 'empleado-actas-equipos',

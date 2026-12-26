@@ -69,6 +69,13 @@ export default [
     meta: { actor: 'staff', permission: 'empleados.administrar' },
   },
   {
+    // «Consultas de equipos»: estado, combustible, horas, km e historial (los mismos que ven las actas).
+    path: '/staff/consultas-equipos',
+    name: 'staff-consultas-equipos',
+    component: () => import('@/views/staff/ConsultasEquipos.vue'),
+    meta: { actor: 'staff', permission: 'empleados.administrar' },
+  },
+  {
     // «Actas de inspección» de equipos (gerente: solo ver).
     path: '/staff/actas-equipos',
     name: 'staff-actas-equipos',

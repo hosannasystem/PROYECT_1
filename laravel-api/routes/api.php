@@ -21,6 +21,7 @@ use App\Http\Controllers\CondicionPagoController;
 use App\Http\Controllers\ConfiguracionRrhhController;
 use App\Http\Controllers\ConformidadAlmacenController;
 use App\Http\Controllers\ConformidadProveedorController;
+use App\Http\Controllers\ConsultaEquipoController;
 use App\Http\Controllers\CorreoEnvioController;
 use App\Http\Controllers\CorreoRecepcionController;
 use App\Http\Controllers\CotizacionController;
@@ -1215,6 +1216,16 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
             Route::post('/{acta}/aprobar', [ActaEquipoController::class, 'aprobar'])->whereNumber('acta');
             Route::post('/{acta}/devolver', [ActaEquipoController::class, 'devolver'])->whereNumber('acta');
         }
+    });
+}
+
+// «Consultas de equipos» (solo ver): estado, combustible, horas, km e historial. Los mismos que ven las actas.
+foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sanctum', 'actor:staff', 'permission:empleados.administrar']] as $actor => $mw) {
+    Route::middleware($mw)->prefix("$actor/consultas-equipos")->group(function () {
+        Route::get('/opciones', [ConsultaEquipoController::class, 'opciones']);
+        Route::get('/proyecto/{proyecto}/{reporte}', [ConsultaEquipoController::class, 'ver'])->whereNumber('proyecto');
+        Route::get('/proyecto/{proyecto}/{reporte}/pdf', [ConsultaEquipoController::class, 'pdf'])->whereNumber('proyecto');
+        Route::get('/proyecto/{proyecto}/{reporte}/excel', [ConsultaEquipoController::class, 'excel'])->whereNumber('proyecto');
     });
 }
 

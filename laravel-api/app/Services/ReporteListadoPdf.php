@@ -15,10 +15,11 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * $columnas: [['titulo' => 'Nombre', 'ancho' => '18%'], ...]
  * $filas:    [['celdas' => ['1', 'OBRA…', …], 'atenuada' => false], ...]
+ * $pie:      líneas de texto debajo de la tabla (totales).
  */
 class ReporteListadoPdf
 {
-    public function generar(Empresa $empresa, string $titulo, ?string $subtitulo, array $columnas, array $filas, string $nombreArchivo): Response
+    public function generar(Empresa $empresa, string $titulo, ?string $subtitulo, array $columnas, array $filas, string $nombreArchivo, array $pie = []): Response
     {
         $pdf = Pdf::loadView('documentos.listado', [
             'empresa' => $empresa,
@@ -27,6 +28,7 @@ class ReporteListadoPdf
             'subtitulo' => $subtitulo,
             'columnas' => $columnas,
             'filas' => $filas,
+            'pie' => $pie,
             // Hora de Perú (el servidor trabaja en UTC).
             'fecha' => now('America/Lima')->format('d/m/Y H:i'),
         ])->setPaper('a4', 'landscape')

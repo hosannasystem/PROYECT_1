@@ -136,10 +136,10 @@ const NAV = computed(() => {
   }
   // «Mantenimiento de equipos»: los mismos que «Equipos».
   if (opciones.includes(EQUIPOS)) opciones.splice(opciones.indexOf(EQUIPOS) + 1, 0, { to: '/empleado/mantenimiento-equipos', label: 'Mantenimiento', icon: Tools, pendientes: authStore.empleado.mantenimientos_pendientes })
-  // «Actas de inspección»: personal de equipos, administradores, Producción y Control de proyecto.
+  // «Actas de inspección» y «Consultas de equipos»: personal de equipos, administradores, Producción y Control de proyecto.
   if (authStore.empleado?.ve_actas_equipos) {
     const i = opciones.findIndex((o) => o.to === '/empleado/mantenimiento-equipos')
-    opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/actas-equipos', label: 'Actas de inspección', icon: DocumentChecked, pendientes: authStore.empleado.actas_pendientes })
+    opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/actas-equipos', label: 'Actas de inspección', icon: DocumentChecked, pendientes: authStore.empleado.actas_pendientes }, { to: '/empleado/consultas-equipos', label: 'Consultas de equipos', icon: DataLine })
   }
   // «Partes de equipos» y «Paradas de equipos»: personal de equipos, Producción y Residente.
   if (authStore.empleado?.ve_partes_equipos) {

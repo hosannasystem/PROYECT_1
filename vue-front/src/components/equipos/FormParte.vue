@@ -8,8 +8,8 @@ import { fechaCorta } from '@/utils/requerimiento'
 
 /**
  * Llenado del «Parte de equipo diario», para el celular. Liviano: kilometraje
- * y viajes. Pesado: horómetro, actividades de control y tiempos no
- * productivos. Los dos: combustible, abastecimiento y observaciones.
+ * y viajes. Pesado: horómetro y actividades de control. Los dos: combustible,
+ * tiempos no productivos, abastecimiento y observaciones.
  * Emite guardar(datos) con terminar = true cuando pulsa «Terminar parte».
  */
 const props = defineProps({
@@ -102,16 +102,6 @@ const TITULO = 'font-semibold text-[#0070c0] dark:text-sky-400'
         <p v-else class="text-sm text-amber-600" data-sin-actividades>Control de proyecto no tiene actividades activas para esta fecha. Escribe en Observaciones en qué trabajaste.</p>
         <div v-if="suma(f.actividades)" class="text-xs text-gray-500 text-right" data-suma-actividades>Suman {{ horas(suma(f.actividades)) }} h</div>
       </section>
-      <section :class="TARJETA">
-        <h2 :class="TITULO">Tiempo no productivo</h2>
-        <p class="text-xs text-gray-500">Solo si el equipo estuvo parado. Marca por qué y pon cuánto tiempo.</p>
-        <div v-if="err('tiempos')" class="text-xs text-red-500" data-error>{{ err('tiempos') }}</div>
-        <MarcarConHoras v-model="f.tiempos" nombre="tiempos" obligatorio color="#2e75b6" :texto-grupo="(g) => GRUPO_TIEMPO[g]" :opciones="parte.opciones.tiempos" :errores="errores" />
-        <div class="flex justify-between items-center gap-3 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm">
-          <span>ESTADO DE EQUIPO <span class="block text-xs text-gray-500">Se pone solo</span></span>
-          <b class="text-right" :class="estado.codigo === 'T' ? 'text-green-700 dark:text-green-400' : 'text-red-600'" data-estado>{{ estado.codigo }} · {{ estado.nombre }}</b>
-        </div>
-      </section>
     </template>
 
     <section v-else :class="TARJETA">
@@ -133,6 +123,17 @@ const TITULO = 'font-semibold text-[#0070c0] dark:text-sky-400'
       <div class="flex items-center justify-between gap-3">
         <el-button type="success" :icon="Plus" data-boton="agregar-viaje" :disabled="f.viajes.length >= 60" @click="f.viajes.push(viajeVacio())">Agregar ítem</el-button>
         <span v-if="sumaKm" class="text-xs text-gray-500" data-suma>Suma de la tabla: {{ sumaKm }} km</span>
+      </div>
+    </section>
+
+    <section :class="TARJETA">
+      <h2 :class="TITULO">Tiempo no productivo</h2>
+      <p class="text-xs text-gray-500">Solo si el equipo estuvo parado. Marca por qué y pon cuánto tiempo.</p>
+      <div v-if="err('tiempos')" class="text-xs text-red-500" data-error>{{ err('tiempos') }}</div>
+      <MarcarConHoras v-model="f.tiempos" nombre="tiempos" obligatorio color="#2e75b6" :texto-grupo="(g) => GRUPO_TIEMPO[g]" :opciones="parte.opciones.tiempos" :errores="errores" />
+      <div class="flex justify-between items-center gap-3 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm">
+        <span>ESTADO DE EQUIPO <span class="block text-xs text-gray-500">Se pone solo</span></span>
+        <b class="text-right" :class="estado.codigo === 'T' ? 'text-green-700 dark:text-green-400' : 'text-red-600'" data-estado>{{ estado.codigo }} · {{ estado.nombre }}</b>
       </div>
     </section>
 
