@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search, WarningFilled } from '@element-plus/icons-vue'
 import StaffLayout from '@/layouts/StaffLayout.vue'
-import { verAprobacionEquipos, guardarAprobacionEquipos } from '@/api/equipos'
+import { verAprobacionEquipos, guardarAprobacionEquipos, guardarCorreoEquipos } from '@/api/equipos'
 import { nombreProyecto } from '@/utils/presupuesto'
 import { coincideTexto } from '@/utils/texto'
 import { errorDe } from '@/utils/trasladoAlmacen'
@@ -12,6 +12,7 @@ import { errorDe } from '@/utils/trasladoAlmacen'
  * «Aprobación de equipos»: el gerente elige, por proyecto o adicional, quién
  * aprueba los partes diarios y las hojas de parada (A, B o C). Se guarda al
  * elegir. Un adicional puede usar la opción de su proyecto principal.
+ * También registra a qué correo se envían las actas de inspección.
  */
 const PRINCIPAL = 'principal' // valor del select para «la del proyecto principal»
 const opciones = ref([])
@@ -50,6 +51,24 @@ async function cambiar(proyecto, valor) {
   }
 }
 
+const correos = ref({}) // lo que se está escribiendo, por proyecto
+const errorCorreo = ref({})
+async function guardarCorreo(p) {
+  const correo = (correos.value[p.id] ?? '').trim()
+  guardando.value = p.id
+  errorCorreo.value = {}
+  try {
+    poner(await guardarCorreoEquipos(p.id, correo))
+    delete correos.value[p.id]
+    ElMessage.success(correo ? `${p.codigo}: correo guardado.` : `${p.codigo}: correo quitado.`)
+  } catch (e) {
+    errorCorreo.value = { [p.id]: errorDe(e, 'No se pudo guardar.') }
+  } finally {
+    guardando.value = null
+  }
+}
+const cambioCorreo = (p) => correos.value[p.id] !== undefined && correos.value[p.id].trim() !== (p.correo ?? '')
+
 const elegido = (p) => p.opcion ?? (p.es_adicional ? PRINCIPAL : undefined)
 const etiqueta = (o) => `${o.valor}: ${o.pasos.map((p) => p.texto).join(' → ')}`
 const fechaHora = (iso) => new Date(iso).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' })
@@ -60,7 +79,7 @@ const fechaHora = (iso) => new Date(iso).toLocaleString('es-PE', { dateStyle: 's
     <div class="mb-4">
       <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Aprobación de equipos</h2>
       <p class="text-sm text-gray-500 dark:text-gray-400">
-        Elige, según el tamaño de cada proyecto, quién aprueba los <b>partes diarios</b> y las <b>hojas de parada</b>. Siempre los realiza el operador o conductor.
+        Elige, según el tamaño de cada proyecto, quién aprueba los <b>partes diarios</b> y las <b>hojas de parada</b>. Siempre los realiza el operador o conductor. Registra también el <b>correo de equipos</b>: ahí llegarán las actas de inspección en PDF.
       </p>
     </div>
 
@@ -114,6 +133,16 @@ const fechaHora = (iso) => new Date(iso).toLocaleString('es-PE', { dateStyle: 's
               <el-option v-for="o in opciones" :key="o.valor" :value="o.valor" :label="etiqueta(o)" />
             </el-select>
             <div v-if="row.actualizado_nombre" class="text-[11px] text-gray-400 mt-1">Cambiado por {{ row.actualizado_nombre }} · {{ fechaHora(row.actualizado_en) }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="Correo de equipos (actas)" min-width="270">
+          <template #default="{ row }">
+            <div class="flex gap-1.5">
+              <el-input :model-value="correos[row.id] ?? row.correo ?? ''" maxlength="150" :placeholder="row.correo_principal || 'equipos@empresa.com'" :data-correo="row.codigo" @update:model-value="(v) => (correos[row.id] = v)" @keyup.enter="cambioCorreo(row) && guardarCorreo(row)" />
+              <el-button v-if="cambioCorreo(row)" type="primary" :loading="guardando === row.id" :data-guardar-correo="row.codigo" @click="guardarCorreo(row)">Guardar</el-button>
+            </div>
+            <div v-if="errorCorreo[row.id]" class="text-xs text-red-500 mt-1" data-error-correo>{{ errorCorreo[row.id] }}</div>
+            <div v-else-if="!row.correo && row.correo_principal" class="text-[11px] text-gray-400 mt-1">Vacío: usa el de {{ row.padre_codigo }}.</div>
           </template>
         </el-table-column>
         <el-table-column label="Personas que aprobarían hoy" min-width="280">

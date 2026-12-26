@@ -13,6 +13,11 @@ export function guardarAprobacionEquipos(proyectoId, opcion) {
   return request({ url: `/staff/aprobacion-equipos/${proyectoId}`, method: 'put', data: { opcion } })
 }
 
+/** Correo al que se envían las actas de inspección del proyecto; vacío lo quita. */
+export function guardarCorreoEquipos(proyectoId, correo) {
+  return request({ url: `/staff/aprobacion-equipos/${proyectoId}/correo`, method: 'put', data: { correo } })
+}
+
 // «Equipos» del proyecto (jefe de equipos, asistente y controlador). En cada
 // guardado: filas = la lista en pantalla; quitar = ids que se eliminan.
 

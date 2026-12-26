@@ -307,6 +307,19 @@ export default [
     meta: { actor: 'empleado', modulo: ['equipos', 'equipos_asistente', 'equipos_control'] },
   },
   {
+    // «Actas de inspección»: ingreso, mensual y salida.
+    path: '/empleado/actas-equipos',
+    name: 'empleado-actas-equipos',
+    component: () => import('@/views/empleado/ActasEquipos.vue'),
+    meta: { actor: 'empleado', modulo: ['equipos', 'equipos_asistente', 'equipos_control'] },
+  },
+  {
+    path: '/empleado/actas-equipos/:id(\\d+)',
+    name: 'empleado-acta-equipo',
+    component: () => import('@/views/empleado/ActaEquipo.vue'),
+    meta: { actor: 'empleado', modulo: ['equipos', 'equipos_asistente', 'equipos_control'] },
+  },
+  {
     // «Paradas de equipos»: aprobar, llenar por el operador, soluciones y ver todas.
     path: '/empleado/paradas-equipos',
     name: 'empleado-paradas-equipos',

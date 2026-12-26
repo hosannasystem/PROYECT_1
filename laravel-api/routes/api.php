@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccesoEmpleadoController;
 use App\Http\Controllers\AccionTrabajadorController;
+use App\Http\Controllers\ActaEquipoController;
 use App\Http\Controllers\ActividadControlController;
 use App\Http\Controllers\AlmacenController;
 use App\Http\Controllers\AprobacionOrdenController;
@@ -531,6 +532,7 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:aprobaciones.admin
     // Equipos: quién aprueba los partes diarios y las hojas de parada de cada proyecto (A, B o C).
     Route::get('/staff/aprobacion-equipos', [EquipoFlujoController::class, 'index']);
     Route::put('/staff/aprobacion-equipos/{proyecto}', [EquipoFlujoController::class, 'guardar'])->whereNumber('proyecto');
+    Route::put('/staff/aprobacion-equipos/{proyecto}/correo', [EquipoFlujoController::class, 'guardarCorreo'])->whereNumber('proyecto');
     Route::get('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'index']);
     Route::post('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'store']);
     Route::put('/staff/reemplazos-aprobacion/{reemplazo}', [ReemplazoAprobacionController::class, 'update']);
@@ -1193,6 +1195,16 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:equipos,equipos_asi
     Route::put('/equipo/{equipo}', [MantenimientoEquipoController::class, 'guardar'])->whereNumber('equipo');
     Route::post('/equipo/{equipo}/enviar', [MantenimientoEquipoController::class, 'enviar'])->whereNumber('equipo');
     Route::post('/reporte/{reporte}/atender', [MantenimientoEquipoController::class, 'atender'])->whereNumber('reporte');
+});
+
+// «Actas de inspección»: ingreso, mensual y salida, y sus listas modelo.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:equipos,equipos_asistente,equipos_control'])->prefix('empleado/actas-equipos')->group(function () {
+    Route::get('/proyecto/{proyecto}', [ActaEquipoController::class, 'lista'])->whereNumber('proyecto');
+    Route::post('/proyecto/{proyecto}', [ActaEquipoController::class, 'crear'])->whereNumber('proyecto');
+    Route::put('/proyecto/{proyecto}/modelo/{tipo}', [ActaEquipoController::class, 'guardarModelo'])->whereNumber('proyecto');
+    Route::get('/{acta}', [ActaEquipoController::class, 'ver'])->whereNumber('acta');
+    Route::put('/{acta}', [ActaEquipoController::class, 'guardar'])->whereNumber('acta');
+    Route::delete('/{acta}', [ActaEquipoController::class, 'borrar'])->whereNumber('acta');
 });
 
 // «Partes de equipos» del personal de la obra (el controlador de la API revisa quién).

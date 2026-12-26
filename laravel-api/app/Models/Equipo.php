@@ -47,6 +47,11 @@ class Equipo extends Model
         return $this->hasOne(EquipoCronograma::class);
     }
 
+    public function actas(): HasMany
+    {
+        return $this->hasMany(EquipoActa::class);
+    }
+
     /** La hoja de parada sin fin: si la tiene, el equipo está parado. */
     public function paradaAbierta(): HasOne
     {

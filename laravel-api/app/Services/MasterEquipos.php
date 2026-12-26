@@ -160,6 +160,9 @@ class MasterEquipos
                 if ($e->cronograma()->exists()) {
                     throw ValidationException::withMessages(['quitar' => "«{$e->codigo}» ya tiene mantenimientos: no se puede quitar. Puedes desactivarlo."]);
                 }
+                if ($e->actas()->exists()) {
+                    throw ValidationException::withMessages(['quitar' => "«{$e->codigo}» ya tiene actas de inspección: no se puede quitar. Puedes desactivarlo."]);
+                }
             },
             function (?Equipo $e, array $f) use ($quien, $proyecto) {
                 $e ??= new Equipo;

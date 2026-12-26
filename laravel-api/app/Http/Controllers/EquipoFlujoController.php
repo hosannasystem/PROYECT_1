@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Empleado;
+use App\Models\EquipoCorreo;
 use App\Models\EquipoFlujo;
 use App\Models\Proyecto;
 use App\Services\AccesoEquipos;
@@ -11,7 +12,8 @@ use Illuminate\Http\Request;
 /**
  * «Aprobación de equipos» (solo el gerente, permiso
  * aprobaciones.administrar): quién aprueba los partes diarios y las hojas de
- * parada de cada proyecto o adicional: opción A, B o C.
+ * parada de cada proyecto o adicional (opción A, B o C), y a qué correo se
+ * envían sus actas de inspección.
  */
 class EquipoFlujoController extends Controller
 {
@@ -21,6 +23,7 @@ class EquipoFlujoController extends Controller
         $proyectos = Proyecto::where('empresa_id', $empresaId)
             ->orderByRaw('COALESCE(proyecto_padre_id, id)')->orderByRaw('proyecto_padre_id IS NOT NULL')->orderBy('codigo')->get();
         $padres = $proyectos->pluck('codigo', 'id');
+        $correos = EquipoCorreo::where('empresa_id', $empresaId)->pluck('correo', 'proyecto_id');
         $flujos = EquipoFlujo::where('empresa_id', $empresaId)->get()->keyBy('proyecto_id');
 
         return response()->json([
@@ -28,7 +31,10 @@ class EquipoFlujoController extends Controller
                 'valor' => $valor,
                 'pasos' => array_map(fn ($p) => ['valor' => $p, 'texto' => EquipoFlujo::APRUEBAN[$p]], $pasos),
             ])->values(),
-            'proyectos' => $proyectos->map(fn (Proyecto $p) => $this->fila($p, $padres[$p->proyecto_padre_id] ?? null, $flujos[$p->id] ?? null))->values(),
+            'proyectos' => $proyectos->map(fn (Proyecto $p) => $this->fila($p, $padres[$p->proyecto_padre_id] ?? null, $flujos[$p->id] ?? null) + [
+                'correo' => $correos[$p->id] ?? null,
+                'correo_principal' => $correos[$p->proyecto_padre_id] ?? null,
+            ])->values(),
         ]);
     }
 
@@ -39,6 +45,14 @@ class EquipoFlujoController extends Controller
         EquipoFlujo::configurar($request->user(), $proyecto, $data['opcion']);
 
         // Todo de nuevo: cambiar un proyecto principal cambia también sus adicionales sin opción propia.
+        return $this->index($request);
+    }
+
+    public function guardarCorreo(Request $request, Proyecto $proyecto)
+    {
+        abort_unless($proyecto->empresa_id === $this->empresaDelUsuario($request), 404);
+        EquipoCorreo::registrar($request->user(), $proyecto, $request->input('correo'));
+
         return $this->index($request);
     }
 
