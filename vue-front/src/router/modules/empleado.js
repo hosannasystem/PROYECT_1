@@ -375,7 +375,7 @@ export default [
     meta: { actor: 'empleado', perfil: 'configura_vales' },
   },
   {
-    // «Presupuesto base»: residente de obra y administrador corporativo.
+    // «Presupuesto base»: residente de obra, Control de proyecto y administrador corporativo.
     path: '/empleado/presupuesto',
     name: 'empleado-presupuesto',
     component: () => import('@/views/empleado/Presupuesto.vue'),

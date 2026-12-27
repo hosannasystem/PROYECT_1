@@ -1,5 +1,20 @@
 // Ayudas del «Presupuesto base» (formato S10).
 
+/** Tipos de contrato de la hoja. TYM lleva otro modelo de presupuesto, que todavía no está. */
+export const CONTRATOS = [
+  { valor: 'suma_alzada', texto: 'Suma alzada' },
+  { valor: 'precios_unitarios', texto: 'Precios unitarios' },
+  { valor: 'epc_llave_mano', texto: 'Llave a mano (EPC)' },
+  { valor: 'tym', texto: 'TYM (tiempo y mat.)', pendiente: true },
+]
+export const textoContrato = (valor) => CONTRATOS.find((c) => c.valor === valor)?.texto || ''
+
+export const MONEDAS = [
+  { valor: 'USD', texto: 'USD (dólares)', simbolo: 'US$' },
+  { valor: 'PEN', texto: 'PEN (soles)', simbolo: 'S/' },
+]
+export const simboloMoneda = (valor) => (valor === 'USD' ? 'US$' : 'S/')
+
 const formato2 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const formato4 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
 

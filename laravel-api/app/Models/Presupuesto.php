@@ -15,8 +15,9 @@ use Illuminate\Validation\ValidationException;
 /**
  * Presupuesto base de un proyecto o de un adicional (hoja «Parte de
  * administrador», formato S10). Uno por proyecto/adicional. Lo modifican el
- * residente de obra (de ese proyecto, o del proyecto principal si es un
- * adicional) y el administrador corporativo; el gerente solo lo ve. Las
+ * residente de obra y Control de proyecto (de ese proyecto, o del proyecto
+ * principal si es un adicional), el Control de proyecto corporativo y el
+ * administrador corporativo (todos); el gerente solo lo ve. Las
  * áreas eligen de aquí la partida (y su centro de costo) en los vales.
  *
  * Todo cambio pasa por guardar(): recibe la cabecera y TODAS las filas
@@ -38,6 +39,12 @@ class Presupuesto extends Model
         'cliente' => 300,
         'lugar' => 300,
     ];
+
+    /** Contratos que usan este modelo de presupuesto (claves de Proyecto::MODALIDADES). TYM lleva otro modelo. */
+    public const CONTRATOS = ['suma_alzada', 'precios_unitarios', 'epc_llave_mano'];
+
+    /** Monedas del presupuesto: código => símbolo. */
+    public const MONEDAS = ['PEN' => 'S/', 'USD' => 'US$'];
 
     /** Todo lo fija guardar(). */
     protected $fillable = [];
@@ -66,9 +73,9 @@ class Presupuesto extends Model
 
     /**
      * Con qué registro de empleado esa cuenta puede modificar el presupuesto
-     * de ese proyecto/adicional, o null si no puede: administrador
-     * corporativo de la empresa, o residente de obra del proyecto (o del
-     * proyecto principal, si es un adicional).
+     * de ese proyecto/adicional, o null si no puede: administrador o Control
+     * de proyecto corporativo de la empresa, o residente de obra o Control de
+     * proyecto del proyecto (o del proyecto principal, si es un adicional).
      */
     public static function editor(CuentaEmpleado $cuenta, Proyecto $proyecto): ?Empleado
     {
@@ -81,14 +88,15 @@ class Presupuesto extends Model
             return $corporativo;
         }
 
-        return self::residentes($cuenta)
-            ->whereIn('proyecto_id', array_filter([$proyecto->id, $proyecto->proyecto_padre_id]))
-            ->first();
+        $ids = array_filter([$proyecto->id, $proyecto->proyecto_padre_id]);
+
+        return self::residentes($cuenta)->whereIn('proyecto_id', $ids)->first()
+            ?? self::controladores($cuenta)->first(fn (Empleado $e) => $e->proyecto_id === null || in_array($e->proyecto_id, $ids, true));
     }
 
     /**
      * Los proyectos y adicionales cuyo presupuesto puede modificar esa cuenta
-     * (todos los de la empresa si es administrador corporativo).
+     * (todos los de la empresa si es administrador o Control de proyecto corporativo).
      *
      * @return Collection<int, Proyecto>
      */
@@ -97,8 +105,9 @@ class Presupuesto extends Model
         $query = Proyecto::where('empresa_id', $cuenta->empresa_id);
         $corporativo = AprobacionPrecios::administradoresCorporativos($cuenta->empresa_id)
             ->where('cuenta_empleado_id', $cuenta->id)->exists();
-        if (! $corporativo) {
-            $suyos = self::residentes($cuenta)->pluck('proyecto_id')->unique()->values();
+        $control = self::controladores($cuenta)->pluck('proyecto_id');
+        if (! $corporativo && ! $control->contains(null)) {
+            $suyos = self::residentes($cuenta)->pluck('proyecto_id')->concat($control)->unique()->values();
             if ($suyos->isEmpty()) {
                 return collect();
             }
@@ -112,7 +121,18 @@ class Presupuesto extends Model
     public static function editaAlguno(CuentaEmpleado $cuenta): bool
     {
         return AprobacionPrecios::administradoresCorporativos($cuenta->empresa_id)->where('cuenta_empleado_id', $cuenta->id)->exists()
-            || self::residentes($cuenta)->exists();
+            || self::residentes($cuenta)->exists() || self::controladores($cuenta)->isNotEmpty();
+    }
+
+    /**
+     * Registros activos de esa cuenta en «Control de proyecto» (sin proyecto = corporativo).
+     *
+     * @return Collection<int, Empleado>
+     */
+    private static function controladores(CuentaEmpleado $cuenta): Collection
+    {
+        return $cuenta->empleadosActivos()->with('area')->get()
+            ->filter(fn (Empleado $e) => $e->area?->usaModulo(Area::MODULO_CONTROL_PROYECTO))->values();
     }
 
     /** Registros activos de esa cuenta como «Residente de obra». */
@@ -137,6 +157,9 @@ class Presupuesto extends Model
      * - las filas que no vienen se quitan (más adelante: salvo que un vale
      *   las use).
      *
+     * La cabecera trae también tipo_contrato y moneda; si no vienen, quedan los
+     * que tenía (o, al crearlo, el contrato del proyecto y soles).
+     *
      * @param  array<string, mixed>  $cabecera
      * @param  array<int, array<string, mixed>>  $filas
      */
@@ -146,9 +169,10 @@ class Presupuesto extends Model
             throw ValidationException::withMessages(['proyecto' => 'Ese proyecto no es de tu empresa.']);
         }
         $cab = self::limpiarCabecera($cabecera);
+        $condiciones = self::condiciones($cabecera);
         $limpias = self::limpiarFilas($filas);
 
-        return DB::transaction(function () use ($quien, $proyecto, $cab, $limpias) {
+        return DB::transaction(function () use ($quien, $proyecto, $cab, $condiciones, $limpias) {
             // Los únicos de ítem y centro de costo se revisan al final (así se pueden intercambiar entre filas).
             DB::statement('SET CONSTRAINTS presupuesto_partidas_item_unico, presupuesto_partidas_centro_costo_unico DEFERRED');
             $presupuesto = self::where('proyecto_id', $proyecto->id)->lockForUpdate()->first();
@@ -156,8 +180,13 @@ class Presupuesto extends Model
                 $presupuesto = new self;
                 $presupuesto->empresa_id = $proyecto->empresa_id;
                 $presupuesto->proyecto_id = $proyecto->id;
+                $presupuesto->tipo_contrato = self::contratoDe($proyecto);
+                $presupuesto->moneda = 'PEN';
             }
             foreach ($cab as $campo => $valor) {
+                $presupuesto->{$campo} = $valor;
+            }
+            foreach (array_filter($condiciones) as $campo => $valor) {
                 $presupuesto->{$campo} = $valor;
             }
             $presupuesto->total = self::total($limpias);
@@ -217,6 +246,7 @@ class Presupuesto extends Model
     public static function revisar(array $cabecera, array $filas): array
     {
         $cab = self::limpiarCabecera($cabecera);
+        self::condiciones($cabecera);
         $limpias = self::limpiarFilas($filas);
 
         return ['cabecera' => $cab, 'filas' => $limpias, 'total' => self::total($limpias)];
@@ -242,6 +272,31 @@ class Presupuesto extends Model
             ($items->count() === 1 ? "La partida $lista ya se usa en vales: no se puede quitar." : "Las partidas $lista ya se usan en vales: no se pueden quitar.")
             .' Puedes cambiar su descripción, pero no borrarla.',
         ]]);
+    }
+
+    /** El contrato del proyecto, si usa este modelo de presupuesto. */
+    public static function contratoDe(Proyecto $proyecto): ?string
+    {
+        return in_array($proyecto->modalidad, self::CONTRATOS, true) ? $proyecto->modalidad : null;
+    }
+
+    /** @return array{tipo_contrato: ?string, moneda: ?string} */
+    private static function condiciones(array $cabecera): array
+    {
+        $r = ['tipo_contrato' => self::texto($cabecera['tipo_contrato'] ?? null), 'moneda' => self::texto($cabecera['moneda'] ?? null)];
+        $errores = [];
+        if ($r['tipo_contrato'] !== null && ! in_array($r['tipo_contrato'], self::CONTRATOS, true)) {
+            $errores['cabecera.tipo_contrato'] = $r['tipo_contrato'] === 'tym'
+                ? 'El contrato TYM (tiempo y materiales) lleva otro modelo de presupuesto, que todavía no está en el sistema.' : 'Elige el tipo de contrato.';
+        }
+        if ($r['moneda'] !== null && ! isset(self::MONEDAS[$r['moneda']])) {
+            $errores['cabecera.moneda'] = 'Elige la moneda: PEN o USD.';
+        }
+        if ($errores) {
+            throw ValidationException::withMessages($errores);
+        }
+
+        return $r;
     }
 
     /** @return array<string, ?string> */

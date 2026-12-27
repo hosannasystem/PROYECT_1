@@ -1,16 +1,16 @@
 import request from '@/utils/request'
 
 // «Presupuesto base» (formato S10) de cada proyecto y adicional.
-// quien: 'empleado' (residente de obra y administrador corporativo: ven,
-// importan y modifican) | 'staff' (gerente: solo ve y descarga).
+// quien: 'empleado' (residente de obra, Control de proyecto y administrador
+// corporativo: ven, importan y modifican) | 'staff' (gerente: solo ve y descarga).
 const base = (quien) => (quien === 'staff' ? '/staff/presupuestos' : '/empleado/presupuestos')
 
-/** { proyectos: [{ id, codigo, nombre, es_adicional, padre_codigo, tiene_presupuesto, total }], puede_editar, filas_maximo } */
+/** { proyectos: [{ id, codigo, nombre, es_adicional, padre_codigo, tiene_presupuesto, total, moneda, contrato_proyecto }], puede_editar, filas_maximo } */
 export function opcionesPresupuesto(quien) {
   return request({ url: `${base(quien)}/opciones`, method: 'get' })
 }
 
-/** { proyecto, presupuesto: { codigo, nombre, …, total, actualizado_nombre, actualizado_en } | null, partidas: [...], puede_editar } */
+/** { proyecto, presupuesto: { codigo, nombre, …, tipo_contrato, moneda, total, actualizado_nombre, actualizado_en } | null, partidas: [...], puede_editar } */
 export function verPresupuesto(quien, proyectoId) {
   return request({ url: `${base(quien)}/${proyectoId}`, method: 'get', timeout: 60000 })
 }
@@ -20,10 +20,12 @@ export function guardarPresupuesto(proyectoId, datos) {
   return request({ url: `/empleado/presupuestos/${proyectoId}`, method: 'put', data: datos, timeout: 60000 })
 }
 
-/** Revisa (guardar = false) o reemplaza el presupuesto con el Excel (guardar = true). */
-export function importarPresupuesto(proyectoId, archivo, guardar = false) {
+/** Revisa (guardar = false) o reemplaza el presupuesto con el Excel (guardar = true). condiciones: { tipo_contrato, moneda }. */
+export function importarPresupuesto(proyectoId, archivo, condiciones, guardar = false) {
   const datos = new FormData()
   datos.append('archivo', archivo)
+  datos.append('tipo_contrato', condiciones.tipo_contrato)
+  datos.append('moneda', condiciones.moneda)
   if (guardar) datos.append('guardar', '1')
   return request({ url: `/empleado/presupuestos/${proyectoId}/importar`, method: 'post', data: datos, timeout: 120000 })
 }

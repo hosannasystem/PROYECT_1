@@ -19,7 +19,8 @@ use Illuminate\Validation\ValidationException;
  * los aprueba o los devuelve vale igual para las hojas de parada (lo demás de
  * ellas, en ParadasEquipos).
  *
- * - Los ven: el personal de equipos, Producción y Residente.
+ * - Los ven: el personal de equipos, Producción, Residente y Control de
+ *   proyecto (el corporativo, los de todos los proyectos).
  * - Controlador de equipos: llena el parte cuando el operador no puede (sin
  *   internet); el operador después lo acepta desde su celular.
  *   Si el operador ya no está activo o no tiene cuenta, lo acepta el jefe de
@@ -42,7 +43,7 @@ class AprobacionPartes
     public static function proyectos(CuentaEmpleado $cuenta): Collection
     {
         return AccesoEquipos::proyectos($cuenta)->concat(AccesoEquipos::proyectosDeAreas($cuenta, [AccesoTareo::AREA_PRODUCCION, AccesoTareo::AREA_RESIDENTE]))
-            ->unique('id')->sortBy('codigo')->values();
+            ->concat(ActividadesControl::proyectosQueEdita($cuenta))->unique('id')->sortBy('codigo')->values();
     }
 
     public static function llena(CuentaEmpleado $cuenta, Proyecto $p): bool

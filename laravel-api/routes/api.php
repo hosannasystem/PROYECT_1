@@ -896,8 +896,8 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,contabili
     });
 
 // «Presupuesto base» (formato S10) de cada proyecto y adicional. Empleados:
-// el residente de obra (su proyecto y sus adicionales) y el administrador
-// corporativo (todos) lo importan desde Excel, lo modifican y lo descargan;
+// el residente de obra y Control de proyecto (su proyecto y sus adicionales),
+// el Control de proyecto corporativo y el administrador corporativo (todos) lo importan desde Excel, lo modifican y lo descargan;
 // el controlador revisa quién puede. El gerente solo ve y descarga.
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/presupuestos')->group(function () {
     Route::get('/opciones', [PresupuestoController::class, 'opciones']);

@@ -25,8 +25,9 @@ use Throwable;
 /**
  * «Presupuesto base» (hoja «Parte de administrador», formato S10), de cada
  * proyecto y de cada adicional.
- * - Empleados (/empleado/presupuestos): el residente de obra (su proyecto y
- *   sus adicionales) y el administrador corporativo (todos) lo ven, lo
+ * - Empleados (/empleado/presupuestos): el residente de obra y Control de
+ *   proyecto (su proyecto y sus adicionales), y el administrador y el Control
+ *   de proyecto corporativos (todos) lo ven, lo
  *   importan desde el Excel del S10, lo descargan y lo modifican (agregar,
  *   modificar y eliminar ítems).
  * - Gerente (/staff/presupuestos): solo ve y descarga.
@@ -49,6 +50,8 @@ class PresupuestoController extends Controller
             'proyectos' => $proyectos->map(fn (Proyecto $p) => self::proyecto($p, $padres[$p->proyecto_padre_id] ?? null) + [
                 'tiene_presupuesto' => ($con[$p->id]->partidas_count ?? 0) > 0,
                 'total' => $con[$p->id]->total ?? null,
+                'moneda' => $con[$p->id]->moneda ?? 'PEN',
+                'contrato_proyecto' => Presupuesto::contratoDe($p),
             ])->values(),
             'puede_editar' => ! $request->user() instanceof User,
             'filas_maximo' => self::FILAS_MAXIMO,
@@ -86,9 +89,9 @@ class PresupuestoController extends Controller
     }
 
     /**
-     * «Importar Excel para presupuesto base». Lee el Excel (el del S10 con la
-     * columna CENTRO DE COSTO, o el que se descarga de aquí). Sin `guardar`
-     * solo muestra cómo quedaría y sus errores; con `guardar=1` reemplaza
+     * «Subir presupuesto desde Excel». Lee el Excel (el modelo de la hoja, el
+     * del S10, o el que se descarga de aquí), con el tipo de contrato y la
+     * moneda elegidos en la pantalla. Sin `guardar` solo muestra cómo quedaría y sus errores; con `guardar=1` reemplaza
      * TODO el presupuesto por el del Excel (las partidas que ya existían
      * conservan su id por el ítem). Si hay un error no guarda nada.
      */
@@ -98,18 +101,30 @@ class PresupuestoController extends Controller
         $request->validate([
             'archivo' => ['required', 'file', 'max:10240', 'mimes:xlsx,xls,csv,txt'],
             'guardar' => ['nullable', 'boolean'],
+            'tipo_contrato' => ['nullable', 'string'],
+            'moneda' => ['nullable', 'string'],
         ], [
             'archivo.required' => 'Elige el archivo de Excel.',
             'archivo.max' => 'El archivo pesa demasiado (máximo 10 MB).',
             'archivo.mimes' => 'El archivo debe ser de Excel (.xlsx o .xls) o .csv.',
         ]);
-        ['cabecera' => $cabExcel, 'filas' => $leidas, 'omitidas' => $omitidas] = $this->leer($request->file('archivo')->getRealPath());
+        ['cabecera' => $cabExcel, 'filas' => $leidas, 'omitidas' => $omitidas, 'con_centros' => $conCentros] = $this->leer($request->file('archivo')->getRealPath());
 
         // La cabecera que no trae el Excel se mantiene como estaba.
         $actual = Presupuesto::where('proyecto_id', $proyecto->id)->first();
         $cabecera = [];
         foreach (array_keys(Presupuesto::CABECERA) as $c) {
             $cabecera[$c] = $cabExcel[$c] ?? $actual?->{$c};
+        }
+        $cabecera['tipo_contrato'] = $request->input('tipo_contrato') ?: ($actual?->tipo_contrato ?? Presupuesto::contratoDe($proyecto));
+        $cabecera['moneda'] = $request->input('moneda') ?: ($actual?->moneda ?? 'PEN');
+        if ($request->boolean('guardar') && ! $cabecera['tipo_contrato']) {
+            throw ValidationException::withMessages(['tipo_contrato' => ['Elige el tipo de contrato antes de guardar.']]);
+        }
+        // Un Excel sin la columna de centros de costo no borra los que ya tenían las partidas.
+        if (! $conCentros && $actual) {
+            $centros = $actual->partidas()->whereNotNull('centro_costo')->pluck('centro_costo', 'item');
+            $leidas = array_map(fn ($l) => ['centro_costo' => $centros[$l['item']] ?? ''] + $l, $leidas);
         }
 
         $errores = [];
@@ -139,16 +154,18 @@ class PresupuestoController extends Controller
                 'errores' => (object) ($errores[$i] ?? []),
             ], $leidas, array_keys($leidas));
         }
+        $filas = self::conGrupo($filas);
         $itemsExcel = array_flip(array_column($revisado['filas'] ?? [], 'item'));
         $existentes = $actual ? $actual->partidas()->pluck('item') : collect();
         $respuesta = [
-            'cabecera' => $revisado['cabecera'] ?? $cabecera,
+            'cabecera' => ($revisado['cabecera'] ?? []) + $cabecera,
             'errores_cabecera' => $errores['cabecera'] ?? [],
             'filas' => $filas,
             'total_filas' => count($leidas),
             'con_errores' => count(array_filter(array_keys($errores), 'is_int')) + (isset($errores['cabecera']) ? 1 : 0),
             'total' => $revisado['total'] ?? null,
             'omitidas' => $omitidas,
+            'diferencias' => $revisado ? self::diferencias($leidas, $revisado['filas']) : [],
             // Lo que pasará con el presupuesto que ya existe.
             'existentes' => $existentes->count(),
             'se_quitan' => $revisado ? $existentes->reject(fn ($i) => isset($itemsExcel[$i]))->count() : null,
@@ -185,8 +202,8 @@ class PresupuestoController extends Controller
 
     // ───────────────────────── Excel ─────────────────────────
 
-    /** Títulos de la tabla (como la hoja). */
-    private const TITULOS = ['CENTRO DE COSTO', 'Item', 'Descripción', 'Und.', 'Metrado', 'Precio S/.', 'Parcial S/.'];
+    /** Títulos de la tabla (como la hoja; el centro de costo, que usan los vales, al final). */
+    private const TITULOS = ['GRUPO DE PARTIDA', 'ITEM', 'DESCRIPCION', 'UNIDAD DE MEDIDA', 'METRADO', 'PRECIO', 'PARCIAL', 'CENTRO DE COSTO'];
 
     /** @param  Collection<int, PresupuestoPartida>  $partidas */
     private function descargar(?Presupuesto $p, Collection $partidas, string $nombre)
@@ -201,6 +218,8 @@ class PresupuestoController extends Controller
             4 => ['Subpresupuesto', $p?->subpresupuesto_codigo, $p?->subpresupuesto_nombre],
             5 => ['Cliente', $p?->cliente, null],
             6 => ['Lugar', $p?->lugar, null],
+            7 => ['Tipo de contrato', $p?->tipo_contrato ? Proyecto::MODALIDADES[$p->tipo_contrato] : null, null],
+            8 => ['Moneda', $p?->moneda, null],
         ];
         foreach ($cab as $f => [$titulo, $valor, $extra]) {
             $hoja->setCellValue("B$f", $titulo);
@@ -209,20 +228,23 @@ class PresupuestoController extends Controller
                 $hoja->setCellValue("D$f", $extra);
             }
         }
-        $hoja->getStyle('C3:D6')->getFont()->setBold(true);
+        $hoja->getStyle('C3:D8')->getFont()->setBold(true);
 
-        $ft = 8;
+        $ft = 10;
         $hoja->fromArray(self::TITULOS, null, "A$ft");
-        $hoja->getStyle("A$ft:G$ft")->applyFromArray([
-            'font' => ['bold' => true],
+        $hoja->getStyle("A$ft:H$ft")->applyFromArray([
+            'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER, 'wrapText' => true],
             'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN]],
-            'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'F2F2F2']],
+            'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '002060']],
         ]);
         $f = $ft;
+        $grupos = self::grupos($partidas->toArray());
         foreach ($partidas as $pt) {
             $f++;
-            $hoja->setCellValueExplicit("A$f", (string) $pt->centro_costo, DataType::TYPE_STRING);
+            $hoja->setCellValueExplicit("A$f", $grupos[self::raiz($pt->item)] ?? '', DataType::TYPE_STRING);
+            $hoja->getStyle("A$f")->getFont()->getColor()->setRGB(self::COLORES_NIVEL[1]);
+            $hoja->setCellValueExplicit("H$f", (string) $pt->centro_costo, DataType::TYPE_STRING);
             $hoja->setCellValueExplicit("B$f", $pt->item, DataType::TYPE_STRING);
             $hoja->setCellValue("C$f", str_repeat('  ', max(0, $pt->nivel - 1)).$pt->descripcion);
             $hoja->setCellValue("D$f", $pt->unidad);
@@ -242,17 +264,18 @@ class PresupuestoController extends Controller
         }
         $ultima = max($f, $ft + 1);
         $hoja->getStyle('A'.($ft + 1).":B$ultima")->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
+        $hoja->getStyle('H'.($ft + 1).":H$ultima")->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
         $hoja->getStyle('E'.($ft + 1).":F$ultima")->getNumberFormat()->setFormatCode('#,##0.00##');
         $hoja->getStyle('G'.($ft + 1).":G$ultima")->getNumberFormat()->setFormatCode('#,##0.00');
         if ($partidas->isNotEmpty()) {
-            $hoja->getStyle("A$ft:G$f")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
+            $hoja->getStyle("A$ft:H$f")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
             $f += 2;
             $hoja->setCellValue("C$f", 'TOTAL');
             $hoja->setCellValue("G$f", (float) ($p?->total ?? 0));
             $hoja->getStyle("C$f:G$f")->getFont()->setBold(true);
             $hoja->getStyle("G$f")->getNumberFormat()->setFormatCode('#,##0.00');
         }
-        foreach (['A' => 16, 'B' => 14, 'C' => 70, 'D' => 8, 'E' => 12, 'F' => 12, 'G' => 15] as $col => $ancho) {
+        foreach (['A' => 30, 'B' => 16, 'C' => 70, 'D' => 11, 'E' => 12, 'F' => 12, 'G' => 15, 'H' => 16] as $col => $ancho) {
             $hoja->getColumnDimension($col)->setWidth($ancho);
         }
         $hoja->freezePane('A'.($ft + 1));
@@ -267,9 +290,10 @@ class PresupuestoController extends Controller
      * las primeras 40, la cabecera del S10 encima (Presupuesto,
      * Subpresupuesto, Cliente, Lugar) y las filas debajo. Las filas sin
      * ítem que tienen algo escrito (por ejemplo «COSTO DIRECTO» o «TOTAL»)
-     * no se importan: se avisan como omitidas.
+     * no se importan: se avisan como omitidas. El grupo de partida no se lee:
+     * lo pone el sistema (es el título de primer nivel).
      *
-     * @return array{cabecera: array<string, string>, filas: array<int, array<string, mixed>>, omitidas: array<int, array{fila: int, texto: string}>}
+     * @return array{cabecera: array<string, string>, filas: array<int, array<string, mixed>>, omitidas: array<int, array{fila: int, texto: string}>, con_centros: bool}
      */
     private function leer(string $ruta): array
     {
@@ -342,6 +366,7 @@ class PresupuestoController extends Controller
                 'unidad' => isset($columnas['unidad']) ? $texto($columnas['unidad'], $f) : '',
                 'metrado' => isset($columnas['metrado']) ? self::numero($celda($columnas['metrado'], $f)) : null,
                 'precio' => isset($columnas['precio']) ? self::numero($celda($columnas['precio'], $f)) : null,
+                'parcial_excel' => isset($columnas['parcial']) ? self::numero($celda($columnas['parcial'], $f)) : null,
             ];
             if ($leida['item'] === '') {
                 $resto = trim(implode(' ', array_filter([$leida['centro_costo'], $leida['descripcion'], $leida['unidad'], $leida['metrado'], $leida['precio']], fn ($x) => $x !== null && $x !== '')));
@@ -360,7 +385,7 @@ class PresupuestoController extends Controller
             throw ValidationException::withMessages(['archivo' => ['El Excel no tiene filas con ítem debajo de los títulos.']]);
         }
 
-        return ['cabecera' => $cabecera, 'filas' => $filas, 'omitidas' => $omitidas];
+        return ['cabecera' => $cabecera, 'filas' => $filas, 'omitidas' => $omitidas, 'con_centros' => isset($columnas['centro_costo'])];
     }
 
     /** Qué columna (número) es cada dato, por su título. */
@@ -385,6 +410,8 @@ class PresupuestoController extends Controller
                 $col['metrado'] ??= $n;
             } elseif (str_starts_with($t, 'PRECIO') || str_starts_with($t, 'P.U') || str_starts_with($t, 'COSTO UNITARIO')) {
                 $col['precio'] ??= $n;
+            } elseif (str_starts_with($t, 'PARCIAL')) {
+                $col['parcial'] ??= $n;
             }
         }
 
@@ -409,7 +436,7 @@ class PresupuestoController extends Controller
         if (is_int($v) || is_float($v)) {
             return (float) $v;
         }
-        $t = trim(str_replace([' ', "\u{A0}", 'S/.', 'S/'], '', (string) $v));
+        $t = trim(str_replace([' ', "\u{A0}", 'S/.', 'S/', 'US$', '$'], '', (string) $v));
         if (preg_match('/^\d{1,3}(,\d{3})+(\.\d+)?$/', $t)) {
             $t = str_replace(',', '', $t);
         }
@@ -441,7 +468,7 @@ class PresupuestoController extends Controller
     {
         $actor = $request->user();
         if ($actor instanceof CuentaEmpleado) {
-            abort_unless(Presupuesto::editor($actor, $proyecto), 403, 'Solo el residente de obra de ese proyecto o el administrador corporativo ven su presupuesto.');
+            abort_unless(Presupuesto::editor($actor, $proyecto), 403, 'Solo el residente de obra y Control de proyecto de ese proyecto, o el administrador corporativo, ven su presupuesto.');
         } else {
             abort_unless($proyecto->esVisiblePara($actor), 404);
         }
@@ -452,7 +479,7 @@ class PresupuestoController extends Controller
         $actor = $request->user();
         abort_unless($actor instanceof CuentaEmpleado, 403, 'El gerente solo puede ver el presupuesto.');
         $editor = Presupuesto::editor($actor, $proyecto);
-        abort_unless($editor, 403, 'Solo el residente de obra de ese proyecto o el administrador corporativo pueden modificar su presupuesto.');
+        abort_unless($editor, 403, 'Solo el residente de obra y Control de proyecto de ese proyecto, o el administrador corporativo, pueden modificar su presupuesto.');
 
         return $editor;
     }
@@ -462,16 +489,63 @@ class PresupuestoController extends Controller
         $padre = $proyecto->proyecto_padre_id ? Proyecto::whereKey($proyecto->proyecto_padre_id)->value('codigo') : null;
 
         return [
-            'proyecto' => self::proyecto($proyecto, $padre),
+            'proyecto' => self::proyecto($proyecto, $padre) + ['contrato_proyecto' => Presupuesto::contratoDe($proyecto)],
             'presupuesto' => $p ? array_merge($p->only(array_keys(Presupuesto::CABECERA)), [
                 'id' => $p->id,
+                'tipo_contrato' => $p->tipo_contrato,
+                'moneda' => $p->moneda,
                 'total' => $p->total,
                 'actualizado_nombre' => $p->actualizado_nombre,
                 'actualizado_en' => $p->updated_at?->toIso8601String(),
             ]) : null,
-            'partidas' => $p ? $p->partidas()->get()->map(fn (PresupuestoPartida $pt) => ['id' => $pt->id] + self::filaVista($pt->toArray()))->values() : [],
+            'partidas' => $p ? self::conGrupo($p->partidas()->get()->map(fn (PresupuestoPartida $pt) => ['id' => $pt->id] + self::filaVista($pt->toArray()))->all()) : [],
             'puede_editar' => $request->user() instanceof CuentaEmpleado,
         ];
+    }
+
+    /** «01.02.03» → «01». */
+    private static function raiz(?string $item): string
+    {
+        return explode('.', (string) $item, 2)[0];
+    }
+
+    /** Grupo de partida de cada título de primer nivel: «01» → «01 OBRAS PROVISIONALES». */
+    private static function grupos(array $filas): array
+    {
+        $grupos = [];
+        foreach ($filas as $f) {
+            if (! str_contains((string) $f['item'], '.')) {
+                $grupos[$f['item']] = trim($f['item'].' '.$f['descripcion']);
+            }
+        }
+
+        return $grupos;
+    }
+
+    private static function conGrupo(array $filas): array
+    {
+        $grupos = self::grupos($filas);
+
+        return array_map(fn ($f) => $f + ['grupo' => $grupos[self::raiz($f['item'])] ?? null], $filas);
+    }
+
+    /**
+     * Partidas cuyo parcial escrito en el Excel no es metrado × precio (más de 5 céntimos).
+     *
+     * @return list<array{fila: int, item: string, excel: string, sistema: string}>
+     */
+    private static function diferencias(array $leidas, array $filas): array
+    {
+        $excel = array_column($leidas, 'parcial_excel', 'fila');
+        $r = [];
+        foreach ($filas as $f) {
+            $suyo = $excel[$f['fila']] ?? null;
+            if (! $f['es_titulo'] && is_numeric($suyo) && abs((float) $suyo - (float) $f['parcial']) > 0.05) {
+                $r[] = ['fila' => $f['fila'], 'item' => $f['item'], 'excel' => number_format((float) $suyo, 2, '.', ''), 'sistema' => $f['parcial']];
+            }
+        }
+
+        return $r;
     }
 
     private static function filaVista(array $f): array
