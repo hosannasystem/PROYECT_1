@@ -4,21 +4,26 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Una fila de los gastos generales del presupuesto. Las que tienen otras
- * debajo (G1 → G1.2 → G1.2.1) son títulos y suman las de abajo. Se guardan
- * todas juntas con reemplazar().
+ * debajo (G1 → G1.2 → G1.2.1) son títulos y suman las de abajo.
+ * Todo cambio pasa por cambiar(): con los gastos fijados pide motivo y queda
+ * en el historial.
  */
 class PresupuestoGasto extends Model
 {
-    /** Todo lo fija reemplazar(). */
+    /** Lo que se escribe de cada fila, y su parcial. */
+    public const DATOS = ['descripcion', 'unidad', 'incidencia', 'cantidad', 'duracion', 'precio', 'parcial'];
+
+    /** Todo lo fijan reemplazar() y guardarFila(). */
     protected $fillable = [];
 
     protected function casts(): array
     {
         return ['orden' => 'integer', 'nivel' => 'integer', 'es_titulo' => 'boolean', 'incidencia' => 'decimal:4', 'cantidad' => 'decimal:4',
-            'duracion' => 'decimal:4', 'precio' => 'decimal:4', 'parcial' => 'decimal:2'];
+            'duracion' => 'decimal:4', 'precio' => 'decimal:4', 'parcial' => 'decimal:2', 'base' => 'array'];
     }
 
     /** incidencia × cantidad × duración × precio, a 2 decimales. */
@@ -72,32 +77,208 @@ class PresupuestoGasto extends Model
         return $i === false ? null : substr($item, 0, $i);
     }
 
-    /** Deja los gastos generales con estas filas ya revisadas (las de antes se quitan). */
+    /**
+     * Hace un cambio en los gastos generales. Si ya están fijados pide motivo
+     * y anota en el historial, fila por fila, cómo estaba y cómo quedó.
+     *
+     * @param  callable(Presupuesto): void  $hacer  puede cambiar filas, utilidad_porcentaje y otros_costos (sin guardar el presupuesto)
+     */
+    private static function cambiar(Empleado $quien, Presupuesto $presupuesto, ?string $motivo, ?string $documento, callable $hacer): Presupuesto
+    {
+        return DB::transaction(function () use ($quien, $presupuesto, $motivo, $documento, $hacer) {
+            $p = Presupuesto::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
+            $fijados = (bool) $p->gastos_fijados_en;
+            if ($fijados) {
+                [$motivo, $documento] = Presupuesto::validarMotivo($motivo, $documento);
+            }
+            [$antes, $totalAntes] = $fijados ? [self::foto($p), $p->resumen()['total']] : [[], null];
+            $hacer($p);
+            $p->gastos_nombre = $quien->nombre_completo;
+            $p->gastos_en = now();
+            $p->save();
+            $p = $p->fresh();
+            if (! $fijados) {
+                return $p;
+            }
+
+            // El parcial sale de los demás números, y un título cambia solo por sus filas: no son cambios propios.
+            $propio = fn (?array $x) => $x === null ? null : array_diff_key($x, ['parcial' => 1, 'es_titulo' => 1]);
+            $cambios = [];
+            foreach (self::foto($p) as $id => $f) {
+                $previo = $antes[$id] ?? null;
+                if ($propio($previo) === $propio($f)) {
+                    continue;
+                }
+                $cambios[] = [
+                    'presupuesto_id' => $p->id, 'presupuesto_gasto_id' => $id ?: null, 'tipo' => $id === 0 ? 'resumen' : ($previo === null ? 'nuevo' : 'gasto'),
+                    'antes' => $previo === null ? null : json_encode($previo, JSON_UNESCAPED_UNICODE), 'despues' => json_encode($f, JSON_UNESCAPED_UNICODE),
+                    'motivo' => $motivo, 'documento' => $documento, 'total_antes' => $totalAntes, 'total_despues' => $p->resumen()['total'],
+                    'cambiado_por' => $quien->id, 'cambiado_nombre' => $quien->nombre_completo, 'created_at' => $p->gastos_en,
+                ];
+            }
+            if (! $cambios) {
+                throw ValidationException::withMessages(['cambio' => 'No cambiaste nada: no hay qué guardar.']);
+            }
+            PresupuestoGastoCambio::insert($cambios);
+
+            return $p;
+        });
+    }
+
+    /** Cómo está cada fila (id => datos). La 0 es la utilidad y otros costos. */
+    private static function foto(Presupuesto $p): array
+    {
+        return [0 => $p->only(['utilidad_porcentaje', 'otros_costos'])]
+            + $p->gastos()->get()->mapWithKeys(fn (self $g) => [$g->id => $g->only(['item', 'es_titulo', ...self::DATOS])])->all();
+    }
+
+    /** Vuelve a calcular títulos, parciales y total con las filas que hay, en el orden dado (o el que tenían). */
+    private static function recalcular(Presupuesto $p, ?array $orden = null): void
+    {
+        $gastos = $p->gastos()->get();
+        if ($orden !== null) {
+            $lugar = array_flip($orden);
+            $gastos = $gastos->sortBy(fn (self $g) => $lugar[$g->id])->values();
+        }
+        [$filas, $total] = self::calcular($gastos->map(fn (self $g) => $g->only(['item', ...self::DATOS]))->all());
+        self::revisarTotal($total);
+        foreach ($gastos as $i => $g) {
+            $g->forceFill(['orden' => $i + 1] + $filas[$i])->save();
+        }
+        $p->gastos_total = $gastos->isEmpty() ? null : $total;
+    }
+
+    private static function revisarTotal(string $total): void
+    {
+        if (bccomp($total, '999999999999', 2) > 0) {
+            throw ValidationException::withMessages(['precio' => 'El total de gastos generales es demasiado grande: revisa los números.']);
+        }
+    }
+
+    /** Deja los gastos generales con estas filas ya revisadas (las de antes se quitan). Solo si no están fijados. */
     public static function reemplazar(Empleado $quien, Presupuesto $presupuesto, array $filas, array $resumen): Presupuesto
     {
         [$filas, $total] = self::calcular($filas);
+        self::revisarTotal($total);
 
-        return DB::transaction(function () use ($quien, $presupuesto, $filas, $total, $resumen) {
-            $p = Presupuesto::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
+        return self::cambiar($quien, $presupuesto, null, null, function (Presupuesto $p) use ($filas, $total, $resumen) {
             self::where('presupuesto_id', $p->id)->delete();
             $ahora = now();
             self::insert(array_map(fn ($f, $i) => ['presupuesto_id' => $p->id, 'orden' => $i + 1, 'created_at' => $ahora, 'updated_at' => $ahora]
-                + array_intersect_key($f, array_flip(['item', 'nivel', 'es_titulo', 'descripcion', 'unidad', 'incidencia', 'cantidad', 'duracion', 'precio', 'parcial'])), $filas, array_keys($filas)));
+                + array_intersect_key($f, array_flip(['item', 'nivel', 'es_titulo', ...self::DATOS])), $filas, array_keys($filas)));
             $p->gastos_total = $total;
-
-            return self::guardarResumen($quien, $p, $resumen);
+            $p->utilidad_porcentaje = $resumen['utilidad_porcentaje'];
+            $p->otros_costos = $resumen['otros_costos'];
         });
     }
 
     /** @param  array{utilidad_porcentaje: mixed, otros_costos: mixed}  $resumen  ya validado */
-    public static function guardarResumen(Empleado $quien, Presupuesto $p, array $resumen): Presupuesto
+    public static function guardarResumen(Empleado $quien, Presupuesto $presupuesto, array $resumen, ?string $motivo, ?string $documento): Presupuesto
     {
-        $p->utilidad_porcentaje = $resumen['utilidad_porcentaje'];
-        $p->otros_costos = $resumen['otros_costos'] ?? 0;
-        $p->gastos_nombre = $quien->nombre_completo;
-        $p->gastos_en = now();
-        $p->save();
+        return self::cambiar($quien, $presupuesto, $motivo, $documento, function (Presupuesto $p) use ($resumen) {
+            $p->utilidad_porcentaje = $resumen['utilidad_porcentaje'];
+            $p->otros_costos = $resumen['otros_costos'];
+        });
+    }
 
-        return $p->fresh();
+    /**
+     * Modifica un gasto (su ítem no cambia) o, con $gasto = null, agrega uno
+     * nuevo en su lugar dentro del grupo.
+     *
+     * @param  array<string, mixed>  $datos  ya validados
+     */
+    public static function guardarFila(Empleado $quien, Presupuesto $presupuesto, ?self $gasto, array $datos, ?string $motivo, ?string $documento): Presupuesto
+    {
+        return self::cambiar($quien, $presupuesto, $motivo, $documento, function (Presupuesto $p) use ($gasto, $datos) {
+            $filas = $p->gastos()->get();
+            $g = $gasto ? $filas->firstWhere('id', $gasto->id) ?? abort(404) : new self;
+            if ($g->es_titulo) {
+                $datos = ['descripcion' => $datos['descripcion']];
+            } elseif ($datos['precio'] !== null && in_array(null, [$datos['incidencia'], $datos['cantidad'], $datos['duracion']], true)) {
+                throw ValidationException::withMessages(['cantidad' => 'Escribe la incidencia, la cantidad y la duración.']);
+            }
+            if ($gasto) {
+                unset($datos['item']);
+                $g->forceFill($datos)->save();
+                self::recalcular($p);
+
+                return;
+            }
+
+            $item = $datos['item'];
+            if ($filas->contains('item', $item)) {
+                throw ValidationException::withMessages(['item' => "El ítem {$item} ya existe."]);
+            }
+            $padre = self::padre($item);
+            if ($padre !== null) {
+                $grupo = $filas->firstWhere('item', $padre) ?? throw ValidationException::withMessages(['item' => "Primero agrega su grupo, {$padre}."]);
+                if (! $grupo->es_titulo && $grupo->precio !== null) {
+                    throw ValidationException::withMessages(['item' => "{$padre} ya es un gasto con precio: no puede tener otros debajo."]);
+                }
+            }
+            $g->forceFill($datos + ['presupuesto_id' => $p->id, 'orden' => $filas->count() + 1, 'nivel' => 1])->save();
+            $orden = $filas->pluck('id')->all();
+            $siguiente = $filas->search(fn (self $x) => self::comparar($x->item, $item) > 0);
+            array_splice($orden, $siguiente === false ? count($orden) : $siguiente, 0, [$g->id]);
+            self::recalcular($p, $orden);
+        });
+    }
+
+    /** Quita un gasto (un grupo, con todo lo de abajo). Solo si no están fijados. */
+    public static function eliminar(Empleado $quien, Presupuesto $presupuesto, self $gasto): Presupuesto
+    {
+        return self::cambiar($quien, $presupuesto, null, null, function (Presupuesto $p) use ($gasto) {
+            $p->gastos()->get()->filter(fn (self $g) => $g->id === $gasto->id || str_starts_with($g->item, $gasto->item.'.'))->each->delete();
+            self::recalcular($p);
+        });
+    }
+
+    /** Desde aquí cada cambio pide motivo y queda en el historial. */
+    public static function fijar(Empleado $quien, Presupuesto $presupuesto): Presupuesto
+    {
+        return DB::transaction(function () use ($quien, $presupuesto) {
+            $p = Presupuesto::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
+            $error = match (true) {
+                (bool) $p->gastos_fijados_en => 'Los gastos generales ya estaban fijados.',
+                ! $p->gastos()->exists() => 'Primero sube los gastos generales.',
+                $p->utilidad_porcentaje === null => 'Primero escribe el porcentaje de utilidad en el resumen.',
+                default => null,
+            };
+            if ($error) {
+                throw ValidationException::withMessages(['base' => $error]);
+            }
+            foreach ($p->gastos()->get() as $g) {
+                $g->forceFill(['base' => $g->only(self::DATOS)])->save();
+            }
+            $p->gastos_base = $p->only(['gastos_total', 'utilidad_porcentaje', 'otros_costos']);
+            $p->gastos_fijados_en = now();
+            $p->gastos_fijados_nombre = $quien->nombre_completo;
+            $p->save();
+
+            return $p->fresh();
+        });
+    }
+
+    /** Vuelve a abrirlos, mientras no haya cambios registrados. */
+    public static function abrir(Presupuesto $presupuesto): Presupuesto
+    {
+        return DB::transaction(function () use ($presupuesto) {
+            $p = Presupuesto::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
+            if ($p->cambiosGastos()->exists()) {
+                throw ValidationException::withMessages(['base' => 'Los gastos generales ya tienen cambios registrados: no se pueden volver a abrir.']);
+            }
+            self::where('presupuesto_id', $p->id)->update(['base' => null]);
+            $p->gastos_fijados_en = $p->gastos_fijados_nombre = $p->gastos_base = null;
+            $p->save();
+
+            return $p->fresh();
+        });
+    }
+
+    /** Orden por letra y luego por números en cada nivel (G1.2 antes que G1.10). */
+    public static function comparar(string $a, string $b): int
+    {
+        return strcmp(preg_replace('/\d.*$/', '', $a), preg_replace('/\d.*$/', '', $b))
+            ?: Presupuesto::compararItems(preg_replace('/^[A-Z]+/', '', $a), preg_replace('/^[A-Z]+/', '', $b));
     }
 }

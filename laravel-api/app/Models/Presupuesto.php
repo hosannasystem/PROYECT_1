@@ -52,7 +52,8 @@ class Presupuesto extends Model
     protected function casts(): array
     {
         return ['total' => 'decimal:2', 'jornada' => 'decimal:2', 'base_fijada_en' => 'datetime', 'base_total' => 'decimal:2',
-            'gastos_total' => 'decimal:2', 'utilidad_porcentaje' => 'decimal:4', 'otros_costos' => 'decimal:2', 'gastos_en' => 'datetime'];
+            'gastos_total' => 'decimal:2', 'utilidad_porcentaje' => 'decimal:4', 'otros_costos' => 'decimal:2', 'gastos_en' => 'datetime',
+            'gastos_fijados_en' => 'datetime', 'gastos_base' => 'array'];
     }
 
     public function proyecto(): BelongsTo
@@ -76,23 +77,55 @@ class Presupuesto extends Model
      */
     public function resumen(): array
     {
-        $directo = $this->total;
-        $gastos = $this->gastos_total ?? '0.00';
-        $utilidad = Apu::redondear(bcdiv(bcmul($directo, $this->utilidad_porcentaje ?? '0', 8), '100', 8), 2);
-        $subtotal = bcadd(bcadd($directo, $gastos, 2), bcadd($utilidad, $this->otros_costos, 2), 2);
+        return self::calcularResumen($this->total, $this->gastos_total, $this->utilidad_porcentaje, $this->otros_costos);
+    }
+
+    /** El mismo resumen como quedó al fijar los gastos generales (y el costo directo base, si está fijado). */
+    public function resumenBase(): ?array
+    {
+        $b = $this->gastos_base;
+
+        return $b ? self::calcularResumen($this->base_total ?? $this->total, $b['gastos_total'], $b['utilidad_porcentaje'], $b['otros_costos']) : null;
+    }
+
+    private static function calcularResumen(string $directo, ?string $gastosTotal, ?string $porcentaje, string $otros): array
+    {
+        $gastos = $gastosTotal ?? '0.00';
+        $utilidad = Apu::redondear(bcdiv(bcmul($directo, $porcentaje ?? '0', 8), '100', 8), 2);
+        $subtotal = bcadd(bcadd($directo, $gastos, 2), bcadd($utilidad, $otros, 2), 2);
         $igv = Apu::redondear(bcmul($subtotal, (string) Orden::IGV, 6), 2);
 
         return [
             'costo_directo' => $directo,
-            'gastos_generales' => $this->gastos_total, // null = todavía no se subieron
+            'gastos_generales' => $gastosTotal, // null = todavía no se subieron
             'gastos_porcentaje' => bccomp($directo, '0', 2) > 0 ? Apu::redondear(bcdiv(bcmul($gastos, '100', 4), $directo, 8), 2) : null,
-            'utilidad_porcentaje' => $this->utilidad_porcentaje,
+            'utilidad_porcentaje' => $porcentaje,
             'utilidad' => $utilidad,
-            'otros_costos' => $this->otros_costos,
+            'otros_costos' => $otros,
             'subtotal' => $subtotal,
             'igv' => $igv,
             'total' => bcadd($subtotal, $igv, 2),
         ];
+    }
+
+    public function cambiosGastos(): HasMany
+    {
+        return $this->hasMany(PresupuestoGastoCambio::class);
+    }
+
+    /** El motivo (obligatorio) y el número de documento, limpios. @return array{0: string, 1: ?string} */
+    public static function validarMotivo(?string $motivo, ?string $documento): array
+    {
+        [$motivo, $documento] = [self::texto($motivo), self::texto($documento)];
+        $errores = array_filter([
+            'motivo' => $motivo === null ? 'Escribe el motivo del cambio.' : (mb_strlen($motivo) > 500 ? 'El motivo tiene más de 500 caracteres.' : null),
+            'documento' => mb_strlen((string) $documento) > 60 ? 'El número de documento tiene más de 60 caracteres.' : null,
+        ]);
+        if ($errores) {
+            throw ValidationException::withMessages($errores);
+        }
+
+        return [$motivo, $documento];
     }
 
     public function cambios(): HasMany
@@ -347,14 +380,7 @@ class Presupuesto extends Model
 
                 return $p->fresh();
             }
-            [$motivo, $documento] = [self::texto($motivo), self::texto($documento)];
-            $errores = array_filter([
-                'motivo' => $motivo === null ? 'Escribe el motivo del cambio.' : (mb_strlen($motivo) > 500 ? 'El motivo tiene más de 500 caracteres.' : null),
-                'documento' => mb_strlen((string) $documento) > 60 ? 'El número de documento tiene más de 60 caracteres.' : null,
-            ]);
-            if ($errores) {
-                throw ValidationException::withMessages($errores);
-            }
+            [$motivo, $documento] = self::validarMotivo($motivo, $documento);
             $totalAntes = $p->total;
             $antes = $p->foto();
             $hacer($p);

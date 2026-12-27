@@ -93,11 +93,29 @@ export const unidadesParaCubrir = (cantidad, equivale) => (num(equivale) > 0 && 
 const igual = (a, b) => (a ?? '') === (b ?? '') || (a !== null && b !== null && a !== '' && b !== '' && Number(a) === Number(b))
 
 /** Qué campos de una partida son distintos del presupuesto base (nueva: todos). */
-export function camposCambiados(f) {
-  const campos = ['descripcion', 'unidad', 'metrado', 'precio', 'parcial']
+export function camposCambiados(f, campos = ['descripcion', 'unidad', 'metrado', 'precio', 'parcial']) {
   const c = new Set(f.base ? campos.filter((x) => !igual(f[x], f.base[x])) : campos)
   if (!f.valoriza) c.add('valoriza')
   return c
+}
+
+/** Lo mismo que diferenciasCambio, para un gasto general o para la utilidad y otros costos. */
+export function diferenciasGasto({ antes, despues }) {
+  const n4 = (v) => numeroS10(v, 4) || '—'
+  const campos = [
+    ['descripcion', 'Descripción', (v) => v],
+    ['unidad', 'Unidad', (v) => v || '—'],
+    ['incidencia', 'Incidencia', n4],
+    ['cantidad', 'Cantidad', n4],
+    ['duracion', 'Duración', n4],
+    ['precio', 'Precio', n4],
+    ['parcial', 'Parcial', (v) => numeroS10(v)],
+    ['utilidad_porcentaje', 'Utilidad', (v) => (v === null ? '—' : `${n4(v)} %`)],
+    ['otros_costos', 'Otros costos', (v) => numeroS10(v)],
+  ]
+  return campos
+    .filter(([c]) => c in despues && !(despues.es_titulo && c === 'parcial') && (antes ? !igual(antes[c], despues[c]) : c !== 'descripcion' && (despues[c] ?? '') !== ''))
+    .map(([c, campo, ver]) => ({ campo, antes: antes ? ver(antes[c]) : null, despues: ver(despues[c]) }))
 }
 
 /** Un cambio del historial, campo por campo: [{ campo, antes, despues }]. antes = null en lo nuevo. */
@@ -160,10 +178,11 @@ export function estaDebajo(a, b) {
   return b.startsWith(`${a}.`)
 }
 
-/** El siguiente número con los mismos dígitos: «01.01.02» → «01.01.03»; «9» → «10». */
+/** El siguiente número con los mismos dígitos: «02» → «03»; «9» → «10»; en gastos generales, «G8» → «G9». */
+const numeroDe = (parte) => Number(parte.replace(/\D/g, ''))
 function siguiente(parte) {
-  const n = String(Number(parte) + 1)
-  return n.padStart(parte.length, '0')
+  const letra = parte.replace(/\d+$/, '')
+  return letra + String(numeroDe(parte) + 1).padStart(parte.length - letra.length, '0')
 }
 
 /**
@@ -176,13 +195,13 @@ export function itemSugerido(elegida, items) {
   const usados = new Set(items)
   if (!elegida) {
     const primeros = items.filter((i) => !i.includes('.'))
-    let candidato = primeros.length ? siguiente(primeros.reduce((a, b) => (Number(b) > Number(a) ? b : a))) : '01'
+    let candidato = primeros.length ? siguiente(primeros.reduce((a, b) => (numeroDe(b) > numeroDe(a) ? b : a))) : '01'
     while (usados.has(candidato)) candidato = siguiente(candidato)
     return candidato
   }
   if (elegida.es_titulo) {
     const hijas = items.filter((i) => padreDe(i) === elegida.item).map((i) => i.slice(elegida.item.length + 1))
-    let parte = hijas.length ? siguiente(hijas.reduce((a, b) => (Number(b) > Number(a) ? b : a))) : '01'
+    let parte = hijas.length ? siguiente(hijas.reduce((a, b) => (Number(b) > Number(a) ? b : a))) : /^[A-Z]/.test(elegida.item) ? '1' : '01'
     while (usados.has(`${elegida.item}.${parte}`)) parte = siguiente(parte)
     return `${elegida.item}.${parte}`
   }

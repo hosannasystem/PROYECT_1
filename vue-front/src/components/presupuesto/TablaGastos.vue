@@ -2,16 +2,19 @@
 import { numeroS10, claseNivel } from '@/utils/presupuesto'
 
 /** Filas de gastos generales, por grupos (G1 → G1.2 → G1.2.1). Muestra también los errores y avisos de la revisión del Excel. */
-defineProps({
+const props = defineProps({
   filas: { type: Array, required: true },
   simbolo: { type: String, default: 'S/' },
   alto: { type: String, default: undefined },
+  puedeElegir: { type: Boolean, default: false },
+  elegida: { type: Object, default: null },
 })
-const claseFila = ({ row }) => [row.es_titulo ? 'fila-titulo' : '', row.errores?.length ? 'fila-con-error' : ''].join(' ')
+defineEmits(['elegir'])
+const claseFila = ({ row }) => [row.es_titulo ? 'fila-titulo' : '', row.errores?.length ? 'fila-con-error' : '', props.puedeElegir ? 'cursor-pointer' : '', props.elegida && props.elegida.id === row.id ? 'fila-elegida' : ''].join(' ')
 </script>
 
 <template>
-  <el-table :data="filas" border size="small" :height="alto" :row-class-name="claseFila" data-tabla-gastos>
+  <el-table :data="filas" border size="small" :height="alto" :row-class-name="claseFila" data-tabla-gastos @row-click="(f) => puedeElegir && $emit('elegir', f)">
     <el-table-column v-if="filas[0]?.fila" label="Fila" prop="fila" width="55" align="center" />
     <el-table-column label="Item" width="95">
       <template #default="{ row }"><span :class="claseNivel(row.nivel)" :data-gasto="row.item">{{ row.item }}</span></template>
@@ -28,7 +31,7 @@ const claseFila = ({ row }) => [row.es_titulo ? 'fila-titulo' : '', row.errores?
     <el-table-column label="Unidad" prop="unidad" width="80" />
     <el-table-column label="Incidencia" width="90" align="right"><template #default="{ row }">{{ numeroS10(row.incidencia, 4) }}</template></el-table-column>
     <el-table-column label="Cantidad" width="90" align="right"><template #default="{ row }">{{ numeroS10(row.cantidad, 4) }}</template></el-table-column>
-    <el-table-column label="Duración (meses)" width="125" align="right"><template #default="{ row }">{{ numeroS10(row.duracion, 4) }}</template></el-table-column>
+    <el-table-column label="Duración" width="125" align="right"><template #default="{ row }">{{ numeroS10(row.duracion, 4) }}</template></el-table-column>
     <el-table-column :label="`Precio ${simbolo}`" width="110" align="right"><template #default="{ row }">{{ numeroS10(row.precio, 4) }}</template></el-table-column>
     <el-table-column :label="`Parcial ${simbolo}`" width="125" align="right">
       <template #default="{ row }"><span :class="[claseNivel(row.nivel), row.es_titulo ? 'font-semibold' : '']" :data-parcial-gasto="row.item">{{ numeroS10(row.parcial) }}</span></template>
@@ -42,6 +45,12 @@ const claseFila = ({ row }) => [row.es_titulo ? 'fila-titulo' : '', row.errores?
 }
 :global(.dark) :deep(.fila-titulo td) {
   background: rgb(31 41 55 / 0.5);
+}
+:deep(.fila-elegida td) {
+  background: rgb(254 243 199) !important;
+}
+:global(.dark) :deep(.fila-elegida td) {
+  background: rgb(120 53 15 / 0.4) !important;
 }
 :deep(.fila-con-error td) {
   background: rgb(254 242 242) !important;

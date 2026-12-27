@@ -117,3 +117,28 @@ export function importarGastos(proyectoId, archivo, resumen = null) {
 export function guardarResumenPresupuesto(proyectoId, resumen) {
   return request({ url: `/empleado/presupuestos/${proyectoId}/gastos/resumen`, method: 'put', data: resumen })
 }
+
+/** Agrega un gasto o, con gastoId, lo modifica. datos incluye motivo y documento si están fijados. Devuelve lo mismo que verGastos. */
+export function guardarGasto(proyectoId, gastoId, datos) {
+  const url = `/empleado/presupuestos/${proyectoId}/gastos`
+  return request({ url: gastoId ? `${url}/${gastoId}` : url, method: gastoId ? 'put' : 'post', data: datos })
+}
+export function eliminarGasto(proyectoId, gastoId) {
+  return request({ url: `/empleado/presupuestos/${proyectoId}/gastos/${gastoId}`, method: 'delete' })
+}
+
+/** Fija (o, si no tienen cambios, vuelve a abrir) los gastos generales base. */
+export function fijarGastos(proyectoId) {
+  return request({ url: `/empleado/presupuestos/${proyectoId}/gastos/base`, method: 'post' })
+}
+export function abrirGastos(proyectoId) {
+  return request({ url: `/empleado/presupuestos/${proyectoId}/gastos/base`, method: 'delete' })
+}
+
+/** Historial de los gastos generales, con la misma forma que cambiosPresupuesto. */
+export function cambiosGastos(quien, proyectoId, gastoId, pagina = 1) {
+  return request({ url: `${base(quien)}/${proyectoId}/gastos/cambios`, method: 'get', params: { page: pagina, ...(gastoId ? { gasto: gastoId } : {}) } })
+}
+export function excelGastos(quien, proyectoId) {
+  return request({ url: `${base(quien)}/${proyectoId}/gastos/excel`, method: 'get', responseType: 'blob', timeout: 60000 })
+}
