@@ -329,6 +329,9 @@ class Presupuesto extends Model
             // Los únicos se revisan ahora (no al final de la transacción) para avisar aquí mismo.
             DB::statement('SET CONSTRAINTS presupuesto_partidas_item_unico, presupuesto_partidas_centro_costo_unico IMMEDIATE');
             $presupuesto->tomarPreciosDeApus();
+            if ($presupuesto->esTym()) {
+                self::exigirSinPedidos($presupuesto->partidas()->where('es_titulo', true)->get(), 'no puede tener otras filas debajo');
+            }
 
             return $presupuesto->fresh();
         });
@@ -569,6 +572,22 @@ class Presupuesto extends Model
             ($items->count() === 1 ? "La partida $lista ya se usa en $donde: no se puede quitar." : "Las partidas $lista ya se usan en $donde: no se pueden quitar.")
             .' Puedes cambiar su descripción, pero no borrarla.',
         ]]);
+    }
+
+    /** Las partidas TYM con requerimientos se controlan por monto: no pueden volverse título ni dejar de comprarse. */
+    public static function exigirSinPedidos(Collection $partidas, string $que): void
+    {
+        $con = RequerimientoItem::whereIn('presupuesto_partida_id', $partidas->pluck('id'))->distinct()->pluck('presupuesto_partida_id');
+        if ($con->isNotEmpty()) {
+            $items = $partidas->whereIn('id', $con)->pluck('item')->take(5)->implode(', ');
+            throw ValidationException::withMessages(['base' => "{$items} ya tiene requerimientos: {$que}."]);
+        }
+    }
+
+    /** En TYM, lo de unidad «Reembolsable» lo paga el cliente según el gasto real. */
+    public static function esReembolsable(?string $unidad): bool
+    {
+        return str_contains(mb_strtoupper((string) $unidad), 'REEMBOLS');
     }
 
     /** El contrato del proyecto, si usa este modelo de presupuesto. */

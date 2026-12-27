@@ -10,7 +10,8 @@ import { numeroS10, simboloMoneda, nombreProyecto } from '@/utils/presupuesto'
 /**
  * «Control del gasto» (gerente y administrador corporativo): los materiales de los APUs
  * contra las órdenes de compra, por partida. Al tocar una partida se ve cada
- * insumo con sus pedidos y órdenes. En otra pestaña, los gastos generales.
+ * insumo con sus pedidos y órdenes. En otra pestaña, los gastos generales. Un
+ * presupuesto TYM no tiene APUs: su costo directo se ve por monto.
  */
 const props = defineProps({ quien: { type: String, default: 'empleado' } })
 const proyectos = ref([])
@@ -82,10 +83,11 @@ function abrir(p) {
     <div v-loading="cargando" class="min-h-40">
       <template v-if="datos">
         <el-radio-group v-model="vista" class="mb-3" data-vista-control>
-          <el-radio-button value="materiales">Materiales por partida</el-radio-button>
+          <el-radio-button value="materiales">{{ datos.tym ? 'Costo directo' : 'Materiales por partida' }}</el-radio-button>
           <el-radio-button value="gastos">Gastos generales</el-radio-button>
         </el-radio-group>
         <ControlGastosGenerales v-if="vista === 'gastos'" :datos="datos.gastos_generales" :moneda="datos.moneda" />
+        <ControlGastosGenerales v-else-if="datos.tym" directo :datos="datos.costo_directo" :moneda="datos.moneda" />
         <template v-else>
           <div class="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
             <div v-for="t in tarjetas" :key="t.clave" class="rounded-xl bg-white p-3 shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
@@ -93,7 +95,7 @@ function abrir(p) {
               <div class="text-lg font-semibold" :class="{ 'text-red-600': t.rojo }" :data-total="t.clave">{{ dinero(t.valor) }}</div>
             </div>
           </div>
-          <el-alert v-if="datos.total.sin_cambio || datos.sin_partida.sin_cambio" class="!mb-3" type="warning" show-icon :closable="false" data-aviso="sin-cambio"
+          <el-alert v-if="datos.total.sin_cambio" class="!mb-3" type="warning" show-icon :closable="false" data-aviso="sin-cambio"
             title="Hay compras en otra moneda que no se sumaron porque falta el tipo de cambio de su fecha. Pide a Contabilidad o Logística que lo registre." />
           <el-checkbox v-model="soloMovidas" class="mb-1" data-solo-movidas>Ver solo las partidas con pedidos o gasto</el-checkbox>
           <el-table :data="filas" border size="small" max-height="62vh" row-class-name="cursor-pointer" empty-text="No hay partidas para mostrar" data-tabla-gasto @row-click="abrir">
@@ -117,13 +119,13 @@ function abrir(p) {
             <el-table-column label="Saldo" width="120" align="right"><template #default="{ row }"><b :class="{ 'text-red-600': Number(row.saldo) < 0 }">{{ numeroS10(row.saldo) }}</b></template></el-table-column>
             <el-table-column width="80" align="center"><template #default="{ row }"><el-button link type="primary" size="small" :data-ver-gasto="row.item" @click.stop="abrir(row)">Ver</el-button></template></el-table-column>
           </el-table>
-
-          <section v-if="datos.sin_partida.compras.length" class="mt-6" data-sin-partida>
-            <h3 class="font-semibold">Otras compras de la obra, sin partida ni gasto general</h3>
-            <p class="mb-2 text-sm text-gray-500">De otras áreas o pedidos anteriores. Gastado {{ dinero(datos.sin_partida.gastado) }}, en trámite {{ dinero(datos.sin_partida.en_tramite) }}. No están en los totales de arriba.</p>
-            <ComprasGasto :compras="datos.sin_partida.compras" :moneda="datos.moneda" />
-          </section>
         </template>
+
+        <section v-if="vista !== 'gastos' && datos.sin_partida.compras.length" class="mt-6" data-sin-partida>
+          <h3 class="font-semibold">Otras compras de la obra, sin partida ni gasto general</h3>
+          <p class="mb-2 text-sm text-gray-500">De otras áreas o pedidos anteriores. Gastado {{ dinero(datos.sin_partida.gastado) }}, en trámite {{ dinero(datos.sin_partida.en_tramite) }}. No están en los totales de arriba.<b v-if="datos.sin_partida.sin_cambio" class="text-red-600"> Falta el tipo de cambio de algunas.</b></p>
+          <ComprasGasto :compras="datos.sin_partida.compras" :moneda="datos.moneda" />
+        </section>
       </template>
       <el-empty v-else-if="!cargando" :description="proyectos.length ? 'Elige un proyecto' : 'Todavía no hay proyectos con presupuesto'" />
     </div>

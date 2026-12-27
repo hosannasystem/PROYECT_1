@@ -271,6 +271,16 @@ class PresupuestoController extends Controller
      * El Excel del contrato TYM trae todo junto: costo directo, gasto general,
      * utilidad y otros costos. Se revisa y se guarda todo a la vez.
      */
+    /** Solo TYM. «No se compra»: mano de obra, equipos propios y lo demás que no pasa por requerimientos. */
+    public function compra(Request $request, Proyecto $proyecto, PresupuestoPartida $partida)
+    {
+        self::editor($request, $proyecto);
+        $d = $request->validate(['se_compra' => ['required', 'boolean']]);
+        $presupuesto = Presupuesto::where('proyecto_id', $proyecto->id)->whereKey($partida->presupuesto_id)->firstOrFail();
+
+        return response()->json($this->datos($request, $proyecto, PresupuestoPartida::marcarCompra($presupuesto, $partida, (bool) $d['se_compra'])));
+    }
+
     private function importarTym(Request $request, Proyecto $proyecto, Empleado $editor, ?Presupuesto $actual)
     {
         $r = TymExcel::revisar($request->file('archivo')->getRealPath());
@@ -818,6 +828,7 @@ class PresupuestoController extends Controller
                 'id' => $pt->id,
                 'tiene_apu' => (bool) $pt->apu_exists,
                 'valoriza' => $pt->valoriza,
+                'se_compra' => $pt->se_compra,
                 // null en una partida nueva (o si la base no está fijada).
                 'base' => $pt->base_descripcion === null ? null : ['descripcion' => $pt->base_descripcion, 'unidad' => $pt->base_unidad,
                     'metrado' => $pt->base_metrado, 'precio' => $pt->base_precio, 'parcial' => $pt->base_parcial,

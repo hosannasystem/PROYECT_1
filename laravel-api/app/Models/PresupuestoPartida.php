@@ -5,6 +5,8 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Una fila del presupuesto (formato S10): ítem por niveles (01.01.01),
@@ -33,6 +35,7 @@ class PresupuestoPartida extends Model
             'precio' => 'decimal:4',
             'parcial' => 'decimal:2',
             'valoriza' => 'boolean',
+            'se_compra' => 'boolean',
             'base_metrado' => 'decimal:4',
             'base_precio' => 'decimal:4',
             'base_cantidad' => 'decimal:4',
@@ -51,5 +54,27 @@ class PresupuestoPartida extends Model
     public function apu(): HasOne
     {
         return $this->hasOne(Apu::class);
+    }
+
+    /**
+     * Solo en TYM: marca si la partida (o todas las de un título) pasa por
+     * requerimientos. Igual que PresupuestoGasto::marcarCompra, no cambia el
+     * presupuesto: no pide motivo.
+     */
+    public static function marcarCompra(Presupuesto $presupuesto, self $partida, bool $seCompra): Presupuesto
+    {
+        return DB::transaction(function () use ($presupuesto, $partida, $seCompra) {
+            $p = Presupuesto::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
+            if (! $p->esTym()) {
+                throw ValidationException::withMessages(['base' => 'Esto es solo para un presupuesto TYM: en los demás, lo que se compra sale de los APUs.']);
+            }
+            $suyas = $p->partidas()->where('es_titulo', false)->get()->filter(fn (self $x) => $x->id === $partida->id || str_starts_with($x->item, $partida->item.'.'))->values();
+            if (! $seCompra) {
+                Presupuesto::exigirSinPedidos($suyas, 'no se puede marcar como «No se compra»');
+            }
+            self::whereIn('id', $suyas->pluck('id'))->update(['se_compra' => $seCompra]);
+
+            return $p;
+        });
     }
 }

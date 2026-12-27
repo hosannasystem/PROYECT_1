@@ -20,6 +20,8 @@ use Illuminate\Support\Facades\DB;
  * - Gastado: órdenes aprobadas o enviadas al proveedor. En trámite: las que
  *   todavía están en borrador, por aprobar o rechazadas.
  * - El presupuesto no lleva IGV: a las órdenes con IGV incluido se les quita.
+ * - TYM no tiene APUs: su costo directo se compara por monto, fila por fila,
+ *   como los gastos generales, con lo reembolsable aparte.
  * - Órdenes en la otra moneda (soles o dólares): con el tipo de cambio de su
  *   fecha. Si no hay tipo de cambio no se suman y se avisa.
  */
@@ -42,6 +44,17 @@ class ControlGasto
     /** Totales, una fila por partida con materiales, y lo comprado para la obra sin partida. */
     public function resumen(): array
     {
+        $sinPartida = $this->lineas(fn ($q) => $q->whereNull('i.presupuesto_partida_id')->whereNull('i.presupuesto_gasto_id')->where('r.proyecto_id', $this->proyecto->id)->whereNotNull('oi.id'));
+        $comun = [
+            'moneda' => $this->presupuesto->moneda,
+            'tym' => $this->presupuesto->esTym(),
+            'gastos_generales' => $this->porMonto($this->presupuesto->gastos()->get(), 'presupuesto_gasto_id'),
+            'sin_partida' => $this->saldo('0.00', $sinPartida) + ['compras' => $sinPartida->sortByDesc('orden_id')->values()->map(fn ($l) => $this->lineaVista($l))],
+        ];
+        if ($comun['tym']) {
+            return $comun + ['costo_directo' => $this->porMonto($this->presupuesto->partidas()->get(), 'presupuesto_partida_id')];
+        }
+
         $partidas = $this->presupuesto->partidas()->where('es_titulo', false)->with('apu.recursos')->get();
         $complementos = ApuComplemento::whereIn('presupuesto_partida_id', $partidas->pluck('id'))->orderBy('orden')->get()->groupBy('presupuesto_partida_id');
         $lineas = $this->lineas(fn ($q) => $q->whereIn('i.presupuesto_partida_id', $partidas->pluck('id')))->groupBy('presupuesto_partida_id');
@@ -61,7 +74,6 @@ class ControlGasto
             ];
         })->filter()->values();
 
-        $sinPartida = $this->lineas(fn ($q) => $q->whereNull('i.presupuesto_partida_id')->whereNull('i.presupuesto_gasto_id')->where('r.proyecto_id', $this->proyecto->id)->whereNotNull('oi.id'));
         $total = $this->saldo($this->sumar($filas, 'presupuestado'), collect());
         foreach (['gastado', 'en_tramite'] as $c) {
             $total[$c] = $this->sumar($filas, $c);
@@ -69,43 +81,47 @@ class ControlGasto
         $total['saldo'] = bcsub($total['presupuestado'], bcadd($total['gastado'], $total['en_tramite'], 2), 2);
         $total['sin_cambio'] = $filas->sum('sin_cambio');
 
-        return [
-            'moneda' => $this->presupuesto->moneda,
-            'partidas' => $filas,
-            'total' => $total,
-            'gastos_generales' => $this->gastos(),
-            'sin_partida' => $this->saldo('0.00', $sinPartida) + ['compras' => $sinPartida->sortByDesc('orden_id')->values()->map(fn ($l) => $this->lineaVista($l))],
-        ];
+        return $comun + ['partidas' => $filas, 'total' => $total];
     }
 
     /**
-     * Los gastos generales, por monto: lo presupuestado contra las órdenes de
-     * los pedidos cargados a cada uno. Los que no se compran (sueldos) van
-     * aparte, solo con lo presupuestado.
+     * Gastos generales (y el costo directo en TYM), por monto: lo presupuestado
+     * contra las órdenes de los pedidos cargados a cada fila. Lo que no se
+     * compra (sueldos) va aparte, solo con lo presupuestado. En TYM, lo
+     * «Reembolsable» también va aparte: el cliente paga el gasto real.
+     *
+     * @param  Collection<int, PresupuestoPartida|PresupuestoGasto>  $todas
      */
-    private function gastos(): array
+    private function porMonto(Collection $todas, string $columna): array
     {
-        $gastos = $this->presupuesto->gastos()->get();
-        $titulos = $gastos->where('nivel', 1)->pluck('descripcion', 'item');
-        $gastos = $gastos->where('es_titulo', false)->values();
-        $lineas = $this->lineas(fn ($q) => $q->whereIn('i.presupuesto_gasto_id', $gastos->pluck('id')))->groupBy('presupuesto_gasto_id');
-        $vista = fn (PresupuestoGasto $g) => $g->only(['id', 'item', 'descripcion', 'unidad']) + ['grupo' => $g->nivel > 1 ? $titulos->get(strtok($g->item, '.')) : null];
+        $titulos = $todas->where('nivel', 1)->pluck('descripcion', 'item');
+        $todas = $todas->where('es_titulo', false)->values();
+        $lineas = $this->lineas(fn ($q) => $q->whereIn("i.$columna", $todas->pluck('id')))->groupBy($columna);
+        // Lo que ya no se valoriza solo se ve si tiene pedidos, sin nada presupuestado.
+        $todas = $todas->filter(fn ($g) => ($g->valoriza ?? true) || isset($lineas[$g->id]));
+        $vista = fn ($g) => $g->only(['id', 'item', 'descripcion', 'unidad']) + ['grupo' => $g->nivel > 1 ? $titulos->get(strtok($g->item, '.')) : null, 'valoriza' => (bool) ($g->valoriza ?? true)];
 
-        [$compra, $aparte] = $gastos->partition(fn (PresupuestoGasto $g) => $g->se_compra);
-        $filas = $compra->values()->map(function (PresupuestoGasto $g) use ($lineas, $vista) {
+        [$compra, $aparte] = $todas->partition(fn ($g) => $g->se_compra);
+        [$reembolsa, $propias] = $compra->map(function ($g) use ($lineas, $vista) {
             $suyas = $lineas[$g->id] ?? collect();
-            $saldo = $this->saldo($g->parcial, $suyas);
+            $v = $vista($g);
+            $saldo = $this->saldo($v['valoriza'] ? $g->parcial : '0.00', $suyas);
 
-            return $vista($g) + $saldo + ['pasa' => bccomp($saldo['saldo'], '0', 2) < 0, 'compras' => $suyas->map(fn ($l) => $this->lineaVista($l))->values()];
-        });
-        $total = array_map(fn ($c) => $this->sumar($filas, $c), array_combine($c = ['presupuestado', 'gastado', 'en_tramite', 'saldo'], $c));
+            return $v + $saldo + ['pasa' => bccomp($saldo['saldo'], '0', 2) < 0, 'compras' => $suyas->map(fn ($l) => $this->lineaVista($l))->values()];
+        })->partition(fn ($f) => $this->presupuesto->esTym() && Presupuesto::esReembolsable($f['unidad']))->map->values()->all();
 
-        return [
-            'filas' => $filas,
-            'total' => $total + ['sin_cambio' => $filas->sum('sin_cambio')],
-            'no_se_compran' => $aparte->values()->map(fn (PresupuestoGasto $g) => $vista($g) + ['presupuestado' => $g->parcial]),
+        return $this->conTotal($propias) + [
+            'reembolsables' => $this->conTotal($reembolsa),
+            'no_se_compran' => $aparte->values()->map(fn ($g) => $vista($g) + ['presupuestado' => $g->parcial]),
             'no_se_compran_total' => $this->sumar($aparte, 'parcial'),
         ];
+    }
+
+    private function conTotal(Collection $filas): array
+    {
+        $total = array_map(fn ($c) => $this->sumar($filas, $c), array_combine($c = ['presupuestado', 'gastado', 'en_tramite', 'saldo'], $c));
+
+        return ['filas' => $filas, 'total' => $total + ['sin_cambio' => $filas->sum('sin_cambio')]];
     }
 
     /** Una partida: cada insumo con lo presupuestado, su complemento y sus pedidos y órdenes. */

@@ -51,8 +51,10 @@ class MisRequerimientosController extends Controller
                 'aprobadores' => $flujo ? $flujo->niveles()->with('area:id,nombre')->get()->map(fn ($n) => $n->area->nombre)->all() : [],
                 // DIGITADOR: solo guarda; lo envía uno de sus jefes (misma área y lugar).
                 'digitador' => (bool) $e->digitador,
-                // Producción y Residente eligen los materiales por partida del presupuesto.
+                // Producción y Residente cargan a una partida; si el presupuesto es TYM, también los administradores.
                 'usa_partidas' => PedidoPorPartida::usa($e),
+                // Con APUs, además eligen los materiales de la partida.
+                'elige_insumos' => PedidoPorPartida::eligeInsumos($e),
                 // Residente, administrador de obra y administrador corporativo cargan a un gasto general.
                 'usa_gastos' => PedidoPorGasto::usa($e),
                 'obliga_cargo' => PedidoPorGasto::obliga($e, false),
@@ -318,10 +320,11 @@ class MisRequerimientosController extends Controller
 
         $usaPartidas = PedidoPorPartida::usa($lugar);
         $gastos = PedidoPorGasto::validos($lugar, collect($items)->pluck('presupuesto_gasto_id')->filter()->unique()->values());
-        $partidas = [];
+        $partidas = $tym = [];
         foreach (collect($items)->pluck('presupuesto_partida_id')->filter()->unique() as $id) {
             $p = $usaPartidas ? PedidoPorPartida::partida($lugar, (int) $id) : null;
-            $partidas[(int) $id] = $p ? PedidoPorPartida::insumos($p, $empresaId) : null;
+            $tym[(int) $id] = (bool) $p?->presupuesto->esTym(); // sin APU: se controla por monto
+            $partidas[(int) $id] = $p ? ($tym[(int) $id] ? collect() : PedidoPorPartida::insumos($p, $empresaId)) : null;
         }
 
         $errores = [];
@@ -350,7 +353,7 @@ class MisRequerimientosController extends Controller
                 $insumo = $insumos?->get($item['insumo_clave'] ?? '');
                 $compra = collect($insumo['filas'] ?? [])->firstWhere('compra_clave', $item['compra_clave'] ?? null);
                 if ($insumos === null) {
-                    $errores["items.$i.presupuesto_partida_id"] = [$usaPartidas ? 'Esa partida no es de tu obra o ya no se valoriza: quita el ítem y vuelve a elegirlo.' : 'Desde este lugar no se pide por partida.'];
+                    $errores["items.$i.presupuesto_partida_id"] = [$usaPartidas ? 'Esa partida no es de tu obra o ya no se valoriza (o no se compra): vuelve a elegirla.' : 'Desde este lugar no se pide por partida.'];
                 } elseif (! empty($item['insumo_clave']) && $clase !== Requerimiento::CLASE_MATERIAL) {
                     $errores["items.$i.presupuesto_partida_id"] = ['Los insumos del APU se piden con un requerimiento de materiales.'];
                 } elseif (! empty($item['insumo_clave']) && ! $compra) {
@@ -364,7 +367,7 @@ class MisRequerimientosController extends Controller
                 }
             }
             // Lo de una partida que no sale de su APU se permite, pero queda marcado.
-            $fila['fuera_presupuesto'] = isset($fila['presupuesto_partida_id']) && ! $compra;
+            $fila['fuera_presupuesto'] = isset($fila['presupuesto_partida_id']) && ! $compra && ! $tym[$fila['presupuesto_partida_id']];
             if ($fila['cantidad'] <= 0) {
                 $errores["items.$i.cantidad"] = ['La cantidad debe ser mayor que 0 (hasta 3 decimales).'];
             }

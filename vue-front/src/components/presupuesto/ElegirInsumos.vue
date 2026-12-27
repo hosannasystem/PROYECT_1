@@ -29,7 +29,7 @@ async function abrir() {
   filas.value = partidas.value = []
   cargando.value = true
   try {
-    partidas.value = (await partidasParaPedir(props.empleadoId)).data
+    partidas.value = (await partidasParaPedir(props.empleadoId)).data.filter((p) => !p.tym) // las TYM no tienen APU
     cargadasDe = props.empleadoId
   } catch (e) {
     ElMessage.error(e?.response?.data?.message || 'No se pudieron cargar las partidas.')

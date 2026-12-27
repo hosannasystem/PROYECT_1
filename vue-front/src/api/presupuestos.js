@@ -147,6 +147,9 @@ export function excelGastos(quien, proyectoId) {
 }
 
 /** Marca si un gasto (o todo su grupo) pasa por requerimientos. Los sueldos, por ejemplo, no. */
+export function marcarCompraPartida(proyectoId, partidaId, seCompra) {
+  return request({ url: `/empleado/presupuestos/${proyectoId}/partidas/${partidaId}/compra`, method: 'put', data: { se_compra: seCompra } })
+}
 export function marcarCompraGasto(proyectoId, gastoId, seCompra) {
   return request({ url: `/empleado/presupuestos/${proyectoId}/gastos/${gastoId}/compra`, method: 'put', data: { se_compra: seCompra } })
 }

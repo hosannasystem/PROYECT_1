@@ -6,6 +6,7 @@ use App\Models\ApuComplemento;
 use App\Models\Area;
 use App\Models\Empleado;
 use App\Models\Material;
+use App\Models\Presupuesto;
 use App\Models\PresupuestoPartida;
 use App\Models\Proyecto;
 use App\Models\Requerimiento;
@@ -19,6 +20,9 @@ use Illuminate\Support\Facades\DB;
  * su APU o, si lo tiene, su complemento (cómo se compra). Aquí solo hay
  * cantidades, nunca precios. Pasar lo previsto o pedir algo que no está en el
  * APU se permite: se avisa y queda marcado.
+ * En un presupuesto TYM no hay APUs: el pedido se carga a la fila y se
+ * controla por monto. A esas filas también cargan el administrador de obra y
+ * el administrador corporativo (alimentación y alojamiento).
  */
 class PedidoPorPartida
 {
@@ -30,36 +34,41 @@ class PedidoPorPartida
     /** Otras formas de escribir la unidad en un APU => abreviatura del sistema. */
     private const UNIDADES = ['BOL' => 'BLS', 'GAL' => 'GLN', 'KGS' => 'KG', 'LT' => 'L', 'LTS' => 'L', 'PZ' => 'PZA', 'TON' => 'TN'];
 
-    /** ¿Desde ese lugar se pide por partida? (su obra o un adicional suyo tiene presupuesto). */
+    /** ¿Desde ese lugar se carga a una partida? (su obra o un adicional suyo tiene presupuesto). */
     public static function usa(Empleado $lugar): bool
     {
-        return self::esDeEsasAreas($lugar) && self::consulta($lugar)->exists();
+        return self::consulta($lugar)?->exists() ?? false;
+    }
+
+    /** ¿Tiene partidas con APU, de las que se eligen los insumos? */
+    public static function eligeInsumos(Empleado $lugar): bool
+    {
+        return self::esDeEsasAreas($lugar) && self::consulta($lugar)->whereHas('presupuesto', fn ($q) => self::sinTym($q))->exists();
     }
 
     /**
-     * Las partidas que puede pedir: las que se valorizan, de su obra y de sus adicionales.
+     * Las partidas que puede pedir: las que se valorizan, cada obra seguida de sus adicionales.
      *
      * @return Collection<int, array<string, mixed>>
      */
     public static function partidas(Empleado $lugar): Collection
     {
-        if (! self::esDeEsasAreas($lugar)) {
-            return collect();
-        }
-
-        return self::consulta($lugar)->withExists('apu')->with('presupuesto.proyecto:id,codigo,proyecto_padre_id')->orderBy('presupuesto_id')->orderBy('orden')->get()
-            ->sortBy(fn ($p) => $p->presupuesto->proyecto->proyecto_padre_id !== null)->values()
+        return (self::consulta($lugar)?->withExists('apu')->with('presupuesto.proyecto:id,codigo,nombre,proyecto_padre_id')->get() ?? collect())
+            ->sortBy(fn (PresupuestoPartida $p) => [$p->presupuesto->proyecto->proyecto_padre_id ?? $p->presupuesto->proyecto->id, $p->presupuesto->proyecto->proyecto_padre_id !== null, $p->presupuesto_id, $p->orden])->values()
             ->map(fn (PresupuestoPartida $p) => self::partidaVista($p) + ['tiene_apu' => (bool) $p->apu_exists]);
     }
 
     public static function partida(Empleado $lugar, int $id): ?PresupuestoPartida
     {
-        return self::esDeEsasAreas($lugar) ? self::consulta($lugar)->with('presupuesto.proyecto:id,codigo,proyecto_padre_id')->find($id) : null;
+        return self::consulta($lugar)?->with('presupuesto.proyecto:id,codigo,nombre,proyecto_padre_id')->find($id);
     }
 
     public static function partidaVista(PresupuestoPartida $p): array
     {
-        return $p->only(['id', 'item', 'descripcion', 'unidad', 'metrado', 'centro_costo']) + ['proyecto' => $p->presupuesto->proyecto->codigo];
+        $tym = $p->presupuesto->esTym();
+
+        return $p->only(['id', 'item', 'descripcion', 'unidad', 'metrado', 'centro_costo']) + ['proyecto' => $p->presupuesto->proyecto->codigo,
+            'proyecto_nombre' => $p->presupuesto->proyecto->nombre, 'tym' => $tym, 'reembolsable' => $tym && Presupuesto::esReembolsable($p->unidad)];
     }
 
     /**
@@ -185,11 +194,27 @@ class PedidoPorPartida
         return $lugar->proyecto_id !== null && $lugar->area?->tipo === Area::TIPO_PROYECTO && in_array($lugar->area->nombre, self::AREAS, true);
     }
 
-    private static function consulta(Empleado $lugar): Builder
+    /** Las que se pueden elegir; en TYM, además, que se compren y no se hayan quitado (cantidad en 0). Null si desde ese lugar no se carga a partidas. */
+    private static function consulta(Empleado $lugar): ?Builder
     {
+        $corporativo = PedidoPorGasto::esAdministradorCorporativo($lugar);
+        $soloTym = ! self::esDeEsasAreas($lugar);
+        if ($soloTym && ! $corporativo && ! PedidoPorGasto::esDeObra($lugar)) {
+            return null;
+        }
+
         return PresupuestoPartida::where('es_titulo', false)->where('valoriza', true)
             ->whereHas('presupuesto', fn ($q) => $q->where('empresa_id', $lugar->empresa_id)
-                ->where(fn ($w) => $w->where('proyecto_id', $lugar->proyecto_id)->orWhereIn('proyecto_id', Proyecto::where('proyecto_padre_id', $lugar->proyecto_id)->select('id'))));
+                ->when($soloTym, fn ($q) => $q->where('tipo_contrato', Presupuesto::TYM))
+                ->when(! $corporativo, fn ($q) => $q->where(fn ($w) => $w->where('proyecto_id', $lugar->proyecto_id)
+                    ->orWhereIn('proyecto_id', Proyecto::where('proyecto_padre_id', $lugar->proyecto_id)->select('id')))))
+            ->where(fn ($q) => $q->whereHas('presupuesto', fn ($w) => self::sinTym($w))
+                ->orWhere(fn ($w) => $w->where('se_compra', true)->where(fn ($x) => $x->whereNull('precio')->orWhere('parcial', '>', 0))));
+    }
+
+    private static function sinTym(Builder $presupuestos): Builder
+    {
+        return $presupuestos->where(fn ($q) => $q->whereNull('tipo_contrato')->orWhere('tipo_contrato', '<>', Presupuesto::TYM));
     }
 
     /** Los del catálogo con alguno de esos nombres, agrupados por nombre comparable. */

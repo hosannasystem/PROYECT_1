@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Area;
 use App\Models\Empleado;
+use App\Models\Presupuesto;
 use App\Models\PresupuestoGasto;
 use App\Models\Proyecto;
 use Illuminate\Database\Eloquent\Builder;
@@ -31,7 +32,7 @@ class PedidoPorGasto
      */
     public static function obliga(Empleado $lugar, bool $restringido): bool
     {
-        return self::esAdministradorCorporativo($lugar) ? $restringido && self::usa($lugar) : PedidoPorPartida::usa($lugar) || self::usa($lugar);
+        return ($restringido || ! self::esAdministradorCorporativo($lugar)) && (PedidoPorPartida::usa($lugar) || self::usa($lugar));
     }
 
     /** @return Collection<int, array<string, mixed>> */
@@ -43,7 +44,8 @@ class PedidoPorGasto
 
         // Cada obra seguida de sus adicionales.
         return $gastos->sortBy(fn (PresupuestoGasto $g) => [$g->presupuesto->proyecto->proyecto_padre_id ?? $g->presupuesto->proyecto->id, $g->presupuesto->proyecto->proyecto_padre_id !== null, $g->presupuesto_id, $g->orden])->values()
-            ->map(fn (PresupuestoGasto $g) => $g->only(['id', 'item', 'descripcion', 'unidad']) + [
+            ->map(fn (PresupuestoGasto $g) => $g->only(['id', 'item', 'descripcion', 'unidad', 'centro_costo']) + [
+                'reembolsable' => $g->presupuesto->esTym() && Presupuesto::esReembolsable($g->unidad),
                 'grupo' => $g->nivel > 1 ? $grupos->get($g->presupuesto_id.'|'.strtok($g->item, '.'))?->descripcion : null,
                 'proyecto' => $g->presupuesto->proyecto->codigo,
                 'proyecto_nombre' => $g->presupuesto->proyecto->nombre,
@@ -65,11 +67,17 @@ class PedidoPorGasto
         return $lugar->proyecto_id === null && $lugar->area?->tipo === Area::TIPO_CORPORATIVO && in_array('administracion', $lugar->area->modulos ?? [], true);
     }
 
+    /** Residente o administrador de obra de un proyecto. */
+    public static function esDeObra(Empleado $lugar): bool
+    {
+        return $lugar->proyecto_id !== null && $lugar->area?->tipo === Area::TIPO_PROYECTO && in_array($lugar->area->nombre, self::AREAS_OBRA, true);
+    }
+
     /** Los que se pueden elegir: no son título, se compran y no se quitaron (cantidad en 0). */
     private static function consulta(Empleado $lugar): ?Builder
     {
         $corporativo = self::esAdministradorCorporativo($lugar);
-        if (! $corporativo && ! ($lugar->proyecto_id !== null && $lugar->area?->tipo === Area::TIPO_PROYECTO && in_array($lugar->area->nombre, self::AREAS_OBRA, true))) {
+        if (! $corporativo && ! self::esDeObra($lugar)) {
             return null;
         }
 

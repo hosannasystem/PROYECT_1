@@ -3,7 +3,7 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Upload, Plus, Edit, Delete, Download, Search, EditPen, Check, Lock, Unlock, Clock } from '@element-plus/icons-vue'
-import { opcionesPresupuesto, verPresupuesto, guardarPresupuesto, guardarCabecera as enviarCabecera, fijarBase, abrirBase, excelPresupuesto, excelApus } from '@/api/presupuestos'
+import { opcionesPresupuesto, verPresupuesto, guardarPresupuesto, guardarCabecera as enviarCabecera, fijarBase, abrirBase, excelPresupuesto, excelApus, marcarCompraPartida } from '@/api/presupuestos'
 import { descargarArchivo } from '@/utils/descargarArchivo'
 import { numeroS10, claseNivel, estaDebajo, itemSugerido, nombreProyecto, errorPresupuesto, simboloMoneda, textoContrato, esTym, parcialDe, COLUMNAS_FACTOR, CONTRATOS, MONEDAS } from '@/utils/presupuesto'
 import { coincideTexto } from '@/utils/texto'
@@ -273,6 +273,22 @@ function verHistorial(partida = null) {
   viendoHistorial.value = true
 }
 
+// ───── TYM: «No se compra» (mano de obra, equipos propios). En un título, vale para todas las suyas. ─────
+const suyas = computed(() => (elegida.value ? partidas.value.filter((p) => !p.es_titulo && (p.id === elegida.value.id || estaDebajo(elegida.value.item, p.item))) : []))
+const algunaSeCompra = computed(() => suyas.value.some((p) => p.se_compra))
+async function marcarCompra() {
+  guardando.value = true
+  try {
+    const compra = !algunaSeCompra.value
+    alGuardar(await marcarCompraPartida(proyectoId.value, elegida.value.id, compra))
+    ElMessage.success(compra ? 'Ya se puede elegir en los requerimientos.' : 'Marcado como «No se compra»: no sale en los requerimientos y se ve aparte en el control del gasto.')
+  } catch (e) {
+    ElMessage.error({ message: errorPresupuesto(e, 'No se pudo hacer.'), duration: 7000 })
+  } finally {
+    guardando.value = false
+  }
+}
+
 async function bajarExcel() {
   bajando.value = true
   try {
@@ -388,6 +404,9 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
           <el-button type="danger" plain :icon="Delete" :disabled="!elegida" data-boton="eliminar" @click="eliminar">Eliminar ítem</el-button>
           <el-button type="primary" plain :icon="Lock" :disabled="!partidas.length" data-boton="fijar-base" @click="cambiarBase(true)">Fijar presupuesto base</el-button>
         </template>
+        <el-tooltip v-if="puedeEditar && tym" content="Para la mano de obra, los equipos propios y lo demás que no pasa por requerimientos" placement="top">
+          <el-button :disabled="!suyas.length" data-boton="no-se-compra-partida" @click="marcarCompra">{{ !elegida || algunaSeCompra ? 'No se compra' : 'Sí se compra' }}</el-button>
+        </el-tooltip>
         <el-button v-if="fijada" :icon="Clock" data-boton="historial" @click="verHistorial()">Historial de cambios</el-button>
         <el-button :icon="Download" :loading="bajando" :disabled="!partidas.length" data-boton="excel" @click="bajarExcel">Descargar Excel</el-button>
         <el-button v-if="hayApus" :icon="Download" :loading="bajandoApus" data-boton="excel-apus" @click="bajarApus">Descargar APUs</el-button>
@@ -423,7 +442,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
         </el-table-column>
         <el-table-column label="Descripción" :min-width="tym ? 250 : 340">
           <template #default="{ row }">
-            <span :class="[claseNivel(row.nivel), row.es_titulo ? 'font-semibold' : '']" :style="{ paddingLeft: `${(row.nivel - 1) * 10}px` }">{{ row.descripcion }}</span>
+            <span :class="[claseNivel(row.nivel), row.es_titulo ? 'font-semibold' : '']" :style="{ paddingLeft: `${(row.nivel - 1) * 10}px` }">{{ row.descripcion }}</span> <el-tag v-if="tym && !row.es_titulo && !row.se_compra" size="small" type="info" data-no-se-compra>No se compra</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="Und." prop="unidad" :width="tym ? 105 : 70" />
