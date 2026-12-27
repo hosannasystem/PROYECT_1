@@ -1,0 +1,30 @@
+<script setup>
+import { fechaCorta } from '@/utils/requerimiento'
+import { numeroS10, simboloMoneda } from '@/utils/presupuesto'
+
+/** Pedidos de un insumo (o fuera del presupuesto) con su orden, si ya tienen. */
+defineProps({ compras: { type: Array, required: true }, moneda: { type: String, default: 'PEN' } })
+</script>
+
+<template>
+  <el-table :data="compras" border size="small" data-compras>
+    <el-table-column label="Requerimiento" width="150"><template #default="{ row }">{{ row.requerimiento }}<div class="text-gray-500">{{ fechaCorta(row.fecha) }} · {{ row.area }}</div></template></el-table-column>
+    <el-table-column label="Descripción" prop="descripcion" min-width="160" />
+    <el-table-column label="Cantidad" width="110" align="right"><template #default="{ row }">{{ numeroS10(row.cantidad, 4) }} {{ row.unidad }}</template></el-table-column>
+    <el-table-column label="Orden" min-width="170">
+      <template #default="{ row }">
+        <template v-if="row.orden">{{ row.orden.numero }} · {{ row.orden.estado_texto }}<div class="text-gray-500">{{ row.orden.proveedor }}</div></template>
+        <span v-else class="text-gray-400">Todavía sin orden</span>
+      </template>
+    </el-table-column>
+    <el-table-column label="Precio de la orden" width="150" align="right">
+      <template #default="{ row }"><template v-if="row.orden">{{ row.orden.moneda }} {{ numeroS10(row.orden.precio, 4) }}<div class="text-gray-500">{{ row.orden.incluye_igv ? 'con IGV' : 'sin IGV' }}</div></template></template>
+    </el-table-column>
+    <el-table-column label="Monto sin IGV" width="130" align="right">
+      <template #default="{ row }">
+        <b v-if="row.monto !== null">{{ simboloMoneda(moneda) }} {{ numeroS10(row.monto) }}</b>
+        <span v-else-if="row.orden" class="text-red-600">Falta tipo de cambio</span>
+      </template>
+    </el-table-column>
+  </el-table>
+</template>

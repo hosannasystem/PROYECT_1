@@ -1,0 +1,124 @@
+<script setup>
+import { ref, computed, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { partidasParaPedir, insumosParaPedir } from '@/api/misRequerimientos'
+import { numeroS10 } from '@/utils/presupuesto'
+import { quedaPorPedir } from '@/utils/pedidoPartida'
+
+/**
+ * Elegir materiales por partida (Producción y Residente): los insumos de su APU
+ * o su complemento, con lo previsto, lo ya pedido y lo que queda. Solo
+ * cantidades. `enFormulario(clave, compra?)`: lo que ya está en las filas sin enviar.
+ */
+const props = defineProps({
+  empleadoId: { type: Number, default: null },
+  enFormulario: { type: Function, required: true },
+})
+const emit = defineEmits(['agregar', 'otro'])
+const visible = defineModel({ type: Boolean, default: false })
+const partidas = ref([])
+const partidaId = ref(null)
+const datos = ref(null)
+const filas = ref([])
+const cargando = ref(false)
+let cargadasDe = null
+
+async function abrir() {
+  if (cargadasDe === props.empleadoId) return partidaId.value && elegir()
+  partidaId.value = datos.value = null
+  filas.value = partidas.value = []
+  cargando.value = true
+  try {
+    partidas.value = (await partidasParaPedir(props.empleadoId)).data
+    cargadasDe = props.empleadoId
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || 'No se pudieron cargar las partidas.')
+  } finally {
+    cargando.value = false
+  }
+}
+watch(visible, (v) => v && abrir())
+
+async function elegir() {
+  const id = partidaId.value
+  datos.value = null
+  filas.value = []
+  if (!id) return
+  cargando.value = true
+  try {
+    const r = await insumosParaPedir(props.empleadoId, id)
+    if (id !== partidaId.value) return
+    datos.value = r
+    filas.value = r.insumos.flatMap((insumo) => insumo.filas.map((f, i) => {
+      const queda = quedaPorPedir(insumo, f, props.enFormulario(insumo, f.compra_clave))
+      return { insumo, f, primera: i === 0, cuantas: insumo.filas.length, elegida: false, queda, cantidad: queda > 0 ? String(queda) : '' }
+    }))
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || 'No se pudieron cargar los insumos.')
+  } finally {
+    cargando.value = false
+  }
+}
+const grupos = computed(() => {
+  const g = new Map()
+  for (const p of partidas.value) g.set(p.proyecto, [...(g.get(p.proyecto) || []), p])
+  return [...g].map(([proyecto, lista]) => ({ proyecto, lista }))
+})
+const elegidas = computed(() => filas.value.filter((x) => x.elegida))
+const unir = ({ row, columnIndex }) => (columnIndex >= 1 && columnIndex <= 3 ? (row.primera ? [row.cuantas, 1] : [0, 0]) : [1, 1])
+const pedidoTotal = (insumo) => Number(insumo.pedido) + props.enFormulario(insumo)
+
+function agregar() {
+  emit('agregar', elegidas.value.map((x) => ({ partida: datos.value.partida, insumo: x.insumo, fila: x.f, cantidad: x.cantidad })))
+  visible.value = false
+}
+function otro() {
+  emit('otro', datos.value.partida)
+  visible.value = false
+}
+</script>
+
+<template>
+  <el-dialog v-model="visible" title="Elegir materiales por partida" width="min(1050px, 96vw)" top="5vh" append-to-body data-elegir-insumos>
+    <el-select v-model="partidaId" filterable placeholder="Busca la partida por número o nombre" class="w-full" data-partida @change="elegir">
+      <el-option-group v-for="g in grupos" :key="g.proyecto" :label="g.proyecto">
+        <el-option v-for="p in g.lista" :key="p.id" :value="p.id" :label="`${p.item} ${p.descripcion}`">
+          <b>{{ p.item }}</b> {{ p.descripcion }} <span class="text-xs text-gray-400">{{ p.tiene_apu ? '' : '(sin APU)' }}</span>
+        </el-option>
+      </el-option-group>
+    </el-select>
+
+    <div v-loading="cargando" class="mt-3 min-h-24">
+      <template v-if="datos">
+        <p class="mb-2 text-sm text-gray-600 dark:text-gray-300">Metrado de la partida: <b>{{ numeroS10(datos.partida.metrado, 4) }} {{ datos.partida.unidad }}</b>. Las cantidades son para toda la partida.</p>
+        <el-table v-if="filas.length" :data="filas" :span-method="unir" border size="small" max-height="52vh" data-tabla-insumos>
+          <el-table-column width="44" align="center"><template #default="{ row }"><el-checkbox v-model="row.elegida" :data-elegir="row.f.descripcion" /></template></el-table-column>
+          <el-table-column label="Insumo del APU" min-width="170"><template #default="{ row }">{{ row.insumo.insumo }}</template></el-table-column>
+          <el-table-column label="Previsto" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.insumo.necesita, 4) }} {{ row.insumo.unidad }}</template></el-table-column>
+          <el-table-column label="Ya pedido" width="120" align="right">
+            <template #default="{ row }"><span :data-pedido="row.insumo.insumo" :class="{ 'text-red-600 font-semibold': pedidoTotal(row.insumo) > Number(row.insumo.previsto) }">{{ numeroS10(pedidoTotal(row.insumo), 4) }} {{ row.insumo.unidad }}</span></template>
+          </el-table-column>
+          <el-table-column label="Se pide como" min-width="200">
+            <template #default="{ row }">
+              {{ row.f.descripcion }}
+              <div v-if="row.f.compra_clave" class="text-xs text-gray-500">1 {{ row.f.unidad }} = {{ numeroS10(row.f.equivale, 4) }} {{ row.insumo.unidad }}</div>
+            </template>
+          </el-table-column>
+          <el-table-column label="Queda" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.queda, 4) }} {{ row.f.unidad }}</template></el-table-column>
+          <el-table-column label="Cantidad a pedir" width="130">
+            <template #default="{ row }">
+              <el-input v-model="row.cantidad" inputmode="decimal" placeholder="0" :data-cantidad="row.f.descripcion" @input="(v) => { row.cantidad = v.replace(',', '.').replace(/[^0-9.]/g, ''); row.elegida = !!row.cantidad }" />
+            </template>
+          </el-table-column>
+        </el-table>
+        <el-alert v-else type="info" show-icon :closable="false" title="Esta partida no tiene insumos materiales en su APU." />
+        <el-button link type="primary" class="mt-2" data-boton="otro-material" @click="otro">Pedir otro material que no está en este APU</el-button>
+      </template>
+      <el-empty v-else-if="!cargando" :image-size="60" :description="partidas.length ? 'Elige una partida para ver sus materiales' : 'No hay partidas para pedir'" />
+    </div>
+    <template #footer>
+      <el-button @click="visible = false">Cancelar</el-button>
+      <el-button type="primary" :disabled="!elegidas.length" data-boton="agregar-insumos" @click="agregar">Agregar al requerimiento{{ elegidas.length ? ` (${elegidas.length})` : '' }}</el-button>
+    </template>
+  </el-dialog>
+</template>

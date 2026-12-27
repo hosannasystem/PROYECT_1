@@ -278,6 +278,7 @@ class Requerimiento extends Model
             'proyecto:id,codigo,nombre',
             'items.unidadMedida:id,nombre,abreviatura',
             'items.fase:id,nombre,codigo',
+            'items.partida:id,item,descripcion',
             'aprobaciones.area:id,nombre',
             'empresa:id,razon_social,ruc,direccion,correo,telefono',
             'gestorAtendido:id,nombre_completo',

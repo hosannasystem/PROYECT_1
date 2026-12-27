@@ -23,6 +23,7 @@ use App\Http\Controllers\ConfiguracionRrhhController;
 use App\Http\Controllers\ConformidadAlmacenController;
 use App\Http\Controllers\ConformidadProveedorController;
 use App\Http\Controllers\ConsultaEquipoController;
+use App\Http\Controllers\ControlGastoController;
 use App\Http\Controllers\CorreoEnvioController;
 use App\Http\Controllers\CorreoRecepcionController;
 use App\Http\Controllers\CotizacionController;
@@ -548,6 +549,8 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:aprobaciones.admin
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/mis-requerimientos')->group(function () {
     Route::get('/opciones', [MisRequerimientosController::class, 'opciones']);
     Route::get('/materiales', [MisRequerimientosController::class, 'materiales']);
+    Route::get('/partidas', [MisRequerimientosController::class, 'partidas']);
+    Route::get('/partidas/{partida}', [MisRequerimientosController::class, 'insumos'])->whereNumber('partida');
     Route::get('/', [MisRequerimientosController::class, 'index']);
     Route::post('/', [MisRequerimientosController::class, 'store']);
     Route::get('/{requerimiento}', [MisRequerimientosController::class, 'show'])->whereNumber('requerimiento');
@@ -917,6 +920,12 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/presupue
     Route::delete('/{proyecto}/base', [PresupuestoController::class, 'abrirBase'])->whereNumber('proyecto');
     Route::post('/{proyecto}/partidas', [PresupuestoController::class, 'guardarPartida'])->whereNumber('proyecto');
     Route::put('/{proyecto}/partidas/{partida}', [PresupuestoController::class, 'guardarPartida'])->whereNumber(['proyecto', 'partida']);
+});
+// «Control del gasto»: solo el administrador corporativo (lo revisa el controlador).
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/control-gasto')->group(function () {
+    Route::get('/opciones', [ControlGastoController::class, 'opciones']);
+    Route::get('/{proyecto}', [ControlGastoController::class, 'show'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/partidas/{partida}', [ControlGastoController::class, 'partida'])->whereNumber(['proyecto', 'partida']);
 });
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->prefix('staff/presupuestos')->group(function () {
     Route::get('/opciones', [PresupuestoController::class, 'opciones']);

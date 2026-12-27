@@ -34,7 +34,7 @@ class RequerimientoBorrador extends Model
     ];
 
     /** Lo que se guarda de cada ítem (tal como lo dejó el digitador). */
-    public const CAMPOS_ITEM = ['material_id', 'descripcion', 'unidad_medida_id', 'cantidad', 'centro_costo', 'observaciones', 'fase_proyecto_id'];
+    public const CAMPOS_ITEM = ['material_id', 'descripcion', 'unidad_medida_id', 'cantidad', 'centro_costo', 'observaciones', 'fase_proyecto_id', 'presupuesto_partida_id', 'insumo_clave', 'compra_clave'];
 
     protected $table = 'requerimiento_borradores';
 
@@ -131,7 +131,7 @@ class RequerimientoBorrador extends Model
             $f = [];
             foreach (self::CAMPOS_ITEM as $c) {
                 $v = $item[$c] ?? null;
-                $f[$c] = is_scalar($v) ? (in_array($c, ['material_id', 'unidad_medida_id', 'fase_proyecto_id'], true) ? ((int) $v ?: null) : mb_substr(trim((string) $v), 0, 300)) : null;
+                $f[$c] = is_scalar($v) ? (in_array($c, ['material_id', 'unidad_medida_id', 'fase_proyecto_id', 'presupuesto_partida_id'], true) ? ((int) $v ?: null) : mb_substr(trim((string) $v), 0, str_ends_with($c, '_clave') ? 330 : 300)) : null;
                 if ($f[$c] === '') {
                     $f[$c] = null;
                 }

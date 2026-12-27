@@ -1,0 +1,204 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\ApuComplemento;
+use App\Models\Area;
+use App\Models\Empleado;
+use App\Models\Material;
+use App\Models\PresupuestoPartida;
+use App\Models\Proyecto;
+use App\Models\Requerimiento;
+use App\Models\UnidadMedida;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Producción y Residente piden los materiales de una partida: los insumos de
+ * su APU o, si lo tiene, su complemento (cómo se compra). Aquí solo hay
+ * cantidades, nunca precios. Pasar lo previsto o pedir algo que no está en el
+ * APU se permite: se avisa y queda marcado.
+ */
+class PedidoPorPartida
+{
+    public const AREAS = [AccesoTareo::AREA_RESIDENTE, AccesoTareo::AREA_PRODUCCION];
+
+    /** Requerimientos que no cuentan como pedidos. */
+    public const NO_CUENTAN = [Requerimiento::RECHAZADO, Requerimiento::ANULADO];
+
+    /** Otras formas de escribir la unidad en un APU => abreviatura del sistema. */
+    private const UNIDADES = ['BOL' => 'BLS', 'GAL' => 'GLN', 'KGS' => 'KG', 'LT' => 'L', 'LTS' => 'L', 'PZ' => 'PZA', 'TON' => 'TN'];
+
+    /** ¿Desde ese lugar se pide por partida? (su obra o un adicional suyo tiene presupuesto). */
+    public static function usa(Empleado $lugar): bool
+    {
+        return self::esDeEsasAreas($lugar) && self::consulta($lugar)->exists();
+    }
+
+    /**
+     * Las partidas que puede pedir: las que se valorizan, de su obra y de sus adicionales.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    public static function partidas(Empleado $lugar): Collection
+    {
+        if (! self::esDeEsasAreas($lugar)) {
+            return collect();
+        }
+
+        return self::consulta($lugar)->withExists('apu')->with('presupuesto.proyecto:id,codigo,proyecto_padre_id')->orderBy('presupuesto_id')->orderBy('orden')->get()
+            ->sortBy(fn ($p) => $p->presupuesto->proyecto->proyecto_padre_id !== null)->values()
+            ->map(fn (PresupuestoPartida $p) => self::partidaVista($p) + ['tiene_apu' => (bool) $p->apu_exists]);
+    }
+
+    public static function partida(Empleado $lugar, int $id): ?PresupuestoPartida
+    {
+        return self::esDeEsasAreas($lugar) ? self::consulta($lugar)->with('presupuesto.proyecto:id,codigo,proyecto_padre_id')->find($id) : null;
+    }
+
+    public static function partidaVista(PresupuestoPartida $p): array
+    {
+        return $p->only(['id', 'item', 'descripcion', 'unidad', 'metrado', 'centro_costo']) + ['proyecto' => $p->presupuesto->proyecto->codigo];
+    }
+
+    /**
+     * Los insumos de la partida con lo previsto y lo ya pedido, y las filas con
+     * que se piden: las de su complemento o, si no tiene, la del propio APU.
+     *
+     * @return Collection<string, array<string, mixed>> por clave del insumo
+     */
+    public static function insumos(PresupuestoPartida $partida, int $empresaId): Collection
+    {
+        $pedidos = self::pedidos([$partida->id]);
+        $unidades = UnidadMedida::where('empresa_id', $empresaId)->where('activo', true)->orderBy('id')->get();
+        $insumos = ApuComplemento::dePartida($partida)->whereNotNull('necesita')->keyBy(fn ($x) => ApuComplemento::clave($x['insumo'], $x['unidad']));
+        $materiales = self::materiales($empresaId, $insumos->flatMap(fn ($x) => [$x['insumo'], ...array_column($x['items'], 'descripcion')]));
+
+        return $insumos->map(function (array $x, string $clave) use ($pedidos, $partida, $unidades, $materiales) {
+            $suyos = $pedidos->where('insumo_clave', $clave);
+            $filas = $x['items']
+                ? collect($x['items'])->map(fn ($i) => ['compra_clave' => ApuComplemento::clave($i['descripcion'], $i['unidad_compra']), 'descripcion' => $i['descripcion'],
+                    'unidad' => $i['unidad_compra'], 'equivale' => $i['equivale'], 'cantidad' => $i['cantidad']])
+                    // La misma compra escrita en dos filas se pide en una sola (con la equivalencia de la primera).
+                    ->groupBy('compra_clave')->map(fn ($g) => $g->count() === 1 ? $g[0] : ['cantidad' => bcdiv($g->reduce(fn ($s, $f) => bcadd($s, bcmul($f['cantidad'], $f['equivale'], 10), 10), '0'), $g[0]['equivale'], 4)] + $g[0])->values()
+                : collect([['compra_clave' => null, 'descripcion' => $x['insumo'], 'unidad' => $x['unidad'], 'equivale' => '1.000000', 'cantidad' => $x['necesita']]]);
+
+            return [
+                'partida_id' => $partida->id,
+                'clave' => $clave,
+                'insumo' => $x['insumo'],
+                'unidad' => $x['unidad'],
+                'necesita' => $x['necesita'],
+                'previsto' => self::previsto($x),
+                'pedido' => self::sumar($suyos, 'en_apu'),
+                'filas' => $filas->map(function (array $f) use ($suyos, $unidades, $materiales) {
+                    $unidad = self::unidad($unidades, $f['unidad']);
+                    $m = $unidad ? $materiales->get(ApuComplemento::clave($f['descripcion'], ''))?->where('unidad_medida_id', $unidad->id) : null;
+
+                    return $f + [
+                        'pedido' => self::sumar($suyos->where('compra_clave', $f['compra_clave']), 'cantidad'),
+                        'unidad_medida_id' => $unidad?->id,
+                        // Solo si en el catálogo hay uno, y uno solo, con ese nombre y esa unidad.
+                        'material' => $m?->count() === 1 ? ['id' => $m->first()->id, 'codigo' => $m->first()->subcodigo ?: $m->first()->codigo,
+                            'descripcion' => BuscadorMateriales::descripcionDe($m->first()), 'unidad' => $unidad->nombre, 'unidad_medida_id' => $unidad->id] : null,
+                    ];
+                })->all(),
+            ];
+        });
+    }
+
+    /** Hasta cuánto se puede pedir sin aviso: lo del APU, o lo que cubre su complemento si es más (se compra por unidades enteras). */
+    public static function previsto(array $insumo): string
+    {
+        return $insumo['necesita'] !== null && bccomp($insumo['cubre'], $insumo['necesita'], 4) > 0 ? $insumo['cubre'] : ($insumo['necesita'] ?? '0.0000');
+    }
+
+    /**
+     * Lo pedido de esas partidas en todos los requerimientos, menos los rechazados y anulados.
+     *
+     * @param  iterable<int, int>  $partidas
+     * @return Collection<int, object> presupuesto_partida_id, insumo_clave, compra_clave, cantidad, en_apu
+     */
+    public static function pedidos(iterable $partidas): Collection
+    {
+        return DB::table('requerimiento_items as i')->join('requerimientos as r', 'r.id', '=', 'i.requerimiento_id')
+            ->whereIn('i.presupuesto_partida_id', $partidas)->whereNotNull('i.insumo_clave')->whereNotIn('r.estado', self::NO_CUENTAN)
+            ->groupBy('i.presupuesto_partida_id', 'i.insumo_clave', 'i.compra_clave')
+            ->selectRaw('i.presupuesto_partida_id, i.insumo_clave, i.compra_clave, SUM(i.cantidad) AS cantidad, ROUND(SUM(i.cantidad * i.equivale), 4) AS en_apu')->get();
+    }
+
+    /** @param  Collection<int, object>  $pedidos */
+    public static function sumar(Collection $pedidos, string $campo): string
+    {
+        return $pedidos->reduce(fn ($s, $p) => bcadd($s, $p->{$campo}, 4), '0.0000');
+    }
+
+    /** La unidad del sistema que corresponde a como está escrita en el APU, o null. */
+    public static function unidad(Collection $unidades, string $escrita): ?UnidadMedida
+    {
+        $u = ApusExcel::unidad($escrita);
+        $u = self::UNIDADES[$u] ?? $u;
+
+        return $unidades->first(fn (UnidadMedida $x) => ApusExcel::unidad($x->abreviatura) === $u) ?? $unidades->first(fn (UnidadMedida $x) => ApusExcel::unidad($x->nombre) === $u);
+    }
+
+    /**
+     * Anota en cada ítem cuánto pasa lo previsto, contando lo ya pedido y los
+     * ítems anteriores del mismo requerimiento. Llamarlo dentro de la
+     * transacción que lo crea: bloquea las partidas para que dos pedidos a la
+     * vez se cuenten entre sí.
+     */
+    public static function anotarExcesos(array $items): array
+    {
+        $ids = collect($items)->whereNotNull('insumo_clave')->pluck('presupuesto_partida_id')->unique()->sort()->values();
+        if ($ids->isEmpty()) {
+            return $items;
+        }
+        $partidas = PresupuestoPartida::whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()
+            ->mapWithKeys(fn ($p) => [$p->id => ApuComplemento::dePartida($p)->keyBy(fn ($x) => ApuComplemento::clave($x['insumo'], $x['unidad']))]);
+        $van = [];
+        foreach (self::pedidos($ids) as $p) {
+            $k = $p->presupuesto_partida_id.'|'.$p->insumo_clave;
+            $van[$k] = bcadd($van[$k] ?? '0', $p->en_apu, 4);
+        }
+        foreach ($items as &$i) {
+            if (($i['insumo_clave'] ?? null) === null) {
+                continue;
+            }
+            $k = $i['presupuesto_partida_id'].'|'.$i['insumo_clave'];
+            $insumo = $partidas[$i['presupuesto_partida_id']][$i['insumo_clave']] ?? null;
+            $este = bcmul(sprintf('%.3F', $i['cantidad']), $i['equivale'], 4);
+            $van[$k] = bcadd($van[$k] ?? '0', $este, 4);
+            $pasa = bcsub($van[$k], $insumo ? self::previsto($insumo) : '0', 4);
+            // Las cantidades se piden con 3 decimales: menos de una milésima es solo redondeo.
+            if (bccomp($pasa, '0.001', 4) >= 0) {
+                $i['excede'] = bccomp($pasa, $este, 4) > 0 ? $este : $pasa;
+            }
+        }
+
+        return $items;
+    }
+
+    private static function esDeEsasAreas(Empleado $lugar): bool
+    {
+        return $lugar->proyecto_id !== null && $lugar->area?->tipo === Area::TIPO_PROYECTO && in_array($lugar->area->nombre, self::AREAS, true);
+    }
+
+    private static function consulta(Empleado $lugar): Builder
+    {
+        return PresupuestoPartida::where('es_titulo', false)->where('valoriza', true)
+            ->whereHas('presupuesto', fn ($q) => $q->where('empresa_id', $lugar->empresa_id)
+                ->where(fn ($w) => $w->where('proyecto_id', $lugar->proyecto_id)->orWhereIn('proyecto_id', Proyecto::where('proyecto_padre_id', $lugar->proyecto_id)->select('id'))));
+    }
+
+    /** Los del catálogo con alguno de esos nombres, agrupados por nombre comparable. */
+    private static function materiales(int $empresaId, Collection $nombres): Collection
+    {
+        $nombres = $nombres->map(fn ($n) => mb_strtoupper($n))->unique()->values();
+
+        return Material::where('empresa_id', $empresaId)->where('activo', true)
+            ->where(fn ($q) => $q->where(fn ($w) => $w->whereIn('descripcion', $nombres)->whereNull('descripcion_especifica'))->orWhereIn('descripcion_especifica', $nombres))->get()
+            ->groupBy(fn (Material $m) => ApuComplemento::clave($m->descripcion_especifica ?: $m->descripcion, ''));
+    }
+}

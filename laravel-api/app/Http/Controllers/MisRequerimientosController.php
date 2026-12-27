@@ -13,6 +13,7 @@ use App\Models\RequerimientoBorrador;
 use App\Models\TipoRequerimiento;
 use App\Models\UnidadMedida;
 use App\Services\BuscadorMateriales;
+use App\Services\PedidoPorPartida;
 use App\Services\RequerimientoPdf;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
@@ -49,6 +50,8 @@ class MisRequerimientosController extends Controller
                 'aprobadores' => $flujo ? $flujo->niveles()->with('area:id,nombre')->get()->map(fn ($n) => $n->area->nombre)->all() : [],
                 // DIGITADOR: solo guarda; lo envía uno de sus jefes (misma área y lugar).
                 'digitador' => (bool) $e->digitador,
+                // Producción y Residente eligen los materiales por partida del presupuesto.
+                'usa_partidas' => PedidoPorPartida::usa($e),
                 'jefes' => $e->digitador ? RequerimientoBorrador::jefesDe($e)->pluck('nombre_completo')->values() : [],
             ];
         })->values();
@@ -74,6 +77,31 @@ class MisRequerimientosController extends Controller
         $cuenta = $this->cuenta($request);
 
         return response()->json(['data' => BuscadorMateriales::buscar($cuenta->empresa_id, (string) $request->query('buscar', ''))]);
+    }
+
+    /** Las partidas del presupuesto para las que se puede pedir desde ese lugar (sin precios). */
+    public function partidas(Request $request)
+    {
+        return response()->json(['data' => PedidoPorPartida::partidas($this->lugar($request))]);
+    }
+
+    /** Los insumos de una partida (o su complemento): previsto, ya pedido y lo que queda. Solo cantidades. */
+    public function insumos(Request $request, int $partida)
+    {
+        $lugar = $this->lugar($request);
+        $p = PedidoPorPartida::partida($lugar, $partida);
+        abort_unless($p, 404, 'Esa partida no es de tu obra o ya no se valoriza.');
+
+        return response()->json(['partida' => PedidoPorPartida::partidaVista($p), 'insumos' => PedidoPorPartida::insumos($p, $lugar->empresa_id)->values()]);
+    }
+
+    private function lugar(Request $request): Empleado
+    {
+        $request->validate(['empleado_id' => ['required', 'integer']]);
+        $lugar = $this->lugares($this->cuenta($request))->firstWhere('id', (int) $request->query('empleado_id'));
+        abort_unless($lugar, 404, 'Ese lugar de trabajo no es tuyo o ya no está activo.');
+
+        return $lugar;
     }
 
     public function index(Request $request)
@@ -126,6 +154,9 @@ class MisRequerimientosController extends Controller
             'items.*.centro_costo' => ['nullable', 'string', 'max:50'],
             'items.*.observaciones' => ['nullable', 'string', 'max:300'],
             'items.*.fase_proyecto_id' => ['nullable', 'integer'],
+            'items.*.presupuesto_partida_id' => ['nullable', 'integer'],
+            'items.*.insumo_clave' => ['nullable', 'string', 'max:330'],
+            'items.*.compra_clave' => ['nullable', 'string', 'max:330'],
             // El jefe envía lo que guardó un digitador de su área.
             'borrador_id' => ['nullable', 'integer'],
         ], [
@@ -174,7 +205,7 @@ class MisRequerimientosController extends Controller
             throw ValidationException::withMessages(['empleado_id' => ['El gerente aún no configuró quién aprueba estos requerimientos. Avísale.']]);
         }
 
-        $items = $this->validarItems($empresaId, $clase, $data['items']);
+        $items = $this->validarItems($empresaId, $clase, $data['items'], $empleado);
 
         try {
             $requerimiento = DB::transaction(function () use ($empresaId, $empleado, $tipo, $clase, $niveles, $items, $borrador) {
@@ -212,7 +243,7 @@ class MisRequerimientosController extends Controller
                     ]);
                 }
 
-                foreach ($items as $i => $item) {
+                foreach (PedidoPorPartida::anotarExcesos($items) as $i => $item) {
                     $req->items()->create(['item' => $i + 1] + $item);
                 }
                 foreach ($niveles as $nivel) {
@@ -258,9 +289,11 @@ class MisRequerimientosController extends Controller
     /**
      * Revisa cada ítem y lo deja listo para guardar:
      * - del catálogo (material_id, solo en materiales): descripción y unidad salen del catálogo;
-     * - a mano: descripción y unidad obligatorias.
+     * - a mano: descripción y unidad obligatorias;
+     * - de un insumo del presupuesto: la partida es de su obra y la unidad es
+     *   la de ese insumo (o la de su complemento), para poder sumar lo pedido.
      */
-    public function validarItems(int $empresaId, string $clase, array $items): array
+    public function validarItems(int $empresaId, string $clase, array $items, Empleado $lugar): array
     {
         // Lo validado por Laravel puede venir con las filas en otro orden (ej. catálogo y a mano mezclados): se ordena por su número.
         ksort($items);
@@ -268,6 +301,13 @@ class MisRequerimientosController extends Controller
             ->whereIn('id', collect($items)->pluck('material_id')->filter()->all())->get()->keyBy('id');
         $unidades = UnidadMedida::where('empresa_id', $empresaId)->get()->keyBy('id');
         $fases = FaseProyecto::where('empresa_id', $empresaId)->get()->keyBy('id');
+
+        $usaPartidas = $clase === Requerimiento::CLASE_MATERIAL && PedidoPorPartida::usa($lugar);
+        $partidas = [];
+        foreach (collect($items)->pluck('presupuesto_partida_id')->filter()->unique() as $id) {
+            $p = $usaPartidas ? PedidoPorPartida::partida($lugar, (int) $id) : null;
+            $partidas[(int) $id] = $p ? PedidoPorPartida::insumos($p, $empresaId) : null;
+        }
 
         $errores = [];
         $limpios = [];
@@ -279,6 +319,25 @@ class MisRequerimientosController extends Controller
                 'observaciones' => $this->texto($item['observaciones'] ?? null),
                 'fase_proyecto_id' => null,
             ];
+            $compra = null; // la fila del APU o de su complemento con que se pide
+            if (! empty($item['presupuesto_partida_id'])) {
+                $insumos = $partidas[(int) $item['presupuesto_partida_id']];
+                $insumo = $insumos?->get($item['insumo_clave'] ?? '');
+                $compra = collect($insumo['filas'] ?? [])->firstWhere('compra_clave', $item['compra_clave'] ?? null);
+                if ($insumos === null) {
+                    $errores["items.$i.presupuesto_partida_id"] = [$usaPartidas ? 'Esa partida no es de tu obra o ya no se valoriza: quita el ítem y vuelve a elegirlo.' : 'Desde este lugar y con este tipo no se pide por partida.'];
+                } elseif (! empty($item['insumo_clave']) && ! $compra) {
+                    $errores["items.$i.presupuesto_partida_id"] = ['El APU de esa partida cambió: quita el ítem y vuelve a elegirlo.'];
+                } else {
+                    $fila['presupuesto_partida_id'] = (int) $item['presupuesto_partida_id'];
+                    if ($compra) {
+                        $fila += ['insumo_clave' => $insumo['clave'], 'insumo' => $insumo['insumo'], 'insumo_unidad' => $insumo['unidad'],
+                            'compra_clave' => $compra['compra_clave'], 'equivale' => $compra['equivale']];
+                    }
+                }
+            }
+            // Lo que no sale de un APU se permite, pero queda marcado.
+            $fila['fuera_presupuesto'] = $usaPartidas && ! $compra;
             if ($fila['cantidad'] <= 0) {
                 $errores["items.$i.cantidad"] = ['La cantidad debe ser mayor que 0 (hasta 3 decimales).'];
             }
@@ -289,6 +348,8 @@ class MisRequerimientosController extends Controller
                     $errores["items.$i.material_id"] = ['En un requerimiento de servicios la descripción se escribe a mano.'];
                 } elseif (! $material || ! $material->activo) {
                     $errores["items.$i.material_id"] = ['Ese material no existe en el catálogo o está inactivo.'];
+                } elseif (($compra['unidad_medida_id'] ?? null) !== null && $material->unidad_medida_id !== $compra['unidad_medida_id']) {
+                    $errores["items.$i.material_id"] = ["Ese material se mide en {$unidades->get($material->unidad_medida_id)?->nombre} y este insumo se pide en {$compra['unidad']}: elige otro o escríbelo a mano."];
                 } else {
                     $fila['material_id'] = $material->id;
                     $fila['descripcion'] = self::descripcionDe($material);
@@ -299,7 +360,7 @@ class MisRequerimientosController extends Controller
                 if ($fila['descripcion'] === null) {
                     $errores["items.$i.descripcion"] = [$clase === Requerimiento::CLASE_MATERIAL ? 'Elige un material del catálogo o escribe la descripción.' : 'Escribe la descripción del servicio.'];
                 }
-                $unidad = $unidades->get((int) ($item['unidad_medida_id'] ?? 0));
+                $unidad = $unidades->get((int) ($compra['unidad_medida_id'] ?? $item['unidad_medida_id'] ?? 0));
                 if (! $unidad || ! $unidad->activo) {
                     $errores["items.$i.unidad_medida_id"] = ['Elige la unidad de medida.'];
                 } else {
@@ -340,7 +401,7 @@ class MisRequerimientosController extends Controller
     /** Sus lugares de trabajo activos, con área y proyecto. */
     private function lugares(CuentaEmpleado $cuenta)
     {
-        return $cuenta->empleadosActivos()->with(['area:id,nombre,codigo', 'proyecto:id,codigo,nombre'])
+        return $cuenta->empleadosActivos()->with(['area:id,nombre,codigo,tipo', 'proyecto:id,codigo,nombre'])
             ->orderBy('proyecto_id')->orderBy('id')->get();
     }
 

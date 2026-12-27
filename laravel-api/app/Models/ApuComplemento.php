@@ -35,12 +35,16 @@ class ApuComplemento extends Model
      * partida y su complemento. Los complementos cuyo insumo ya no está en el
      * APU salen al final, con necesita = null.
      *
+     * Para muchas partidas a la vez: con `apu.recursos` ya cargado y sus
+     * complementos (en orden) en $guardados.
+     *
      * @return Collection<int, array<string, mixed>>
      */
-    public static function dePartida(PresupuestoPartida $partida): Collection
+    public static function dePartida(PresupuestoPartida $partida, ?Collection $guardados = null): Collection
     {
-        $guardados = self::where('presupuesto_partida_id', $partida->id)->orderBy('orden')->get()->groupBy('clave');
-        $materiales = $partida->apu()->with('recursos')->first()?->recursos->where('tipo', 'material')
+        $apu = $guardados === null ? $partida->apu()->with('recursos')->first() : $partida->apu;
+        $guardados = ($guardados ?? self::where('presupuesto_partida_id', $partida->id)->orderBy('orden')->get())->groupBy('clave');
+        $materiales = $apu?->recursos->where('tipo', 'material')
             ->reject(fn (ApuRecurso $r) => Apu::esPorcentaje($r->unidad))
             ->groupBy(fn (ApuRecurso $r) => self::clave($r->descripcion, $r->unidad)) ?? collect();
         $metrado = $partida->metrado ?? '0';

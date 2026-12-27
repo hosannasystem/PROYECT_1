@@ -204,8 +204,9 @@ class CuentaEmpleado extends Authenticatable
             'stock_mi_area' => AlcanceStock::de($this, 'area')?->tieneStock() ?? false,
             // «Presupuesto base»: residente de obra, Control de proyecto y administrador corporativo.
             'edita_presupuesto' => Presupuesto::editaAlguno($this),
-            // «Flujo de vales»: solo el administrador corporativo.
-            'configura_vales' => AprobacionPrecios::administradoresCorporativos($this->empresa_id)->where('cuenta_empleado_id', $this->id)->exists(),
+            // «Flujo de vales» y «Control del gasto»: solo el administrador corporativo.
+            'configura_vales' => $corporativo = AprobacionPrecios::administradoresCorporativos($this->empresa_id)->where('cuenta_empleado_id', $this->id)->exists(),
+            've_control_gasto' => $corporativo,
             // «Vales de salida»: trabaja en un área de proyecto cuyo proyecto tiene almacén.
             'pide_vales' => $empleados->contains(fn (Empleado $e) => ValeSalida::almacenesPara($e)->isNotEmpty()),
             // «Autorizar vales»: su área (no siendo digitador) autoriza vales de su proyecto en «Flujo de vales», o tiene vales por autorizar.

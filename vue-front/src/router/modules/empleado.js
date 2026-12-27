@@ -382,6 +382,13 @@ export default [
     meta: { actor: 'empleado', perfil: 'edita_presupuesto' },
   },
   {
+    // «Control del gasto»: solo el administrador corporativo (muestra precios).
+    path: '/empleado/control-gasto',
+    name: 'empleado-control-gasto',
+    component: () => import('@/views/empleado/ControlGasto.vue'),
+    meta: { actor: 'empleado', perfil: 've_control_gasto' },
+  },
+  {
     // «Movimiento entre almacenes» solo para ver (residente y administradores).
     path: '/empleado/traslados-consulta',
     name: 'empleado-traslados-consulta',
