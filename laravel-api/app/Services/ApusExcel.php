@@ -377,7 +377,7 @@ class ApusExcel
         }
     }
 
-    private static function texto(Worksheet $hoja, int $c, int $f): string
+    public static function texto(Worksheet $hoja, int $c, int $f): string
     {
         $v = self::valor($hoja, $c, $f);
 
@@ -395,7 +395,7 @@ class ApusExcel
     }
 
     /** Número no negativo como texto con 8 decimales; null si está vacío; false si no es válido. */
-    private static function numero(Worksheet $hoja, int $c, int $f): string|null|false
+    public static function numero(Worksheet $hoja, int $c, int $f): string|null|false
     {
         $v = self::valor($hoja, $c, $f);
         if (is_string($v)) {

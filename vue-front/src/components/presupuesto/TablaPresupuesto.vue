@@ -12,6 +12,7 @@ import ImportarApus from '@/components/presupuesto/ImportarApus.vue'
 import TablaModificatoria from '@/components/presupuesto/TablaModificatoria.vue'
 import EditarPartida from '@/components/presupuesto/EditarPartida.vue'
 import HistorialCambios from '@/components/presupuesto/HistorialCambios.vue'
+import GastosGenerales from '@/components/presupuesto/GastosGenerales.vue'
 import ApuPartida from '@/components/presupuesto/ApuPartida.vue'
 
 /**
@@ -24,6 +25,8 @@ import ApuPartida from '@/components/presupuesto/ApuPartida.vue'
  * Para modificar o eliminar se hace clic en una fila y luego en el botón.
  * Cada cambio se guarda al momento (todo el presupuesto junto): el sistema
  * vuelve a calcular parciales y total.
+ *
+ * La pestaña «Gastos generales y resumen» es de GastosGenerales.vue.
  *
  * Con «Fijar presupuesto base» pasa a la modificatoria: se ve el base junto al
  * editado y cada cambio pide un motivo y queda en el historial.
@@ -53,6 +56,8 @@ const filas = computed(() =>
     ? partidas.value.filter((p) => coincideTexto(p.descripcion, buscar.value) || coincideTexto(p.item, buscar.value) || coincideTexto(p.centro_costo, buscar.value))
     : partidas.value
 )
+const vista = ref('directo') // directo | gastos
+const enGastos = computed(() => vista.value === 'gastos' && partidas.value.length > 0)
 const cab = computed(() => datos.value?.presupuesto || null)
 const simbolo = computed(() => simboloMoneda(cab.value?.moneda))
 const fijada = computed(() => !!cab.value?.base_fijada_en)
@@ -339,7 +344,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
             <div v-if="cab"><span class="inline-block w-32 text-gray-500">Jornada</span> <b data-cab="jornada">{{ Number(cab.jornada) }} horas</b></div>
           </div>
           <div class="text-right">
-            <div class="text-gray-500">Total</div>
+            <div class="text-gray-500">Costo directo</div>
             <div class="text-xl font-bold text-brand-primary dark:text-white" data-total>{{ simbolo }} {{ numeroS10(cab?.total ?? 0) }}</div>
             <div v-if="fijada" class="text-sm" data-base>
               Presupuesto base: <b data-base-total>{{ simbolo }} {{ numeroS10(cab.base_total) }}</b>
@@ -352,8 +357,14 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
         </div>
       </div>
 
+      <el-radio-group v-if="partidas.length" v-model="vista" class="mb-3" data-vista>
+        <el-radio-button value="directo">Costo directo</el-radio-button>
+        <el-radio-button value="gastos" data-vista-gastos>Gastos generales y resumen</el-radio-button>
+      </el-radio-group>
+      <GastosGenerales v-if="enGastos && proyecto" :key="proyectoId" :quien="quien" :proyecto="proyecto" :puede-editar="puedeEditar" />
+
       <!-- Botones (como la hoja) -->
-      <div class="flex flex-wrap items-center gap-2 mb-3">
+      <div v-if="!enGastos" class="flex flex-wrap items-center gap-2 mb-3">
         <template v-if="puedeEditar && fijada">
           <el-button type="warning" :icon="Edit" :disabled="!elegida" data-boton="modificar-partida" @click="editarPartida(elegida)">Modificar partida</el-button>
           <el-button type="primary" :icon="Plus" data-boton="agregar-partida" @click="editarPartida(null)">Agregar partida</el-button>
@@ -374,16 +385,16 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
         <div class="flex-1" />
         <el-input v-model="buscar" :prefix-icon="Search" clearable placeholder="Buscar por descripción, partida o centro de costo" class="w-full sm:w-80" data-buscar />
       </div>
-      <p v-if="puedeEditar && partidas.length" class="text-xs text-gray-500 mb-2">
+      <p v-if="puedeEditar && partidas.length && !enGastos" class="text-xs text-gray-500 mb-2">
         <template v-if="fijada">Haz clic en una fila y luego en «Modificar partida». Haz clic en el <b>precio</b> para ver o modificar su APU.</template>
         <template v-else>Haz clic en una fila para elegirla y luego pulsa «Modificar» o «Eliminar ítem». «Agregar ítem» sugiere el ítem según la fila elegida. Haz clic en el <b>precio</b> para ver o modificar su APU.</template>
         <b v-if="elegida" class="ml-1" data-elegida>Elegida: {{ elegida.item }} {{ elegida.descripcion }}</b>
       </p>
 
       <el-empty v-if="!cargando && datos && !partidas.length" :description="puedeEditar ? 'Este proyecto todavía no tiene presupuesto. Impórtalo desde Excel o agrégalo ítem por ítem.' : 'Este proyecto todavía no tiene presupuesto.'" />
-      <TablaModificatoria v-else-if="partidas.length && fijada" :key="proyectoId" :filas="filas" :simbolo="simbolo" :puede-editar="puedeEditar" :elegida="elegida" @elegir="elegir" @apu="abrirApu" @historial="verHistorial" />
+      <TablaModificatoria v-else-if="partidas.length && fijada && !enGastos" :key="proyectoId" :filas="filas" :simbolo="simbolo" :puede-editar="puedeEditar" :elegida="elegida" @elegir="elegir" @apu="abrirApu" @historial="verHistorial" />
       <el-table
-        v-else-if="partidas.length"
+        v-else-if="partidas.length && !enGastos"
         ref="tabla"
         :data="filas"
         border

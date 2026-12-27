@@ -51,7 +51,8 @@ class Presupuesto extends Model
 
     protected function casts(): array
     {
-        return ['total' => 'decimal:2', 'jornada' => 'decimal:2', 'base_fijada_en' => 'datetime', 'base_total' => 'decimal:2'];
+        return ['total' => 'decimal:2', 'jornada' => 'decimal:2', 'base_fijada_en' => 'datetime', 'base_total' => 'decimal:2',
+            'gastos_total' => 'decimal:2', 'utilidad_porcentaje' => 'decimal:4', 'otros_costos' => 'decimal:2', 'gastos_en' => 'datetime'];
     }
 
     public function proyecto(): BelongsTo
@@ -62,6 +63,36 @@ class Presupuesto extends Model
     public function partidas(): HasMany
     {
         return $this->hasMany(PresupuestoPartida::class)->orderBy('orden');
+    }
+
+    public function gastos(): HasMany
+    {
+        return $this->hasMany(PresupuestoGasto::class)->orderBy('orden');
+    }
+
+    /**
+     * El pie del presupuesto: costo directo + gastos generales + utilidad (%
+     * del costo directo) + otros costos = subtotal; más IGV = total.
+     */
+    public function resumen(): array
+    {
+        $directo = $this->total;
+        $gastos = $this->gastos_total ?? '0.00';
+        $utilidad = Apu::redondear(bcdiv(bcmul($directo, $this->utilidad_porcentaje ?? '0', 8), '100', 8), 2);
+        $subtotal = bcadd(bcadd($directo, $gastos, 2), bcadd($utilidad, $this->otros_costos, 2), 2);
+        $igv = Apu::redondear(bcmul($subtotal, (string) Orden::IGV, 6), 2);
+
+        return [
+            'costo_directo' => $directo,
+            'gastos_generales' => $this->gastos_total, // null = todavía no se subieron
+            'gastos_porcentaje' => bccomp($directo, '0', 2) > 0 ? Apu::redondear(bcdiv(bcmul($gastos, '100', 4), $directo, 8), 2) : null,
+            'utilidad_porcentaje' => $this->utilidad_porcentaje,
+            'utilidad' => $utilidad,
+            'otros_costos' => $this->otros_costos,
+            'subtotal' => $subtotal,
+            'igv' => $igv,
+            'total' => bcadd($subtotal, $igv, 2),
+        ];
     }
 
     public function cambios(): HasMany

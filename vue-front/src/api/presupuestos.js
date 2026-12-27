@@ -96,3 +96,24 @@ export function excelPresupuesto(quien, proyectoId) {
 export function modeloPresupuesto() {
   return request({ url: '/empleado/presupuestos/modelo', method: 'get', responseType: 'blob', timeout: 60000 })
 }
+
+/** { moneda, gastos: [{ item, nivel, es_titulo, descripcion, unidad, incidencia, cantidad, duracion, precio, parcial }], resumen: { costo_directo, gastos_generales, utilidad, …, total }, actualizado_nombre, actualizado_en } */
+export function verGastos(quien, proyectoId) {
+  return request({ url: `${base(quien)}/${proyectoId}/gastos`, method: 'get' })
+}
+
+/** Revisa (sin resumen) o guarda los gastos generales del Excel. resumen: { utilidad_porcentaje, otros_costos }. */
+export function importarGastos(proyectoId, archivo, resumen = null) {
+  const datos = new FormData()
+  datos.append('archivo', archivo)
+  if (resumen) {
+    datos.append('guardar', '1')
+    for (const [campo, valor] of Object.entries(resumen)) datos.append(campo, valor ?? '')
+  }
+  return request({ url: `/empleado/presupuestos/${proyectoId}/gastos/importar`, method: 'post', data: datos, timeout: 120000 })
+}
+
+/** Utilidad (% del costo directo) y otros costos. Devuelve lo mismo que verGastos. */
+export function guardarResumenPresupuesto(proyectoId, resumen) {
+  return request({ url: `/empleado/presupuestos/${proyectoId}/gastos/resumen`, method: 'put', data: resumen })
+}

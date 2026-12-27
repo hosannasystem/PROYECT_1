@@ -67,7 +67,7 @@ class PresupuestoController extends Controller
     /** El presupuesto de un proyecto o adicional, con todas sus filas. */
     public function show(Request $request, Proyecto $proyecto)
     {
-        $this->revisarAcceso($request, $proyecto);
+        self::revisarAcceso($request, $proyecto);
         $presupuesto = Presupuesto::where('proyecto_id', $proyecto->id)->first();
 
         return response()->json($this->datos($request, $proyecto, $presupuesto));
@@ -81,7 +81,7 @@ class PresupuestoController extends Controller
      */
     public function update(Request $request, Proyecto $proyecto)
     {
-        $editor = $this->editor($request, $proyecto);
+        $editor = self::editor($request, $proyecto);
         if ($request->boolean('solo_cabecera')) {
             $request->validate(['cabecera' => ['required', 'array']]);
 
@@ -103,7 +103,7 @@ class PresupuestoController extends Controller
     /** «Fijar presupuesto base»: desde aquí cada cambio lleva motivo y queda en el historial. */
     public function fijarBase(Request $request, Proyecto $proyecto)
     {
-        $editor = $this->editor($request, $proyecto);
+        $editor = self::editor($request, $proyecto);
         $presupuesto = Presupuesto::fijarBase($editor, Presupuesto::where('proyecto_id', $proyecto->id)->firstOrFail());
 
         return response()->json($this->datos($request, $proyecto, $presupuesto));
@@ -112,7 +112,7 @@ class PresupuestoController extends Controller
     /** Vuelve a abrir la base, si todavía no hay cambios. */
     public function abrirBase(Request $request, Proyecto $proyecto)
     {
-        $this->editor($request, $proyecto);
+        self::editor($request, $proyecto);
         $presupuesto = Presupuesto::abrirBase(Presupuesto::where('proyecto_id', $proyecto->id)->firstOrFail());
 
         return response()->json($this->datos($request, $proyecto, $presupuesto));
@@ -121,7 +121,7 @@ class PresupuestoController extends Controller
     /** Con la base fijada: agrega una partida (sin {partida}) o modifica una, con motivo y número de documento. */
     public function guardarPartida(Request $request, Proyecto $proyecto, ?PresupuestoPartida $partida = null)
     {
-        $editor = $this->editor($request, $proyecto);
+        $editor = self::editor($request, $proyecto);
         $presupuesto = Presupuesto::where('proyecto_id', $proyecto->id)
             ->when($partida?->exists, fn ($q) => $q->whereKey($partida->presupuesto_id))->firstOrFail();
         $request->validate(['valoriza' => ['sometimes', 'boolean'], 'motivo' => ['nullable', 'string'], 'documento' => ['nullable', 'string']]);
@@ -133,7 +133,7 @@ class PresupuestoController extends Controller
     /** Historial de cambios del presupuesto, o de una partida (`partida`), del más nuevo al más antiguo. */
     public function cambios(Request $request, Proyecto $proyecto)
     {
-        $this->revisarAcceso($request, $proyecto);
+        self::revisarAcceso($request, $proyecto);
         $request->validate(['partida' => ['nullable', 'integer']]);
         $presupuesto = Presupuesto::where('proyecto_id', $proyecto->id)->firstOrFail();
         $pagina = $presupuesto->cambios()->when($request->input('partida'), fn ($q, $id) => $q->where('presupuesto_partida_id', $id))->orderByDesc('id')->paginate(50);
@@ -155,7 +155,7 @@ class PresupuestoController extends Controller
      */
     public function importar(Request $request, Proyecto $proyecto)
     {
-        $editor = $this->editor($request, $proyecto);
+        $editor = self::editor($request, $proyecto);
         $request->validate([
             'archivo' => ['required', 'file', 'max:10240', 'mimes:xlsx,xls,csv,txt'],
             'guardar' => ['nullable', 'boolean'],
@@ -266,7 +266,7 @@ class PresupuestoController extends Controller
      */
     public function importarApus(Request $request, Proyecto $proyecto)
     {
-        $editor = $this->editor($request, $proyecto);
+        $editor = self::editor($request, $proyecto);
         $request->validate([
             'archivo' => ['required', 'file', 'max:10240', 'mimes:xlsx,xls'],
             'guardar' => ['nullable', 'boolean'],
@@ -306,7 +306,7 @@ class PresupuestoController extends Controller
     /** El APU de una partida, con sus recursos; `apu` es null si todavía no tiene. */
     public function apu(Request $request, Proyecto $proyecto, PresupuestoPartida $partida)
     {
-        $this->revisarAcceso($request, $proyecto);
+        self::revisarAcceso($request, $proyecto);
         $presupuesto = $this->presupuestoDe($proyecto, $partida);
 
         return response()->json($this->datosApu($presupuesto, $partida));
@@ -318,7 +318,7 @@ class PresupuestoController extends Controller
      */
     public function guardarApu(Request $request, Proyecto $proyecto, PresupuestoPartida $partida)
     {
-        $editor = $this->editor($request, $proyecto);
+        $editor = self::editor($request, $proyecto);
         $presupuesto = $this->presupuestoDe($proyecto, $partida);
         $request->validate(['recursos' => ['present', 'array', 'max:300'], 'recursos.*' => ['array'], 'motivo' => ['nullable', 'string'], 'documento' => ['nullable', 'string']], ['recursos.max' => 'Un APU puede tener hasta 300 recursos.']);
         $limpio = Apu::limpiar($request->only(['rendimiento_unidad', 'rendimiento_mo', 'rendimiento_eq', 'recursos']), $partida, $presupuesto->jornada);
@@ -331,7 +331,7 @@ class PresupuestoController extends Controller
     /** «Complementar datos de material»: cómo se compra un insumo del APU. No cambia el APU ni pide motivo. */
     public function guardarComplemento(Request $request, Proyecto $proyecto, PresupuestoPartida $partida)
     {
-        $editor = $this->editor($request, $proyecto);
+        $editor = self::editor($request, $proyecto);
         $presupuesto = $this->presupuestoDe($proyecto, $partida);
         $datos = $request->validate([
             'insumo' => ['required', 'string', 'max:300'],
@@ -346,7 +346,7 @@ class PresupuestoController extends Controller
     /** Equivalencias ya usadas en la empresa para la unidad de ese insumo. */
     public function equivalencias(Request $request, Proyecto $proyecto)
     {
-        $this->editor($request, $proyecto);
+        self::editor($request, $proyecto);
         $datos = $request->validate(['insumo' => ['required', 'string', 'max:300'], 'unidad' => ['required', 'string', 'max:20']]);
 
         return response()->json(['equivalencias' => ApuComplemento::equivalencias($proyecto->empresa_id, $datos['insumo'], $datos['unidad'])]);
@@ -355,7 +355,7 @@ class PresupuestoController extends Controller
     /** Los APUs en Excel, con el modelo de la hoja APU: todos, o solo el de `partida`. */
     public function excelApus(Request $request, Proyecto $proyecto)
     {
-        $this->revisarAcceso($request, $proyecto);
+        self::revisarAcceso($request, $proyecto);
         $request->validate(['partida' => ['nullable', 'integer']]);
         $presupuesto = Presupuesto::where('proyecto_id', $proyecto->id)->firstOrFail();
         $partidas = $presupuesto->partidas()->whereHas('apu')->with('apu.recursos')
@@ -396,7 +396,7 @@ class PresupuestoController extends Controller
     /** El presupuesto en Excel (mismo formato que se puede volver a importar). */
     public function excel(Request $request, Proyecto $proyecto)
     {
-        $this->revisarAcceso($request, $proyecto);
+        self::revisarAcceso($request, $proyecto);
         $presupuesto = Presupuesto::where('proyecto_id', $proyecto->id)->first();
 
         return $this->descargar($presupuesto, $presupuesto?->partidas()->get() ?? collect(), 'presupuesto-'.Str::slug($proyecto->codigo).'.xlsx');
@@ -703,7 +703,7 @@ class PresupuestoController extends Controller
     }
 
     /** Gerente: los de su empresa; empleado: solo si puede modificarlo. */
-    private function revisarAcceso(Request $request, Proyecto $proyecto): void
+    public static function revisarAcceso(Request $request, Proyecto $proyecto): void
     {
         $actor = $request->user();
         if ($actor instanceof CuentaEmpleado) {
@@ -713,7 +713,7 @@ class PresupuestoController extends Controller
         }
     }
 
-    private function editor(Request $request, Proyecto $proyecto)
+    public static function editor(Request $request, Proyecto $proyecto)
     {
         $actor = $request->user();
         abort_unless($actor instanceof CuentaEmpleado, 403, 'El gerente solo puede ver el presupuesto.');
