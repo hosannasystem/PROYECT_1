@@ -287,7 +287,7 @@ class PresupuestoController extends Controller
 
     /**
      * Lee la primera hoja: busca la fila de títulos (ITEM y DESCRIPCIÓN) en
-     * las primeras 40, la cabecera del S10 encima (Presupuesto,
+     * las primeras 40 (pueden ocupar dos filas), la cabecera del S10 encima (Presupuesto,
      * Subpresupuesto, Cliente, Lugar) y las filas debajo. Las filas sin
      * ítem que tienen algo escrito (por ejemplo «COSTO DIRECTO» o «TOTAL»)
      * no se importan: se avisan como omitidas. El grupo de partida no se lee:
@@ -309,11 +309,16 @@ class PresupuestoController extends Controller
 
         $columnas = null;
         $filaTitulos = null;
+        $primeraFila = null;
         for ($f = 1; $f <= min(40, $ultimaFila); $f++) {
             $col = $this->columnas(array_map(fn ($c) => $texto($c, $f), range(1, $ultimaColumna)));
             if (isset($col['item'], $col['descripcion'])) {
-                $columnas = $col;
+                $debajo = $f < $ultimaFila ? $this->columnas(array_map(fn ($c) => $texto($c, $f + 1), range(1, $ultimaColumna))) : [];
+                $dosFilas = $this->sonTitulos($debajo, $texto($col['item'], $f + 1), $texto($col['descripcion'], $f + 1));
+                // En dos filas manda la de abajo («METRADOS FINALES» arriba; «UND.» y «CANT.» debajo).
+                $columnas = $dosFilas ? $debajo + array_diff($col, $debajo) : $col;
                 $filaTitulos = $f;
+                $primeraFila = $f + ($dosFilas ? 2 : 1);
                 break;
             }
         }
@@ -356,8 +361,13 @@ class PresupuestoController extends Controller
 
         $filas = [];
         $omitidas = [];
-        for ($f = $filaTitulos + 1; $f <= $ultimaFila; $f++) {
-            $item = isset($columnas['item']) ? $texto($columnas['item'], $f) : '';
+        for ($f = $primeraFila; $f <= $ultimaFila; $f++) {
+            $item = $texto($columnas['item'], $f);
+            // Un ítem escrito como número puede venir como 6.0099999999999998: es 6.01.
+            $numero = $celda($columnas['item'], $f)->getValue();
+            if (is_float($numero) && preg_match('/^\d+\.\d{8,}$/', $item)) {
+                $item = rtrim(rtrim(number_format($numero, 8, '.', ''), '0'), '.');
+            }
             $leida = [
                 'fila' => $f,
                 'item' => ltrim($item, "'`´ "),
@@ -388,6 +398,17 @@ class PresupuestoController extends Controller
         return ['cabecera' => $cabecera, 'filas' => $filas, 'omitidas' => $omitidas, 'con_centros' => isset($columnas['centro_costo'])];
     }
 
+    /**
+     * ¿La fila de debajo de los títulos es su segunda fila? Lo es si trae la
+     * unidad o el metrado y no trae ni un ítem ni una descripción de verdad.
+     */
+    private function sonTitulos(array $columnas, string $item, string $descripcion): bool
+    {
+        return (isset($columnas['unidad']) || isset($columnas['metrado']))
+            && ($item === '' || str_starts_with(self::comparable($item), 'ITEM'))
+            && ($descripcion === '' || str_starts_with(self::comparable($descripcion), 'DESCRIPCION'));
+    }
+
     /** Qué columna (número) es cada dato, por su título. */
     private function columnas(array $titulos): array
     {
@@ -406,11 +427,11 @@ class PresupuestoController extends Controller
                 $col['descripcion'] ??= $n;
             } elseif (str_starts_with($t, 'UND') || str_starts_with($t, 'UNIDAD') || $t === 'UM' || $t === 'U.M.') {
                 $col['unidad'] ??= $n;
-            } elseif (str_starts_with($t, 'METRADO') || str_starts_with($t, 'CANTIDAD')) {
+            } elseif (str_starts_with($t, 'METRADO') || str_starts_with($t, 'CANTIDAD') || $t === 'CANT' || $t === 'CANT.') {
                 $col['metrado'] ??= $n;
             } elseif (str_starts_with($t, 'PRECIO') || str_starts_with($t, 'P.U') || str_starts_with($t, 'COSTO UNITARIO')) {
                 $col['precio'] ??= $n;
-            } elseif (str_starts_with($t, 'PARCIAL')) {
+            } elseif (str_starts_with($t, 'PARCIAL') || str_starts_with($t, 'COSTO PARCIAL')) {
                 $col['parcial'] ??= $n;
             }
         }
