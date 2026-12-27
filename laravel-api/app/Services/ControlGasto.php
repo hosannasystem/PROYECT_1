@@ -7,6 +7,7 @@ use App\Models\ApuComplemento;
 use App\Models\Area;
 use App\Models\Orden;
 use App\Models\Presupuesto;
+use App\Models\PresupuestoGasto;
 use App\Models\PresupuestoPartida;
 use App\Models\Proyecto;
 use App\Models\TipoCambio;
@@ -14,7 +15,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * «Control del gasto» de los materiales de una obra: lo presupuestado en los
+ * «Control del gasto» de los materiales y los gastos generales de una obra: lo presupuestado en los
  * APUs contra lo que dicen las órdenes, por partida y por insumo.
  * - Gastado: órdenes aprobadas o enviadas al proveedor. En trámite: las que
  *   todavía están en borrador, por aprobar o rechazadas.
@@ -60,7 +61,7 @@ class ControlGasto
             ];
         })->filter()->values();
 
-        $sinPartida = $this->lineas(fn ($q) => $q->whereNull('i.presupuesto_partida_id')->where('r.proyecto_id', $this->proyecto->id)->whereNotNull('oi.id'));
+        $sinPartida = $this->lineas(fn ($q) => $q->whereNull('i.presupuesto_partida_id')->whereNull('i.presupuesto_gasto_id')->where('r.proyecto_id', $this->proyecto->id)->whereNotNull('oi.id'));
         $total = $this->saldo($this->sumar($filas, 'presupuestado'), collect());
         foreach (['gastado', 'en_tramite'] as $c) {
             $total[$c] = $this->sumar($filas, $c);
@@ -72,7 +73,38 @@ class ControlGasto
             'moneda' => $this->presupuesto->moneda,
             'partidas' => $filas,
             'total' => $total,
+            'gastos_generales' => $this->gastos(),
             'sin_partida' => $this->saldo('0.00', $sinPartida) + ['compras' => $sinPartida->sortByDesc('orden_id')->values()->map(fn ($l) => $this->lineaVista($l))],
+        ];
+    }
+
+    /**
+     * Los gastos generales, por monto: lo presupuestado contra las órdenes de
+     * los pedidos cargados a cada uno. Los que no se compran (sueldos) van
+     * aparte, solo con lo presupuestado.
+     */
+    private function gastos(): array
+    {
+        $gastos = $this->presupuesto->gastos()->get();
+        $titulos = $gastos->where('nivel', 1)->pluck('descripcion', 'item');
+        $gastos = $gastos->where('es_titulo', false)->values();
+        $lineas = $this->lineas(fn ($q) => $q->whereIn('i.presupuesto_gasto_id', $gastos->pluck('id')))->groupBy('presupuesto_gasto_id');
+        $vista = fn (PresupuestoGasto $g) => $g->only(['id', 'item', 'descripcion', 'unidad']) + ['grupo' => $g->nivel > 1 ? $titulos->get(strtok($g->item, '.')) : null];
+
+        [$compra, $aparte] = $gastos->partition(fn (PresupuestoGasto $g) => $g->se_compra);
+        $filas = $compra->values()->map(function (PresupuestoGasto $g) use ($lineas, $vista) {
+            $suyas = $lineas[$g->id] ?? collect();
+            $saldo = $this->saldo($g->parcial, $suyas);
+
+            return $vista($g) + $saldo + ['pasa' => bccomp($saldo['saldo'], '0', 2) < 0, 'compras' => $suyas->map(fn ($l) => $this->lineaVista($l))->values()];
+        });
+        $total = array_map(fn ($c) => $this->sumar($filas, $c), array_combine($c = ['presupuestado', 'gastado', 'en_tramite', 'saldo'], $c));
+
+        return [
+            'filas' => $filas,
+            'total' => $total + ['sin_cambio' => $filas->sum('sin_cambio')],
+            'no_se_compran' => $aparte->values()->map(fn (PresupuestoGasto $g) => $vista($g) + ['presupuestado' => $g->parcial]),
+            'no_se_compran_total' => $this->sumar($aparte, 'parcial'),
         ];
     }
 
@@ -154,7 +186,7 @@ class ControlGasto
             ->leftJoin('monedas as m', 'm.id', '=', 'o.moneda_id')->leftJoin('proveedores as pr', 'pr.id', '=', 'o.proveedor_id')
             ->where('r.empresa_id', $this->proyecto->empresa_id)->whereNotIn('r.estado', PedidoPorPartida::NO_CUENTAN)->where($filtro)
             ->orderBy('r.fecha')->orderBy('i.id')
-            ->get(['i.id', 'i.presupuesto_partida_id', 'i.insumo_clave', 'i.insumo', 'i.insumo_unidad', 'i.equivale', 'i.descripcion', 'i.cantidad', 'u.abreviatura as unidad',
+            ->get(['i.id', 'i.presupuesto_partida_id', 'i.presupuesto_gasto_id', 'i.insumo_clave', 'i.insumo', 'i.insumo_unidad', 'i.equivale', 'i.descripcion', 'i.cantidad', 'u.abreviatura as unidad',
                 'r.correlativo', 'r.codigo_area', 'r.anio', 'r.fecha', 'r.area_nombre', 'r.solicitante_nombre',
                 'oi.cantidad as orden_cantidad', 'oi.precio', 'oi.total', 'o.id as orden_id', 'o.correlativo as orden_correlativo', 'o.anio as orden_anio', 'o.fecha as orden_fecha',
                 'o.estado as orden_estado', 'o.incluye_igv', 't.abreviatura as orden_tipo', 'm.codigo as moneda', 'pr.razon_social as proveedor'])

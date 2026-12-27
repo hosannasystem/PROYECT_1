@@ -22,7 +22,7 @@ const claseFila = ({ row }) => [row.es_titulo ? 'fila-titulo' : '', row.errores?
     <el-table-column label="Descripción" min-width="300">
       <template #default="{ row }">
         <div :style="{ paddingLeft: `${(row.nivel - 1) * 12}px` }">
-          <span :class="[claseNivel(row.nivel), row.es_titulo ? 'font-semibold' : '']">{{ row.descripcion }}</span>
+          <span :class="[claseNivel(row.nivel), row.es_titulo ? 'font-semibold' : '']">{{ row.descripcion }}</span> <el-tag v-if="row.se_compra === false" size="small" type="info" data-no-se-compra>No se compra</el-tag>
           <div v-for="(m, i) in row.errores" :key="`e${i}`" class="text-xs text-red-600 dark:text-red-400" data-error-fila>{{ m }}</div>
           <div v-for="(m, i) in row.avisos" :key="`a${i}`" class="text-xs text-amber-700 dark:text-amber-400" data-aviso-fila>{{ m }}</div>
         </div>

@@ -551,6 +551,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/mis-requ
     Route::get('/opciones', [MisRequerimientosController::class, 'opciones']);
     Route::get('/materiales', [MisRequerimientosController::class, 'materiales']);
     Route::get('/partidas', [MisRequerimientosController::class, 'partidas']);
+    Route::get('/gastos', [MisRequerimientosController::class, 'gastos']);
     Route::get('/partidas/{partida}', [MisRequerimientosController::class, 'insumos'])->whereNumber('partida');
     Route::get('/', [MisRequerimientosController::class, 'index']);
     Route::post('/', [MisRequerimientosController::class, 'store']);
@@ -917,6 +918,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/presupue
     Route::get('/{proyecto}/gastos/excel', [GastoGeneralController::class, 'excel'])->whereNumber('proyecto');
     Route::post('/{proyecto}/gastos', [GastoGeneralController::class, 'guardar'])->whereNumber('proyecto');
     Route::put('/{proyecto}/gastos/{gasto}', [GastoGeneralController::class, 'guardar'])->whereNumber(['proyecto', 'gasto']);
+    Route::put('/{proyecto}/gastos/{gasto}/compra', [GastoGeneralController::class, 'compra'])->whereNumber(['proyecto', 'gasto']);
     Route::delete('/{proyecto}/gastos/{gasto}', [GastoGeneralController::class, 'eliminar'])->whereNumber(['proyecto', 'gasto']);
     Route::post('/{proyecto}/gastos/base', [GastoGeneralController::class, 'fijar'])->whereNumber('proyecto');
     Route::delete('/{proyecto}/gastos/base', [GastoGeneralController::class, 'abrir'])->whereNumber('proyecto');

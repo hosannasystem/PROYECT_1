@@ -20,7 +20,7 @@ class RequerimientoItem extends Model
         'item', 'material_id', 'descripcion', 'unidad_medida_id', 'cantidad',
         'centro_costo', 'observaciones', 'fase_proyecto_id',
         // De qué partida e insumo del presupuesto es (App\Services\PedidoPorPartida).
-        'presupuesto_partida_id', 'insumo_clave', 'insumo', 'insumo_unidad', 'compra_clave', 'equivale', 'excede', 'fuera_presupuesto',
+        'presupuesto_partida_id', 'presupuesto_gasto_id', 'insumo_clave', 'insumo', 'insumo_unidad', 'compra_clave', 'equivale', 'excede', 'fuera_presupuesto',
     ];
 
     protected function casts(): array
@@ -32,6 +32,7 @@ class RequerimientoItem extends Model
             'fase_proyecto_id' => 'integer',
             'cantidad' => 'decimal:3',
             'presupuesto_partida_id' => 'integer',
+            'presupuesto_gasto_id' => 'integer',
             'equivale' => 'decimal:6',
             'excede' => 'decimal:4',
             'fuera_presupuesto' => 'boolean',
@@ -59,6 +60,11 @@ class RequerimientoItem extends Model
     }
 
     /** Partida del presupuesto para la que se pide (Producción y Residente). */
+    public function gasto(): BelongsTo
+    {
+        return $this->belongsTo(PresupuestoGasto::class, 'presupuesto_gasto_id');
+    }
+
     public function partida(): BelongsTo
     {
         return $this->belongsTo(PresupuestoPartida::class, 'presupuesto_partida_id');

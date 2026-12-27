@@ -108,6 +108,15 @@ class GastoGeneralController extends Controller
         return response()->json($this->datos(PresupuestoGasto::eliminar($editor, $presupuesto, $gasto)));
     }
 
+    /** «No se compra»: sueldos y otros que no pasan por requerimientos. */
+    public function compra(Request $request, Proyecto $proyecto, PresupuestoGasto $gasto)
+    {
+        PresupuestoController::editor($request, $proyecto);
+        $d = $request->validate(['se_compra' => ['required', 'boolean']]);
+
+        return response()->json($this->datos(PresupuestoGasto::marcarCompra($this->presupuestoDe($proyecto, $gasto), $gasto, (bool) $d['se_compra'])));
+    }
+
     public function fijar(Request $request, Proyecto $proyecto)
     {
         $editor = PresupuestoController::editor($request, $proyecto);
@@ -181,7 +190,7 @@ class GastoGeneralController extends Controller
 
         return [
             'moneda' => $p->moneda,
-            'gastos' => $p->gastos()->get(['id', 'item', 'nivel', 'es_titulo', 'descripcion', 'unidad', 'incidencia', 'cantidad', 'duracion', 'precio', 'parcial', 'base'])
+            'gastos' => $p->gastos()->get(['id', 'item', 'nivel', 'es_titulo', 'descripcion', 'unidad', 'incidencia', 'cantidad', 'duracion', 'precio', 'parcial', 'base', 'se_compra'])
                 ->map(fn (PresupuestoGasto $g) => $g->toArray() + ['motivo' => $ultimos[$g->id]->motivo ?? null, 'documento' => $ultimos[$g->id]->documento ?? null]),
             'resumen' => $p->resumen(),
             'resumen_base' => $p->resumenBase(),

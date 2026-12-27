@@ -2,7 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Upload, EditPen, Edit, Plus, Delete, Lock, Unlock, Clock, Download } from '@element-plus/icons-vue'
-import { verGastos, guardarResumenPresupuesto, eliminarGasto, fijarGastos, abrirGastos, excelGastos } from '@/api/presupuestos'
+import { verGastos, guardarResumenPresupuesto, eliminarGasto, fijarGastos, abrirGastos, excelGastos, marcarCompraGasto } from '@/api/presupuestos'
 import { numeroS10, simboloMoneda, errorPresupuesto } from '@/utils/presupuesto'
 import { descargarArchivo } from '@/utils/descargarArchivo'
 import TablaGastos from '@/components/presupuesto/TablaGastos.vue'
@@ -96,6 +96,21 @@ function eliminar() {
   const debajo = datos.value.gastos.filter((x) => x.item.startsWith(`${g.item}.`)).length
   confirmar('Eliminar gasto', `Se eliminará «${g.item} ${g.descripcion}»${debajo ? ` junto con sus ${debajo} fila(s) de abajo` : ''}.`, 'Eliminar', (id) => eliminarGasto(id, g.id), 'Gasto eliminado.')
 }
+// «No se compra»: sueldos y otros que no pasan por requerimientos. En un grupo, vale para todos los suyos.
+const suyos = computed(() => (elegida.value ? datos.value.gastos.filter((g) => !g.es_titulo && (g.id === elegida.value.id || g.item.startsWith(`${elegida.value.item}.`))) : []))
+const algunoSeCompra = computed(() => suyos.value.some((g) => g.se_compra))
+async function marcarCompra() {
+  cargando.value = true
+  try {
+    const compra = !algunoSeCompra.value
+    alGuardar(await marcarCompraGasto(props.proyecto.id, elegida.value.id, compra))
+    ElMessage.success(compra ? 'Ya se puede elegir en los requerimientos.' : 'Marcado como «No se compra»: no sale en los requerimientos y se ve aparte en el control del gasto.')
+  } catch (e) {
+    ElMessage.error({ message: errorPresupuesto(e, 'No se pudo hacer.'), duration: 7000 })
+  } finally {
+    cargando.value = false
+  }
+}
 const fijar = () =>
   confirmar(
     'Fijar gastos generales',
@@ -153,6 +168,9 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
           <el-button v-if="!fijados" type="success" :icon="Upload" data-boton="importar-gastos" @click="importando = true">Subir gastos generales desde Excel</el-button>
           <el-button type="primary" :icon="Plus" data-boton="agregar-gasto" @click="editarGasto(null)">Agregar gasto</el-button>
           <el-button type="warning" :icon="Edit" :disabled="!elegida" data-boton="modificar-gasto" @click="editarGasto(elegida)">Modificar gasto</el-button>
+          <el-tooltip content="Para sueldos y otros gastos que no pasan por requerimientos" placement="top">
+            <el-button :disabled="!suyos.length" data-boton="no-se-compra" @click="marcarCompra">{{ !elegida || algunoSeCompra ? 'No se compra' : 'Sí se compra' }}</el-button>
+          </el-tooltip>
           <template v-if="!fijados">
             <el-button type="danger" plain :icon="Delete" :disabled="!elegida" data-boton="eliminar-gasto" @click="eliminar">Eliminar gasto</el-button>
             <el-button type="primary" plain :icon="Lock" :disabled="!datos.gastos.length" data-boton="fijar-gastos" @click="fijar">Fijar gastos generales</el-button>

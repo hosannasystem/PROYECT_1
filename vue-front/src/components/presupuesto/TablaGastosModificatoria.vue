@@ -45,7 +45,7 @@ const claseTitulo = ({ column }) => (column.className === 'lado-base' ? 'titulo-
       </el-table-column>
       <el-table-column label="Editado" align="center" class-name="lado-editado">
         <el-table-column label="Descripción" prop="descripcion" width="230" class-name="lado-editado">
-          <template #default="{ row }"><span :class="[claseNivel(row.nivel), row.es_titulo ? 'font-semibold' : '']">{{ row.descripcion }}</span></template>
+          <template #default="{ row }"><span :class="[claseNivel(row.nivel), row.es_titulo ? 'font-semibold' : '']">{{ row.descripcion }}</span> <el-tag v-if="row.se_compra === false" size="small" type="info" data-no-se-compra>No se compra</el-tag></template>
         </el-table-column>
         <el-table-column label="Und." prop="unidad" width="60" class-name="lado-editado" />
         <el-table-column v-for="[campo, texto, ancho] in NUMEROS" :key="campo" :label="texto" :prop="campo" :width="ancho" align="right" class-name="lado-editado"><template #default="{ row }">{{ numeroS10(row[campo], 4) }}</template></el-table-column>

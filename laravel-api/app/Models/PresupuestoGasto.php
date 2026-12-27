@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -23,7 +25,12 @@ class PresupuestoGasto extends Model
     protected function casts(): array
     {
         return ['orden' => 'integer', 'nivel' => 'integer', 'es_titulo' => 'boolean', 'incidencia' => 'decimal:4', 'cantidad' => 'decimal:4',
-            'duracion' => 'decimal:4', 'precio' => 'decimal:4', 'parcial' => 'decimal:2', 'base' => 'array'];
+            'duracion' => 'decimal:4', 'precio' => 'decimal:4', 'parcial' => 'decimal:2', 'base' => 'array', 'se_compra' => 'boolean'];
+    }
+
+    public function presupuesto(): BelongsTo
+    {
+        return $this->belongsTo(Presupuesto::class);
     }
 
     /** incidencia × cantidad × duración × precio, a 2 decimales. */
@@ -155,17 +162,35 @@ class PresupuestoGasto extends Model
         }
     }
 
-    /** Deja los gastos generales con estas filas ya revisadas (las de antes se quitan). Solo si no están fijados. */
+    /** Los gastos con pedidos no se pueden quitar ni volver título. Llamarlo después del cambio, antes de borrar nada. */
+    private static function exigirSinPedidos(Collection $gastos, string $que): void
+    {
+        $con = RequerimientoItem::whereIn('presupuesto_gasto_id', $gastos->pluck('id'))->distinct()->pluck('presupuesto_gasto_id');
+        if ($con->isNotEmpty()) {
+            $items = $gastos->whereIn('id', $con)->pluck('item')->take(5)->implode(', ');
+            throw ValidationException::withMessages(['base' => "{$items} ya tiene requerimientos: {$que}."]);
+        }
+    }
+
+    /**
+     * Deja los gastos generales con estas filas ya revisadas: las del mismo
+     * ítem se conservan (con sus pedidos), las que no vienen se quitan. Solo
+     * si no están fijados.
+     */
     public static function reemplazar(Empleado $quien, Presupuesto $presupuesto, array $filas, array $resumen): Presupuesto
     {
         [$filas, $total] = self::calcular($filas);
         self::revisarTotal($total);
 
         return self::cambiar($quien, $presupuesto, null, null, function (Presupuesto $p) use ($filas, $total, $resumen) {
-            self::where('presupuesto_id', $p->id)->delete();
-            $ahora = now();
-            self::insert(array_map(fn ($f, $i) => ['presupuesto_id' => $p->id, 'orden' => $i + 1, 'created_at' => $ahora, 'updated_at' => $ahora]
-                + array_intersect_key($f, array_flip(['item', 'nivel', 'es_titulo', ...self::DATOS])), $filas, array_keys($filas)));
+            $habia = $p->gastos()->get()->toBase()->keyBy('item');
+            $sobran = $habia->except(array_column($filas, 'item'));
+            self::exigirSinPedidos($sobran->values(), 'no se puede quitar, y no está en este Excel');
+            $sobran->each->delete();
+            foreach ($filas as $i => $f) {
+                ($habia[$f['item']] ?? new self)->forceFill(['presupuesto_id' => $p->id, 'orden' => $i + 1] + array_intersect_key($f, array_flip(['item', 'nivel', 'es_titulo', ...self::DATOS])))->save();
+            }
+            self::exigirSinPedidos($p->gastos()->where('es_titulo', true)->get(), 'no puede pasar a ser un grupo');
             $p->gastos_total = $total;
             $p->utilidad_porcentaje = $resumen['utilidad_porcentaje'];
             $p->otros_costos = $resumen['otros_costos'];
@@ -221,6 +246,26 @@ class PresupuestoGasto extends Model
             $siguiente = $filas->search(fn (self $x) => self::comparar($x->item, $item) > 0);
             array_splice($orden, $siguiente === false ? count($orden) : $siguiente, 0, [$g->id]);
             self::recalcular($p, $orden);
+            self::exigirSinPedidos($p->gastos()->where('es_titulo', true)->get(), 'no puede tener otros gastos debajo');
+        });
+    }
+
+    /**
+     * Marca si un gasto (o todos los de un grupo) pasa por requerimientos.
+     * Los que no, como los sueldos, se ven aparte en el control del gasto. No
+     * cambia el presupuesto: no pide motivo.
+     */
+    public static function marcarCompra(Presupuesto $presupuesto, self $gasto, bool $seCompra): Presupuesto
+    {
+        return DB::transaction(function () use ($presupuesto, $gasto, $seCompra) {
+            $p = Presupuesto::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
+            $suyos = $p->gastos()->where('es_titulo', false)->get()->filter(fn (self $g) => $g->id === $gasto->id || str_starts_with($g->item, $gasto->item.'.'))->values();
+            if (! $seCompra) {
+                self::exigirSinPedidos($suyos, 'no se puede marcar como «No se compra»');
+            }
+            self::whereIn('id', $suyos->pluck('id'))->update(['se_compra' => $seCompra]);
+
+            return $p;
         });
     }
 
@@ -228,7 +273,9 @@ class PresupuestoGasto extends Model
     public static function eliminar(Empleado $quien, Presupuesto $presupuesto, self $gasto): Presupuesto
     {
         return self::cambiar($quien, $presupuesto, null, null, function (Presupuesto $p) use ($gasto) {
-            $p->gastos()->get()->filter(fn (self $g) => $g->id === $gasto->id || str_starts_with($g->item, $gasto->item.'.'))->each->delete();
+            $quitar = $p->gastos()->get()->filter(fn (self $g) => $g->id === $gasto->id || str_starts_with($g->item, $gasto->item.'.'))->values();
+            self::exigirSinPedidos($quitar, 'no se puede eliminar');
+            $quitar->each->delete();
             self::recalcular($p);
         });
     }

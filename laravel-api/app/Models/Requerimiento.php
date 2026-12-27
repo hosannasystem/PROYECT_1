@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\PerteneceAEmpresa;
+use App\Services\PedidoPorGasto;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -279,6 +280,9 @@ class Requerimiento extends Model
             'items.unidadMedida:id,nombre,abreviatura',
             'items.fase:id,nombre,codigo',
             'items.partida:id,item,descripcion',
+            'items.gasto:id,item,descripcion,presupuesto_id',
+            'items.gasto.presupuesto:id,proyecto_id',
+            'items.gasto.presupuesto.proyecto:id,codigo',
             'aprobaciones.area:id,nombre',
             'empresa:id,razon_social,ruc,direccion,correo,telefono',
             'gestorAtendido:id,nombre_completo',
@@ -319,9 +323,13 @@ class Requerimiento extends Model
             ->where('anio', $anio)->max('correlativo')) + 1;
     }
 
-    /** material | servicio según la clase del tipo; null = tipo restringido (aún no habilitado). */
-    public static function claseDeTipo(TipoRequerimiento $tipo): ?string
+    /** material | servicio según la clase del tipo. Los restringidos (alimentación, hospedaje) se escriben a mano y solo los pide el administrador corporativo: para los demás, null. */
+    public static function claseDeTipo(TipoRequerimiento $tipo, Empleado $lugar): ?string
     {
+        if ($tipo->clase === TipoRequerimiento::RESTRINGIDO) {
+            return PedidoPorGasto::esAdministradorCorporativo($lugar) ? self::CLASE_SERVICIO : null;
+        }
+
         return in_array($tipo->clase, [self::CLASE_MATERIAL, self::CLASE_SERVICIO], true) ? $tipo->clase : null;
     }
 }
