@@ -905,13 +905,18 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/presupue
     Route::get('/{proyecto}', [PresupuestoController::class, 'show'])->whereNumber('proyecto');
     Route::put('/{proyecto}', [PresupuestoController::class, 'update'])->whereNumber('proyecto');
     Route::get('/{proyecto}/excel', [PresupuestoController::class, 'excel'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/apus/excel', [PresupuestoController::class, 'excelApus'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/partidas/{partida}/apu', [PresupuestoController::class, 'apu'])->whereNumber(['proyecto', 'partida']);
     Route::post('/{proyecto}/importar', [PresupuestoController::class, 'importar'])->whereNumber('proyecto');
     Route::post('/{proyecto}/apus/importar', [PresupuestoController::class, 'importarApus'])->whereNumber('proyecto');
+    Route::put('/{proyecto}/partidas/{partida}/apu', [PresupuestoController::class, 'guardarApu'])->whereNumber(['proyecto', 'partida']);
 });
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->prefix('staff/presupuestos')->group(function () {
     Route::get('/opciones', [PresupuestoController::class, 'opciones']);
     Route::get('/{proyecto}', [PresupuestoController::class, 'show'])->whereNumber('proyecto');
     Route::get('/{proyecto}/excel', [PresupuestoController::class, 'excel'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/apus/excel', [PresupuestoController::class, 'excelApus'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/partidas/{partida}/apu', [PresupuestoController::class, 'apu'])->whereNumber(['proyecto', 'partida']);
 });
 
 // «Vales de salida» que pide cada área de un proyecto al almacén de ese

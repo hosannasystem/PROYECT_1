@@ -9,6 +9,7 @@ use App\Models\PresupuestoPartida;
 use App\Models\Proyecto;
 use App\Models\User;
 use App\Services\ApusExcel;
+use App\Services\ApusHoja;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -241,6 +242,70 @@ class PresupuestoController extends Controller
         $r['presupuesto'] = $this->datos($request, $proyecto, $presupuesto);
 
         return response()->json($r);
+    }
+
+    /** El APU de una partida, con sus recursos; `apu` es null si todavía no tiene. */
+    public function apu(Request $request, Proyecto $proyecto, PresupuestoPartida $partida)
+    {
+        $this->revisarAcceso($request, $proyecto);
+        $presupuesto = $this->presupuestoDe($proyecto, $partida);
+
+        return response()->json($this->datosApu($presupuesto, $partida));
+    }
+
+    /**
+     * Guarda el APU de una partida tal como queda en la pantalla (rendimiento y
+     * TODOS sus recursos) y pone su precio en el presupuesto.
+     */
+    public function guardarApu(Request $request, Proyecto $proyecto, PresupuestoPartida $partida)
+    {
+        $editor = $this->editor($request, $proyecto);
+        $presupuesto = $this->presupuestoDe($proyecto, $partida);
+        $request->validate(['recursos' => ['present', 'array', 'max:300'], 'recursos.*' => ['array']], ['recursos.max' => 'Un APU puede tener hasta 300 recursos.']);
+        $limpio = Apu::limpiar($request->only(['rendimiento_unidad', 'rendimiento_mo', 'rendimiento_eq', 'recursos']), $partida, $presupuesto->jornada);
+        $presupuesto = Apu::guardarVarios($editor, $presupuesto, [$limpio]);
+
+        return response()->json($this->datosApu($presupuesto, $partida->fresh()) + ['presupuesto' => $this->datos($request, $proyecto, $presupuesto)]);
+    }
+
+    /** Los APUs en Excel, con el modelo de la hoja APU: todos, o solo el de `partida`. */
+    public function excelApus(Request $request, Proyecto $proyecto)
+    {
+        $this->revisarAcceso($request, $proyecto);
+        $request->validate(['partida' => ['nullable', 'integer']]);
+        $presupuesto = Presupuesto::where('proyecto_id', $proyecto->id)->firstOrFail();
+        $partidas = $presupuesto->partidas()->whereHas('apu')->with('apu.recursos')
+            ->when($request->input('partida'), fn ($q, $id) => $q->whereKey($id))->get();
+        abort_if($partidas->isEmpty(), 404, 'No hay APUs para descargar.');
+        $libro = ApusHoja::libro($presupuesto, $partidas);
+        $nombre = 'apus-'.Str::slug($proyecto->codigo).($request->input('partida') ? '-'.$partidas[0]->item : '').'.xlsx';
+
+        return response()->streamDownload(fn () => (new Xlsx($libro))->save('php://output'), $nombre,
+            ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
+    }
+
+    /** El presupuesto de esa partida; 404 si es de otro proyecto y 422 si es un título. */
+    private function presupuestoDe(Proyecto $proyecto, PresupuestoPartida $partida): Presupuesto
+    {
+        $presupuesto = Presupuesto::where('proyecto_id', $proyecto->id)->whereKey($partida->presupuesto_id)->firstOrFail();
+        abort_if($partida->es_titulo, 422, 'Esa fila es un título: los APUs van en las partidas.');
+
+        return $presupuesto;
+    }
+
+    private function datosApu(Presupuesto $presupuesto, PresupuestoPartida $partida): array
+    {
+        $apu = $partida->apu()->with('recursos')->first();
+
+        return [
+            'partida' => $partida->only(['id', 'item', 'descripcion', 'unidad', 'metrado', 'precio', 'parcial']),
+            'jornada' => $presupuesto->jornada,
+            'moneda' => $presupuesto->moneda,
+            'apu' => $apu ? $apu->only(['rendimiento_unidad', 'rendimiento_mo', 'rendimiento_eq', 'precio', 'actualizado_nombre']) + [
+                'actualizado_en' => $apu->updated_at?->toIso8601String(),
+                'recursos' => $apu->recursos->map->only(['tipo', 'descripcion', 'unidad', 'cuadrilla', 'cantidad', 'precio', 'parcial'])->values(),
+            ] : null,
+        ];
     }
 
     /** El presupuesto en Excel (mismo formato que se puede volver a importar). */

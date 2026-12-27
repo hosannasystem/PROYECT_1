@@ -3,12 +3,13 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Upload, Plus, Edit, Delete, Download, Search, EditPen, Check } from '@element-plus/icons-vue'
-import { opcionesPresupuesto, verPresupuesto, guardarPresupuesto, excelPresupuesto } from '@/api/presupuestos'
+import { opcionesPresupuesto, verPresupuesto, guardarPresupuesto, excelPresupuesto, excelApus } from '@/api/presupuestos'
 import { descargarArchivo } from '@/utils/descargarArchivo'
 import { numeroS10, claseNivel, estaDebajo, itemSugerido, nombreProyecto, errorPresupuesto, simboloMoneda, textoContrato, CONTRATOS, MONEDAS } from '@/utils/presupuesto'
 import { coincideTexto } from '@/utils/texto'
 import ImportarPresupuesto from '@/components/presupuesto/ImportarPresupuesto.vue'
 import ImportarApus from '@/components/presupuesto/ImportarApus.vue'
+import ApuPartida from '@/components/presupuesto/ApuPartida.vue'
 
 /**
  * «Presupuesto base» (hoja «Parte de administrador», formato S10) de cada
@@ -218,6 +219,26 @@ async function bajarExcel() {
   }
 }
 
+// ───── APU de una partida (clic en el precio) y todos los APUs en Excel ─────
+const viendoApu = ref(false)
+const partidaApu = ref(null)
+const hayApus = computed(() => partidas.value.some((p) => p.tiene_apu))
+function abrirApu(fila) {
+  partidaApu.value = fila
+  viendoApu.value = true
+}
+const bajandoApus = ref(false)
+async function bajarApus() {
+  bajandoApus.value = true
+  try {
+    descargarArchivo(await excelApus(props.quien, proyectoId.value), `apus-${proyecto.value?.codigo || ''}.xlsx`)
+  } catch {
+    ElMessage.error('No se pudo descargar el Excel de los APUs.')
+  } finally {
+    bajandoApus.value = false
+  }
+}
+
 function elegir(fila) {
   elegida.value = elegida.value?.id === fila.id ? null : fila
   tabla.value?.setCurrentRow(elegida.value)
@@ -285,11 +306,12 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
           <el-button type="danger" plain :icon="Delete" :disabled="!elegida" data-boton="eliminar" @click="eliminar">Eliminar ítem</el-button>
         </template>
         <el-button :icon="Download" :loading="bajando" :disabled="!partidas.length" data-boton="excel" @click="bajarExcel">Descargar Excel</el-button>
+        <el-button v-if="hayApus" :icon="Download" :loading="bajandoApus" data-boton="excel-apus" @click="bajarApus">Descargar APUs</el-button>
         <div class="flex-1" />
         <el-input v-model="buscar" :prefix-icon="Search" clearable placeholder="Buscar por descripción, partida o centro de costo" class="w-full sm:w-80" data-buscar />
       </div>
       <p v-if="puedeEditar && partidas.length" class="text-xs text-gray-500 mb-2">
-        Haz clic en una fila para elegirla y luego pulsa «Modificar» o «Eliminar ítem». «Agregar ítem» sugiere el ítem según la fila elegida.
+        Haz clic en una fila para elegirla y luego pulsa «Modificar» o «Eliminar ítem». «Agregar ítem» sugiere el ítem según la fila elegida. Haz clic en el <b>precio</b> para ver o modificar su APU.
         <b v-if="elegida" data-elegida>Elegida: {{ elegida.item }} {{ elegida.descripcion }}</b>
       </p>
 
@@ -323,7 +345,12 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
           <template #default="{ row }">{{ numeroS10(row.metrado, 4) }}</template>
         </el-table-column>
         <el-table-column :label="`Precio ${simbolo}`" width="110" align="right">
-          <template #default="{ row }">{{ numeroS10(row.precio, 4) }}</template>
+          <template #default="{ row }">
+            <button v-if="!row.es_titulo && (puedeEditar || row.tiene_apu)" type="button" class="precio-apu" title="Ver su APU" :data-ver-apu="row.item" @click.stop="abrirApu(row)">
+              {{ numeroS10(row.precio, 4) || 'APU' }}
+            </button>
+            <template v-else>{{ numeroS10(row.precio, 4) }}</template>
+          </template>
         </el-table-column>
         <el-table-column :label="`Parcial ${simbolo}`" width="125" align="right">
           <template #default="{ row }"><span :class="claseNivel(row.nivel)" :data-parcial="row.item">{{ numeroS10(row.parcial) }}</span></template>
@@ -400,12 +427,19 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
       </template>
     </el-dialog>
 
+    <ApuPartida v-model="viendoApu" :quien="quien" :proyecto="proyecto" :partida="partidaApu" :puede-editar="puedeEditar" @guardado="alGuardar" />
     <ImportarApus v-if="puedeEditar" v-model="importandoApus" :proyecto="proyecto" :presupuesto="cab" @guardado="alGuardar" />
     <ImportarPresupuesto v-if="puedeEditar" v-model="importando" :proyecto="proyecto" :presupuesto="cab" @guardado="alGuardar" />
   </div>
 </template>
 
 <style scoped>
+.precio-apu {
+  color: var(--el-color-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
 :deep(.fila-titulo td) {
   background: rgb(249 250 251);
 }

@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Análisis de precio unitario (APU) de una partida del presupuesto. El
@@ -96,16 +97,108 @@ class Apu extends Model
     }
 
     /**
-     * Guarda los APUs de esas partidas (reemplaza el que tuvieran), deja la
-     * jornada, vuelve a calcular todos los APUs del presupuesto y pone sus
-     * precios en las partidas. Los APUs de otras partidas se conservan.
+     * Revisa lo que se escribió en la pantalla para un APU y lo deja listo
+     * para guardarVarios(). Mismas reglas que la hoja de Excel (ApusExcel).
+     * Los errores van como rendimiento_mo, rendimiento_eq y recursos.N.campo.
+     *
+     * @param  array<string, mixed>  $datos  rendimiento_unidad, rendimiento_mo, rendimiento_eq, recursos
+     * @return array<string, mixed>
+     */
+    public static function limpiar(array $datos, PresupuestoPartida $partida, string $jornada): array
+    {
+        $errores = [];
+        $numero = function (mixed $v, int $decimales, string $clave, string $que) use (&$errores): ?string {
+            $v = is_float($v) ? sprintf('%.10F', $v) : (is_scalar($v) ? trim((string) $v) : '');
+            if ($v === '') {
+                return null;
+            }
+            if (! preg_match('/^\d{1,9}(\.\d+)?$/', $v)) {
+                $errores[$clave] = "$que no es un número válido (usa punto decimal: 1500.50).";
+
+                return null;
+            }
+
+            return self::redondear($v, $decimales);
+        };
+        $texto = fn (mixed $v) => is_scalar($v) ? trim(preg_replace('/\s+/u', ' ', (string) $v)) : '';
+
+        $r = ['partida_id' => $partida->id, 'rendimiento_unidad' => $texto($datos['rendimiento_unidad'] ?? null) ?: null, 'recursos' => []];
+        if (mb_strlen((string) $r['rendimiento_unidad']) > 30) {
+            $errores['rendimiento_unidad'] = 'La unidad del rendimiento tiene más de 30 caracteres.';
+        }
+        foreach (['rendimiento_mo' => 'El rendimiento de mano de obra', 'rendimiento_eq' => 'El rendimiento de equipos'] as $c => $que) {
+            $r[$c] = $numero($datos[$c] ?? null, 4, $c, $que);
+            if ($r[$c] !== null && bccomp($r[$c], '0', 4) <= 0) {
+                $errores[$c] = "$que debe ser mayor que 0.";
+            }
+        }
+        // En el orden de la hoja: por secciones.
+        $orden = array_flip(array_keys(self::TIPOS));
+        foreach (array_values($datos['recursos'] ?? []) as $i => $x) {
+            $clave = "recursos.$i";
+            $tipo = is_string($x['tipo'] ?? null) ? $x['tipo'] : '';
+            $nombre = $texto($x['descripcion'] ?? null);
+            $unidad = $texto($x['unidad'] ?? null);
+            $donde = $nombre === '' ? 'Un recurso' : "«{$nombre}»";
+            if (! isset($orden[$tipo])) {
+                $errores["$clave.tipo"] = "$donde: la sección no es válida.";
+
+                continue;
+            }
+            if ($nombre === '' || mb_strlen($nombre) > 300) {
+                $errores["$clave.descripcion"] = $nombre === '' ? 'Falta la descripción de un recurso en '.self::TIPOS[$tipo].'.' : 'La descripción de un recurso tiene más de 300 caracteres.';
+            }
+            if ($unidad === '' || mb_strlen($unidad) > 20) {
+                $errores["$clave.unidad"] = "$donde: ".($unidad === '' ? 'falta la unidad de medida.' : 'la unidad tiene más de 20 caracteres.');
+            }
+            $recurso = [
+                'tipo' => $tipo, 'descripcion' => $nombre, 'unidad' => $unidad,
+                'cuadrilla' => in_array($tipo, ['mano_obra', 'equipo'], true) ? $numero($x['cuadrilla'] ?? null, 4, "$clave.cuadrilla", "$donde: la cuadrilla") : null,
+                'cantidad' => $numero($x['cantidad'] ?? null, 8, "$clave.cantidad", "$donde: la cantidad"),
+                'precio' => $numero($x['precio'] ?? null, 6, "$clave.precio", "$donde: el precio"),
+            ];
+            if ($recurso['cantidad'] === null && ! self::porCuadrilla($recurso, $tipo === 'mano_obra' ? $r['rendimiento_mo'] : $r['rendimiento_eq'])) {
+                $errores["$clave.cantidad"] ??= "$donde: falta la cantidad".($recurso['cuadrilla'] !== null ? ' (o el rendimiento, para calcularla con la cuadrilla).' : '.');
+            }
+            if (self::esPorcentaje($unidad)) {
+                if ($recurso['cantidad'] !== null && bccomp($recurso['cantidad'], '1', 8) > 0) {
+                    $errores["$clave.cantidad"] = "$donde: el porcentaje no puede pasar de 100 %.";
+                }
+            } elseif ($recurso['precio'] === null) {
+                $errores["$clave.precio"] ??= "$donde: falta el precio.";
+            }
+            $r['recursos'][] = $recurso;
+        }
+        if (! $r['recursos'] && ! $errores) {
+            $errores['recursos'] = 'Agrega al menos un recurso al APU.';
+        }
+        if ($errores) {
+            throw ValidationException::withMessages($errores);
+        }
+        usort($r['recursos'], fn ($a, $b) => $orden[$a['tipo']] <=> $orden[$b['tipo']]);
+
+        $precio = self::calcular($r['recursos'], $r['rendimiento_mo'], $r['rendimiento_eq'], $jornada)['precio'];
+        if (bccomp($precio, '999999999', 4) > 0 || bccomp(bcmul($precio, $partida->metrado ?? '0', 4), '999999999999', 4) > 0) {
+            throw ValidationException::withMessages(['recursos' => 'El precio de la partida sale demasiado grande: revisa las cantidades y los precios.']);
+        }
+
+        return $r;
+    }
+
+    /**
+     * Guarda los APUs de esas partidas (reemplaza el que tuvieran) y pone sus
+     * precios en el presupuesto. Los APUs de otras partidas se conservan; si
+     * cambia la jornada, se vuelven a calcular con la nueva. Sin jornada, queda
+     * la que tenía el presupuesto.
      *
      * @param  array<int, array<string, mixed>>  $apus  partida_id, rendimiento_unidad, rendimiento_mo, rendimiento_eq, recursos
      */
-    public static function guardarVarios(Empleado $quien, Presupuesto $presupuesto, array $apus, string $jornada): Presupuesto
+    public static function guardarVarios(Empleado $quien, Presupuesto $presupuesto, array $apus, ?string $jornada = null): Presupuesto
     {
         return DB::transaction(function () use ($quien, $presupuesto, $apus, $jornada) {
             $presupuesto = Presupuesto::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
+            $jornada ??= $presupuesto->jornada;
+            $otraJornada = bccomp($jornada, (string) $presupuesto->jornada, 2) !== 0;
             $presupuesto->jornada = $jornada;
             $presupuesto->actualizado_por = $quien->id;
             $presupuesto->actualizado_nombre = $quien->nombre_completo;
@@ -113,7 +206,7 @@ class Apu extends Model
 
             $partidas = $presupuesto->partidas()->where('es_titulo', false)->pluck('id')->flip();
             foreach ($apus as $a) {
-                abort_unless($partidas->has($a['partida_id']), 422, 'El presupuesto cambió mientras subías los APUs. Vuelve a subir el archivo.');
+                abort_unless($partidas->has($a['partida_id']), 422, 'El presupuesto cambió mientras trabajabas en los APUs. Vuelve a abrirlo e inténtalo otra vez.');
                 $apu = self::firstWhere('presupuesto_partida_id', $a['partida_id']) ?? new self;
                 $apu->presupuesto_partida_id = $a['partida_id'];
                 foreach (['rendimiento_unidad', 'rendimiento_mo', 'rendimiento_eq'] as $c) {
@@ -127,7 +220,8 @@ class Apu extends Model
             }
             // Los que no vinieron siguen, pero con la jornada de ahora.
             $venian = array_column($apus, 'partida_id');
-            foreach (self::whereIn('presupuesto_partida_id', $partidas->keys()->diff($venian))->with('recursos')->get() as $apu) {
+            $otros = $otraJornada ? self::whereIn('presupuesto_partida_id', $partidas->keys()->diff($venian))->with('recursos')->get() : [];
+            foreach ($otros as $apu) {
                 $recursos = $apu->recursos->map(fn (ApuRecurso $r) => $r->only(['tipo', 'descripcion', 'unidad', 'cuadrilla', 'cantidad', 'precio']))->all();
                 $apu->recursos()->delete();
                 $apu->ponerRecursos($recursos, $jornada);

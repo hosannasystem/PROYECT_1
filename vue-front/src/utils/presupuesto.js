@@ -24,6 +24,38 @@ export const TIPOS_RECURSO = [
   { valor: 'subcontrato', texto: '5. Subcontratos' },
 ]
 
+// ───── Cálculo del APU (las mismas reglas del servidor, Apu::calcular; aquí solo para mostrar mientras se escribe) ─────
+export const esPorcentaje = (unidad) => (unidad || '').trim().startsWith('%')
+const UNIDADES_HORA = ['HH', 'HM', 'HE', 'H', 'HR', 'HORA', 'HORAS']
+const redondeo = (n, d) => Number(`${Math.round(Number(`${n.toFixed(12)}e${d}`))}e-${d}`)
+const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0)
+
+/** ¿La cantidad de ese recurso sale de la cuadrilla y el rendimiento? */
+export function porCuadrilla(r, rendimiento) {
+  return (
+    ['mano_obra', 'equipo'].includes(r.tipo) &&
+    UNIDADES_HORA.includes((r.unidad || '').trim().replace(/\.+$/, '').toUpperCase()) &&
+    r.cuadrilla !== '' && r.cuadrilla !== null && r.cuadrilla !== undefined && num(rendimiento) > 0
+  )
+}
+
+/** { recursos: [{ …, cantidad, precio, parcial }], precio } */
+export function calcularApu(recursos, rendimientoMo, rendimientoEq, jornada) {
+  const r = recursos.map((x) => {
+    const rend = x.tipo === 'mano_obra' ? rendimientoMo : rendimientoEq
+    const cantidad = porCuadrilla(x, rend) ? redondeo((num(x.cuadrilla) * jornada) / num(rend), 8) : num(x.cantidad)
+    return { ...x, cantidad, precio: num(x.precio), parcial: redondeo(cantidad * num(x.precio), 6) }
+  })
+  const manoObra = redondeo(r.filter((x) => x.tipo === 'mano_obra' && !esPorcentaje(x.unidad)).reduce((s, x) => s + x.parcial, 0), 6)
+  for (const x of r) {
+    if (esPorcentaje(x.unidad)) {
+      x.precio = manoObra
+      x.parcial = redondeo(x.cantidad * manoObra, 6)
+    }
+  }
+  return { recursos: r, precio: redondeo(r.reduce((s, x) => s + x.parcial, 0), 4) }
+}
+
 const formato2 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const formato4 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
 

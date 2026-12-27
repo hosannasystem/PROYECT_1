@@ -39,6 +39,21 @@ export function importarApus(proyectoId, archivo, jornada, guardar = false) {
   return request({ url: `/empleado/presupuestos/${proyectoId}/apus/importar`, method: 'post', data: datos, timeout: 120000 })
 }
 
+/** { partida, jornada, moneda, apu: { rendimiento_unidad, rendimiento_mo, rendimiento_eq, precio, recursos } | null } */
+export function verApu(quien, proyectoId, partidaId) {
+  return request({ url: `${base(quien)}/${proyectoId}/partidas/${partidaId}/apu`, method: 'get' })
+}
+
+/** datos: { rendimiento_unidad, rendimiento_mo, rendimiento_eq, recursos: [...] } — TODOS los recursos. Devuelve también `presupuesto`. */
+export function guardarApu(proyectoId, partidaId, datos) {
+  return request({ url: `/empleado/presupuestos/${proyectoId}/partidas/${partidaId}/apu`, method: 'put', data: datos, timeout: 60000 })
+}
+
+/** Los APUs con el modelo de la hoja APU: todos o, con partidaId, solo el de esa partida. */
+export function excelApus(quien, proyectoId, partidaId = null) {
+  return request({ url: `${base(quien)}/${proyectoId}/apus/excel`, method: 'get', params: partidaId ? { partida: partidaId } : {}, responseType: 'blob', timeout: 120000 })
+}
+
 export function excelPresupuesto(quien, proyectoId) {
   return request({ url: `${base(quien)}/${proyectoId}/excel`, method: 'get', responseType: 'blob', timeout: 60000 })
 }
