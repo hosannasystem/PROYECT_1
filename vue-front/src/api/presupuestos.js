@@ -147,6 +147,14 @@ export function excelGastos(quien, proyectoId) {
 }
 
 /** Marca si un gasto (o todo su grupo) pasa por requerimientos. Los sueldos, por ejemplo, no. */
+/** Solo TYM: { moneda, hh: { filas, total, sin_enlazar }, hm: { … }, es_adicional, tareos_abiertos, partes_sin_terminar, livianos } */
+export function verHorasTym(quien, proyectoId) {
+  return request({ url: `${base(quien)}/${proyectoId}/horas`, method: 'get', timeout: 60000 })
+}
+/** enlaces: [{ tipo: 'hh' | 'hm', clave, partida_id }]; partida_id nulo lo suelta. Devuelve lo mismo que verHorasTym. */
+export function enlazarHorasTym(proyectoId, enlaces) {
+  return request({ url: `/empleado/presupuestos/${proyectoId}/horas`, method: 'put', data: { enlaces } })
+}
 export function marcarCompraPartida(proyectoId, partidaId, seCompra) {
   return request({ url: `/empleado/presupuestos/${proyectoId}/partidas/${partidaId}/compra`, method: 'put', data: { se_compra: seCompra } })
 }

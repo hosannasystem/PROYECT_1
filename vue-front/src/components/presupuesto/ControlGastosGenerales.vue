@@ -40,7 +40,7 @@ const tarjetas = computed(() => [
     </section>
     <section v-if="datos.no_se_compran.length" class="mt-6" data-no-se-compran>
       <h3 class="font-semibold">No se compran ({{ directo ? 'mano de obra, equipos propios y otros' : 'sueldos y otros' }}): {{ dinero(datos.no_se_compran_total) }}</h3>
-      <p class="mb-2 text-sm text-gray-500">No pasan por requerimientos, así que aquí no hay su gasto. No están en los totales de arriba.</p>
+      <p class="mb-2 text-sm text-gray-500">No pasan por requerimientos, así que aquí no hay su gasto. No están en los totales de arriba.<template v-if="directo"> Sus horas se comparan en la pestaña «Horas (HH y HM)».</template></p>
       <el-table :data="datos.no_se_compran" border size="small" class="max-w-3xl">
         <el-table-column label="Ítem" prop="item" width="80" />
         <el-table-column :label="nombre" prop="descripcion" min-width="260" />

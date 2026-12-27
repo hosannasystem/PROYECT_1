@@ -14,6 +14,7 @@ use App\Models\Proyecto;
 use App\Models\User;
 use App\Services\ApusExcel;
 use App\Services\ApusHoja;
+use App\Services\HorasTym;
 use App\Services\ModificatoriaHoja;
 use App\Services\TymExcel;
 use App\Services\TymHoja;
@@ -279,6 +280,38 @@ class PresupuestoController extends Controller
         $presupuesto = Presupuesto::where('proyecto_id', $proyecto->id)->whereKey($partida->presupuesto_id)->firstOrFail();
 
         return response()->json($this->datos($request, $proyecto, PresupuestoPartida::marcarCompra($presupuesto, $partida, (bool) $d['se_compra'])));
+    }
+
+    /** Solo TYM: horas presupuestadas contra las del tareo (HH) y de los partes de equipos (HM). */
+    public function horas(Request $request, Proyecto $proyecto)
+    {
+        self::revisarAcceso($request, $proyecto);
+
+        return response()->json(HorasTym::ver($proyecto, $this->presupuestoTym($proyecto)));
+    }
+
+    /** A qué fila van las horas de cada cargo o equipo. */
+    public function enlazarHoras(Request $request, Proyecto $proyecto)
+    {
+        $editor = self::editor($request, $proyecto);
+        $datos = $request->validate([
+            'enlaces' => ['required', 'array', 'max:500'],
+            'enlaces.*.tipo' => ['required', 'in:hh,hm'],
+            'enlaces.*.clave' => ['required', 'string', 'max:200'],
+            'enlaces.*.partida_id' => ['nullable', 'integer'],
+        ], ['enlaces.required' => 'Elige la fila de al menos un cargo o equipo.', 'enlaces.max' => 'Guarda como máximo 500 a la vez.']);
+        $presupuesto = $this->presupuestoTym($proyecto);
+        HorasTym::enlazar($editor, $presupuesto, $datos['enlaces']);
+
+        return response()->json(HorasTym::ver($proyecto, $presupuesto));
+    }
+
+    private function presupuestoTym(Proyecto $proyecto): Presupuesto
+    {
+        $p = Presupuesto::where('proyecto_id', $proyecto->id)->firstOrFail();
+        abort_unless($p->esTym(), 422, 'Las horas se controlan solo en un presupuesto TYM.');
+
+        return $p;
     }
 
     private function importarTym(Request $request, Proyecto $proyecto, Empleado $editor, ?Presupuesto $actual)

@@ -14,6 +14,7 @@ import EditarPartida from '@/components/presupuesto/EditarPartida.vue'
 import HistorialCambios from '@/components/presupuesto/HistorialCambios.vue'
 import GastosGenerales from '@/components/presupuesto/GastosGenerales.vue'
 import ApuPartida from '@/components/presupuesto/ApuPartida.vue'
+import HorasTym from '@/components/presupuesto/HorasTym.vue'
 
 /**
  * «Presupuesto base» (hoja «Parte de administrador», formato S10) de cada
@@ -59,8 +60,10 @@ const filas = computed(() =>
     ? partidas.value.filter((p) => coincideTexto(p.descripcion, buscar.value) || coincideTexto(p.item, buscar.value) || coincideTexto(p.centro_costo, buscar.value))
     : partidas.value
 )
-const vista = ref('directo') // directo | gastos
+const vista = ref('directo') // directo | gastos | horas (solo TYM)
+const enHoras = computed(() => vista.value === 'horas' && tym.value && partidas.value.length > 0)
 const enGastos = computed(() => vista.value === 'gastos' && partidas.value.length > 0)
+const enDirecto = computed(() => !enGastos.value && !enHoras.value)
 const cab = computed(() => datos.value?.presupuesto || null)
 const simbolo = computed(() => simboloMoneda(cab.value?.moneda))
 const tym = computed(() => esTym(cab.value?.tipo_contrato))
@@ -385,11 +388,14 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
       <el-radio-group v-if="partidas.length" v-model="vista" class="mb-3" data-vista>
         <el-radio-button value="directo">Costo directo</el-radio-button>
         <el-radio-button value="gastos" data-vista-gastos>Gastos generales y resumen</el-radio-button>
+        <el-radio-button v-if="tym" value="horas">Horas reales</el-radio-button>
       </el-radio-group>
       <GastosGenerales v-if="enGastos && proyecto" :key="proyectoId" :quien="quien" :proyecto="proyecto" :puede-editar="puedeEditar" :tym="tym" />
 
+      <HorasTym v-if="enHoras && proyecto" :quien="quien" :proyecto-id="proyectoId" :puede-editar="puedeEditar" />
+
       <!-- Botones (como la hoja) -->
-      <div v-if="!enGastos" class="flex flex-wrap items-center gap-2 mb-3">
+      <div v-if="enDirecto" class="flex flex-wrap items-center gap-2 mb-3">
         <template v-if="puedeEditar && fijada">
           <el-button type="warning" :icon="Edit" :disabled="!elegida" data-boton="modificar-partida" @click="editarPartida(elegida)">Modificar partida</el-button>
           <el-button type="primary" :icon="Plus" data-boton="agregar-partida" @click="editarPartida(null)">Agregar partida</el-button>
@@ -413,16 +419,16 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
         <div class="flex-1" />
         <el-input v-model="buscar" :prefix-icon="Search" clearable placeholder="Buscar por descripción, partida o centro de costo" class="w-full sm:w-80" data-buscar />
       </div>
-      <p v-if="puedeEditar && partidas.length && !enGastos" class="text-xs text-gray-500 mb-2">
+      <p v-if="puedeEditar && partidas.length && enDirecto" class="text-xs text-gray-500 mb-2">
         <template v-if="fijada">Haz clic en una fila y luego en «Modificar partida».<template v-if="!tym"> Haz clic en el <b>precio</b> para ver o modificar su APU.</template></template>
         <template v-else>Haz clic en una fila para elegirla y luego pulsa «Modificar» o «Eliminar ítem». «Agregar ítem» sugiere el ítem según la fila elegida.<template v-if="!tym"> Haz clic en el <b>precio</b> para ver o modificar su APU.</template></template>
         <b v-if="elegida" class="ml-1" data-elegida>Elegida: {{ elegida.item }} {{ elegida.descripcion }}</b>
       </p>
 
       <el-empty v-if="!cargando && datos && !partidas.length" :description="puedeEditar ? 'Este proyecto todavía no tiene presupuesto. Impórtalo desde Excel o agrégalo ítem por ítem.' : 'Este proyecto todavía no tiene presupuesto.'" />
-      <TablaModificatoria v-else-if="partidas.length && fijada && !enGastos" :tym="tym" :key="proyectoId" :filas="filas" :simbolo="simbolo" :puede-editar="puedeEditar" :elegida="elegida" @elegir="elegir" @apu="abrirApu" @historial="verHistorial" />
+      <TablaModificatoria v-else-if="partidas.length && fijada && enDirecto" :tym="tym" :key="proyectoId" :filas="filas" :simbolo="simbolo" :puede-editar="puedeEditar" :elegida="elegida" @elegir="elegir" @apu="abrirApu" @historial="verHistorial" />
       <el-table
-        v-else-if="partidas.length && !enGastos"
+        v-else-if="partidas.length && enDirecto"
         ref="tabla"
         :data="filas"
         border

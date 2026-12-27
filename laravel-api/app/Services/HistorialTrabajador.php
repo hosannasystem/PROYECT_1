@@ -157,7 +157,7 @@ class HistorialTrabajador
     }
 
     /** @return array{0: array<int, int>, 1: array<int, int>} ids de las letras de asistencia y de falta */
-    private static function letras(int $empresaId): array
+    public static function letras(int $empresaId): array
     {
         $l = RrhhLeyendaTareo::where('empresa_id', $empresaId)->get()->toBase();
 

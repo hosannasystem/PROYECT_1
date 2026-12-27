@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import GastoPartida from './GastoPartida.vue'
 import ComprasGasto from './ComprasGasto.vue'
 import ControlGastosGenerales from './ControlGastosGenerales.vue'
+import HorasTym from './HorasTym.vue'
 import { opcionesControlGasto, verControlGasto } from '@/api/controlGasto'
 import { numeroS10, simboloMoneda, nombreProyecto } from '@/utils/presupuesto'
 
@@ -19,7 +20,7 @@ const proyectoId = ref(null)
 const datos = ref(null)
 const cargando = ref(false)
 const soloMovidas = ref(false)
-const vista = ref('materiales') // materiales | gastos
+const vista = ref('materiales') // materiales | gastos | horas (solo TYM)
 const abierta = ref(null)
 const viendo = ref(false)
 
@@ -43,7 +44,9 @@ async function cargar() {
   datos.value = null
   try {
     const r = await verControlGasto(props.quien, id)
-    if (id === proyectoId.value) datos.value = r
+    if (id !== proyectoId.value) return
+    datos.value = r
+    if (!r.tym && vista.value === 'horas') vista.value = 'materiales'
   } catch (e) {
     ElMessage.error(e?.response?.data?.message || 'No se pudo cargar el control del gasto.')
   } finally {
@@ -85,8 +88,10 @@ function abrir(p) {
         <el-radio-group v-model="vista" class="mb-3" data-vista-control>
           <el-radio-button value="materiales">{{ datos.tym ? 'Costo directo' : 'Materiales por partida' }}</el-radio-button>
           <el-radio-button value="gastos">Gastos generales</el-radio-button>
+          <el-radio-button v-if="datos.tym" value="horas">Horas (HH y HM)</el-radio-button>
         </el-radio-group>
         <ControlGastosGenerales v-if="vista === 'gastos'" :datos="datos.gastos_generales" :moneda="datos.moneda" />
+        <HorasTym v-else-if="vista === 'horas'" :quien="quien" :proyecto-id="proyectoId" :puede-editar="quien === 'empleado'" />
         <ControlGastosGenerales v-else-if="datos.tym" directo :datos="datos.costo_directo" :moneda="datos.moneda" />
         <template v-else>
           <div class="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -121,7 +126,7 @@ function abrir(p) {
           </el-table>
         </template>
 
-        <section v-if="vista !== 'gastos' && datos.sin_partida.compras.length" class="mt-6" data-sin-partida>
+        <section v-if="vista === 'materiales' && datos.sin_partida.compras.length" class="mt-6" data-sin-partida>
           <h3 class="font-semibold">Otras compras de la obra, sin partida ni gasto general</h3>
           <p class="mb-2 text-sm text-gray-500">De otras áreas o pedidos anteriores. Gastado {{ dinero(datos.sin_partida.gastado) }}, en trámite {{ dinero(datos.sin_partida.en_tramite) }}. No están en los totales de arriba.<b v-if="datos.sin_partida.sin_cambio" class="text-red-600"> Falta el tipo de cambio de algunas.</b></p>
           <ComprasGasto :compras="datos.sin_partida.compras" :moneda="datos.moneda" />
