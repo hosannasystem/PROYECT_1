@@ -27,15 +27,17 @@ class TipoRequerimiento extends Model
         'MATERIALES' => [2, 'OC', 'COMPRA'],
     ];
 
+    public const RESTRINGIDO = 'restringido';
+
     /**
      * Cómo se llena el detalle del requerimiento: material (catálogo o a
-     * mano), servicio (a mano) o restringido (ALIMENTACIÓN, HOSPEDAJE:
-     * deshabilitado hasta que existan sus módulos).
+     * mano), servicio (a mano) o restringido (ALIMENTACIÓN, HOSPEDAJE: a
+     * mano, y solo los pide el administrador corporativo).
      */
     public const CLASES = [
         'material' => 'Materiales (catálogo o a mano)',
         'servicio' => 'Servicios (a mano)',
-        'restringido' => 'Restringido (aún no habilitado)',
+        self::RESTRINGIDO => 'Restringido (solo administrador corporativo)',
     ];
 
     /** Código más alto que se puede escribir. */

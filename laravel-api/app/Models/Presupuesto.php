@@ -15,8 +15,9 @@ use Illuminate\Validation\ValidationException;
 /**
  * Presupuesto base de un proyecto o de un adicional (hoja «Parte de
  * administrador», formato S10). Uno por proyecto/adicional. Lo modifican el
- * residente de obra (de ese proyecto, o del proyecto principal si es un
- * adicional) y el administrador corporativo; el gerente solo lo ve. Las
+ * residente de obra y Control de proyecto (de ese proyecto, o del proyecto
+ * principal si es un adicional), el Control de proyecto corporativo y el
+ * administrador corporativo (todos); el gerente solo lo ve. Las
  * áreas eligen de aquí la partida (y su centro de costo) en los vales.
  *
  * Todo cambio pasa por guardar(): recibe la cabecera y TODAS las filas
@@ -39,12 +40,26 @@ class Presupuesto extends Model
         'lugar' => 300,
     ];
 
+    /** Contratos con presupuesto (claves de Proyecto::MODALIDADES). */
+    public const CONTRATOS = ['suma_alzada', 'precios_unitarios', 'epc_llave_mano', self::TYM];
+
+    /** Tiempo y materiales: sin APUs; el metrado es cantidad × horas × meses. */
+    public const TYM = 'tym';
+
+    /** De donde sale el metrado de una partida TYM. */
+    public const FACTORES = ['cantidad', 'horas', 'meses'];
+
+    /** Monedas del presupuesto: código => símbolo. */
+    public const MONEDAS = ['PEN' => 'S/', 'USD' => 'US$'];
+
     /** Todo lo fija guardar(). */
     protected $fillable = [];
 
     protected function casts(): array
     {
-        return ['total' => 'decimal:2'];
+        return ['total' => 'decimal:2', 'jornada' => 'decimal:2', 'base_fijada_en' => 'datetime', 'base_total' => 'decimal:2',
+            'gastos_total' => 'decimal:2', 'utilidad_porcentaje' => 'decimal:4', 'otros_costos' => 'decimal:2', 'gastos_en' => 'datetime',
+            'gastos_fijados_en' => 'datetime', 'gastos_base' => 'array'];
     }
 
     public function proyecto(): BelongsTo
@@ -57,6 +72,86 @@ class Presupuesto extends Model
         return $this->hasMany(PresupuestoPartida::class)->orderBy('orden');
     }
 
+    public function gastos(): HasMany
+    {
+        return $this->hasMany(PresupuestoGasto::class)->orderBy('orden');
+    }
+
+    /**
+     * El pie del presupuesto: costo directo + gastos generales + utilidad (%
+     * del costo directo) + otros costos = subtotal; más IGV = total.
+     */
+    public function resumen(): array
+    {
+        return self::calcularResumen($this->total, $this->gastos_total, $this->utilidad_porcentaje, $this->otros_costos);
+    }
+
+    /** El mismo resumen como quedó al fijar los gastos generales (y el costo directo base, si está fijado). */
+    public function resumenBase(): ?array
+    {
+        $b = $this->gastos_base;
+
+        return $b ? self::calcularResumen($this->base_total ?? $this->total, $b['gastos_total'], $b['utilidad_porcentaje'], $b['otros_costos']) : null;
+    }
+
+    public static function calcularResumen(string $directo, ?string $gastosTotal, ?string $porcentaje, string $otros): array
+    {
+        $gastos = $gastosTotal ?? '0.00';
+        $utilidad = Apu::redondear(bcdiv(bcmul($directo, $porcentaje ?? '0', 8), '100', 8), 2);
+        $subtotal = bcadd(bcadd($directo, $gastos, 2), bcadd($utilidad, $otros, 2), 2);
+        $igv = Apu::redondear(bcmul($subtotal, (string) Orden::IGV, 6), 2);
+
+        return [
+            'costo_directo' => $directo,
+            'gastos_generales' => $gastosTotal, // null = todavía no se subieron
+            'gastos_porcentaje' => bccomp($directo, '0', 2) > 0 ? Apu::redondear(bcdiv(bcmul($gastos, '100', 4), $directo, 8), 2) : null,
+            'utilidad_porcentaje' => $porcentaje,
+            'utilidad' => $utilidad,
+            'otros_costos' => $otros,
+            'subtotal' => $subtotal,
+            'igv' => $igv,
+            'total' => bcadd($subtotal, $igv, 2),
+        ];
+    }
+
+    public function cambiosGastos(): HasMany
+    {
+        return $this->hasMany(PresupuestoGastoCambio::class);
+    }
+
+    public function esTym(): bool
+    {
+        return $this->tipo_contrato === self::TYM;
+    }
+
+    /** Para lo que el presupuesto TYM no tiene (APUs) o hace de otra forma. */
+    public function exigirSinTym(string $mensaje): void
+    {
+        if ($this->esTym()) {
+            throw ValidationException::withMessages(['base' => $mensaje]);
+        }
+    }
+
+    /** El motivo (obligatorio) y el número de documento, limpios. @return array{0: string, 1: ?string} */
+    public static function validarMotivo(?string $motivo, ?string $documento): array
+    {
+        [$motivo, $documento] = [self::texto($motivo), self::texto($documento)];
+        $errores = array_filter([
+            'motivo' => $motivo === null ? 'Escribe el motivo del cambio.' : (mb_strlen($motivo) > 500 ? 'El motivo tiene más de 500 caracteres.' : null),
+            'documento' => mb_strlen((string) $documento) > 60 ? 'El número de documento tiene más de 60 caracteres.' : null,
+        ]);
+        if ($errores) {
+            throw ValidationException::withMessages($errores);
+        }
+
+        return [$motivo, $documento];
+    }
+
+    public function cambios(): HasMany
+    {
+        return $this->hasMany(PresupuestoCambio::class);
+    }
+
     public function actualizadoPor(): BelongsTo
     {
         return $this->belongsTo(Empleado::class, 'actualizado_por');
@@ -66,9 +161,9 @@ class Presupuesto extends Model
 
     /**
      * Con qué registro de empleado esa cuenta puede modificar el presupuesto
-     * de ese proyecto/adicional, o null si no puede: administrador
-     * corporativo de la empresa, o residente de obra del proyecto (o del
-     * proyecto principal, si es un adicional).
+     * de ese proyecto/adicional, o null si no puede: administrador o Control
+     * de proyecto corporativo de la empresa, o residente de obra o Control de
+     * proyecto del proyecto (o del proyecto principal, si es un adicional).
      */
     public static function editor(CuentaEmpleado $cuenta, Proyecto $proyecto): ?Empleado
     {
@@ -81,14 +176,15 @@ class Presupuesto extends Model
             return $corporativo;
         }
 
-        return self::residentes($cuenta)
-            ->whereIn('proyecto_id', array_filter([$proyecto->id, $proyecto->proyecto_padre_id]))
-            ->first();
+        $ids = array_filter([$proyecto->id, $proyecto->proyecto_padre_id]);
+
+        return self::residentes($cuenta)->whereIn('proyecto_id', $ids)->first()
+            ?? self::controladores($cuenta)->first(fn (Empleado $e) => $e->proyecto_id === null || in_array($e->proyecto_id, $ids, true));
     }
 
     /**
      * Los proyectos y adicionales cuyo presupuesto puede modificar esa cuenta
-     * (todos los de la empresa si es administrador corporativo).
+     * (todos los de la empresa si es administrador o Control de proyecto corporativo).
      *
      * @return Collection<int, Proyecto>
      */
@@ -97,8 +193,9 @@ class Presupuesto extends Model
         $query = Proyecto::where('empresa_id', $cuenta->empresa_id);
         $corporativo = AprobacionPrecios::administradoresCorporativos($cuenta->empresa_id)
             ->where('cuenta_empleado_id', $cuenta->id)->exists();
-        if (! $corporativo) {
-            $suyos = self::residentes($cuenta)->pluck('proyecto_id')->unique()->values();
+        $control = self::controladores($cuenta)->pluck('proyecto_id');
+        if (! $corporativo && ! $control->contains(null)) {
+            $suyos = self::residentes($cuenta)->pluck('proyecto_id')->concat($control)->unique()->values();
             if ($suyos->isEmpty()) {
                 return collect();
             }
@@ -112,7 +209,18 @@ class Presupuesto extends Model
     public static function editaAlguno(CuentaEmpleado $cuenta): bool
     {
         return AprobacionPrecios::administradoresCorporativos($cuenta->empresa_id)->where('cuenta_empleado_id', $cuenta->id)->exists()
-            || self::residentes($cuenta)->exists();
+            || self::residentes($cuenta)->exists() || self::controladores($cuenta)->isNotEmpty();
+    }
+
+    /**
+     * Registros activos de esa cuenta en «Control de proyecto» (sin proyecto = corporativo).
+     *
+     * @return Collection<int, Empleado>
+     */
+    private static function controladores(CuentaEmpleado $cuenta): Collection
+    {
+        return $cuenta->empleadosActivos()->with('area')->get()
+            ->filter(fn (Empleado $e) => $e->area?->usaModulo(Area::MODULO_CONTROL_PROYECTO))->values();
     }
 
     /** Registros activos de esa cuenta como «Residente de obra». */
@@ -134,30 +242,48 @@ class Presupuesto extends Model
      *   repetirse en el presupuesto;
      * - fila con filas debajo = título: sin unidad, metrado ni precio, su
      *   parcial suma las de abajo; las demás: parcial = metrado × precio;
+     * - en el contrato TYM cada fila trae cantidad, horas y meses, y de ahí
+     *   sale su metrado (lo vacío no multiplica);
      * - las filas que no vienen se quitan (más adelante: salvo que un vale
      *   las use).
+     *
+     * La cabecera trae también tipo_contrato y moneda; si no vienen, quedan los
+     * que tenía (o, al crearlo, el contrato del proyecto y soles).
+     *
+     * Con el presupuesto base fijado no se puede, salvo dentro de modificar()
+     * ($conMotivo).
      *
      * @param  array<string, mixed>  $cabecera
      * @param  array<int, array<string, mixed>>  $filas
      */
-    public static function guardar(Empleado $quien, Proyecto $proyecto, array $cabecera, array $filas): self
+    public static function guardar(Empleado $quien, Proyecto $proyecto, array $cabecera, array $filas, bool $conMotivo = false): self
     {
         if ($quien->empresa_id !== $proyecto->empresa_id) {
             throw ValidationException::withMessages(['proyecto' => 'Ese proyecto no es de tu empresa.']);
         }
         $cab = self::limpiarCabecera($cabecera);
-        $limpias = self::limpiarFilas($filas);
+        $condiciones = self::condiciones($cabecera);
+        $contrato = $condiciones['tipo_contrato'] ?? self::where('proyecto_id', $proyecto->id)->value('tipo_contrato') ?? self::contratoDe($proyecto);
+        $limpias = self::limpiarFilas($filas, $contrato === self::TYM);
 
-        return DB::transaction(function () use ($quien, $proyecto, $cab, $limpias) {
+        return DB::transaction(function () use ($quien, $proyecto, $cab, $condiciones, $contrato, $limpias, $conMotivo) {
             // Los únicos de ítem y centro de costo se revisan al final (así se pueden intercambiar entre filas).
             DB::statement('SET CONSTRAINTS presupuesto_partidas_item_unico, presupuesto_partidas_centro_costo_unico DEFERRED');
             $presupuesto = self::where('proyecto_id', $proyecto->id)->lockForUpdate()->first();
+            $presupuesto?->exigirBaseAbierta($conMotivo);
             if (! $presupuesto) {
                 $presupuesto = new self;
                 $presupuesto->empresa_id = $proyecto->empresa_id;
                 $presupuesto->proyecto_id = $proyecto->id;
+                $presupuesto->tipo_contrato = self::contratoDe($proyecto);
+                $presupuesto->moneda = 'PEN';
+            } elseif ($contrato === self::TYM && Apu::whereIn('presupuesto_partida_id', $presupuesto->partidas()->select('id'))->exists()) {
+                throw ValidationException::withMessages(['cabecera.tipo_contrato' => 'Este presupuesto ya tiene APUs: no puede pasar a TYM.']);
             }
             foreach ($cab as $campo => $valor) {
+                $presupuesto->{$campo} = $valor;
+            }
+            foreach (array_filter($condiciones) as $campo => $valor) {
                 $presupuesto->{$campo} = $valor;
             }
             $presupuesto->total = self::total($limpias);
@@ -189,7 +315,7 @@ class Presupuesto extends Model
                 }
                 $partida->presupuesto_id = $presupuesto->id;
                 $partida->orden = $n + 1;
-                foreach (['item', 'nivel', 'es_titulo', 'descripcion', 'centro_costo', 'unidad', 'metrado', 'precio', 'parcial'] as $c) {
+                foreach (['item', 'nivel', 'es_titulo', 'descripcion', 'centro_costo', 'unidad', 'metrado', 'precio', 'parcial', 'valoriza', ...self::FACTORES] as $c) {
                     $partida->{$c} = $f[$c];
                 }
                 $partida->save();
@@ -202,9 +328,210 @@ class Presupuesto extends Model
             }
             // Los únicos se revisan ahora (no al final de la transacción) para avisar aquí mismo.
             DB::statement('SET CONSTRAINTS presupuesto_partidas_item_unico, presupuesto_partidas_centro_costo_unico IMMEDIATE');
+            $presupuesto->tomarPreciosDeApus();
+            if ($presupuesto->esTym()) {
+                self::exigirSinPedidos($presupuesto->partidas()->where('es_titulo', true)->get(), 'no puede tener otras filas debajo');
+            }
 
             return $presupuesto->fresh();
         });
+    }
+
+    // ───────────────────────── Modificatoria ─────────────────────────
+
+    /** Lo que se compara y se guarda de una partida en cada cambio. */
+    private const CAMPOS_CAMBIO = ['item', 'descripcion', 'centro_costo', 'unidad', 'metrado', 'precio', 'parcial', 'valoriza', 'es_titulo'];
+
+    public function exigirBaseAbierta(bool $conMotivo = false): void
+    {
+        if ($this->base_fijada_en && ! $conMotivo) {
+            throw ValidationException::withMessages(['base' => 'El presupuesto base ya está fijado: modifica partida por partida, con su motivo.']);
+        }
+    }
+
+    /** Lo que se copia de cada partida al fijar la base (en base_*). */
+    private const CAMPOS_BASE = ['descripcion', 'unidad', 'metrado', 'precio', 'parcial', ...self::FACTORES];
+
+    /**
+     * Fija el presupuesto base: guarda una copia de cada partida, que ya no
+     * cambia. En TYM el costo directo y los gastos generales se suben juntos:
+     * también se fijan (y se vuelven a abrir) juntos.
+     */
+    public static function fijarBase(Empleado $quien, self $presupuesto): self
+    {
+        return DB::transaction(function () use ($quien, $presupuesto) {
+            $p = self::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
+            if ($p->base_fijada_en) {
+                throw ValidationException::withMessages(['base' => 'El presupuesto base ya estaba fijado.']);
+            }
+            if (! $p->partidas()->exists()) {
+                throw ValidationException::withMessages(['base' => 'El presupuesto está vacío: primero súbelo desde Excel.']);
+            }
+            DB::table('presupuesto_partidas')->where('presupuesto_id', $p->id)->update(collect(self::CAMPOS_BASE)->mapWithKeys(fn ($c) => ["base_$c" => DB::raw($c)])->all());
+            $p->base_fijada_en = now();
+            $p->base_fijada_nombre = $quien->nombre_completo;
+            $p->base_total = $p->total;
+            $p->save();
+
+            return $p->esTym() ? PresupuestoGasto::fijar($quien, $p) : $p;
+        });
+    }
+
+    /** Vuelve a abrir el presupuesto base (se fijó por error). Solo si todavía no tiene cambios. */
+    public static function abrirBase(self $presupuesto): self
+    {
+        return DB::transaction(function () use ($presupuesto) {
+            $p = self::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
+            if ($p->cambios()->exists()) {
+                throw ValidationException::withMessages(['base' => 'El presupuesto ya tiene cambios registrados: el presupuesto base no se puede volver a abrir.']);
+            }
+            DB::table('presupuesto_partidas')->where('presupuesto_id', $p->id)
+                ->update(array_fill_keys(array_map(fn ($c) => "base_$c", self::CAMPOS_BASE), null));
+            $p->base_fijada_en = $p->base_fijada_nombre = $p->base_total = null;
+            $p->save();
+
+            return $p->esTym() ? PresupuestoGasto::abrir($p) : $p;
+        });
+    }
+
+    /**
+     * Hace un cambio en un presupuesto con la base fijada y deja en el
+     * historial cada partida que quedó distinta (con su APU), con quién, el
+     * motivo y el documento. Si nada cambió, avisa y no guarda. Con la base
+     * todavía abierta solo hace el cambio, sin motivo ni historial.
+     *
+     * @param  callable(self): mixed  $hacer
+     */
+    public static function modificar(Empleado $quien, self $presupuesto, ?string $motivo, ?string $documento, callable $hacer): self
+    {
+        return DB::transaction(function () use ($quien, $presupuesto, $motivo, $documento, $hacer) {
+            $p = self::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
+            if (! $p->base_fijada_en) {
+                $hacer($p);
+
+                return $p->fresh();
+            }
+            [$motivo, $documento] = self::validarMotivo($motivo, $documento);
+            $totalAntes = $p->total;
+            $antes = $p->foto();
+            $hacer($p);
+            $p = $p->fresh();
+            $ahora = now();
+            $cambios = [];
+            foreach ($p->foto() as $id => $f) {
+                $previo = $antes[$id] ?? null;
+                // El parcial de un título cambia solo, por sus partidas: no es un cambio suyo.
+                $propio = fn (?array $x) => $x === null ? null : ($x['es_titulo'] ? array_diff_key($x, ['parcial' => 1]) : $x);
+                if ($propio($previo) === $propio($f)) {
+                    continue;
+                }
+                $cambios[] = [
+                    'presupuesto_id' => $p->id, 'presupuesto_partida_id' => $id,
+                    'tipo' => $previo === null ? 'nueva' : ($previo['apu'] !== $f['apu'] ? 'apu' : 'partida'),
+                    'antes' => $previo === null ? null : json_encode($previo, JSON_UNESCAPED_UNICODE), 'despues' => json_encode($f, JSON_UNESCAPED_UNICODE),
+                    'motivo' => $motivo, 'documento' => $documento, 'total_antes' => $totalAntes, 'total_despues' => $p->total,
+                    'cambiado_por' => $quien->id, 'cambiado_nombre' => $quien->nombre_completo, 'created_at' => $ahora,
+                ];
+            }
+            if (! $cambios) {
+                throw ValidationException::withMessages(['cambio' => 'No cambiaste nada: no hay qué guardar.']);
+            }
+            foreach (array_chunk($cambios, 500) as $grupo) {
+                PresupuestoCambio::insert($grupo);
+            }
+
+            return $p;
+        });
+    }
+
+    /** Cómo están ahora las partidas y sus APUs: id => datos. */
+    private function foto(): array
+    {
+        return $this->partidas()->with('apu.recursos')->get()->mapWithKeys(fn (PresupuestoPartida $x) => [$x->id => $x->only([...self::CAMPOS_CAMBIO, ...($this->esTym() ? self::FACTORES : [])]) + [
+            'apu' => $x->apu ? $x->apu->only(['rendimiento_unidad', 'rendimiento_mo', 'rendimiento_eq', 'precio']) + [
+                'recursos' => $x->apu->recursos->map->only(['tipo', 'descripcion', 'unidad', 'cuadrilla', 'cantidad', 'precio', 'parcial'])->all(),
+            ] : null,
+        ]])->all();
+    }
+
+    /** Todas las filas, como las pide guardar(). */
+    private function filas(): array
+    {
+        return $this->partidas()->get()->map->only(['id', 'item', 'descripcion', 'centro_costo', 'unidad', 'metrado', 'precio', 'valoriza', ...self::FACTORES])->all();
+    }
+
+    /** Cambia solo los datos de la cabecera, contrato y moneda. */
+    public static function guardarCabecera(Empleado $quien, Proyecto $proyecto, array $cabecera): self
+    {
+        return DB::transaction(function () use ($quien, $proyecto, $cabecera) {
+            $p = self::where('proyecto_id', $proyecto->id)->lockForUpdate()->first();
+            $nuevo = $cabecera['tipo_contrato'] ?? null;
+            if ($p && $nuevo && ($nuevo === self::TYM) !== $p->esTym() && $p->partidas()->exists()) {
+                throw ValidationException::withMessages(['cabecera.tipo_contrato' => 'TYM lleva otro modelo de presupuesto: para cambiarlo, vuelve a subir el Excel con el nuevo tipo de contrato.']);
+            }
+
+            return self::guardar($quien, $proyecto, $cabecera, $p?->filas() ?? [], true);
+        });
+    }
+
+    /**
+     * Con la base fijada: modifica una partida, o agrega una nueva si $partida
+     * es null. Datos: item (solo nueva), descripcion, centro_costo, unidad,
+     * metrado (en TYM: cantidad, horas y meses), precio (si no tiene APU) y valoriza.
+     */
+    public static function guardarPartida(Empleado $quien, Proyecto $proyecto, self $presupuesto, ?PresupuestoPartida $partida, array $datos, ?string $motivo, ?string $documento): self
+    {
+        if (! $presupuesto->base_fijada_en) {
+            throw ValidationException::withMessages(['base' => 'Primero fija el presupuesto base.']);
+        }
+
+        return self::modificar($quien, $presupuesto, $motivo, $documento, function (self $p) use ($quien, $proyecto, $partida, $datos) {
+            $filas = $p->filas();
+            $datos = array_intersect_key($datos, array_flip(['item', 'descripcion', 'centro_costo', 'unidad', 'metrado', 'precio', 'valoriza', ...self::FACTORES]));
+            if ($partida) {
+                unset($datos['item']);
+                if ($partida->es_titulo) {
+                    $datos = array_intersect_key($datos, ['descripcion' => 1, 'centro_costo' => 1]);
+                } elseif ($partida->apu()->exists()) {
+                    unset($datos['precio']); // sale de su APU
+                }
+                $filas = array_map(fn ($f) => $f['id'] === $partida->id ? array_replace($f, $datos) : $f, $filas);
+            } else {
+                $filas[] = $datos;
+            }
+            try {
+                self::guardar($quien, $proyecto, $p->only(array_keys(self::CABECERA)), $filas, true);
+            } catch (ValidationException $e) {
+                // «Fila 71 (ítem 1.05): …» → «Ítem 1.05: …»: aquí no hay número de fila.
+                throw ValidationException::withMessages(['partida' => array_map(
+                    fn ($m) => preg_replace(['/^Fila \d+ \(ítem ([^)]+)\): /u', '/^Fila \d+: /u', '/ \(también en la fila \d+\)/u'], ['Ítem $1: ', '', ''], $m),
+                    collect($e->errors())->flatten()->all())]);
+            }
+        });
+    }
+
+    /**
+     * El precio de cada partida con APU es el de su APU: lo pone y vuelve a
+     * calcular parciales y total. Una partida que pasó a ser título pierde su APU.
+     */
+    public function tomarPreciosDeApus(): void
+    {
+        $partidas = $this->partidas()->get();
+        Apu::whereIn('presupuesto_partida_id', $partidas->where('es_titulo', true)->pluck('id'))->delete();
+        $precios = Apu::whereIn('presupuesto_partida_id', $partidas->pluck('id'))->pluck('precio', 'presupuesto_partida_id');
+        if ($precios->isEmpty()) {
+            return;
+        }
+        $filas = self::conParciales($partidas->map(fn (PresupuestoPartida $p) => [
+            'item' => $p->item, 'nivel' => $p->nivel, 'es_titulo' => $p->es_titulo, 'valoriza' => $p->valoriza, 'metrado' => $p->metrado, 'precio' => $precios[$p->id] ?? $p->precio,
+        ])->all());
+        foreach ($partidas->values() as $i => $p) {
+            $p->precio = $filas[$i]['precio'];
+            $p->parcial = $filas[$i]['parcial'];
+            $p->save();
+        }
+        $this->total = self::total($filas);
+        $this->save();
     }
 
     /**
@@ -217,13 +544,13 @@ class Presupuesto extends Model
     public static function revisar(array $cabecera, array $filas): array
     {
         $cab = self::limpiarCabecera($cabecera);
-        $limpias = self::limpiarFilas($filas);
+        $limpias = self::limpiarFilas($filas, self::condiciones($cabecera)['tipo_contrato'] === self::TYM);
 
         return ['cabecera' => $cab, 'filas' => $limpias, 'total' => self::total($limpias)];
     }
 
     /**
-     * Las partidas que un vale ya usa no se pueden quitar: se avisa cuáles.
+     * Las partidas que un vale o un requerimiento ya usa no se pueden quitar: se avisa cuáles.
      *
      * @param  Collection<int, int>  $ids
      */
@@ -232,16 +559,59 @@ class Presupuesto extends Model
         if ($ids->isEmpty()) {
             return;
         }
-        $usadas = ValeSalidaItem::whereIn('presupuesto_partida_id', $ids)->distinct()->pluck('presupuesto_partida_id');
+        $enVales = ValeSalidaItem::whereIn('presupuesto_partida_id', $ids)->distinct()->pluck('presupuesto_partida_id');
+        $enPedidos = RequerimientoItem::whereIn('presupuesto_partida_id', $ids)->distinct()->pluck('presupuesto_partida_id');
+        $usadas = $enVales->merge($enPedidos)->unique();
         if ($usadas->isEmpty()) {
             return;
         }
+        $donde = implode(' y ', array_filter([$enVales->isNotEmpty() ? 'vales' : null, $enPedidos->isNotEmpty() ? 'requerimientos' : null]));
         $items = PresupuestoPartida::whereIn('id', $usadas)->orderBy('orden')->pluck('item');
         $lista = $items->take(10)->implode(', ').($items->count() > 10 ? '…' : '');
         throw ValidationException::withMessages(['filas' => [
-            ($items->count() === 1 ? "La partida $lista ya se usa en vales: no se puede quitar." : "Las partidas $lista ya se usan en vales: no se pueden quitar.")
+            ($items->count() === 1 ? "La partida $lista ya se usa en $donde: no se puede quitar." : "Las partidas $lista ya se usan en $donde: no se pueden quitar.")
             .' Puedes cambiar su descripción, pero no borrarla.',
         ]]);
+    }
+
+    /** Las partidas TYM con requerimientos se controlan por monto: no pueden volverse título ni dejar de comprarse. */
+    public static function exigirSinPedidos(Collection $partidas, string $que): void
+    {
+        $con = RequerimientoItem::whereIn('presupuesto_partida_id', $partidas->pluck('id'))->distinct()->pluck('presupuesto_partida_id');
+        if ($con->isNotEmpty()) {
+            $items = $partidas->whereIn('id', $con)->pluck('item')->take(5)->implode(', ');
+            throw ValidationException::withMessages(['base' => "{$items} ya tiene requerimientos: {$que}."]);
+        }
+    }
+
+    /** En TYM, lo de unidad «Reembolsable» lo paga el cliente según el gasto real. */
+    public static function esReembolsable(?string $unidad): bool
+    {
+        return str_contains(mb_strtoupper((string) $unidad), 'REEMBOLS');
+    }
+
+    /** El contrato del proyecto, si usa este modelo de presupuesto. */
+    public static function contratoDe(Proyecto $proyecto): ?string
+    {
+        return in_array($proyecto->modalidad, self::CONTRATOS, true) ? $proyecto->modalidad : null;
+    }
+
+    /** @return array{tipo_contrato: ?string, moneda: ?string} */
+    private static function condiciones(array $cabecera): array
+    {
+        $r = ['tipo_contrato' => self::texto($cabecera['tipo_contrato'] ?? null), 'moneda' => self::texto($cabecera['moneda'] ?? null)];
+        $errores = [];
+        if ($r['tipo_contrato'] !== null && ! in_array($r['tipo_contrato'], self::CONTRATOS, true)) {
+            $errores['cabecera.tipo_contrato'] = 'Elige el tipo de contrato.';
+        }
+        if ($r['moneda'] !== null && ! isset(self::MONEDAS[$r['moneda']])) {
+            $errores['cabecera.moneda'] = 'Elige la moneda: PEN o USD.';
+        }
+        if ($errores) {
+            throw ValidationException::withMessages($errores);
+        }
+
+        return $r;
     }
 
     /** @return array<string, ?string> */
@@ -270,7 +640,7 @@ class Presupuesto extends Model
      *
      * @return array<int, array<string, mixed>>
      */
-    private static function limpiarFilas(array $filas): array
+    private static function limpiarFilas(array $filas, bool $tym): array
     {
         $errores = [];
         $limpias = [];
@@ -323,6 +693,19 @@ class Presupuesto extends Model
             }
             $metrado = self::numero($f['metrado'] ?? null, 4, fn ($m) => $error('metrado', "el metrado $m."));
             $precio = self::numero($f['precio'] ?? null, 4, fn ($m) => $error('precio', "el precio $m."));
+            $factores = array_fill_keys(self::FACTORES, null);
+            if ($tym) {
+                foreach (['cantidad' => 'la cantidad', 'horas' => 'las horas', 'meses' => 'los meses'] as $c => $que) {
+                    $factores[$c] = self::numero($f[$c] ?? null, 4, fn ($m) => $error($c, "$que: $m."));
+                }
+                if ($precio !== null && $factores['cantidad'] === null) {
+                    $error('cantidad', 'falta la cantidad.');
+                }
+                $metrado = self::metradoTym($factores);
+                if ($metrado !== null && bccomp($metrado, '99999999999', 4) > 0) {
+                    $error('cantidad', 'cantidad × horas × meses es demasiado grande.');
+                }
+            }
 
             $id = $f['id'] ?? null;
             if ($id !== null && $id !== '' && ! (is_int($id) || ctype_digit((string) $id))) {
@@ -340,7 +723,8 @@ class Presupuesto extends Model
                 'unidad' => $unidad,
                 'metrado' => $metrado,
                 'precio' => $precio,
-            ];
+                'valoriza' => (bool) ($f['valoriza'] ?? true),
+            ] + $factores;
         }
         if ($errores) {
             throw ValidationException::withMessages($errores);
@@ -364,6 +748,7 @@ class Presupuesto extends Model
         foreach ($limpias as &$f) {
             if (isset($titulos[$f['item']])) {
                 $f['es_titulo'] = true;
+                $f['valoriza'] = true;
                 if ($f['unidad'] !== null || $f['metrado'] !== null || $f['precio'] !== null) {
                     $errores["filas.{$f['pos']}.unidad"] = "Fila {$f['fila']} (ítem {$f['item']}): es un título (tiene partidas debajo), no lleva unidad, metrado ni precio.";
                 }
@@ -376,28 +761,54 @@ class Presupuesto extends Model
 
         usort($limpias, fn ($a, $b) => self::compararItems($a['item'], $b['item']));
 
+        return self::conParciales($limpias);
+    }
+
+    /** cantidad × horas × meses (lo vacío no multiplica); null si todo está vacío. */
+    private static function metradoTym(array $factores): ?string
+    {
+        $con = array_filter($factores, fn ($v) => $v !== null);
+
+        return $con ? Apu::redondear(array_reduce($con, fn ($t, $v) => bcmul($t, $v, 12), '1'), 4) : null;
+    }
+
+    /**
+     * Pone el parcial de cada fila (ya ordenadas por ítem; con item, es_titulo, metrado y precio).
+     * Una partida con valoriza = false conserva su parcial, pero no suma en su título.
+     *
+     * @param  array<int, array<string, mixed>>  $filas
+     * @return array<int, array<string, mixed>>
+     */
+    public static function conParciales(array $filas): array
+    {
         // Parciales: las partidas, metrado × precio; los títulos, la suma de sus hijas (de abajo hacia arriba).
         $parcial = [];
-        foreach ($limpias as $f) {
+        foreach ($filas as $f) {
             if (! $f['es_titulo']) {
                 $parcial[$f['item']] = ($f['metrado'] === null || $f['precio'] === null)
                     ? '0.00' : bcadd(bcmul($f['metrado'], $f['precio'], 6), '0.005', 2);
             }
         }
-        foreach (array_reverse($limpias) as $f) {
+        foreach (array_reverse($filas) as $f) {
             if ($f['es_titulo']) {
                 $parcial[$f['item']] ??= '0.00';
             }
-            if (($padre = self::padre($f['item'])) !== null) {
+            if (($padre = self::padre($f['item'])) !== null && ($f['valoriza'] ?? true)) {
                 $parcial[$padre] = bcadd($parcial[$padre] ?? '0.00', $parcial[$f['item']], 2);
             }
         }
-        foreach ($limpias as &$f) {
+        foreach ($filas as &$f) {
             $f['parcial'] = $parcial[$f['item']];
         }
         unset($f);
 
-        return $limpias;
+        return $filas;
+    }
+
+    /** La suma de las filas de primer nivel. */
+    public static function sumar(array $filas): string
+    {
+        return self::total($filas);
     }
 
     /** Total del presupuesto: la suma de los títulos de primer nivel (y partidas sueltas de primer nivel). */
@@ -405,7 +816,7 @@ class Presupuesto extends Model
     {
         $total = '0.00';
         foreach ($limpias as $f) {
-            if ($f['nivel'] === 1) {
+            if ($f['nivel'] === 1 && ($f['valoriza'] ?? true)) {
                 $total = bcadd($total, $f['parcial'], 2);
             }
         }

@@ -113,6 +113,12 @@ export default [
     meta: { actor: 'staff', permission: 'proyectos.administrar' },
   },
   {
+    path: '/staff/control-gasto',
+    name: 'staff-control-gasto',
+    component: () => import('@/views/staff/ControlGasto.vue'),
+    meta: { actor: 'staff', permission: 'proyectos.administrar' },
+  },
+  {
     path: '/staff/flujo-vales',
     name: 'staff-flujo-vales',
     component: () => import('@/views/staff/FlujoVales.vue'),

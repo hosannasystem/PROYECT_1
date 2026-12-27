@@ -1,0 +1,139 @@
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+import { ElMessage } from 'element-plus'
+import GastoPartida from './GastoPartida.vue'
+import ComprasGasto from './ComprasGasto.vue'
+import ControlGastosGenerales from './ControlGastosGenerales.vue'
+import HorasTym from './HorasTym.vue'
+import { opcionesControlGasto, verControlGasto } from '@/api/controlGasto'
+import { numeroS10, simboloMoneda, nombreProyecto } from '@/utils/presupuesto'
+
+/**
+ * «Control del gasto» (gerente y administrador corporativo): los materiales de los APUs
+ * contra las órdenes de compra, por partida. Al tocar una partida se ve cada
+ * insumo con sus pedidos y órdenes. En otra pestaña, los gastos generales. Un
+ * presupuesto TYM no tiene APUs: su costo directo se ve por monto.
+ */
+const props = defineProps({ quien: { type: String, default: 'empleado' } })
+const proyectos = ref([])
+const proyectoId = ref(null)
+const datos = ref(null)
+const cargando = ref(false)
+const soloMovidas = ref(false)
+const vista = ref('materiales') // materiales | gastos | horas (solo TYM)
+const abierta = ref(null)
+const viendo = ref(false)
+
+onMounted(async () => {
+  cargando.value = true
+  try {
+    proyectos.value = (await opcionesControlGasto(props.quien)).proyectos
+    if (proyectos.value.length === 1) {
+      proyectoId.value = proyectos.value[0].id
+      await cargar()
+    }
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || 'No se pudieron cargar los proyectos.')
+  } finally {
+    cargando.value = false
+  }
+})
+async function cargar() {
+  const id = proyectoId.value
+  cargando.value = true
+  datos.value = null
+  try {
+    const r = await verControlGasto(props.quien, id)
+    if (id !== proyectoId.value) return
+    datos.value = r
+    if (!r.tym && vista.value === 'horas') vista.value = 'materiales'
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || 'No se pudo cargar el control del gasto.')
+  } finally {
+    cargando.value = false
+  }
+}
+const conMovimiento = (p) => Number(p.gastado) || Number(p.en_tramite) || p.pasa_cantidad || p.fuera || p.sin_cambio
+const filas = computed(() => (datos.value?.partidas || []).filter((p) => !soloMovidas.value || conMovimiento(p)))
+const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
+const tarjetas = computed(() => {
+  const t = datos.value.total
+  return [
+    { clave: 'presupuestado', texto: 'Materiales presupuestados', valor: t.presupuestado },
+    { clave: 'gastado', texto: 'Gastado (órdenes aprobadas)', valor: t.gastado },
+    { clave: 'en_tramite', texto: 'En trámite (por aprobar)', valor: t.en_tramite },
+    { clave: 'saldo', texto: 'Saldo', valor: t.saldo, rojo: Number(t.saldo) < 0 },
+  ]
+})
+function abrir(p) {
+  abierta.value = p
+  viendo.value = true
+}
+</script>
+
+<template>
+  <div>
+    <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Control del gasto</h2>
+        <p class="text-sm text-gray-500 dark:text-gray-400">El presupuesto contra las órdenes de compra y de servicio. Todo sin IGV.</p>
+      </div>
+      <el-select v-model="proyectoId" filterable placeholder="Elige el proyecto" class="!w-96 max-w-full" data-proyecto @change="cargar">
+        <el-option v-for="p in proyectos" :key="p.id" :value="p.id" :label="nombreProyecto(p)" />
+      </el-select>
+    </div>
+
+    <div v-loading="cargando" class="min-h-40">
+      <template v-if="datos">
+        <el-radio-group v-model="vista" class="mb-3" data-vista-control>
+          <el-radio-button value="materiales">{{ datos.tym ? 'Costo directo' : 'Materiales por partida' }}</el-radio-button>
+          <el-radio-button value="gastos">Gastos generales</el-radio-button>
+          <el-radio-button v-if="datos.tym" value="horas">Horas (HH y HM)</el-radio-button>
+        </el-radio-group>
+        <ControlGastosGenerales v-if="vista === 'gastos'" :datos="datos.gastos_generales" :moneda="datos.moneda" />
+        <HorasTym v-else-if="vista === 'horas'" :quien="quien" :proyecto-id="proyectoId" :puede-editar="quien === 'empleado'" />
+        <ControlGastosGenerales v-else-if="datos.tym" directo :datos="datos.costo_directo" :moneda="datos.moneda" />
+        <template v-else>
+          <div class="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div v-for="t in tarjetas" :key="t.clave" class="rounded-xl bg-white p-3 shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
+              <div class="text-xs text-gray-500">{{ t.texto }}</div>
+              <div class="text-lg font-semibold" :class="{ 'text-red-600': t.rojo }" :data-total="t.clave">{{ dinero(t.valor) }}</div>
+            </div>
+          </div>
+          <el-alert v-if="datos.total.sin_cambio" class="!mb-3" type="warning" show-icon :closable="false" data-aviso="sin-cambio"
+            title="Hay compras en otra moneda que no se sumaron porque falta el tipo de cambio de su fecha. Pide a Contabilidad o Logística que lo registre." />
+          <el-checkbox v-model="soloMovidas" class="mb-1" data-solo-movidas>Ver solo las partidas con pedidos o gasto</el-checkbox>
+          <el-table :data="filas" border size="small" max-height="62vh" row-class-name="cursor-pointer" empty-text="No hay partidas para mostrar" data-tabla-gasto @row-click="abrir">
+            <el-table-column label="Ítem" prop="item" width="100" />
+            <el-table-column label="Partida" min-width="240">
+              <template #default="{ row }">
+                <span :data-partida-gasto="row.item">{{ row.descripcion }}</span>
+                <div class="flex flex-wrap gap-1">
+                  <el-tag v-if="!row.valoriza" size="small" type="info">No se valoriza</el-tag>
+                  <el-tag v-if="row.pasa_insumo" size="small" type="danger">Pasa el costo</el-tag>
+                  <el-tag v-if="row.pasa_cantidad" size="small" type="warning">Pasa la cantidad</el-tag>
+                  <el-tag v-if="row.fuera" size="small" type="warning">{{ row.fuera }} fuera de presupuesto</el-tag>
+                  <el-tag v-if="row.sin_cambio" size="small" type="danger">Falta tipo de cambio</el-tag>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="Metrado" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.metrado, 4) }} {{ row.unidad }}</template></el-table-column>
+            <el-table-column label="Presupuestado" width="130" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestado) }}</template></el-table-column>
+            <el-table-column label="Gastado" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.gastado) }}</template></el-table-column>
+            <el-table-column label="En trámite" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.en_tramite) }}</template></el-table-column>
+            <el-table-column label="Saldo" width="120" align="right"><template #default="{ row }"><b :class="{ 'text-red-600': Number(row.saldo) < 0 }">{{ numeroS10(row.saldo) }}</b></template></el-table-column>
+            <el-table-column width="80" align="center"><template #default="{ row }"><el-button link type="primary" size="small" :data-ver-gasto="row.item" @click.stop="abrir(row)">Ver</el-button></template></el-table-column>
+          </el-table>
+        </template>
+
+        <section v-if="vista === 'materiales' && datos.sin_partida.compras.length" class="mt-6" data-sin-partida>
+          <h3 class="font-semibold">Otras compras de la obra, sin partida ni gasto general</h3>
+          <p class="mb-2 text-sm text-gray-500">De otras áreas o pedidos anteriores. Gastado {{ dinero(datos.sin_partida.gastado) }}, en trámite {{ dinero(datos.sin_partida.en_tramite) }}. No están en los totales de arriba.<b v-if="datos.sin_partida.sin_cambio" class="text-red-600"> Falta el tipo de cambio de algunas.</b></p>
+          <ComprasGasto :compras="datos.sin_partida.compras" :moneda="datos.moneda" />
+        </section>
+      </template>
+      <el-empty v-else-if="!cargando" :description="proyectos.length ? 'Elige un proyecto' : 'Todavía no hay proyectos con presupuesto'" />
+    </div>
+    <GastoPartida v-model="viendo" :quien="quien" :proyecto-id="proyectoId" :partida="abierta" />
+  </div>
+</template>

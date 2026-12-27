@@ -312,7 +312,7 @@ defineExpose({ hayCambios })
 
         <el-table-column min-width="230">
           <template #header>
-            <el-tooltip content="Cómo se llena el detalle del requerimiento: materiales (del catálogo o a mano), servicios (a mano) o restringido (aún no se puede usar)." placement="top">
+            <el-tooltip content="Cómo se llena el detalle del requerimiento: materiales (del catálogo o a mano), servicios (a mano) o restringido (a mano; solo lo pide el administrador corporativo)." placement="top">
               <span class="cursor-help">Llenado</span>
             </el-tooltip>
           </template>

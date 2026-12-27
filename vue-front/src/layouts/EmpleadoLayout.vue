@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { UserFilled, Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled, Wallet, Share, User, Clock, Setting, Calendar, View, Timer, DataLine, FirstAidKit, ChatLineSquare, VideoPause, Tools, Operation } from '@element-plus/icons-vue'
+import { UserFilled, Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled, Wallet, Share, User, Clock, Setting, Calendar, View, Timer, DataLine, FirstAidKit, ChatLineSquare, VideoPause, Tools, Operation, DataAnalysis } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 
@@ -143,7 +143,7 @@ const NAV = computed(() => {
     const i = opciones.findIndex((o) => o.to === '/empleado/engrases-equipos')
     opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/actas-equipos', label: 'Actas de inspección', icon: DocumentChecked, pendientes: authStore.empleado.actas_pendientes }, { to: '/empleado/consultas-equipos', label: 'Consultas de equipos', icon: DataLine })
   }
-  // «Partes de equipos» y «Paradas de equipos»: personal de equipos, Producción y Residente.
+  // «Partes de equipos» y «Paradas de equipos»: personal de equipos, Producción, Residente y Control de proyecto.
   if (authStore.empleado?.ve_partes_equipos) {
     const i = opciones.findIndex((o) => o.to === '/empleado/operadores-equipos')
     opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/partes-equipos', label: 'Partes de equipos', icon: Memo, pendientes: authStore.empleado.partes_por_aprobar }, { to: '/empleado/paradas-equipos', label: 'Paradas de equipos', icon: VideoPause, pendientes: authStore.empleado.paradas_por_aprobar })
@@ -157,9 +157,10 @@ const NAV = computed(() => {
   // «Revisar rooster»: las áreas de proyecto (menos RRHH) lo aceptan o lo modifican.
   if (authStore.empleado?.ve_rooster) opciones.push({ to: '/empleado/revisar-rooster', label: 'Revisar rooster', icon: Timer })
   if (authStore.empleado?.ve_vales) opciones.push({ to: '/empleado/vales-consulta', label: 'Consulta de vales', icon: Tickets })
-  // «Presupuesto base»: residente de obra y administrador corporativo.
+  // «Presupuesto base»: residente de obra, Control de proyecto y administrador corporativo.
   if (authStore.empleado?.edita_presupuesto) opciones.push({ to: '/empleado/presupuesto', label: 'Presupuesto base', icon: Wallet })
-  // «Flujo de vales»: solo el administrador corporativo.
+  // «Control del gasto» y «Flujo de vales»: solo el administrador corporativo.
+  if (authStore.empleado?.ve_control_gasto) opciones.push({ to: '/empleado/control-gasto', label: 'Control del gasto', icon: DataAnalysis })
   if (authStore.empleado?.configura_vales) opciones.push({ to: '/empleado/flujo-vales', label: 'Flujo de vales', icon: Share })
   // «Mis requerimientos» lo tienen todos los empleados.
   // «Por aprobar» solo para quien aprueba (su área está en un flujo o reemplaza a alguien).

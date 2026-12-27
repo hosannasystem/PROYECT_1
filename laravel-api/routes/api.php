@@ -23,6 +23,7 @@ use App\Http\Controllers\ConfiguracionRrhhController;
 use App\Http\Controllers\ConformidadAlmacenController;
 use App\Http\Controllers\ConformidadProveedorController;
 use App\Http\Controllers\ConsultaEquipoController;
+use App\Http\Controllers\ControlGastoController;
 use App\Http\Controllers\CorreoEnvioController;
 use App\Http\Controllers\CorreoRecepcionController;
 use App\Http\Controllers\CotizacionController;
@@ -43,6 +44,7 @@ use App\Http\Controllers\FaseProyectoController;
 use App\Http\Controllers\FichaTrabajadorController;
 use App\Http\Controllers\FlujoAprobacionController;
 use App\Http\Controllers\FuerzaLaboralController;
+use App\Http\Controllers\GastoGeneralController;
 use App\Http\Controllers\GrupoMaterialController;
 use App\Http\Controllers\HistorialTrabajadorController;
 use App\Http\Controllers\IngresoTrabajadoresController;
@@ -548,6 +550,9 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:aprobaciones.admin
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/mis-requerimientos')->group(function () {
     Route::get('/opciones', [MisRequerimientosController::class, 'opciones']);
     Route::get('/materiales', [MisRequerimientosController::class, 'materiales']);
+    Route::get('/partidas', [MisRequerimientosController::class, 'partidas']);
+    Route::get('/gastos', [MisRequerimientosController::class, 'gastos']);
+    Route::get('/partidas/{partida}', [MisRequerimientosController::class, 'insumos'])->whereNumber('partida');
     Route::get('/', [MisRequerimientosController::class, 'index']);
     Route::post('/', [MisRequerimientosController::class, 'store']);
     Route::get('/{requerimiento}', [MisRequerimientosController::class, 'show'])->whereNumber('requerimiento');
@@ -896,8 +901,8 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,contabili
     });
 
 // «Presupuesto base» (formato S10) de cada proyecto y adicional. Empleados:
-// el residente de obra (su proyecto y sus adicionales) y el administrador
-// corporativo (todos) lo importan desde Excel, lo modifican y lo descargan;
+// el residente de obra y Control de proyecto (su proyecto y sus adicionales),
+// el Control de proyecto corporativo y el administrador corporativo (todos) lo importan desde Excel, lo modifican y lo descargan;
 // el controlador revisa quién puede. El gerente solo ve y descarga.
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/presupuestos')->group(function () {
     Route::get('/opciones', [PresupuestoController::class, 'opciones']);
@@ -905,12 +910,55 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/presupue
     Route::get('/{proyecto}', [PresupuestoController::class, 'show'])->whereNumber('proyecto');
     Route::put('/{proyecto}', [PresupuestoController::class, 'update'])->whereNumber('proyecto');
     Route::get('/{proyecto}/excel', [PresupuestoController::class, 'excel'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/apus/excel', [PresupuestoController::class, 'excelApus'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/partidas/{partida}/apu', [PresupuestoController::class, 'apu'])->whereNumber(['proyecto', 'partida']);
+    Route::get('/{proyecto}/cambios', [PresupuestoController::class, 'cambios'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/horas', [PresupuestoController::class, 'horas'])->whereNumber('proyecto');
+    Route::put('/{proyecto}/horas', [PresupuestoController::class, 'enlazarHoras'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/gastos', [GastoGeneralController::class, 'show'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/gastos/cambios', [GastoGeneralController::class, 'cambios'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/gastos/excel', [GastoGeneralController::class, 'excel'])->whereNumber('proyecto');
+    Route::post('/{proyecto}/gastos', [GastoGeneralController::class, 'guardar'])->whereNumber('proyecto');
+    Route::put('/{proyecto}/gastos/{gasto}', [GastoGeneralController::class, 'guardar'])->whereNumber(['proyecto', 'gasto']);
+    Route::put('/{proyecto}/gastos/{gasto}/compra', [GastoGeneralController::class, 'compra'])->whereNumber(['proyecto', 'gasto']);
+    Route::delete('/{proyecto}/gastos/{gasto}', [GastoGeneralController::class, 'eliminar'])->whereNumber(['proyecto', 'gasto']);
+    Route::post('/{proyecto}/gastos/base', [GastoGeneralController::class, 'fijar'])->whereNumber('proyecto');
+    Route::delete('/{proyecto}/gastos/base', [GastoGeneralController::class, 'abrir'])->whereNumber('proyecto');
+    Route::post('/{proyecto}/gastos/importar', [GastoGeneralController::class, 'importar'])->whereNumber('proyecto');
+    Route::put('/{proyecto}/gastos/resumen', [GastoGeneralController::class, 'resumen'])->whereNumber('proyecto');
     Route::post('/{proyecto}/importar', [PresupuestoController::class, 'importar'])->whereNumber('proyecto');
+    Route::post('/{proyecto}/apus/importar', [PresupuestoController::class, 'importarApus'])->whereNumber('proyecto');
+    Route::put('/{proyecto}/partidas/{partida}/apu', [PresupuestoController::class, 'guardarApu'])->whereNumber(['proyecto', 'partida']);
+    Route::put('/{proyecto}/partidas/{partida}/compra', [PresupuestoController::class, 'compra'])->whereNumber(['proyecto', 'partida']);
+    Route::put('/{proyecto}/partidas/{partida}/complemento', [PresupuestoController::class, 'guardarComplemento'])->whereNumber(['proyecto', 'partida']);
+    Route::get('/{proyecto}/equivalencias', [PresupuestoController::class, 'equivalencias'])->whereNumber('proyecto');
+    Route::post('/{proyecto}/base', [PresupuestoController::class, 'fijarBase'])->whereNumber('proyecto');
+    Route::delete('/{proyecto}/base', [PresupuestoController::class, 'abrirBase'])->whereNumber('proyecto');
+    Route::post('/{proyecto}/partidas', [PresupuestoController::class, 'guardarPartida'])->whereNumber('proyecto');
+    Route::put('/{proyecto}/partidas/{partida}', [PresupuestoController::class, 'guardarPartida'])->whereNumber(['proyecto', 'partida']);
+});
+// «Control del gasto»: solo el gerente y el administrador corporativo (lo revisa el controlador).
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->prefix('staff/control-gasto')->group(function () {
+    Route::get('/opciones', [ControlGastoController::class, 'opciones']);
+    Route::get('/{proyecto}', [ControlGastoController::class, 'show'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/partidas/{partida}', [ControlGastoController::class, 'partida'])->whereNumber(['proyecto', 'partida']);
+});
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/control-gasto')->group(function () {
+    Route::get('/opciones', [ControlGastoController::class, 'opciones']);
+    Route::get('/{proyecto}', [ControlGastoController::class, 'show'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/partidas/{partida}', [ControlGastoController::class, 'partida'])->whereNumber(['proyecto', 'partida']);
 });
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->prefix('staff/presupuestos')->group(function () {
     Route::get('/opciones', [PresupuestoController::class, 'opciones']);
     Route::get('/{proyecto}', [PresupuestoController::class, 'show'])->whereNumber('proyecto');
     Route::get('/{proyecto}/excel', [PresupuestoController::class, 'excel'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/apus/excel', [PresupuestoController::class, 'excelApus'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/partidas/{partida}/apu', [PresupuestoController::class, 'apu'])->whereNumber(['proyecto', 'partida']);
+    Route::get('/{proyecto}/cambios', [PresupuestoController::class, 'cambios'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/horas', [PresupuestoController::class, 'horas'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/gastos', [GastoGeneralController::class, 'show'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/gastos/cambios', [GastoGeneralController::class, 'cambios'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/gastos/excel', [GastoGeneralController::class, 'excel'])->whereNumber('proyecto');
 });
 
 // «Vales de salida» que pide cada área de un proyecto al almacén de ese

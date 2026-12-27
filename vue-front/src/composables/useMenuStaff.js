@@ -1,6 +1,6 @@
 import { computed } from 'vue'
 import { useAuthStore } from '@/stores/AuthStore'
-import { Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Goods, Suitcase, Stamp, Switch, Checked, PriceTag, Files, Sell, Promotion, DocumentChecked, DocumentCopy, Finished, Histogram, Postcard, Wallet, Share, Printer, Setting, Calendar, DataLine, FirstAidKit, ChatLineSquare, Notebook } from '@element-plus/icons-vue'
+import { Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Goods, Suitcase, Stamp, Switch, Checked, PriceTag, Files, Sell, Promotion, DocumentChecked, DocumentCopy, Finished, Histogram, Postcard, Wallet, Share, Printer, Setting, Calendar, DataLine, FirstAidKit, ChatLineSquare, Notebook, DataAnalysis } from '@element-plus/icons-vue'
 
 // Menú del staff (menú lateral e Inicio) — sumar cada módulo nuevo en su carpeta (`items`), con su
 // `permission` si corresponde (string o array = OR). Lo que no lleva `items`
@@ -16,6 +16,7 @@ const NAV = [
       { to: '/staff/proyectos', label: 'Proyectos', icon: Folder, permission: 'proyectos.administrar' },
       { to: '/staff/adicionales', label: 'Adicionales', icon: FolderAdd, permission: 'proyectos.administrar' },
       { to: '/staff/presupuesto', label: 'Presupuesto base', icon: Wallet, permission: 'proyectos.administrar' },
+      { to: '/staff/control-gasto', label: 'Control del gasto', icon: DataAnalysis, permission: 'proyectos.administrar' },
       { to: '/staff/fases-proyecto', label: 'Fases de proyecto', icon: Flag, permission: 'fases_proyecto.administrar' },
     ],
   },

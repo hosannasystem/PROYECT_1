@@ -184,7 +184,7 @@ class CuentaEmpleado extends Authenticatable
             've_rooster' => AccesoRooster::veAlgo($this),
             // «Ver fuerza laboral» (solo ver): administrador corporativo, RRHH, residente, Producción y Control de proyecto.
             've_fuerza_laboral' => AccesoFuerzaLaboral::veAlgo($this),
-            // «Partes de equipos»: personal de equipos, Producción y Residente; y cuántos le toca aprobar.
+            // «Partes de equipos»: personal de equipos, Producción, Residente y Control de proyecto; y cuántos le toca aprobar.
             've_partes_equipos' => $vePartes = AprobacionPartes::proyectos($this)->isNotEmpty(),
             'partes_por_aprobar' => $vePartes ? AprobacionPartes::porAprobar($this)->count() : 0,
             // «Paradas de equipos»: los mismos.
@@ -202,10 +202,11 @@ class CuentaEmpleado extends Authenticatable
             've_actividades_control' => ActividadesControl::proyectos($this)->isNotEmpty(),
             // «Stock de mi área»: solo si lo que pidió su área tiene stock en algún almacén.
             'stock_mi_area' => AlcanceStock::de($this, 'area')?->tieneStock() ?? false,
-            // «Presupuesto de obra»: residente de obra y administrador corporativo.
+            // «Presupuesto base»: residente de obra, Control de proyecto y administrador corporativo.
             'edita_presupuesto' => Presupuesto::editaAlguno($this),
-            // «Flujo de vales»: solo el administrador corporativo.
-            'configura_vales' => AprobacionPrecios::administradoresCorporativos($this->empresa_id)->where('cuenta_empleado_id', $this->id)->exists(),
+            // «Flujo de vales» y «Control del gasto»: solo el administrador corporativo.
+            'configura_vales' => $corporativo = AprobacionPrecios::administradoresCorporativos($this->empresa_id)->where('cuenta_empleado_id', $this->id)->exists(),
+            've_control_gasto' => $corporativo,
             // «Vales de salida»: trabaja en un área de proyecto cuyo proyecto tiene almacén.
             'pide_vales' => $empleados->contains(fn (Empleado $e) => ValeSalida::almacenesPara($e)->isNotEmpty()),
             // «Autorizar vales»: su área (no siendo digitador) autoriza vales de su proyecto en «Flujo de vales», o tiene vales por autorizar.

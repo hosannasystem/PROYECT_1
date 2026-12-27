@@ -1,5 +1,62 @@
 // Ayudas del «Presupuesto base» (formato S10).
 
+/** Tipos de contrato de la hoja. TYM lleva otro modelo de presupuesto: sin APUs, con cantidad × horas × meses. */
+export const CONTRATOS = [
+  { valor: 'suma_alzada', texto: 'Suma alzada' },
+  { valor: 'precios_unitarios', texto: 'Precios unitarios' },
+  { valor: 'epc_llave_mano', texto: 'Llave a mano (EPC)' },
+  { valor: 'tym', texto: 'TYM (tiempo y mat.)' },
+]
+export const esTym = (contrato) => contrato === 'tym'
+export const textoContrato = (valor) => CONTRATOS.find((c) => c.valor === valor)?.texto || ''
+
+export const MONEDAS = [
+  { valor: 'USD', texto: 'USD (dólares)', simbolo: 'US$' },
+  { valor: 'PEN', texto: 'PEN (soles)', simbolo: 'S/' },
+]
+export const simboloMoneda = (valor) => (valor === 'USD' ? 'US$' : 'S/')
+
+/** Secciones del APU, en el orden de la hoja. */
+export const TIPOS_RECURSO = [
+  { valor: 'mano_obra', texto: '1. Mano de obra' },
+  { valor: 'material', texto: '2. Insumos materiales' },
+  { valor: 'herramienta', texto: '3. Herramientas manuales' },
+  { valor: 'equipo', texto: '4. Equipos' },
+  { valor: 'subcontrato', texto: '5. Subcontratos' },
+]
+
+// ───── Cálculo del APU (las mismas reglas del servidor, Apu::calcular; aquí solo para mostrar mientras se escribe) ─────
+export const esPorcentaje = (unidad) => (unidad || '').trim().startsWith('%')
+const UNIDADES_HORA = ['HH', 'HM', 'HE', 'H', 'HR', 'HORA', 'HORAS']
+const redondeo = (n, d) => Number(`${Math.round(Number(`${n.toFixed(12)}e${d}`))}e-${d}`)
+const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0)
+
+/** ¿La cantidad de ese recurso sale de la cuadrilla y el rendimiento? */
+export function porCuadrilla(r, rendimiento) {
+  return (
+    ['mano_obra', 'equipo'].includes(r.tipo) &&
+    UNIDADES_HORA.includes((r.unidad || '').trim().replace(/\.+$/, '').toUpperCase()) &&
+    r.cuadrilla !== '' && r.cuadrilla !== null && r.cuadrilla !== undefined && num(rendimiento) > 0
+  )
+}
+
+/** { recursos: [{ …, cantidad, precio, parcial }], precio } */
+export function calcularApu(recursos, rendimientoMo, rendimientoEq, jornada) {
+  const r = recursos.map((x) => {
+    const rend = x.tipo === 'mano_obra' ? rendimientoMo : rendimientoEq
+    const cantidad = porCuadrilla(x, rend) ? redondeo((num(x.cuadrilla) * jornada) / num(rend), 8) : num(x.cantidad)
+    return { ...x, cantidad, precio: num(x.precio), parcial: redondeo(cantidad * num(x.precio), 6) }
+  })
+  const manoObra = redondeo(r.filter((x) => x.tipo === 'mano_obra' && !esPorcentaje(x.unidad)).reduce((s, x) => s + x.parcial, 0), 6)
+  for (const x of r) {
+    if (esPorcentaje(x.unidad)) {
+      x.precio = manoObra
+      x.parcial = redondeo(x.cantidad * manoObra, 6)
+    }
+  }
+  return { recursos: r, precio: redondeo(r.reduce((s, x) => s + x.parcial, 0), 4) }
+}
+
 const formato2 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const formato4 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
 
@@ -9,6 +66,108 @@ export function numeroS10(valor, decimales = 2) {
   const n = Number(valor)
   if (Number.isNaN(n)) return String(valor)
   return (decimales === 4 ? formato4 : formato2).format(n)
+}
+
+// ───── Complementar materiales ─────
+/** Peso de la varilla corrugada, kg por metro. */
+export const VARILLAS = [
+  { diametro: '6 mm', kg: 0.222 },
+  { diametro: '8 mm', kg: 0.395 },
+  { diametro: '3/8"', kg: 0.56 },
+  { diametro: '12 mm', kg: 0.888 },
+  { diametro: '1/2"', kg: 0.994 },
+  { diametro: '5/8"', kg: 1.552 },
+  { diametro: '3/4"', kg: 2.235 },
+  { diametro: '1"', kg: 3.973 },
+  { diametro: '1 3/8"', kg: 7.907 },
+]
+const unidadSimple = (u) => (u || '').toUpperCase().replace(/[\s.²]/g, (c) => (c === '²' ? '2' : ''))
+export const enKilos = (u) => ['KG', 'KGS', 'KILO', 'KILOS', 'KILOGRAMO'].includes(unidadSimple(u))
+export const enPies = (u) => ['P2', 'PT', 'PIE2', 'PIES2', 'PIE', 'PIES', 'FT2'].includes(unidadSimple(u))
+/** Pies cuadrados (tablares) de una pieza: espesor y ancho en pulgadas, largo en pies. */
+export const piesDeMadera = (espesor, ancho, largo) => redondeo((num(espesor) * num(ancho) * num(largo)) / 12, 4)
+export const kilosDeVarilla = (kgPorMetro, metros) => redondeo(num(kgPorMetro) * num(metros), 4)
+/** Cuántas unidades enteras hay que comprar para cubrir esa cantidad. */
+export const unidadesParaCubrir = (cantidad, equivale) => (num(equivale) > 0 && num(cantidad) > 0 ? Math.ceil(redondeo(num(cantidad) / num(equivale), 6)) : 0)
+
+// ───── Contrato TYM ─────
+/** Las columnas que multiplican al precio: [campo, título]. 'gg' = gastos generales; TYM: 'horas' = costo directo, 'dias' = gasto general. */
+export const COLUMNAS_FACTOR = {
+  gg: [['incidencia', 'Incidencia'], ['cantidad', 'Cantidad'], ['duracion', 'Duración']],
+  horas: [['cantidad', 'Cantidad'], ['horas', 'HH / HM'], ['meses', 'Meses']],
+  dias: [['cantidad', 'Cantidad'], ['incidencia', 'Días'], ['duracion', 'Meses']],
+}
+/** Multiplica esos campos por el precio; lo vacío no multiplica. Sin precio, 0. */
+export const parcialDe = (fila, campos) => campos.reduce((t, c) => (String(fila[c] ?? '').trim() === '' ? t : t * num(fila[c])), num(fila.precio))
+
+// ───── Modificatoria ─────
+const igual = (a, b) => (a ?? '') === (b ?? '') || (a !== null && b !== null && a !== '' && b !== '' && Number(a) === Number(b))
+
+/** Qué campos de una partida son distintos del presupuesto base (nueva: todos). */
+export function camposCambiados(f, campos = ['descripcion', 'unidad', 'metrado', 'precio', 'parcial']) {
+  const c = new Set(f.base ? campos.filter((x) => !igual(f[x], f.base[x])) : campos)
+  if (!f.valoriza) c.add('valoriza')
+  return c
+}
+
+/** Lo mismo que diferenciasCambio, para un gasto general o para la utilidad y otros costos. */
+export function diferenciasGasto({ antes, despues }) {
+  const tym = 'centro_costo' in despues // solo lo llevan los de un presupuesto TYM
+  const n4 = (v) => numeroS10(v, 4) || '—'
+  const campos = [
+    ['descripcion', 'Descripción', (v) => v],
+    ['unidad', 'Unidad', (v) => v || '—'],
+    ['incidencia', tym ? 'Días' : 'Incidencia', n4],
+    ['cantidad', 'Cantidad', n4],
+    ['duracion', tym ? 'Meses' : 'Duración', n4],
+    ['precio', 'Precio', n4],
+    ['parcial', 'Parcial', (v) => numeroS10(v)],
+    ['centro_costo', 'Centro de costo', (v) => v || '—'],
+    ['utilidad_porcentaje', 'Utilidad', (v) => (v === null ? '—' : `${n4(v)} %`)],
+    ['otros_costos', 'Otros costos', (v) => numeroS10(v)],
+  ]
+  return campos
+    .filter(([c]) => c in despues && !(despues.es_titulo && c === 'parcial') && (antes ? !igual(antes[c], despues[c]) : c !== 'descripcion' && (despues[c] ?? '') !== ''))
+    .map(([c, campo, ver]) => ({ campo, antes: antes ? ver(antes[c]) : null, despues: ver(despues[c]) }))
+}
+
+/** Un cambio del historial, campo por campo: [{ campo, antes, despues }]. antes = null en lo nuevo. */
+export function diferenciasCambio({ antes, despues }) {
+  const r = []
+  const pon = (campo, a, d, ver = (v) => (v === null || v === '' ? '—' : v)) => {
+    if (antes ? !igual(a, d) : d !== null && d !== '') r.push({ campo, antes: antes ? ver(a ?? null) : null, despues: ver(d ?? null) })
+  }
+  const n4 = (v) => numeroS10(v, 4) || '—'
+  if (antes) pon('Descripción', antes.descripcion, despues.descripcion)
+  pon('Unidad', antes?.unidad, despues.unidad)
+  if ('horas' in despues) for (const [c, texto] of COLUMNAS_FACTOR.horas) pon(texto, antes?.[c], despues[c], n4)
+  else pon('Metrado', antes?.metrado, despues.metrado, n4)
+  pon('Precio', antes?.precio, despues.precio, n4)
+  if (!despues.es_titulo) pon('Parcial', antes?.parcial, despues.parcial, (v) => numeroS10(v))
+  pon('Centro de costo', antes?.centro_costo, despues.centro_costo)
+  if (antes ? antes.valoriza !== despues.valoriza : !despues.valoriza) r.push({ campo: 'Valoriza', antes: antes ? (antes.valoriza ? 'Sí' : 'No') : null, despues: despues.valoriza ? 'Sí' : 'No' })
+  if (!antes || JSON.stringify(antes.apu) === JSON.stringify(despues.apu)) return r
+
+  // APU: rendimientos y recursos (se emparejan por sección y nombre, en orden).
+  const a = antes.apu, d = despues.apu
+  if (!a || !d) return [...r, { campo: 'APU', antes: a ? 'tenía' : 'no tenía', despues: d ? `${d.recursos.length} recursos` : 'sin APU' }]
+  pon('Rendimiento MO', a.rendimiento_mo, d.rendimiento_mo, n4)
+  pon('Rendimiento EQ', a.rendimiento_eq, d.rendimiento_eq, n4)
+  const quedan = [...a.recursos]
+  for (const x of d.recursos) {
+    const i = quedan.findIndex((y) => y.tipo === x.tipo && y.descripcion === x.descripcion)
+    if (i < 0) {
+      r.push({ campo: 'Recurso agregado', antes: null, despues: `${x.descripcion}: ${n4(x.cantidad)} ${x.unidad} × ${n4(x.precio)}` })
+      continue
+    }
+    const [y] = quedan.splice(i, 1)
+    pon(`${x.descripcion}, unidad`, y.unidad, x.unidad)
+    pon(`${x.descripcion}, cuadrilla`, y.cuadrilla, x.cuadrilla, n4)
+    pon(`${x.descripcion}, cantidad`, y.cantidad, x.cantidad, n4)
+    pon(`${x.descripcion}, precio`, y.precio, x.precio, n4)
+  }
+  for (const y of quedan) r.push({ campo: 'Recurso quitado', antes: null, despues: y.descripcion })
+  return r
 }
 
 /** Color del S10 por nivel: 1 rojo, 2 azul, 3 fucsia; los demás, normal. */
@@ -33,10 +192,11 @@ export function estaDebajo(a, b) {
   return b.startsWith(`${a}.`)
 }
 
-/** El siguiente número con los mismos dígitos: «01.01.02» → «01.01.03»; «9» → «10». */
+/** El siguiente número con los mismos dígitos: «02» → «03»; «9» → «10»; en gastos generales, «G8» → «G9». */
+const numeroDe = (parte) => Number(parte.replace(/\D/g, ''))
 function siguiente(parte) {
-  const n = String(Number(parte) + 1)
-  return n.padStart(parte.length, '0')
+  const letra = parte.replace(/\d+$/, '')
+  return letra + String(numeroDe(parte) + 1).padStart(parte.length - letra.length, '0')
 }
 
 /**
@@ -49,13 +209,13 @@ export function itemSugerido(elegida, items) {
   const usados = new Set(items)
   if (!elegida) {
     const primeros = items.filter((i) => !i.includes('.'))
-    let candidato = primeros.length ? siguiente(primeros.reduce((a, b) => (Number(b) > Number(a) ? b : a))) : '01'
+    let candidato = primeros.length ? siguiente(primeros.reduce((a, b) => (numeroDe(b) > numeroDe(a) ? b : a))) : '01'
     while (usados.has(candidato)) candidato = siguiente(candidato)
     return candidato
   }
   if (elegida.es_titulo) {
     const hijas = items.filter((i) => padreDe(i) === elegida.item).map((i) => i.slice(elegida.item.length + 1))
-    let parte = hijas.length ? siguiente(hijas.reduce((a, b) => (Number(b) > Number(a) ? b : a))) : '01'
+    let parte = hijas.length ? siguiente(hijas.reduce((a, b) => (Number(b) > Number(a) ? b : a))) : /^[A-Z]/.test(elegida.item) ? '1' : '01'
     while (usados.has(`${elegida.item}.${parte}`)) parte = siguiente(parte)
     return `${elegida.item}.${parte}`
   }

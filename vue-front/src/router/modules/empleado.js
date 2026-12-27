@@ -375,11 +375,18 @@ export default [
     meta: { actor: 'empleado', perfil: 'configura_vales' },
   },
   {
-    // «Presupuesto base»: residente de obra y administrador corporativo.
+    // «Presupuesto base»: residente de obra, Control de proyecto y administrador corporativo.
     path: '/empleado/presupuesto',
     name: 'empleado-presupuesto',
     component: () => import('@/views/empleado/Presupuesto.vue'),
     meta: { actor: 'empleado', perfil: 'edita_presupuesto' },
+  },
+  {
+    // «Control del gasto»: solo el administrador corporativo (muestra precios).
+    path: '/empleado/control-gasto',
+    name: 'empleado-control-gasto',
+    component: () => import('@/views/empleado/ControlGasto.vue'),
+    meta: { actor: 'empleado', perfil: 've_control_gasto' },
   },
   {
     // «Movimiento entre almacenes» solo para ver (residente y administradores).

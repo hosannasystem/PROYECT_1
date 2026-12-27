@@ -57,3 +57,19 @@ export function borrarGuardado(id) {
 export function descartarGuardado(id, motivo) {
   return request({ url: `${B}/${id}/descartar`, method: 'post', data: { motivo } })
 }
+
+// Pedir por partida (Producción y Residente). Solo cantidades, sin precios.
+/** { data: [{ id, item, descripcion, unidad, metrado, centro_costo, proyecto, tiene_apu }] } */
+export function partidasParaPedir(empleadoId) {
+  return request({ url: `${BASE}/partidas`, method: 'get', params: { empleado_id: empleadoId } })
+}
+
+/** Gastos generales a los que se puede cargar: { data: [{ id, item, descripcion, unidad, grupo, proyecto, proyecto_nombre }] } */
+export function gastosParaPedir(empleadoId) {
+  return request({ url: `${BASE}/gastos`, method: 'get', params: { empleado_id: empleadoId } })
+}
+
+/** { partida, insumos: [{ clave, insumo, unidad, necesita, previsto, pedido, filas: [{ compra_clave, descripcion, unidad, equivale, cantidad, pedido, unidad_medida_id, material }] }] } */
+export function insumosParaPedir(empleadoId, partidaId) {
+  return request({ url: `${BASE}/partidas/${partidaId}`, method: 'get', params: { empleado_id: empleadoId } })
+}

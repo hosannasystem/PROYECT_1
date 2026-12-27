@@ -1,11 +1,14 @@
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Delete, Check, Back, Document, CircleClose } from '@element-plus/icons-vue'
+import { Plus, Delete, Check, Back, Document, CircleClose, List } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
-import { opcionesRequerimiento, buscarMateriales, crearRequerimiento, verGuardado, crearGuardado, corregirGuardado, descartarGuardado } from '@/api/misRequerimientos'
+import { opcionesRequerimiento, buscarMateriales, crearRequerimiento, verGuardado, crearGuardado, corregirGuardado, descartarGuardado, insumosParaPedir, partidasParaPedir, gastosParaPedir } from '@/api/misRequerimientos'
+import ElegirInsumos from '@/components/presupuesto/ElegirInsumos.vue'
 import { fechaCorta } from '@/utils/requerimiento'
+import { numeroS10 } from '@/utils/presupuesto'
+import { pedidoEnFilas, pasaPrevisto } from '@/utils/pedidoPartida'
 
 /**
  * Nuevo requerimiento (modelo de la empresa):
@@ -14,6 +17,13 @@ import { fechaCorta } from '@/utils/requerimiento'
  * - detalle: en MATERIALES cada ítem se elige del catálogo o se escribe a
  *   mano; en SERVICIOS se escribe a mano. Centro de costo, por ahora, a mano.
  * Al guardar queda «Pendiente de aprobación».
+ *
+ * PRODUCCIÓN y RESIDENTE, si su obra tiene presupuesto, eligen los materiales
+ * por partida: cada fila recuerda su insumo y avisa si pasa lo previsto. Lo
+ * que no está en un APU se puede pedir y queda «fuera de presupuesto».
+ * «Cargar a»: cada ítem va a una partida o a un gasto general (residente,
+ * administrador de obra y administrador corporativo), para el control del gasto.
+ * Un presupuesto TYM no tiene APUs: solo se elige la fila, que se controla por monto.
  *
  * DIGITADOR: si el lugar elegido es de digitador, el botón es «Guardar»
  * (no se envía: lo envía el jefe de su área). Con ?guardado=ID se abre lo
@@ -36,11 +46,108 @@ let clave = 1
 const lugar = computed(() => op.value.lugares.find((l) => l.empleado_id === empleadoId.value))
 const tipo = computed(() => op.value.tipos.find((t) => t.id === tipoId.value))
 const esMaterial = computed(() => tipo.value?.clase === 'material')
+const esRestringido = computed(() => tipo.value?.clase === 'restringido') // alimentación, hospedaje
+const tipos = computed(() => op.value.tipos.filter((t) => t.clase !== 'restringido' || lugar.value?.pide_restringidos))
 const textoLugar = (l) => (l.proyecto ? `${l.area} — ${l.proyecto.codigo} (${l.proyecto.nombre})` : `${l.area} — Oficina central`)
 const formato = (n) => String(n ?? '').padStart(4, '0')
 
 function filaNueva() {
-  return { _key: clave++, modo: 'catalogo', material_id: null, _material: null, _opciones: [], _buscando: false, descripcion: '', unidad_medida_id: null, cantidad: '', centro_costo: '', observaciones: '', fase_proyecto_id: null }
+  return { _key: clave++, modo: 'catalogo', material_id: null, _material: null, _opciones: [], _buscando: false, descripcion: '', unidad_medida_id: null, cantidad: '', centro_costo: '', observaciones: '', fase_proyecto_id: null, presupuesto_partida_id: null, presupuesto_gasto_id: null, insumo_clave: null, compra_clave: null, _partida: null, _insumo: null }
+}
+
+// ───── Por partida ─────
+const eligiendo = ref(false)
+const porPartida = computed(() => esMaterial.value && !!lugar.value?.elige_insumos && !soloVer.value)
+const pasa = (f) => (f._insumo ? pasaPrevisto(filas.value, f._insumo) : 0)
+const fueraDePresupuesto = (f) => !!f.presupuesto_partida_id && !f.insumo_clave && !f._partida?.tym
+
+// ───── Cargar a una partida o a un gasto general ─────
+const partidas = ref([])
+const gastos = ref([])
+const conCargo = computed(() => !!lugar.value && (lugar.value.usa_partidas || lugar.value.usa_gastos))
+const obligaCargo = computed(() => !!(esRestringido.value ? lugar.value?.obliga_cargo_restringido : lugar.value?.obliga_cargo))
+const cargoDe = (f) => (f.presupuesto_gasto_id ? `g${f.presupuesto_gasto_id}` : f.presupuesto_partida_id ? `p${f.presupuesto_partida_id}` : null)
+const opcionesCargo = computed(() => {
+  const g = new Map()
+  const poner = (grupo, valor, x) => g.set(grupo, [...(g.get(grupo) || []), { valor, texto: `${x.item} ${x.descripcion}${x.reembolsable ? ' (reembolsable)' : ''}`, grupo: x.grupo }])
+  for (const x of partidas.value.filter((p) => p.tym)) poner(`Costo directo · ${x.proyecto} ${x.proyecto_nombre}`, `p${x.id}`, x)
+  for (const x of gastos.value) poner(`Gastos generales · ${x.proyecto} ${x.proyecto_nombre}`, `g${x.id}`, x)
+  for (const x of partidas.value.filter((p) => !p.tym)) poner(`Partidas · ${x.proyecto}`, `p${x.id}`, x)
+  return [...g].map(([grupo, lista]) => ({ grupo, lista }))
+})
+const gastoDe = (f) => (f.presupuesto_gasto_id ? gastos.value.find((x) => x.id === f.presupuesto_gasto_id) : null)
+/** De qué obra es la partida o el gasto elegido (el administrador corporativo ve los de todas). */
+const obraDelGasto = (f) => (lugar.value?.proyecto ? null : f._partida || gastoDe(f))
+/** En TYM, el centro de costo de la fila elegida se pone solo y cambia con ella. */
+const centroDeTym = (f) => (f._partida ? f._partida.tym && f._partida.centro_costo : gastoDe(f)?.centro_costo) || ''
+watch(lugar, async (l) => {
+  partidas.value = gastos.value = []
+  if (!l) return
+  const [p, g] = await Promise.all([
+    l.usa_partidas ? partidasParaPedir(l.empleado_id).catch(() => null) : { data: [] },
+    l.usa_gastos ? gastosParaPedir(l.empleado_id).catch(() => null) : { data: [] },
+  ])
+  if (l.empleado_id !== empleadoId.value) return
+  if (!p || !g) ElMessage.error('No se pudieron cargar las partidas o los gastos generales. Vuelve a abrir la página.')
+  partidas.value = p?.data || []
+  gastos.value = g?.data || []
+})
+function cargarA(f, valor) {
+  desenlazar(f)
+  if (valor?.startsWith('g')) {
+    f.presupuesto_gasto_id = Number(valor.slice(1))
+    f.centro_costo ||= centroDeTym(f)
+  } else if (valor) {
+    const p = partidas.value.find((x) => x.id === Number(valor.slice(1)))
+    if (!p) return
+    Object.assign(f, { presupuesto_partida_id: p.id, _partida: p, centro_costo: f.centro_costo || p.centro_costo || '' })
+  }
+  delete errores.value[`${f._key}.cargo`]
+}
+const enFormulario = (insumo, compra) => pedidoEnFilas(filas.value, insumo, compra)
+
+/** Une la fila con su partida y el insumo (o su complemento) con que se pide. */
+function enlazar(f, partida, insumo, compra) {
+  Object.assign(f, { presupuesto_partida_id: partida.id, _partida: partida, insumo_clave: insumo.clave, compra_clave: compra.compra_clave })
+  f._insumo = { ...insumo, equivale: compra.equivale, compra_unidad: compra.unidad, unidad_medida_id: compra.unidad_medida_id }
+}
+function desenlazar(f) {
+  if (f.centro_costo === centroDeTym(f)) f.centro_costo = ''
+  Object.assign(f, { presupuesto_partida_id: null, presupuesto_gasto_id: null, insumo_clave: null, compra_clave: null, _partida: null, _insumo: null })
+}
+const ponerNuevas = (nuevas) => {
+  filas.value = [...filas.value.filter((f) => !filaVacia(f)), ...nuevas]
+}
+function agregarInsumos(lista) {
+  if (filas.value.filter((f) => !filaVacia(f)).length + lista.length > op.value.maximo_items) return ElMessage.warning(`Máximo ${op.value.maximo_items} ítems.`)
+  ponerNuevas(lista.map(({ partida, insumo, fila, cantidad }) => {
+    const f = { ...filaNueva(), cantidad, centro_costo: partida.centro_costo || '', unidad_medida_id: fila.unidad_medida_id }
+    if (fila.material) Object.assign(f, { material_id: fila.material.id, _material: fila.material, _opciones: [fila.material] })
+    else Object.assign(f, { modo: 'mano', descripcion: fila.descripcion.toUpperCase() })
+    enlazar(f, partida, insumo, fila)
+    return f
+  }))
+}
+function agregarOtro(partida) {
+  ponerNuevas([{ ...filaNueva(), presupuesto_partida_id: partida.id, _partida: partida, centro_costo: partida.centro_costo || '' }])
+}
+/** Vuelve a leer lo previsto y lo pedido de las filas enlazadas (al abrir lo guardado por un digitador). */
+async function leerInsumos() {
+  const ids = [...new Set(filas.value.map((f) => f.presupuesto_partida_id).filter(Boolean))]
+  await Promise.all(ids.map(async (id) => {
+    const r = await insumosParaPedir(empleadoId.value, id).catch(() => null) // si ya no se puede pedir, lo dice el servidor al enviar
+    for (const f of filas.value.filter((x) => r && x.presupuesto_partida_id === id)) {
+      f._partida = r.partida
+      const insumo = r.insumos.find((x) => x.clave === f.insumo_clave)
+      const compra = insumo?.filas.find((x) => x.compra_clave === f.compra_clave)
+      if (compra) enlazar(f, r.partida, insumo, compra)
+    }
+  }))
+}
+/** Si cambia el lugar, las partidas ya no son las mismas. */
+function alCambiarLugar() {
+  filas.value.forEach(desenlazar)
+  if (!tipos.value.some((t) => t.id === tipoId.value)) tipoId.value = null
 }
 
 async function cargar() {
@@ -75,8 +182,13 @@ async function abrirGuardado(id) {
     centro_costo: i.centro_costo || '',
     observaciones: i.observaciones || '',
     fase_proyecto_id: i.fase_proyecto_id,
+    presupuesto_partida_id: i.presupuesto_partida_id || null,
+    presupuesto_gasto_id: i.presupuesto_gasto_id || null,
+    insumo_clave: i.insumo_clave || null,
+    compra_clave: i.compra_clave || null,
   }))
   filas.value = deItems.length ? deItems : [filaNueva()]
+  await leerInsumos()
   firmaAbierta.value = JSON.stringify(paraGuardar())
 }
 
@@ -127,7 +239,11 @@ async function descartar() {
 
 function agregarItem() {
   if (filas.value.length >= op.value.maximo_items) return ElMessage.warning(`Máximo ${op.value.maximo_items} ítems.`)
-  filas.value.push(filaNueva())
+  // Varios ítems seguidos suelen ir al mismo gasto general o fila TYM: se propone el de la fila anterior.
+  const antes = filas.value.at(-1)
+  const nueva = { ...filaNueva(), modo: esMaterial.value || !tipo.value ? 'catalogo' : 'mano' }
+  if (antes && (antes.presupuesto_gasto_id || antes._partida?.tym)) cargarA(nueva, cargoDe(antes))
+  filas.value.push(nueva)
 }
 function quitar(fila) {
   filas.value = filas.value.filter((f) => f !== fila)
@@ -138,7 +254,9 @@ function cambiarModo(fila, modo) {
   fila.modo = modo
   fila.material_id = null
   fila._material = null
-  if (modo === 'mano') fila.unidad_medida_id = null
+  // Un insumo del presupuesto se pide siempre en su unidad.
+  fila.unidad_medida_id = modo === 'mano' ? (fila._insumo?.unidad_medida_id ?? null) : null
+  if (modo === 'mano' && fila._insumo) fila.descripcion = fila.compra_clave ? fila.compra_clave.split('|')[0] : fila._insumo.insumo.toUpperCase()
 }
 
 async function buscar(fila, texto) {
@@ -162,11 +280,11 @@ const unidadTexto = (id) => op.value.unidades.find((u) => u.id === id)?.nombre |
 
 function alCambiarTipo() {
   // En servicios todo se escribe a mano.
-  if (!esMaterial.value) filas.value.forEach((f) => f.modo === 'catalogo' && cambiarModo(f, 'mano'))
+  if (!esMaterial.value) filas.value.forEach((f) => (f.insumo_clave && desenlazar(f), f.modo === 'catalogo' && cambiarModo(f, 'mano')))
   else filas.value.forEach((f) => !f.descripcion && !f.material_id && (f.modo = 'catalogo'))
 }
 
-const filaVacia = (f) => !f.material_id && !f.descripcion.trim() && !String(f.cantidad).trim() && !f.centro_costo.trim() && !f.observaciones.trim()
+const filaVacia = (f) => !f.material_id && !f.descripcion.trim() && !String(f.cantidad).trim() && (!f.centro_costo.trim() || f.centro_costo === centroDeTym(f)) && !f.observaciones.trim()
 const firmaAbierta = ref(null) // cómo llegó lo guardado: si no se tocó, salir no pregunta
 const hayCambios = computed(() => {
   if (guardado.value) return false
@@ -183,6 +301,10 @@ function paraApi(f) {
     centro_costo: f.centro_costo || null,
     observaciones: f.observaciones || null,
     fase_proyecto_id: f.fase_proyecto_id || null,
+    presupuesto_partida_id: f.presupuesto_partida_id,
+    presupuesto_gasto_id: f.presupuesto_gasto_id,
+    insumo_clave: f.insumo_clave,
+    compra_clave: f.compra_clave,
   }
 }
 
@@ -193,12 +315,21 @@ async function guardar() {
     errores.value = { items: 'Agrega al menos un ítem.' }
     return
   }
+  if (obligaCargo.value) {
+    const sinCargo = enviar.filter((f) => !cargoDe(f))
+    if (sinCargo.length) {
+      errores.value = Object.fromEntries(sinCargo.map((f) => [`${f._key}.cargo`, 'Elige a qué se carga.']))
+      return ElMessage.warning('En «Cargar a», elige la partida o el gasto general de cada ítem: sirve para el control del gasto.')
+    }
+  }
   const aprobador = lugar.value?.aprobadores?.join(' → ') || ''
+  const [pasan, fuera] = [enviar.filter((f) => pasa(f) > 0).length, enviar.filter(fueraDePresupuesto).length]
+  const avisos = [pasan && `${pasan} ${pasan === 1 ? 'ítem pasa' : 'ítems pasan'} lo previsto en el presupuesto`, fuera && `${fuera} ${fuera === 1 ? 'está' : 'están'} fuera de presupuesto`].filter(Boolean).join(' y ')
   try {
     await ElMessageBox.confirm(
-      `Se enviará el requerimiento con ${enviar.length} ${enviar.length === 1 ? 'ítem' : 'ítems'}${aprobador ? ` para que lo apruebe: ${aprobador}` : ''}. Después ya no podrás cambiarlo (sí anularlo mientras esté pendiente).`,
+      `${avisos ? `Atención: ${avisos}. Se puede enviar igual; quien aprueba lo verá. ` : ''}Se enviará el requerimiento con ${enviar.length} ${enviar.length === 1 ? 'ítem' : 'ítems'}${aprobador ? ` para que lo apruebe: ${aprobador}` : ''}. Después ya no podrás cambiarlo (sí anularlo mientras esté pendiente).`,
       'Enviar requerimiento',
-      { confirmButtonText: 'Enviar', cancelButtonText: 'Revisar', type: 'info' }
+      { confirmButtonText: 'Enviar', cancelButtonText: 'Revisar', type: avisos ? 'warning' : 'info' }
     )
   } catch {
     return
@@ -272,7 +403,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
             <div class="etiqueta">Pido desde (área y lugar)</div>
-            <el-select v-model="empleadoId" placeholder="Elige" class="w-full" :disabled="!!guardadoAbierto" :class="{ 'con-error': errores.empleado_id }">
+            <el-select v-model="empleadoId" placeholder="Elige" class="w-full" :disabled="!!guardadoAbierto" :class="{ 'con-error': errores.empleado_id }" @change="alCambiarLugar">
               <el-option v-for="l in lugaresElegibles" :key="l.empleado_id" :label="textoLugar(l)" :value="l.empleado_id" />
             </el-select>
             <div v-if="errores.empleado_id" class="msg-error">{{ errores.empleado_id }}</div>
@@ -280,7 +411,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
           <div>
             <div class="etiqueta">Tipo de requerimiento</div>
             <el-select v-model="tipoId" placeholder="Elige" class="w-full" :class="{ 'con-error': errores.tipo_requerimiento_id }" @change="alCambiarTipo">
-              <el-option v-for="t in op.tipos" :key="t.id" :label="t.nombre" :value="t.id" />
+              <el-option v-for="t in tipos" :key="t.id" :label="t.nombre" :value="t.id" />
             </el-select>
             <div v-if="errores.tipo_requerimiento_id" class="msg-error">{{ errores.tipo_requerimiento_id }}</div>
           </div>
@@ -304,7 +435,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
           <span v-else class="text-red-500">El gerente aún no configuró quién aprueba: no se podrá enviar.</span>
         </div>
         <div v-if="tipo" class="mt-1 text-xs text-gray-500">
-          {{ esMaterial ? 'Materiales: elige cada ítem del catálogo o escríbelo a mano si no está.' : 'Servicios: escribe cada ítem a mano.' }}
+          {{ porPartida ? 'Materiales: usa «Elegir por partida» para pedir lo que está en el presupuesto. Lo que agregues aparte, dinos en «Cargar a» a qué va.' : esMaterial ? 'Materiales: elige cada ítem del catálogo o escríbelo a mano si no está.' : esRestringido ? 'Escribe cada ítem a mano y elige en «Cargar a» la obra y su gasto general (o, si es TYM, su fila del costo directo).' : 'Servicios: escribe cada ítem a mano.' }}
         </div>
       </section>
 
@@ -348,15 +479,37 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
                 <el-button v-if="esMaterial" link type="primary" size="small" @click="cambiarModo(row, 'catalogo')">Elegir del catálogo</el-button>
               </template>
               <div v-if="err(row, 'material_id') || err(row, 'descripcion')" class="msg-error">{{ err(row, 'material_id') || err(row, 'descripcion') }}</div>
+              <div v-if="row._partida" class="text-xs text-gray-500 leading-4 mt-0.5" data-de-partida>
+                {{ row._partida.item }} {{ row._partida.descripcion }}<template v-if="row._insumo"> · <b>{{ row._insumo.insumo }}</b>: previsto {{ numeroS10(row._insumo.previsto, 4) }} {{ row._insumo.unidad }}, ya pedido {{ numeroS10(row._insumo.pedido, 4) }}</template>
+              </div>
+              <div v-if="pasa(row) > 0" class="text-xs text-red-600 leading-4" data-aviso-pasa>Pasa lo previsto en {{ numeroS10(pasa(row), 4) }} {{ row._insumo.unidad }}. Se puede pedir igual.</div>
+              <el-tag v-if="fueraDePresupuesto(row)" size="small" type="warning" data-fuera>Fuera de presupuesto</el-tag>
+              <div v-if="err(row, 'presupuesto_partida_id')" class="msg-error">{{ err(row, 'presupuesto_partida_id') }}</div>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="conCargo" :label="obligaCargo ? 'Cargar a *' : 'Cargar a (opcional)'" min-width="230">
+            <template #default="{ row }">
+              <span v-if="row.insumo_clave" class="text-xs text-gray-500">Partida {{ row._partida?.item }}</span>
+              <template v-else>
+                <el-select :model-value="cargoDe(row)" filterable clearable :placeholder="lugar.usa_gastos ? (lugar.usa_partidas ? 'Partida o gasto general' : 'Gasto general') : 'Partida'" :class="{ 'con-error': err(row, 'cargo') }" data-cargo @change="(v) => cargarA(row, v)">
+                  <el-option-group v-for="g in opcionesCargo" :key="g.grupo" :label="g.grupo">
+                    <el-option v-for="o in g.lista" :key="o.valor" :value="o.valor" :label="o.texto" :title="o.grupo || ''" />
+                  </el-option-group>
+                </el-select>
+                <div v-if="obraDelGasto(row)" class="text-xs text-gray-500 leading-4" data-obra-gasto>Obra {{ obraDelGasto(row).proyecto }} {{ obraDelGasto(row).proyecto_nombre }}</div>
+                <div v-if="row._partida?.reembolsable || gastoDe(row)?.reembolsable" class="text-xs text-amber-700 dark:text-amber-400 leading-4" data-reembolsable>Reembolsable: el cliente paga el gasto real, con factura.</div>
+                <div v-if="err(row, 'cargo')" class="msg-error" data-error-cargo>{{ err(row, 'cargo') }}</div>
+              </template>
             </template>
           </el-table-column>
           <el-table-column label="Unidad de medida" width="160">
             <template #default="{ row }">
-              <span v-if="row.modo === 'catalogo' && esMaterial" class="text-gray-500">{{ unidadTexto(row.unidad_medida_id) || row._material?.unidad || '—' }}</span>
+              <span v-if="row._insumo?.unidad_medida_id || (row.modo === 'catalogo' && esMaterial)" class="text-gray-500">{{ unidadTexto(row.unidad_medida_id) || row._material?.unidad || '—' }}</span>
               <template v-else>
                 <el-select v-model="row.unidad_medida_id" filterable placeholder="Elige" :class="{ 'con-error': err(row, 'unidad_medida_id') }">
                   <el-option v-for="u in op.unidades" :key="u.id" :label="u.nombre" :value="u.id" />
                 </el-select>
+                <div v-if="row._insumo" class="text-xs text-gray-500 leading-4">En el presupuesto: {{ row._insumo.compra_unidad }}</div>
                 <div v-if="err(row, 'unidad_medida_id')" class="msg-error">{{ err(row, 'unidad_medida_id') }}</div>
               </template>
             </template>
@@ -406,7 +559,8 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
       <div v-if="errores.items" class="msg-error">{{ errores.items }}</div>
       <div class="flex flex-wrap items-center gap-2">
         <template v-if="!soloVer">
-          <el-button type="primary" :icon="Plus" :disabled="cargando" @click="agregarItem">Agregar ítem</el-button>
+          <el-button v-if="porPartida" type="primary" :icon="List" :disabled="cargando" data-boton="por-partida" @click="eligiendo = true">Elegir por partida</el-button>
+          <el-button type="primary" :plain="porPartida" :icon="Plus" :disabled="cargando" @click="agregarItem">Agregar ítem</el-button>
           <template v-if="esDigitador">
             <el-button type="success" :icon="Document" :loading="guardando" :disabled="!empleadoId" data-boton="guardar-digitador" @click="guardarDigitador">Guardar</el-button>
             <span class="text-sm text-gray-500">Solo se guarda: todavía no se envía para aprobación.</span>
@@ -423,6 +577,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
         <el-button v-else :icon="Back" @click="router.push({ name: 'empleado-requerimientos-guardados' })">Volver a los guardados</el-button>
       </div>
     </div>
+    <ElegirInsumos v-model="eligiendo" :empleado-id="empleadoId" :en-formulario="enFormulario" @agregar="agregarInsumos" @otro="agregarOtro" />
   </EmpleadoLayout>
 </template>
 

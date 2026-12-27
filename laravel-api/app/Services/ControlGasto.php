@@ -1,0 +1,262 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Apu;
+use App\Models\ApuComplemento;
+use App\Models\Area;
+use App\Models\Orden;
+use App\Models\Presupuesto;
+use App\Models\PresupuestoGasto;
+use App\Models\PresupuestoPartida;
+use App\Models\Proyecto;
+use App\Models\TipoCambio;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * «Control del gasto» de los materiales y los gastos generales de una obra: lo presupuestado en los
+ * APUs contra lo que dicen las órdenes, por partida y por insumo.
+ * - Gastado: órdenes aprobadas o enviadas al proveedor. En trámite: las que
+ *   todavía están en borrador, por aprobar o rechazadas.
+ * - El presupuesto no lleva IGV: a las órdenes con IGV incluido se les quita.
+ * - TYM no tiene APUs: su costo directo se compara por monto, fila por fila,
+ *   como los gastos generales, con lo reembolsable aparte.
+ * - Órdenes en la otra moneda (soles o dólares): con el tipo de cambio de su
+ *   fecha. Si no hay tipo de cambio no se suman y se avisa.
+ */
+class ControlGasto
+{
+    public const GASTADO = [Orden::APROBADA, Orden::ENVIADA];
+
+    /** @var array<string, ?string> tipo de cambio por fecha */
+    private array $cambios = [];
+
+    private function __construct(private readonly Presupuesto $presupuesto, private readonly Proyecto $proyecto) {}
+
+    public static function de(Proyecto $proyecto): ?self
+    {
+        $p = Presupuesto::where('proyecto_id', $proyecto->id)->first();
+
+        return $p ? new self($p, $proyecto) : null;
+    }
+
+    /** Totales, una fila por partida con materiales, y lo comprado para la obra sin partida. */
+    public function resumen(): array
+    {
+        $sinPartida = $this->lineas(fn ($q) => $q->whereNull('i.presupuesto_partida_id')->whereNull('i.presupuesto_gasto_id')->where('r.proyecto_id', $this->proyecto->id)->whereNotNull('oi.id'));
+        $comun = [
+            'moneda' => $this->presupuesto->moneda,
+            'tym' => $this->presupuesto->esTym(),
+            'gastos_generales' => $this->porMonto($this->presupuesto->gastos()->get(), 'presupuesto_gasto_id'),
+            'sin_partida' => $this->saldo('0.00', $sinPartida) + ['compras' => $sinPartida->sortByDesc('orden_id')->values()->map(fn ($l) => $this->lineaVista($l))],
+        ];
+        if ($comun['tym']) {
+            return $comun + ['costo_directo' => $this->porMonto($this->presupuesto->partidas()->get(), 'presupuesto_partida_id')];
+        }
+
+        $partidas = $this->presupuesto->partidas()->where('es_titulo', false)->with('apu.recursos')->get();
+        $complementos = ApuComplemento::whereIn('presupuesto_partida_id', $partidas->pluck('id'))->orderBy('orden')->get()->groupBy('presupuesto_partida_id');
+        $lineas = $this->lineas(fn ($q) => $q->whereIn('i.presupuesto_partida_id', $partidas->pluck('id')))->groupBy('presupuesto_partida_id');
+
+        $filas = $partidas->map(function (PresupuestoPartida $p) use ($complementos, $lineas) {
+            $suyas = $lineas[$p->id] ?? collect();
+            $insumos = $this->insumosDe($p, $complementos[$p->id] ?? collect(), $suyas);
+            if (! $insumos && $suyas->isEmpty()) {
+                return null;
+            }
+            $presupuestado = $this->sumar($insumos, 'costo_apu');
+
+            return $this->filaPartida($p) + $this->saldo($presupuestado, $suyas) + [
+                'pasa_insumo' => collect($insumos)->contains(fn ($x) => $x['pasa_costo']),
+                'pasa_cantidad' => collect($insumos)->contains(fn ($x) => $x['pasa_cantidad']),
+                'fuera' => $suyas->whereNull('insumo_clave')->count(),
+            ];
+        })->filter()->values();
+
+        $total = $this->saldo($this->sumar($filas, 'presupuestado'), collect());
+        foreach (['gastado', 'en_tramite'] as $c) {
+            $total[$c] = $this->sumar($filas, $c);
+        }
+        $total['saldo'] = bcsub($total['presupuestado'], bcadd($total['gastado'], $total['en_tramite'], 2), 2);
+        $total['sin_cambio'] = $filas->sum('sin_cambio');
+
+        return $comun + ['partidas' => $filas, 'total' => $total];
+    }
+
+    /**
+     * Gastos generales (y el costo directo en TYM), por monto: lo presupuestado
+     * contra las órdenes de los pedidos cargados a cada fila. Lo que no se
+     * compra (sueldos) va aparte, solo con lo presupuestado. En TYM, lo
+     * «Reembolsable» también va aparte: el cliente paga el gasto real.
+     *
+     * @param  Collection<int, PresupuestoPartida|PresupuestoGasto>  $todas
+     */
+    private function porMonto(Collection $todas, string $columna): array
+    {
+        $titulos = $todas->where('nivel', 1)->pluck('descripcion', 'item');
+        $todas = $todas->where('es_titulo', false)->values();
+        $lineas = $this->lineas(fn ($q) => $q->whereIn("i.$columna", $todas->pluck('id')))->groupBy($columna);
+        // Lo que ya no se valoriza solo se ve si tiene pedidos, sin nada presupuestado.
+        $todas = $todas->filter(fn ($g) => ($g->valoriza ?? true) || isset($lineas[$g->id]));
+        $vista = fn ($g) => $g->only(['id', 'item', 'descripcion', 'unidad']) + ['grupo' => $g->nivel > 1 ? $titulos->get(strtok($g->item, '.')) : null, 'valoriza' => (bool) ($g->valoriza ?? true)];
+
+        [$compra, $aparte] = $todas->partition(fn ($g) => $g->se_compra);
+        [$reembolsa, $propias] = $compra->map(function ($g) use ($lineas, $vista) {
+            $suyas = $lineas[$g->id] ?? collect();
+            $v = $vista($g);
+            $saldo = $this->saldo($v['valoriza'] ? $g->parcial : '0.00', $suyas);
+
+            return $v + $saldo + ['pasa' => bccomp($saldo['saldo'], '0', 2) < 0, 'compras' => $suyas->map(fn ($l) => $this->lineaVista($l))->values()];
+        })->partition(fn ($f) => $this->presupuesto->esTym() && Presupuesto::esReembolsable($f['unidad']))->map->values()->all();
+
+        return $this->conTotal($propias) + [
+            'reembolsables' => $this->conTotal($reembolsa),
+            'no_se_compran' => $aparte->values()->map(fn ($g) => $vista($g) + ['presupuestado' => $g->parcial]),
+            'no_se_compran_total' => $this->sumar($aparte, 'parcial'),
+        ];
+    }
+
+    private function conTotal(Collection $filas): array
+    {
+        $total = array_map(fn ($c) => $this->sumar($filas, $c), array_combine($c = ['presupuestado', 'gastado', 'en_tramite', 'saldo'], $c));
+
+        return ['filas' => $filas, 'total' => $total + ['sin_cambio' => $filas->sum('sin_cambio')]];
+    }
+
+    /** Una partida: cada insumo con lo presupuestado, su complemento y sus pedidos y órdenes. */
+    public function partida(int $id): ?array
+    {
+        $p = $this->presupuesto->partidas()->where('es_titulo', false)->with('apu.recursos')->find($id);
+        if (! $p) {
+            return null;
+        }
+        $lineas = $this->lineas(fn ($q) => $q->where('i.presupuesto_partida_id', $p->id));
+        $insumos = $this->insumosDe($p, ApuComplemento::where('presupuesto_partida_id', $p->id)->orderBy('orden')->get(), $lineas);
+
+        return [
+            'moneda' => $this->presupuesto->moneda,
+            'partida' => $this->filaPartida($p),
+            'insumos' => array_map(fn ($x) => array_merge($x, ['compras' => $x['compras']->map(fn ($l) => $this->lineaVista($l))->values()]), $insumos),
+            'fuera' => $lineas->whereNull('insumo_clave')->map(fn ($l) => $this->lineaVista($l))->values(),
+        ];
+    }
+
+    /**
+     * Los insumos del APU y, al final, los pedidos que ya no están en él. Si la
+     * partida no se valoriza, no hay nada presupuestado.
+     */
+    private function insumosDe(PresupuestoPartida $p, Collection $complementos, Collection $lineas): array
+    {
+        $porClave = $lineas->whereNotNull('insumo_clave')->groupBy('insumo_clave');
+        $insumos = ApuComplemento::dePartida($p, $complementos)->whereNotNull('necesita')->keyBy(fn ($x) => ApuComplemento::clave($x['insumo'], $x['unidad']));
+        if (! $p->valoriza) {
+            $insumos = $insumos->intersectByKeys($porClave);
+        }
+        $quitados = $porClave->diffKeys($insumos)->map(fn ($ls) => ['insumo' => $ls[0]->insumo, 'unidad' => $ls[0]->insumo_unidad, 'necesita' => '0.0000', 'costo_apu' => '0.00',
+            'cubre' => '0.0000', 'costo' => '0.00', 'items' => [], 'quitado' => true]);
+
+        return $insumos->union($quitados)->map(function (array $x, string $clave) use ($p, $porClave) {
+            $compras = $porClave[$clave] ?? collect();
+            $necesita = $p->valoriza ? $x['necesita'] : '0.0000';
+            $costo = $p->valoriza ? $x['costo_apu'] : '0.00';
+            $pedido = $compras->reduce(fn ($s, $l) => bcadd($s, $this->enApu($l), 4), '0.0000');
+            // Lo que ya tiene precio de una orden aprobada, para comparar cada unidad del APU.
+            $con = $compras->filter(fn ($l) => in_array($l->orden_estado, self::GASTADO, true) && $l->monto !== null);
+            $cantidad = $con->reduce(fn ($s, $l) => bcadd($s, bcmul($l->orden_cantidad, $l->equivale, 6), 6), '0');
+            $saldo = $this->saldo($costo, $compras);
+
+            return [
+                'insumo' => $x['insumo'], 'unidad' => $x['unidad'], 'quitado' => $x['quitado'] ?? false,
+                'necesita' => $necesita, 'costo_apu' => $costo,
+                'precio_apu' => bccomp($necesita, '0', 4) > 0 ? bcdiv($costo, $necesita, 4) : null,
+                'complemento' => $x['items'], 'complemento_costo' => $x['items'] ? $x['costo'] : null,
+                'pedido' => $pedido,
+                'pasa_cantidad' => bccomp(bcsub($pedido, $p->valoriza ? PedidoPorPartida::previsto($x) : '0', 4), '0.001', 4) >= 0,
+                'precio_compra' => bccomp($cantidad, '0', 6) > 0 ? bcdiv($con->reduce(fn ($s, $l) => bcadd($s, $l->monto, 2), '0'), $cantidad, 4) : null,
+                'pasa_costo' => bccomp($saldo['saldo'], '0', 2) < 0,
+                'compras' => $compras,
+            ] + $saldo;
+        })->values()->all();
+    }
+
+    /** @return array{presupuestado: string, gastado: string, en_tramite: string, saldo: string, sin_cambio: int} */
+    private function saldo(string $presupuestado, Collection $lineas): array
+    {
+        [$gastado, $tramite] = $lineas->whereNotNull('monto')->partition(fn ($l) => in_array($l->orden_estado, self::GASTADO, true))
+            ->map(fn (Collection $ls) => $ls->reduce(fn ($s, $l) => bcadd($s, $l->monto, 2), '0.00'))->all();
+
+        return ['presupuestado' => $presupuestado, 'gastado' => $gastado, 'en_tramite' => $tramite,
+            'saldo' => bcsub($presupuestado, bcadd($gastado, $tramite, 2), 2),
+            // Órdenes que no se pudieron pasar a la moneda del presupuesto.
+            'sin_cambio' => $lineas->filter(fn ($l) => $l->orden_id !== null && $l->monto === null)->count()];
+    }
+
+    /** Lo pedido (menos lo rechazado y anulado) con su orden vigente, si ya tiene. */
+    private function lineas(callable $filtro): Collection
+    {
+        return DB::table('requerimiento_items as i')->join('requerimientos as r', 'r.id', '=', 'i.requerimiento_id')
+            ->leftJoin('unidades_medida as u', 'u.id', '=', 'i.unidad_medida_id')
+            ->leftJoin('orden_items as oi', fn ($j) => $j->on('oi.requerimiento_item_id', '=', 'i.id')->where('oi.vigente', true))
+            ->leftJoin('ordenes as o', 'o.id', '=', 'oi.orden_id')->leftJoin('tipos_orden as t', 't.id', '=', 'o.tipo_orden_id')
+            ->leftJoin('monedas as m', 'm.id', '=', 'o.moneda_id')->leftJoin('proveedores as pr', 'pr.id', '=', 'o.proveedor_id')
+            ->where('r.empresa_id', $this->proyecto->empresa_id)->whereNotIn('r.estado', PedidoPorPartida::NO_CUENTAN)->where($filtro)
+            ->orderBy('r.fecha')->orderBy('i.id')
+            ->get(['i.id', 'i.presupuesto_partida_id', 'i.presupuesto_gasto_id', 'i.insumo_clave', 'i.insumo', 'i.insumo_unidad', 'i.equivale', 'i.descripcion', 'i.cantidad', 'u.abreviatura as unidad',
+                'r.correlativo', 'r.codigo_area', 'r.anio', 'r.fecha', 'r.area_nombre', 'r.solicitante_nombre',
+                'oi.cantidad as orden_cantidad', 'oi.precio', 'oi.total', 'o.id as orden_id', 'o.correlativo as orden_correlativo', 'o.anio as orden_anio', 'o.fecha as orden_fecha',
+                'o.estado as orden_estado', 'o.incluye_igv', 't.abreviatura as orden_tipo', 'm.codigo as moneda', 'pr.razon_social as proveedor'])
+            ->each(fn ($l) => $l->monto = $l->orden_id === null ? null : $this->monto($l));
+    }
+
+    /** Lo de la orden sin IGV y en la moneda del presupuesto; null si no hay cómo convertirlo. */
+    private function monto(object $l): ?string
+    {
+        $monto = $l->incluye_igv ? bcdiv($l->total, bcadd('1', (string) Orden::IGV, 2), 8) : $l->total;
+        $de = trim($l->moneda);
+        $a = $this->presupuesto->moneda;
+        if ($de !== $a) {
+            if (! in_array($de, ['PEN', 'USD'], true)) {
+                return null;
+            }
+            $valor = $this->cambios[$l->orden_fecha] ??= TipoCambio::vigente($this->proyecto->empresa_id, $l->orden_fecha)?->valor;
+            if ($valor === null || bccomp($valor, '0', 3) <= 0) {
+                return null;
+            }
+            $monto = $a === 'PEN' ? bcmul($monto, $valor, 8) : bcdiv($monto, $valor, 8);
+        }
+
+        return Apu::redondear($monto, 2);
+    }
+
+    /** Lo pedido en la unidad del APU. */
+    private function enApu(object $l): string
+    {
+        return bcmul($l->cantidad, $l->equivale, 4);
+    }
+
+    private function lineaVista(object $l): array
+    {
+        return [
+            'requerimiento' => str_pad((string) $l->correlativo, 4, '0', STR_PAD_LEFT).'-'.Area::formatoCodigo((int) $l->codigo_area).'-'.$l->anio,
+            'fecha' => $l->fecha, 'area' => $l->area_nombre, 'solicitante' => $l->solicitante_nombre,
+            'descripcion' => $l->descripcion, 'unidad' => $l->unidad, 'cantidad' => $l->orden_cantidad ?? $l->cantidad,
+            'orden' => $l->orden_id === null ? null : [
+                'numero' => $l->orden_tipo.' '.Orden::formatoNumero($l->orden_correlativo, $l->orden_anio), 'fecha' => $l->orden_fecha,
+                'estado' => $l->orden_estado, 'estado_texto' => Orden::ESTADOS[$l->orden_estado], 'proveedor' => $l->proveedor,
+                'moneda' => trim($l->moneda), 'incluye_igv' => (bool) $l->incluye_igv, 'precio' => $l->precio, 'total' => $l->total,
+            ],
+            'monto' => $l->monto, // sin IGV, en la moneda del presupuesto
+        ];
+    }
+
+    private function filaPartida(PresupuestoPartida $p): array
+    {
+        return $p->only(['id', 'item', 'descripcion', 'unidad', 'metrado', 'valoriza']);
+    }
+
+    private function sumar(iterable $filas, string $campo): string
+    {
+        return collect($filas)->reduce(fn ($s, $f) => bcadd($s, $f[$campo], 2), '0.00');
+    }
+}
