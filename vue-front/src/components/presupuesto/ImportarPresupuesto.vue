@@ -204,6 +204,15 @@ function cerrar() {
         data-alerta="se-quitan"
       />
       <el-alert
+        v-if="revision.con_apu"
+        class="mt-2"
+        type="info"
+        show-icon
+        :closable="false"
+        :title="`${revision.con_apu} partida(s) tienen APU: conservan el precio de su APU, no el de este Excel.`"
+        data-alerta="con-apu"
+      />
+      <el-alert
         v-if="revision.omitidas?.length"
         class="mt-2"
         type="info"

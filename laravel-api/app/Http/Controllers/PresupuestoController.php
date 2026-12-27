@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Apu;
 use App\Models\CuentaEmpleado;
 use App\Models\Presupuesto;
 use App\Models\PresupuestoPartida;
 use App\Models\Proyecto;
 use App\Models\User;
+use App\Services\ApusExcel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -127,6 +129,19 @@ class PresupuestoController extends Controller
             $leidas = array_map(fn ($l) => ['centro_costo' => $centros[$l['item']] ?? ''] + $l, $leidas);
         }
 
+        // El precio de una partida con APU sale de su APU, no de este Excel.
+        $conApu = 0;
+        if ($actual) {
+            $precios = Apu::join('presupuesto_partidas as pp', 'pp.id', '=', 'apus.presupuesto_partida_id')->where('pp.presupuesto_id', $actual->id)->pluck('apus.precio', 'pp.item');
+            foreach ($leidas as &$l) {
+                if (isset($precios[$l['item']]) && $l['precio'] !== null) {
+                    $l['precio'] = $precios[$l['item']];
+                    $conApu++;
+                }
+            }
+            unset($l);
+        }
+
         $errores = [];
         $revisado = null;
         try {
@@ -165,6 +180,7 @@ class PresupuestoController extends Controller
             'con_errores' => count(array_filter(array_keys($errores), 'is_int')) + (isset($errores['cabecera']) ? 1 : 0),
             'total' => $revisado['total'] ?? null,
             'omitidas' => $omitidas,
+            'con_apu' => $conApu,
             'diferencias' => $revisado ? self::diferencias($leidas, $revisado['filas']) : [],
             // Lo que pasará con el presupuesto que ya existe.
             'existentes' => $existentes->count(),
@@ -183,6 +199,48 @@ class PresupuestoController extends Controller
         $respuesta['presupuesto'] = $this->datos($request, $proyecto, $presupuesto);
 
         return response()->json($respuesta);
+    }
+
+    /**
+     * «Subir APUs desde Excel»: lee la hoja APU del Excel de Control de
+     * proyecto. Sin `guardar` solo muestra cómo quedarían, con sus errores y
+     * avisos; con `guardar=1` guarda los APUs y pone sus precios en el
+     * presupuesto. Si hay un error no guarda nada.
+     */
+    public function importarApus(Request $request, Proyecto $proyecto)
+    {
+        $editor = $this->editor($request, $proyecto);
+        $request->validate([
+            'archivo' => ['required', 'file', 'max:10240', 'mimes:xlsx,xls'],
+            'guardar' => ['nullable', 'boolean'],
+            'jornada' => ['required', 'numeric', 'gt:0', 'max:24', 'decimal:0,2'],
+        ], [
+            'archivo.required' => 'Elige el archivo de Excel.',
+            'archivo.max' => 'El archivo pesa demasiado (máximo 10 MB).',
+            'archivo.mimes' => 'El archivo debe ser de Excel (.xlsx o .xls).',
+            'jornada.*' => 'Escribe las horas de la jornada: un número mayor que 0 y hasta 24.',
+        ]);
+        $presupuesto = Presupuesto::where('proyecto_id', $proyecto->id)->first();
+        if (! $presupuesto || ! $presupuesto->partidas()->exists()) {
+            throw ValidationException::withMessages(['archivo' => ['Primero sube el presupuesto de este proyecto: cada APU se une a su partida.']]);
+        }
+        $r = ApusExcel::revisar($request->file('archivo')->getRealPath(), $presupuesto, bcadd((string) $request->input('jornada'), '0', 2));
+        $r['guardado'] = false;
+        if (! $request->boolean('guardar')) {
+            return response()->json($r);
+        }
+        if ($r['con_errores']) {
+            return response()->json(['message' => 'El Excel tiene errores: corrígelos y vuelve a subirlo. No se guardó nada.'] + $r, 422);
+        }
+        if (! $r['apus']) {
+            throw ValidationException::withMessages(['archivo' => ['Ningún APU de este Excel corresponde a una partida del presupuesto. No se guardó nada.']]);
+        }
+        $presupuesto = Apu::guardarVarios($editor, $presupuesto, $r['apus'], $r['jornada']);
+        $r['guardado'] = true;
+        $r['total'] = $presupuesto->total;
+        $r['presupuesto'] = $this->datos($request, $proyecto, $presupuesto);
+
+        return response()->json($r);
     }
 
     /** El presupuesto en Excel (mismo formato que se puede volver a importar). */
@@ -305,7 +363,14 @@ class PresupuestoController extends Controller
         $ultimaFila = $hoja->getHighestDataRow();
         $ultimaColumna = min(Coordinate::columnIndexFromString($hoja->getHighestDataColumn()), 40);
         $celda = fn ($c, $f) => $hoja->getCell(Coordinate::stringFromColumnIndex($c).$f);
-        $texto = fn ($c, $f) => trim(preg_replace('/\s+/u', ' ', (string) $celda($c, $f)->getFormattedValue()));
+        // Como getFormattedValue(), pero sin seleccionar la celda: en hojas con muchas celdas unidas eso es muy lento.
+        $libro = $hoja->getParentOrThrow();
+        $texto = function ($c, $f) use ($celda, $libro) {
+            $x = $celda($c, $f);
+            $formato = $libro->getCellXfByIndex($x->getXfIndex())->getNumberFormat()->getFormatCode();
+
+            return trim(preg_replace('/\s+/u', ' ', (string) NumberFormat::toFormattedString($x->getCalculatedValueString(), (string) $formato)));
+        };
 
         $columnas = null;
         $filaTitulos = null;
@@ -515,11 +580,12 @@ class PresupuestoController extends Controller
                 'id' => $p->id,
                 'tipo_contrato' => $p->tipo_contrato,
                 'moneda' => $p->moneda,
+                'jornada' => $p->jornada,
                 'total' => $p->total,
                 'actualizado_nombre' => $p->actualizado_nombre,
                 'actualizado_en' => $p->updated_at?->toIso8601String(),
             ]) : null,
-            'partidas' => $p ? self::conGrupo($p->partidas()->get()->map(fn (PresupuestoPartida $pt) => ['id' => $pt->id] + self::filaVista($pt->toArray()))->all()) : [],
+            'partidas' => $p ? self::conGrupo($p->partidas()->withExists('apu')->get()->map(fn (PresupuestoPartida $pt) => ['id' => $pt->id, 'tiene_apu' => (bool) $pt->apu_exists] + self::filaVista($pt->toArray()))->all()) : [],
             'puede_editar' => $request->user() instanceof CuentaEmpleado,
         ];
     }

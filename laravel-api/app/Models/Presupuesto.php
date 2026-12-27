@@ -51,7 +51,7 @@ class Presupuesto extends Model
 
     protected function casts(): array
     {
-        return ['total' => 'decimal:2'];
+        return ['total' => 'decimal:2', 'jornada' => 'decimal:2'];
     }
 
     public function proyecto(): BelongsTo
@@ -231,9 +231,34 @@ class Presupuesto extends Model
             }
             // Los únicos se revisan ahora (no al final de la transacción) para avisar aquí mismo.
             DB::statement('SET CONSTRAINTS presupuesto_partidas_item_unico, presupuesto_partidas_centro_costo_unico IMMEDIATE');
+            $presupuesto->tomarPreciosDeApus();
 
             return $presupuesto->fresh();
         });
+    }
+
+    /**
+     * El precio de cada partida con APU es el de su APU: lo pone y vuelve a
+     * calcular parciales y total. Una partida que pasó a ser título pierde su APU.
+     */
+    public function tomarPreciosDeApus(): void
+    {
+        $partidas = $this->partidas()->get();
+        Apu::whereIn('presupuesto_partida_id', $partidas->where('es_titulo', true)->pluck('id'))->delete();
+        $precios = Apu::whereIn('presupuesto_partida_id', $partidas->pluck('id'))->pluck('precio', 'presupuesto_partida_id');
+        if ($precios->isEmpty()) {
+            return;
+        }
+        $filas = self::conParciales($partidas->map(fn (PresupuestoPartida $p) => [
+            'item' => $p->item, 'nivel' => $p->nivel, 'es_titulo' => $p->es_titulo, 'metrado' => $p->metrado, 'precio' => $precios[$p->id] ?? $p->precio,
+        ])->all());
+        foreach ($partidas->values() as $i => $p) {
+            $p->precio = $filas[$i]['precio'];
+            $p->parcial = $filas[$i]['parcial'];
+            $p->save();
+        }
+        $this->total = self::total($filas);
+        $this->save();
     }
 
     /**
@@ -431,15 +456,26 @@ class Presupuesto extends Model
 
         usort($limpias, fn ($a, $b) => self::compararItems($a['item'], $b['item']));
 
+        return self::conParciales($limpias);
+    }
+
+    /**
+     * Pone el parcial de cada fila (ya ordenadas por ítem; con item, es_titulo, metrado y precio).
+     *
+     * @param  array<int, array<string, mixed>>  $filas
+     * @return array<int, array<string, mixed>>
+     */
+    public static function conParciales(array $filas): array
+    {
         // Parciales: las partidas, metrado × precio; los títulos, la suma de sus hijas (de abajo hacia arriba).
         $parcial = [];
-        foreach ($limpias as $f) {
+        foreach ($filas as $f) {
             if (! $f['es_titulo']) {
                 $parcial[$f['item']] = ($f['metrado'] === null || $f['precio'] === null)
                     ? '0.00' : bcadd(bcmul($f['metrado'], $f['precio'], 6), '0.005', 2);
             }
         }
-        foreach (array_reverse($limpias) as $f) {
+        foreach (array_reverse($filas) as $f) {
             if ($f['es_titulo']) {
                 $parcial[$f['item']] ??= '0.00';
             }
@@ -447,12 +483,18 @@ class Presupuesto extends Model
                 $parcial[$padre] = bcadd($parcial[$padre] ?? '0.00', $parcial[$f['item']], 2);
             }
         }
-        foreach ($limpias as &$f) {
+        foreach ($filas as &$f) {
             $f['parcial'] = $parcial[$f['item']];
         }
         unset($f);
 
-        return $limpias;
+        return $filas;
+    }
+
+    /** La suma de las filas de primer nivel. */
+    public static function sumar(array $filas): string
+    {
+        return self::total($filas);
     }
 
     /** Total del presupuesto: la suma de los títulos de primer nivel (y partidas sueltas de primer nivel). */

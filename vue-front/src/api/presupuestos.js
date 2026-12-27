@@ -30,6 +30,15 @@ export function importarPresupuesto(proyectoId, archivo, condiciones, guardar = 
   return request({ url: `/empleado/presupuestos/${proyectoId}/importar`, method: 'post', data: datos, timeout: 120000 })
 }
 
+/** Revisa (guardar = false) o guarda los APUs de la hoja «APU» del Excel. jornada: horas por día. */
+export function importarApus(proyectoId, archivo, jornada, guardar = false) {
+  const datos = new FormData()
+  datos.append('archivo', archivo)
+  datos.append('jornada', jornada)
+  if (guardar) datos.append('guardar', '1')
+  return request({ url: `/empleado/presupuestos/${proyectoId}/apus/importar`, method: 'post', data: datos, timeout: 120000 })
+}
+
 export function excelPresupuesto(quien, proyectoId) {
   return request({ url: `${base(quien)}/${proyectoId}/excel`, method: 'get', responseType: 'blob', timeout: 60000 })
 }

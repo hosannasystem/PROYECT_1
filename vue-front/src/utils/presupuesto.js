@@ -15,6 +15,15 @@ export const MONEDAS = [
 ]
 export const simboloMoneda = (valor) => (valor === 'USD' ? 'US$' : 'S/')
 
+/** Secciones del APU, en el orden de la hoja. */
+export const TIPOS_RECURSO = [
+  { valor: 'mano_obra', texto: '1. Mano de obra' },
+  { valor: 'material', texto: '2. Insumos materiales' },
+  { valor: 'herramienta', texto: '3. Herramientas manuales' },
+  { valor: 'equipo', texto: '4. Equipos' },
+  { valor: 'subcontrato', texto: '5. Subcontratos' },
+]
+
 const formato2 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const formato4 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
 

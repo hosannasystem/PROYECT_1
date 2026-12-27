@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * Una fila del presupuesto (formato S10): ítem por niveles (01.01.01),
@@ -33,5 +34,11 @@ class PresupuestoPartida extends Model
     public function presupuesto(): BelongsTo
     {
         return $this->belongsTo(Presupuesto::class);
+    }
+
+    /** Su análisis de precio unitario: si lo tiene, de ahí sale el precio. */
+    public function apu(): HasOne
+    {
+        return $this->hasOne(Apu::class);
     }
 }

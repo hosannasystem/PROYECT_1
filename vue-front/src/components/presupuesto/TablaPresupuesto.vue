@@ -2,12 +2,13 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Upload, Plus, Edit, Delete, Download, Search, EditPen } from '@element-plus/icons-vue'
+import { Upload, Plus, Edit, Delete, Download, Search, EditPen, Check } from '@element-plus/icons-vue'
 import { opcionesPresupuesto, verPresupuesto, guardarPresupuesto, excelPresupuesto } from '@/api/presupuestos'
 import { descargarArchivo } from '@/utils/descargarArchivo'
 import { numeroS10, claseNivel, estaDebajo, itemSugerido, nombreProyecto, errorPresupuesto, simboloMoneda, textoContrato, CONTRATOS, MONEDAS } from '@/utils/presupuesto'
 import { coincideTexto } from '@/utils/texto'
 import ImportarPresupuesto from '@/components/presupuesto/ImportarPresupuesto.vue'
+import ImportarApus from '@/components/presupuesto/ImportarApus.vue'
 
 /**
  * «Presupuesto base» (hoja «Parte de administrador», formato S10) de cada
@@ -33,6 +34,7 @@ const buscar = ref('')
 const elegida = ref(null)
 const tabla = ref(null)
 const importando = ref(false)
+const importandoApus = ref(false)
 const bajando = ref(false)
 const guardando = ref(false)
 
@@ -262,6 +264,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
             <div><span class="inline-block w-32 text-gray-500">Lugar</span> {{ cab?.lugar || '—' }}</div>
             <div v-if="cab"><span class="inline-block w-32 text-gray-500">Tipo de contrato</span> <b data-cab="contrato">{{ textoContrato(cab.tipo_contrato) || '—' }}</b></div>
             <div v-if="cab"><span class="inline-block w-32 text-gray-500">Moneda</span> <b data-cab="moneda">{{ cab.moneda }}</b></div>
+            <div v-if="cab"><span class="inline-block w-32 text-gray-500">Jornada</span> <b data-cab="jornada">{{ Number(cab.jornada) }} horas</b></div>
           </div>
           <div class="text-right">
             <div class="text-gray-500">Total</div>
@@ -276,6 +279,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
       <div class="flex flex-wrap items-center gap-2 mb-3">
         <template v-if="puedeEditar">
           <el-button type="success" :icon="Upload" data-boton="importar" @click="importando = true">Subir presupuesto desde Excel</el-button>
+          <el-button type="success" plain :icon="Upload" :disabled="!partidas.length" data-boton="importar-apus" @click="importandoApus = true">Subir APUs desde Excel</el-button>
           <el-button type="primary" :icon="Plus" data-boton="agregar" @click="abrirAgregar">Agregar ítem</el-button>
           <el-button type="warning" :icon="Edit" :disabled="!elegida" data-boton="modificar" @click="abrirModificar">Modificar</el-button>
           <el-button type="danger" plain :icon="Delete" :disabled="!elegida" data-boton="eliminar" @click="eliminar">Eliminar ítem</el-button>
@@ -324,6 +328,9 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
         <el-table-column :label="`Parcial ${simbolo}`" width="125" align="right">
           <template #default="{ row }"><span :class="claseNivel(row.nivel)" :data-parcial="row.item">{{ numeroS10(row.parcial) }}</span></template>
         </el-table-column>
+        <el-table-column label="APU" width="60" align="center">
+          <template #default="{ row }"><el-icon v-if="row.tiene_apu" class="text-green-600" title="El precio sale de su APU" :data-tiene-apu="row.item"><Check /></el-icon></template>
+        </el-table-column>
         <el-table-column label="Centro de costo" width="120">
           <template #default="{ row }"><span class="font-semibold" data-cc>{{ row.centro_costo }}</span></template>
         </el-table-column>
@@ -353,7 +360,8 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
             <el-input v-model="form.metrado" inputmode="decimal" placeholder="0.00" data-campo="metrado" />
           </el-form-item>
           <el-form-item :label="`Precio ${simbolo}`">
-            <el-input v-model="form.precio" inputmode="decimal" placeholder="0.00" data-campo="precio" />
+            <el-input v-model="form.precio" inputmode="decimal" placeholder="0.00" :disabled="!!editando?.tiene_apu" data-campo="precio" />
+            <div v-if="editando?.tiene_apu" class="text-xs text-gray-500 leading-tight mt-1">Sale de su APU.</div>
           </el-form-item>
         </div>
         <p class="text-xs text-gray-500">
@@ -392,6 +400,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
       </template>
     </el-dialog>
 
+    <ImportarApus v-if="puedeEditar" v-model="importandoApus" :proyecto="proyecto" :presupuesto="cab" @guardado="alGuardar" />
     <ImportarPresupuesto v-if="puedeEditar" v-model="importando" :proyecto="proyecto" :presupuesto="cab" @guardado="alGuardar" />
   </div>
 </template>
