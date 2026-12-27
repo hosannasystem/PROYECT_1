@@ -1,30 +1,33 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { verInsumos } from '@/api/presupuestos'
+import { Download } from '@element-plus/icons-vue'
+import { verInsumos, excelInsumos } from '@/api/presupuestos'
+import { descargarArchivo } from '@/utils/descargarArchivo'
 import { numeroS10, simboloMoneda, TIPOS_RECURSO } from '@/utils/presupuesto'
+import { useFiltrosColumna } from '@/composables/useFiltrosColumna'
 import FiltroColumna from '@/components/presupuesto/FiltroColumna.vue'
+import ResumenInsumos from '@/components/presupuesto/ResumenInsumos.vue'
 
 /**
  * «Insumos por partida»: los recursos de todos los APUs por el metrado de su
  * partida, con filtro en cada columna. Los totales de arriba son los de lo
  * filtrado. Las partidas que no valorizan se ven en gris y no suman.
+ * «Resumen» es la otra lista (ResumenInsumos.vue): cada insumo una sola vez.
  */
-const props = defineProps({ quien: { type: String, default: 'empleado' }, proyectoId: { type: Number, required: true } })
+const props = defineProps({ quien: { type: String, default: 'empleado' }, proyectoId: { type: Number, required: true }, codigo: { type: String, default: '' } })
 const datos = ref(null)
 const cargando = ref(false)
-const filtros = ref({})
-const pagina = ref(1)
-const porPagina = ref(100)
+const lista = ref('partidas') // partidas | resumen
 
 const COLUMNAS = [
   { clave: 'grupo', titulo: 'Grupo de partida', minimo: 118 },
   { clave: 'item', titulo: 'Partida', ancho: 92 },
-  { clave: 'partida', titulo: 'Nombre de la partida', minimo: 150 },
+  { clave: 'partida', titulo: 'Nombre de la partida', ordenar: true, minimo: 150 },
   { clave: 'tipo', titulo: 'Tipo de recurso', ancho: 102 },
-  { clave: 'recurso', titulo: 'Recurso', minimo: 135 },
+  { clave: 'recurso', titulo: 'Recurso', ordenar: true, minimo: 135 },
   { clave: 'cantidad', titulo: 'Cantidad', ancho: 98, numero: true, decimales: 4 },
-  { clave: 'unidad', titulo: 'Unidad', ancho: 88 },
+  { clave: 'unidad', titulo: 'Unidad', ordenar: true, ancho: 88 },
   { clave: 'cuadrilla', titulo: 'Cuadrillas', ancho: 104, numero: true, decimales: 4 },
   { clave: 'horas_cuadrilla', titulo: 'HH por cuadrilla', ancho: 94, numero: true, decimales: 2 },
   { clave: 'precio', titulo: 'Precio', ancho: 88, numero: true, decimales: 4 },
@@ -35,7 +38,7 @@ const TIPO = Object.fromEntries(TIPOS_RECURSO.map((t) => [t.valor, t.texto.repla
 async function cargar() {
   const id = props.proyectoId
   datos.value = null
-  filtros.value = {}
+  quitarFiltros()
   cargando.value = true
   try {
     const r = await verInsumos(props.quien, id)
@@ -46,7 +49,18 @@ async function cargar() {
     cargando.value = false
   }
 }
-watch(() => props.proyectoId, cargar, { immediate: true })
+
+const bajando = ref(false)
+async function bajarExcel() {
+  bajando.value = true
+  try {
+    descargarArchivo(await excelInsumos(props.quien, props.proyectoId), `insumos-${props.codigo}.xlsx`)
+  } catch {
+    ElMessage.error('No se pudo descargar el Excel de los insumos.')
+  } finally {
+    bajando.value = false
+  }
+}
 
 const partidas = computed(() => Object.fromEntries((datos.value?.partidas || []).map((p) => [p.id, p])))
 const todas = computed(() =>
@@ -56,29 +70,8 @@ const todas = computed(() =>
   })
 )
 
-// ───── Filtros ─────
-function pasa(fila, columna) {
-  const f = filtros.value[columna.clave]
-  if (!f) return true
-  const v = fila[columna.clave]
-  if (!columna.numero) return f.includes(v ?? '')
-  if (v === null || v === undefined || v === '') return false
-  return (f.desde === null || Number(v) >= f.desde) && (f.hasta === null || Number(v) <= f.hasta)
-}
-const filtradas = computed(() => todas.value.filter((x) => COLUMNAS.every((c) => pasa(x, c))))
-/** Como Excel: los valores que quedan con los filtros de las OTRAS columnas. */
-function opciones(clave) {
-  const quedan = todas.value.filter((x) => COLUMNAS.every((c) => c.clave === clave || pasa(x, c)))
-  const valores = [...new Set([...quedan.map((x) => x[clave] ?? ''), ...(filtros.value[clave] || [])])]
-  if (['recurso', 'unidad', 'partida'].includes(clave)) valores.sort((a, b) => a.localeCompare(b, 'es', { numeric: true }))
-  return valores.map((v) => ({ valor: v, texto: v || '(vacío)' }))
-}
-function filtrar(clave, valor) {
-  filtros.value = { ...filtros.value, [clave]: valor }
-}
-const cuantosFiltros = computed(() => Object.values(filtros.value).filter(Boolean).length)
-watch(filtradas, () => (pagina.value = 1))
-const enPagina = computed(() => filtradas.value.slice((pagina.value - 1) * porPagina.value, pagina.value * porPagina.value))
+const { filtros, filtradas, enPagina, pagina, porPagina, opciones, filtrar, quitarFiltros, cuantosFiltros } = useFiltrosColumna(todas, COLUMNAS)
+watch(() => props.proyectoId, cargar, { immediate: true })
 
 // ───── Cuadro de arriba ─────
 const cuentan = computed(() => filtradas.value.filter((x) => x.valoriza))
@@ -114,42 +107,52 @@ const redondeo = computed(() => {
       <el-alert v-if="datos.sin_apu.cuantas" class="!mb-3" type="warning" show-icon :closable="false" data-sin-apu
         :title="`${datos.sin_apu.cuantas === 1 ? '1 partida todavía no tiene APU' : `${datos.sin_apu.cuantas} partidas todavía no tienen APU`}: sus insumos no salen aquí (${dinero(datos.sin_apu.monto)}).`" />
 
-      <div class="mb-3 grid gap-3 lg:grid-cols-3">
-        <section class="rounded-xl bg-white p-3 text-sm shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70" data-datos-partida>
-          <h3 class="mb-1 font-semibold">{{ unica ? `Partida ${unica.item}` : 'Datos de la partida' }}</h3>
-          <template v-if="unica">
-            <p class="mb-1 text-gray-600 dark:text-gray-300">{{ unica.descripcion }}</p>
-            <div v-for="[t, v] in datosPartida" :key="t" class="flex justify-between gap-3"><span class="text-gray-500">{{ t }}</span><b>{{ v }}</b></div>
-          </template>
-          <p v-else class="text-gray-500">Filtra una sola partida para ver su rendimiento y su meta.</p>
-        </section>
-        <section class="rounded-xl bg-white p-3 text-sm shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
-          <h3 class="mb-1 font-semibold">Por tipo de recurso</h3>
-          <div v-for="t in porTipo" :key="t.clave" class="flex justify-between gap-3"><span class="text-gray-500">{{ t.texto }}</span><b :data-total-tipo="t.clave">{{ dinero(t.monto) }}</b></div>
-        </section>
-        <section class="rounded-xl bg-white p-3 text-sm shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
-          <h3 class="mb-1 font-semibold">{{ cuantosFiltros ? 'Subtotal de lo filtrado' : 'Total de insumos' }}</h3>
-          <div class="text-xl font-semibold text-indigo-600" data-subtotal-insumos>{{ dinero(subtotal) }}</div>
-          <div class="mt-1 flex justify-between gap-3"><span class="text-gray-500">Horas hombre (HH)</span><b data-total-hh>{{ numeroS10(horas.hh) }}</b></div>
-          <div class="flex justify-between gap-3"><span class="text-gray-500">Horas máquina (HM)</span><b data-total-hm>{{ numeroS10(horas.hm) }}</b></div>
-          <p v-if="redondeo >= 0.005" class="mt-1 text-xs text-gray-500" data-redondeo>Difiere en {{ dinero(redondeo) }} del presupuesto por el redondeo de cada partida.</p>
-        </section>
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <el-radio-group v-model="lista" size="small" data-lista-insumos>
+          <el-radio-button value="partidas">Por partida</el-radio-button>
+          <el-radio-button value="resumen">Resumen: cada insumo una vez</el-radio-button>
+        </el-radio-group>
+        <el-button size="small" :icon="Download" :loading="bajando" data-boton="excel-insumos" @click="bajarExcel">Descargar insumos en Excel</el-button>
       </div>
+      <ResumenInsumos v-if="lista === 'resumen'" :filas="datos.resumen" :partidas="partidas" :moneda="datos.moneda" />
+      <template v-else>
+        <div class="mb-3 grid gap-3 lg:grid-cols-3">
+          <section class="rounded-xl bg-white p-3 text-sm shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70" data-datos-partida>
+            <h3 class="mb-1 font-semibold">{{ unica ? `Partida ${unica.item}` : 'Datos de la partida' }}</h3>
+            <template v-if="unica">
+              <p class="mb-1 text-gray-600 dark:text-gray-300">{{ unica.descripcion }}</p>
+              <div v-for="[t, v] in datosPartida" :key="t" class="flex justify-between gap-3"><span class="text-gray-500">{{ t }}</span><b>{{ v }}</b></div>
+            </template>
+            <p v-else class="text-gray-500">Filtra una sola partida para ver su rendimiento y su meta.</p>
+          </section>
+          <section class="rounded-xl bg-white p-3 text-sm shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
+            <h3 class="mb-1 font-semibold">Por tipo de recurso</h3>
+            <div v-for="t in porTipo" :key="t.clave" class="flex justify-between gap-3"><span class="text-gray-500">{{ t.texto }}</span><b :data-total-tipo="t.clave">{{ dinero(t.monto) }}</b></div>
+          </section>
+          <section class="rounded-xl bg-white p-3 text-sm shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
+            <h3 class="mb-1 font-semibold">{{ cuantosFiltros ? 'Subtotal de lo filtrado' : 'Total de insumos' }}</h3>
+            <div class="text-xl font-semibold text-indigo-600" data-subtotal-insumos>{{ dinero(subtotal) }}</div>
+            <div class="mt-1 flex justify-between gap-3"><span class="text-gray-500">Horas hombre (HH)</span><b data-total-hh>{{ numeroS10(horas.hh) }}</b></div>
+            <div class="flex justify-between gap-3"><span class="text-gray-500">Horas máquina (HM)</span><b data-total-hm>{{ numeroS10(horas.hm) }}</b></div>
+            <p v-if="redondeo >= 0.005" class="mt-1 text-xs text-gray-500" data-redondeo>Difiere en {{ dinero(redondeo) }} del presupuesto por el redondeo de cada partida.</p>
+          </section>
+        </div>
 
-      <div class="mb-2 flex flex-wrap items-center gap-3 text-sm text-gray-500">
-        <span data-cuantos-insumos>{{ filtradas.length === todas.length ? `${todas.length} filas` : `${filtradas.length} de ${todas.length} filas` }}</span>
-        <el-button v-if="cuantosFiltros" size="small" data-boton="quitar-filtros" @click="filtros = {}">Quitar filtros ({{ cuantosFiltros }})</el-button>
-        <span class="text-xs">Se calcula desde los APUs: cambia sola al modificar un APU o un metrado. En herramientas (%MO), el precio es la mano de obra de la partida.<template v-if="hayGrises"> En gris, las partidas que no valorizan: no suman.</template></span>
-      </div>
-      <el-table :data="enPagina" border size="small" row-key="id" :row-class-name="({ row }) => (row.valoriza ? '' : 'fila-sin-valorizar')" empty-text="Ningún insumo con esos filtros" data-tabla-insumos>
-        <el-table-column v-for="c in COLUMNAS" :key="c.clave" :width="c.ancho" :min-width="c.minimo" :align="c.numero ? 'right' : 'left'">
-          <template #header>
-            <FiltroColumna :titulo="c.titulo" :clave="c.clave" :numero="!!c.numero" :model-value="filtros[c.clave] || null" :opciones="() => opciones(c.clave)" @update:model-value="(v) => filtrar(c.clave, v)" />
-          </template>
-          <template #default="{ row }"><span :data-col="c.clave">{{ c.numero ? numeroS10(row[c.clave], c.decimales) : row[c.clave] }}</span></template>
-        </el-table-column>
-      </el-table>
-      <el-pagination v-if="filtradas.length > 50" v-model:current-page="pagina" v-model:page-size="porPagina" class="mt-3" :page-sizes="[50, 100, 200]" :total="filtradas.length" layout="total, sizes, prev, pager, next" background />
+        <div class="mb-2 flex flex-wrap items-center gap-3 text-sm text-gray-500">
+          <span data-cuantos-insumos>{{ filtradas.length === todas.length ? `${todas.length} filas` : `${filtradas.length} de ${todas.length} filas` }}</span>
+          <el-button v-if="cuantosFiltros" size="small" data-boton="quitar-filtros" @click="quitarFiltros">Quitar filtros ({{ cuantosFiltros }})</el-button>
+          <span class="text-xs">Se calcula desde los APUs: cambia sola al modificar un APU o un metrado. En herramientas (%MO), el precio es la mano de obra de la partida.<template v-if="hayGrises"> En gris, las partidas que no valorizan: no suman.</template></span>
+        </div>
+        <el-table :data="enPagina" border size="small" row-key="id" :row-class-name="({ row }) => (row.valoriza ? '' : 'fila-sin-valorizar')" empty-text="Ningún insumo con esos filtros" data-tabla-insumos>
+          <el-table-column v-for="c in COLUMNAS" :key="c.clave" :width="c.ancho" :min-width="c.minimo" :align="c.numero ? 'right' : 'left'">
+            <template #header>
+              <FiltroColumna :titulo="c.titulo" :clave="c.clave" :numero="!!c.numero" :model-value="filtros[c.clave] || null" :opciones="() => opciones(c)" @update:model-value="(v) => filtrar(c.clave, v)" />
+            </template>
+            <template #default="{ row }"><span :data-col="c.clave">{{ c.numero ? numeroS10(row[c.clave], c.decimales) : row[c.clave] }}</span></template>
+          </el-table-column>
+        </el-table>
+        <el-pagination v-if="filtradas.length > 50" v-model:current-page="pagina" v-model:page-size="porPagina" class="mt-3" :page-sizes="[50, 100, 200]" :total="filtradas.length" layout="total, sizes, prev, pager, next" background />
+      </template>
     </template>
   </div>
 </template>

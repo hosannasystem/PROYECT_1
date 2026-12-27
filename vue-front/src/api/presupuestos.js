@@ -147,9 +147,12 @@ export function excelGastos(quien, proyectoId) {
 }
 
 /** Marca si un gasto (o todo su grupo) pasa por requerimientos. Los sueldos, por ejemplo, no. */
-/** «Insumos por partida», calculados desde los APUs: { moneda, total, sin_apu: { cuantas, monto }, partidas, insumos } */
+/** «Insumos por partida», calculados desde los APUs: { moneda, total, sin_apu: { cuantas, monto }, partidas, insumos, resumen (cada insumo una vez) } */
 export function verInsumos(quien, proyectoId) {
   return request({ url: `${base(quien)}/${proyectoId}/insumos`, method: 'get', timeout: 60000 })
+}
+export function excelInsumos(quien, proyectoId) {
+  return request({ url: `${base(quien)}/${proyectoId}/insumos/excel`, method: 'get', responseType: 'blob', timeout: 120000 })
 }
 /** Solo TYM: { moneda, hh: { filas, total, sin_enlazar }, hm: { … }, es_adicional, tareos_abiertos, partes_sin_terminar, livianos } */
 export function verHorasTym(quien, proyectoId) {

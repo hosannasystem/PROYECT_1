@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\ApusExcel;
 use App\Services\ApusHoja;
 use App\Services\HorasTym;
+use App\Services\InsumosHoja;
 use App\Services\InsumosPartida;
 use App\Services\ModificatoriaHoja;
 use App\Services\TymExcel;
@@ -457,6 +458,16 @@ class PresupuestoController extends Controller
         $presupuesto->exigirSinTym('Un presupuesto TYM no lleva APUs.');
 
         return response()->json(InsumosPartida::de($presupuesto));
+    }
+
+    /** Los insumos en Excel: por partida (el modelo de su hoja) y el resumen. */
+    public function excelInsumos(Request $request, Proyecto $proyecto)
+    {
+        self::revisarAcceso($request, $proyecto);
+        $presupuesto = Presupuesto::where('proyecto_id', $proyecto->id)->firstOrFail();
+        abort_unless($presupuesto->partidas()->whereHas('apu')->exists(), 404, 'No hay APUs: los insumos salen de ellos.');
+
+        return self::enviar(InsumosHoja::libro($presupuesto), 'insumos-'.Str::slug($proyecto->codigo).'.xlsx');
     }
 
     /** Los APUs en Excel, con el modelo de la hoja APU: todos, o solo el de `partida`. */

@@ -3,9 +3,11 @@
 namespace App\Services;
 
 use App\Models\Apu;
+use App\Models\ApuComplemento;
 use App\Models\ApuRecurso;
 use App\Models\Presupuesto;
 use App\Models\PresupuestoPartida;
+use Illuminate\Support\Collection;
 
 /**
  * «Insumos por partida»: cada recurso de cada APU por el metrado de su partida.
@@ -14,7 +16,7 @@ use App\Models\PresupuestoPartida;
  */
 class InsumosPartida
 {
-    /** @return array{moneda: string, total: string, sin_apu: array{cuantas: int, monto: string}, partidas: list<array<string, mixed>>, insumos: list<array<string, mixed>>} */
+    /** @return array{moneda: string, total: string, sin_apu: array{cuantas: int, monto: string}, partidas: list<array<string, mixed>>, insumos: list<array<string, mixed>>, resumen: list<array<string, mixed>>} */
     public static function de(Presupuesto $presupuesto): array
     {
         $todas = $presupuesto->partidas()->with('apu.recursos')->get();
@@ -22,6 +24,7 @@ class InsumosPartida
             ->mapWithKeys(fn (PresupuestoPartida $p) => ['g'.$p->item => trim($p->item.' '.$p->descripcion)]);
         [$conApu, $sinApu] = $todas->where('es_titulo', false)->partition(fn (PresupuestoPartida $p) => $p->apu !== null);
         $sinApu = $sinApu->where('valoriza', true);
+        $insumos = $conApu->flatMap(fn (PresupuestoPartida $p) => $p->apu->recursos->map(fn (ApuRecurso $r) => self::fila($p, $r)))->values();
 
         return [
             'moneda' => $presupuesto->moneda,
@@ -33,8 +36,52 @@ class InsumosPartida
                 'rendimiento_mo' => $p->apu->rendimiento_mo,
                 'rendimiento_eq' => $p->apu->rendimiento_eq,
             ])->values()->all(),
-            'insumos' => $conApu->flatMap(fn (PresupuestoPartida $p) => $p->apu->recursos->map(fn (ApuRecurso $r) => self::fila($p, $r)))->values()->all(),
+            'insumos' => $insumos->all(),
+            'resumen' => self::resumen($insumos->whereIn('partida_id', $conApu->where('valoriza', true)->pluck('id'))),
         ];
+    }
+
+    /**
+     * Cada insumo una sola vez (mismo tipo, nombre y unidad, sin mirar tildes ni
+     * mayúsculas), sumando las partidas que valorizan. En «%MO» no hay cantidad:
+     * sumar porcentajes no dice nada.
+     *
+     * @param  Collection<int, array<string, mixed>>  $insumos
+     * @return list<array<string, mixed>>
+     */
+    private static function resumen(Collection $insumos): array
+    {
+        $orden = array_flip(array_keys(Apu::TIPOS));
+        $filas = $insumos->groupBy(fn (array $x) => $x['tipo'].'|'.ApuComplemento::clave($x['recurso'], $x['unidad']))
+            ->map(function (Collection $suyos, string $clave) {
+                $porcentaje = Apu::esPorcentaje($suyos[0]['unidad']);
+                $sumar = fn (string $campo, int $d) => $suyos->reduce(fn (string $s, array $x) => bcadd($s, $x[$campo], $d), bcadd('0', '0', $d));
+                [$cantidad, $parcial] = [$sumar('cantidad', 6), $sumar('parcial', 4)];
+                // A céntimos: 19.73 y 19.7334 son el mismo precio.
+                $precios = $suyos->map(fn (array $x) => Apu::redondear($x['precio'], 2))->unique()->sort(fn ($a, $b) => bccomp($a, $b, 2))->values();
+
+                return [
+                    'clave' => $clave,
+                    'tipo' => $suyos[0]['tipo'],
+                    'recurso' => $suyos[0]['recurso'],
+                    'unidad' => $suyos[0]['unidad'],
+                    'en_horas' => $suyos[0]['en_horas'],
+                    'cantidad' => $porcentaje ? null : $cantidad,
+                    // Promedio según cuánto se usa en cada partida.
+                    'precio' => $porcentaje || bccomp($cantidad, '0', 6) === 0 ? null : Apu::redondear(bcdiv($parcial, $cantidad, 12), 4),
+                    'precio_minimo' => $porcentaje ? null : $precios->first(),
+                    'precio_maximo' => $porcentaje ? null : $precios->last(),
+                    'precios_distintos' => ! $porcentaje && $precios->count() > 1,
+                    'parcial' => $parcial,
+                    'partidas' => $suyos->map(fn (array $x) => ['partida_id' => $x['partida_id'], 'cantidad' => $porcentaje ? null : $x['cantidad'], 'precio' => $x['precio'], 'parcial' => $x['parcial']])->values()->all(),
+                ];
+            })->values();
+        // El mismo nombre en otra unidad (bolsa y kg) no se puede sumar: se avisa.
+        $unidades = $filas->groupBy(fn (array $x) => $x['tipo'].'|'.ApusExcel::comparable($x['recurso']))->map(fn (Collection $g) => $g->pluck('unidad'));
+
+        return $filas->map(fn (array $x) => $x + ['otras_unidades' => $unidades[$x['tipo'].'|'.ApusExcel::comparable($x['recurso'])]->reject(fn ($u) => $u === $x['unidad'])->values()->all()])
+            ->sortBy([fn (array $a, array $b) => ($orden[$a['tipo']] ?? 9) <=> ($orden[$b['tipo']] ?? 9), fn (array $a, array $b) => ApusExcel::comparable($a['recurso']) <=> ApusExcel::comparable($b['recurso'])])
+            ->values()->all();
     }
 
     /** Las reglas de la hoja: cantidad × metrado, horas por cuadrilla = horas ÷ cuadrilla y parcial = cantidad × precio. */

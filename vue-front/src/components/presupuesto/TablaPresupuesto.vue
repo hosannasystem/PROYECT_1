@@ -396,7 +396,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
       </el-radio-group>
       <GastosGenerales v-if="enGastos && proyecto" :key="proyectoId" :quien="quien" :proyecto="proyecto" :puede-editar="puedeEditar" :tym="tym" />
 
-      <InsumosPartida v-if="enInsumos && proyecto" :quien="quien" :proyecto-id="proyectoId" />
+      <InsumosPartida v-if="enInsumos && proyecto" :quien="quien" :proyecto-id="proyectoId" :codigo="proyecto.codigo" />
       <HorasTym v-if="enHoras && proyecto" :quien="quien" :proyecto-id="proyectoId" :puede-editar="puedeEditar" />
 
       <!-- Botones (como la hoja) -->
