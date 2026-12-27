@@ -67,6 +67,28 @@ export function numeroS10(valor, decimales = 2) {
   return (decimales === 4 ? formato4 : formato2).format(n)
 }
 
+// ───── Complementar materiales ─────
+/** Peso de la varilla corrugada, kg por metro. */
+export const VARILLAS = [
+  { diametro: '6 mm', kg: 0.222 },
+  { diametro: '8 mm', kg: 0.395 },
+  { diametro: '3/8"', kg: 0.56 },
+  { diametro: '12 mm', kg: 0.888 },
+  { diametro: '1/2"', kg: 0.994 },
+  { diametro: '5/8"', kg: 1.552 },
+  { diametro: '3/4"', kg: 2.235 },
+  { diametro: '1"', kg: 3.973 },
+  { diametro: '1 3/8"', kg: 7.907 },
+]
+const unidadSimple = (u) => (u || '').toUpperCase().replace(/[\s.²]/g, (c) => (c === '²' ? '2' : ''))
+export const enKilos = (u) => ['KG', 'KGS', 'KILO', 'KILOS', 'KILOGRAMO'].includes(unidadSimple(u))
+export const enPies = (u) => ['P2', 'PT', 'PIE2', 'PIES2', 'PIE', 'PIES', 'FT2'].includes(unidadSimple(u))
+/** Pies cuadrados (tablares) de una pieza: espesor y ancho en pulgadas, largo en pies. */
+export const piesDeMadera = (espesor, ancho, largo) => redondeo((num(espesor) * num(ancho) * num(largo)) / 12, 4)
+export const kilosDeVarilla = (kgPorMetro, metros) => redondeo(num(kgPorMetro) * num(metros), 4)
+/** Cuántas unidades enteras hay que comprar para cubrir esa cantidad. */
+export const unidadesParaCubrir = (cantidad, equivale) => (num(equivale) > 0 && num(cantidad) > 0 ? Math.ceil(redondeo(num(cantidad) / num(equivale), 6)) : 0)
+
 // ───── Modificatoria ─────
 const igual = (a, b) => (a ?? '') === (b ?? '') || (a !== null && b !== null && a !== '' && b !== '' && Number(a) === Number(b))
 

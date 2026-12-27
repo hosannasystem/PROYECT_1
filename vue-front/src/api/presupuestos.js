@@ -74,6 +74,16 @@ export function guardarApu(proyectoId, partidaId, datos) {
   return request({ url: `/empleado/presupuestos/${proyectoId}/partidas/${partidaId}/apu`, method: 'put', data: datos, timeout: 60000 })
 }
 
+/** Cómo se compra un insumo del APU. items: [{ descripcion, unidad_compra, equivale, cantidad, precio }]; vacío = lo quita. Devuelve lo mismo que verApu. */
+export function guardarComplemento(proyectoId, partidaId, datos) {
+  return request({ url: `/empleado/presupuestos/${proyectoId}/partidas/${partidaId}/complemento`, method: 'put', data: datos })
+}
+
+/** { equivalencias: [{ descripcion, unidad_compra, equivale, precio }] } ya usadas en la empresa para esa unidad. */
+export function equivalenciasCompra(proyectoId, insumo, unidad) {
+  return request({ url: `/empleado/presupuestos/${proyectoId}/equivalencias`, method: 'get', params: { insumo, unidad } })
+}
+
 /** Los APUs con el modelo de la hoja APU: todos o, con partidaId, solo el de esa partida. */
 export function excelApus(quien, proyectoId, partidaId = null) {
   return request({ url: `${base(quien)}/${proyectoId}/apus/excel`, method: 'get', params: partidaId ? { partida: partidaId } : {}, responseType: 'blob', timeout: 120000 })

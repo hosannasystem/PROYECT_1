@@ -422,13 +422,13 @@ class ApusExcel
 
     // ───────────────────────── Comparar ─────────────────────────
 
-    private static function comparable(string $texto): string
+    public static function comparable(string $texto): string
     {
         return trim(preg_replace('/\s+/', ' ', mb_strtoupper(Str::ascii($texto))));
     }
 
     /** UND = UNIDAD; GLB = GBL = GLOBAL. */
-    private static function unidad(string $u): string
+    public static function unidad(string $u): string
     {
         $u = rtrim(self::comparable($u), '.');
 

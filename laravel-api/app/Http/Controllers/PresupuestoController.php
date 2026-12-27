@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Apu;
+use App\Models\ApuComplemento;
 use App\Models\CuentaEmpleado;
 use App\Models\Presupuesto;
 use App\Models\PresupuestoCambio;
@@ -327,6 +328,30 @@ class PresupuestoController extends Controller
         return response()->json($this->datosApu($presupuesto, $partida->fresh()) + ['presupuesto' => $this->datos($request, $proyecto, $presupuesto)]);
     }
 
+    /** «Complementar datos de material»: cómo se compra un insumo del APU. No cambia el APU ni pide motivo. */
+    public function guardarComplemento(Request $request, Proyecto $proyecto, PresupuestoPartida $partida)
+    {
+        $editor = $this->editor($request, $proyecto);
+        $presupuesto = $this->presupuestoDe($proyecto, $partida);
+        $datos = $request->validate([
+            'insumo' => ['required', 'string', 'max:300'],
+            'unidad' => ['required', 'string', 'max:20'],
+            'items' => ['present', 'array', 'max:'.ApuComplemento::MAXIMO],
+        ], ['items.max' => 'Un insumo puede tener hasta '.ApuComplemento::MAXIMO.' filas.']);
+        ApuComplemento::guardarInsumo($editor, $partida, $datos['insumo'], $datos['unidad'], $datos['items']);
+
+        return response()->json($this->datosApu($presupuesto, $partida));
+    }
+
+    /** Equivalencias ya usadas en la empresa para la unidad de ese insumo. */
+    public function equivalencias(Request $request, Proyecto $proyecto)
+    {
+        $this->editor($request, $proyecto);
+        $datos = $request->validate(['insumo' => ['required', 'string', 'max:300'], 'unidad' => ['required', 'string', 'max:20']]);
+
+        return response()->json(['equivalencias' => ApuComplemento::equivalencias($proyecto->empresa_id, $datos['insumo'], $datos['unidad'])]);
+    }
+
     /** Los APUs en Excel, con el modelo de la hoja APU: todos, o solo el de `partida`. */
     public function excelApus(Request $request, Proyecto $proyecto)
     {
@@ -360,6 +385,7 @@ class PresupuestoController extends Controller
             'partida' => $partida->only(['id', 'item', 'descripcion', 'unidad', 'metrado', 'precio', 'parcial']),
             'jornada' => $presupuesto->jornada,
             'moneda' => $presupuesto->moneda,
+            'complementos' => ApuComplemento::dePartida($partida),
             'apu' => $apu ? $apu->only(['rendimiento_unidad', 'rendimiento_mo', 'rendimiento_eq', 'precio', 'actualizado_nombre']) + [
                 'actualizado_en' => $apu->updated_at?->toIso8601String(),
                 'recursos' => $apu->recursos->map->only(['tipo', 'descripcion', 'unidad', 'cuadrilla', 'cantidad', 'precio', 'parcial'])->values(),

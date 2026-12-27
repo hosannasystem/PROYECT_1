@@ -2,7 +2,8 @@
 import { ref, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Edit, Check, Download, Plus, Delete } from '@element-plus/icons-vue'
-import { verApu, guardarApu, excelApus } from '@/api/presupuestos'
+import { verApu, guardarApu, excelApus, guardarComplemento } from '@/api/presupuestos'
+import ComplementarMaterial from '@/components/presupuesto/ComplementarMaterial.vue'
 import MotivoCambio from '@/components/presupuesto/MotivoCambio.vue'
 import { descargarArchivo } from '@/utils/descargarArchivo'
 import { numeroS10, simboloMoneda, errorPresupuesto, TIPOS_RECURSO, calcularApu, esPorcentaje, porCuadrilla } from '@/utils/presupuesto'
@@ -68,6 +69,24 @@ const secciones = computed(() => {
 })
 const laCalcula = (r) => porCuadrilla(r, r.tipo === 'mano_obra' ? form.value.rendimiento_mo : form.value.rendimiento_eq)
 const verCantidad = (c) => (esPorcentaje(c.unidad) ? `${numeroS10(c.cantidad * 100)} %` : numeroS10(c.cantidad, 4))
+
+// ───── Complementar materiales (cómo se compra cada insumo) ─────
+const complementando = ref(false)
+const insumo = ref(null)
+const complementos = computed(() => datos.value?.complementos || [])
+const complementoDe = (r) => (r.tipo === 'material' ? complementos.value.find((x) => x.necesita !== null && x.insumo === r.descripcion && x.unidad === r.unidad) : null)
+const sueltos = computed(() => complementos.value.filter((x) => x.necesita === null))
+function complementar(x) {
+  insumo.value = x
+  complementando.value = true
+}
+async function quitarSuelto(x) {
+  try {
+    datos.value = await guardarComplemento(props.proyecto.id, props.partida.id, { insumo: x.insumo, unidad: x.unidad, items: [] })
+  } catch (e) {
+    ElMessage.error(errorPresupuesto(e, 'No se pudo quitar.'))
+  }
+}
 
 function llenar() {
   const a = datos.value?.apu
@@ -172,7 +191,7 @@ async function guardar() {
         precio: esPorcentaje(x.unidad) ? '' : x.precio,
       })),
     })
-    datos.value = { partida: r.partida, jornada: r.jornada, moneda: r.moneda, apu: r.apu }
+    datos.value = { partida: r.partida, jornada: r.jornada, moneda: r.moneda, apu: r.apu, complementos: r.complementos }
     llenar()
     editando.value = false
     emit('guardado', r.presupuesto)
@@ -256,7 +275,8 @@ async function bajar() {
                   <th class="!text-left">Descripción</th><th>U.M.</th><th>{{ s.cuadrilla ? 'Cuadrilla' : '' }}</th><th>Cantidad</th><th>Precio {{ simbolo }}</th><th>Parcial {{ simbolo }}</th>
                   <th>{{ s.total }}</th><th>Precio {{ simbolo }}</th><th>Parcial {{ simbolo }}</th><th v-if="editando" />
                 </tr>
-                <tr v-for="{ r, c } in s.filas" :key="r.clave" data-recurso>
+                <template v-for="{ r, c } in s.filas" :key="r.clave">
+                <tr data-recurso>
                   <template v-if="editando">
                     <td><el-input v-model="r.descripcion" size="small" maxlength="300" placeholder="Descripción" data-r="descripcion" /></td>
                     <td><el-input v-model="r.unidad" size="small" maxlength="20" data-r="unidad" /></td>
@@ -271,16 +291,33 @@ async function bajar() {
                     </td>
                   </template>
                   <template v-else>
-                    <td>{{ r.descripcion }}</td><td class="text-center">{{ r.unidad }}</td><td class="num">{{ numeroS10(r.cuadrilla, 4) }}</td><td class="num">{{ verCantidad(c) }}</td><td class="num">{{ numeroS10(c.precio, 4) }}</td>
+                    <td>
+                      <button v-if="puedeEditar && complementoDe(r)" type="button" class="insumo" title="Complementar datos de material" :data-complementar="r.descripcion" @click="complementar(complementoDe(r))">{{ r.descripcion }}</button>
+                      <template v-else>{{ r.descripcion }}</template>
+                    </td>
+                    <td class="text-center">{{ r.unidad }}</td><td class="num">{{ numeroS10(r.cuadrilla, 4) }}</td><td class="num">{{ verCantidad(c) }}</td><td class="num">{{ numeroS10(c.precio, 4) }}</td>
                   </template>
                   <td class="num" data-r="parcial">{{ numeroS10(c.parcial, 4) }}</td>
                   <td class="num total">{{ numeroS10(c.cantidad * metrado, 4) }}</td><td class="num total">{{ numeroS10(c.precio, 4) }}</td><td class="num total" data-r="total">{{ numeroS10(c.cantidad * metrado * c.precio) }}</td>
                   <td v-if="editando" class="text-center"><el-button size="small" type="danger" text :icon="Delete" aria-label="Quitar recurso" data-r="quitar" @click="quitar(r)" /></td>
                 </tr>
+                <tr v-if="!editando && complementoDe(r)?.items.length" class="compra" :data-compra="r.descripcion">
+                  <td colspan="6">
+                    <div v-for="(i, n) in complementoDe(r).items" :key="n" class="pl-4">↳ Se compra: <b>{{ numeroS10(i.cantidad) }} {{ i.unidad_compra }}</b> de {{ i.descripcion }} <span class="text-gray-500">(1 {{ i.unidad_compra }} = {{ numeroS10(i.equivale, 4) }} {{ r.unidad }})</span></div>
+                  </td>
+                  <td class="num">{{ numeroS10(complementoDe(r).cubre, 4) }}<div v-if="complementoDe(r).falta" class="text-red-600" data-falta>No alcanza</div></td>
+                  <td />
+                  <td class="num">{{ numeroS10(complementoDe(r).costo) }}<div v-if="complementoDe(r).pasa_costo" class="text-amber-700 dark:text-amber-400" data-pasa>Pasa lo previsto</div></td>
+                </tr>
+                </template>
                 <tr v-if="!s.filas.length"><td colspan="9" class="text-gray-400">Sin recursos</td><td v-if="editando" /></tr>
               </tbody>
             </table>
           </div>
+          <el-alert v-if="!editando && sueltos.length" type="warning" show-icon :closable="false" class="mt-2" title="Datos de compra de insumos que ya no están en este APU:" data-sueltos>
+            <div v-for="x in sueltos" :key="x.insumo + x.unidad">{{ x.insumo }} ({{ x.unidad }}) <el-button v-if="puedeEditar" link type="danger" size="small" @click="quitarSuelto(x)">Quitar</el-button></div>
+          </el-alert>
+          <p v-if="!editando && puedeEditar && complementos.length" class="text-xs text-gray-500 mt-2">Haz clic en un <b>insumo material</b> para indicar cómo se compra (balde, varilla, pieza…). El APU no cambia.</p>
           <p v-if="editando" class="text-xs text-gray-500 mt-2">
             Los números van con punto decimal. En unidades <b>HH</b> y <b>HM</b> con cuadrilla, la cantidad la calcula el sistema. En <b>%MO</b> escribe el porcentaje (3) y el sistema lo aplica a la mano de obra.
           </p>
@@ -290,6 +327,8 @@ async function bajar() {
         </template>
       </template>
     </div>
+
+    <ComplementarMaterial v-model="complementando" :proyecto="proyecto" :partida="partida" :insumo="insumo" :simbolo="simbolo" @guardado="(d) => (datos = d)" />
 
     <template #footer>
       <template v-if="editando">
@@ -334,6 +373,16 @@ async function bajar() {
 .hoja .num {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+.insumo {
+  color: var(--el-color-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-align: left;
+  cursor: pointer;
+}
+.hoja .compra td {
+  background: rgb(22 163 74 / 0.08);
 }
 .hoja .total {
   background: rgb(0 176 240 / 0.08);

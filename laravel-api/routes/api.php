@@ -911,6 +911,8 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/presupue
     Route::post('/{proyecto}/importar', [PresupuestoController::class, 'importar'])->whereNumber('proyecto');
     Route::post('/{proyecto}/apus/importar', [PresupuestoController::class, 'importarApus'])->whereNumber('proyecto');
     Route::put('/{proyecto}/partidas/{partida}/apu', [PresupuestoController::class, 'guardarApu'])->whereNumber(['proyecto', 'partida']);
+    Route::put('/{proyecto}/partidas/{partida}/complemento', [PresupuestoController::class, 'guardarComplemento'])->whereNumber(['proyecto', 'partida']);
+    Route::get('/{proyecto}/equivalencias', [PresupuestoController::class, 'equivalencias'])->whereNumber('proyecto');
     Route::post('/{proyecto}/base', [PresupuestoController::class, 'fijarBase'])->whereNumber('proyecto');
     Route::delete('/{proyecto}/base', [PresupuestoController::class, 'abrirBase'])->whereNumber('proyecto');
     Route::post('/{proyecto}/partidas', [PresupuestoController::class, 'guardarPartida'])->whereNumber('proyecto');
