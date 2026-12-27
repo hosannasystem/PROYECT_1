@@ -4,7 +4,8 @@ import { ElMessage } from 'element-plus'
 import { UploadFilled, Download, Check, RefreshLeft } from '@element-plus/icons-vue'
 import { importarPresupuesto, modeloPresupuesto } from '@/api/presupuestos'
 import { descargarArchivo } from '@/utils/descargarArchivo'
-import { numeroS10, claseNivel, nombreProyecto, textoContrato, simboloMoneda, CONTRATOS, MONEDAS } from '@/utils/presupuesto'
+import { numeroS10, claseNivel, nombreProyecto, textoContrato, simboloMoneda, esTym, CONTRATOS, MONEDAS } from '@/utils/presupuesto'
+import RevisionTym from '@/components/presupuesto/RevisionTym.vue'
 
 /**
  * «Subir presupuesto desde Excel»:
@@ -12,6 +13,7 @@ import { numeroS10, claseNivel, nombreProyecto, textoContrato, simboloMoneda, CO
  *    S10 o el que se descarga de esta pantalla). El sistema lo revisa sin guardar.
  * 2. Muestra cómo quedará (con parciales y total) o las filas con error.
  * 3. «Guardar» reemplaza TODO el presupuesto por el del Excel.
+ * El Excel del contrato TYM trae también el gasto general (lo muestra RevisionTym).
  * Emite `guardado` con los datos nuevos del presupuesto.
  */
 const props = defineProps({
@@ -32,6 +34,7 @@ const subida = ref(null)
 const contrato = ref('')
 const moneda = ref('')
 const simbolo = computed(() => simboloMoneda(moneda.value))
+const tym = computed(() => esTym(contrato.value))
 const listo = computed(() => !!contrato.value && !!moneda.value)
 
 // Al abrir: lo que ya tenía el presupuesto o, si es nuevo, el contrato registrado en el proyecto (la moneda se elige).
@@ -66,7 +69,7 @@ function mensajeDe(e, porDefecto) {
 async function bajarModelo() {
   bajandoModelo.value = true
   try {
-    descargarArchivo(await modeloPresupuesto(), 'modelo-presupuesto.xlsx')
+    descargarArchivo(await modeloPresupuesto(contrato.value), `modelo-presupuesto${tym.value ? '-tym' : ''}.xlsx`)
   } catch {
     ElMessage.error('No se pudo descargar el modelo.')
   } finally {
@@ -94,11 +97,11 @@ async function guardar() {
   guardando.value = true
   try {
     const r = await importarPresupuesto(props.proyecto.id, archivo.value, condiciones(), true)
-    ElMessage.success(`Presupuesto guardado: ${r.filas.length} filas, total ${simbolo.value} ${numeroS10(r.total)}.`)
+    ElMessage.success(`Presupuesto guardado: ${tym.value ? '' : `${r.filas.length} filas, `}total ${simbolo.value} ${numeroS10(tym.value ? r.resumen.total : r.total)}.`)
     emit('guardado', r.presupuesto)
     cerrar()
   } catch (e) {
-    if (e?.response?.status === 422 && e.response.data?.filas) {
+    if (e?.response?.status === 422 && (e.response.data?.filas || e.response.data?.tym)) {
       revision.value = e.response.data
       soloErrores.value = true
     }
@@ -129,9 +132,7 @@ function cerrar() {
       <div>
         <div class="text-sm font-semibold mb-1">1. Tipo de contrato</div>
         <el-radio-group v-model="contrato" data-contrato>
-          <el-radio v-for="c in CONTRATOS" :key="c.valor" :value="c.valor" :disabled="c.pendiente" border class="!mr-2 mb-2">
-            {{ c.texto }}<span v-if="c.pendiente" class="text-xs"> · próximamente</span>
-          </el-radio>
+          <el-radio v-for="c in CONTRATOS" :key="c.valor" :value="c.valor" border class="!mr-2 mb-2">{{ c.texto }}</el-radio>
         </el-radio-group>
       </div>
       <div>
@@ -141,7 +142,11 @@ function cerrar() {
         </el-radio-group>
       </div>
       <div class="text-sm font-semibold">3. Archivo de Excel</div>
-      <p class="text-sm text-gray-600 dark:text-gray-300">
+      <p v-if="tym" class="text-sm text-gray-600 dark:text-gray-300" data-ayuda-tym>
+        El Excel TYM lleva dos hojas, y se suben juntas: <b>COSTO DIRECTO</b> (cantidad, HH, meses, precio unitario y subtotal), con la utilidad al pie, y
+        <b>GASTO GENERAL</b> (lo mismo, con días en vez de HH). El sistema lo revisa antes de guardar. Al guardar, el presupuesto queda <b>como el Excel</b>.
+      </p>
+      <p v-else class="text-sm text-gray-600 dark:text-gray-300">
         Debe tener los títulos <b>ITEM</b>, <b>DESCRIPCION</b>, <b>UNIDAD DE MEDIDA</b>, <b>METRADO</b> y <b>PRECIO</b>; la columna
         <b>CENTRO DE COSTO</b> es opcional. También sirve el Excel del S10. El sistema lo revisa antes de guardar, calcula los parciales y pone el grupo de partida.
         Al guardar, el presupuesto queda <b>exactamente como el Excel</b>.
@@ -169,6 +174,7 @@ function cerrar() {
     </div>
 
     <!-- Paso 2: revisión -->
+    <RevisionTym v-else-if="revision.tym" :key="archivo?.lastModified + '-' + revision.con_errores" :revision="revision" :moneda="moneda" />
     <div v-else data-revision>
       <el-alert
         v-if="revision.con_errores"

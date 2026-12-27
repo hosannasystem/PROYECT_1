@@ -63,7 +63,7 @@ class GastosHoja
         return $f;
     }
 
-    private static function suma(array $celdas): string
+    public static function suma(array $celdas): string
     {
         return '=SUM('.implode(',', array_map(fn ($g) => count($g) > 1 ? 'SUM('.implode(',', $g).')' : $g[0], array_chunk($celdas, 200))).')';
     }

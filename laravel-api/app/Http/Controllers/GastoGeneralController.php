@@ -8,6 +8,7 @@ use App\Models\PresupuestoGastoCambio;
 use App\Models\Proyecto;
 use App\Services\GastosExcel;
 use App\Services\GastosHoja;
+use App\Services\TymHoja;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -49,6 +50,7 @@ class GastoGeneralController extends Controller
         if ($presupuesto->gastos_fijados_en) {
             throw ValidationException::withMessages(['archivo' => ['Los gastos generales ya están fijados: modifícalos fila por fila, con su motivo.']]);
         }
+        $presupuesto->exigirSinTym('En un presupuesto TYM los gastos generales se suben junto con el costo directo, desde la pestaña «Costo directo».');
         $r = GastosExcel::revisar($request->file('archivo')->getRealPath());
         if (! $request->boolean('guardar')) {
             return response()->json($r + ['guardado' => false, 'total_actual' => $presupuesto->gastos_total]);
@@ -82,17 +84,20 @@ class GastoGeneralController extends Controller
             'item' => [$gasto ? 'nullable' : 'required', 'string', 'max:40', ...($gasto ? [] : ['regex:/^[A-Z]*\d+(\.\d+)*$/'])],
             'descripcion' => ['required', 'string', 'max:500'],
             'unidad' => ['nullable', 'string', 'max:20'],
+            'centro_costo' => ['nullable', 'string', 'max:20'],
             'incidencia' => $numero, 'cantidad' => $numero, 'duracion' => $numero, 'precio' => $numero,
         ], [
             'item.*' => 'Escribe el ítem con letras y números separados por puntos (ejemplo G1.2.1).',
             'descripcion.required' => 'Escribe la descripción.',
             'descripcion.max' => 'La descripción tiene más de 500 letras.',
             'unidad.max' => 'La unidad tiene más de 20 letras.',
+            'centro_costo.*' => 'El centro de costo tiene más de 20 letras.',
             'incidencia.*' => 'La incidencia debe ser un número de 0 a más, con hasta 4 decimales.',
             'cantidad.*' => 'La cantidad debe ser un número de 0 a más, con hasta 4 decimales.',
             'duracion.*' => 'La duración debe ser un número de 0 a más, con hasta 4 decimales.',
             'precio.*' => 'El precio debe ser un número de 0 a más, con hasta 4 decimales.',
-        ]) + array_fill_keys(['unidad', 'incidencia', 'cantidad', 'duracion', 'precio'], null);
+        ]) + array_fill_keys(['unidad', 'centro_costo', 'incidencia', 'cantidad', 'duracion', 'precio'], null);
+        $datos['centro_costo'] = mb_strtoupper(trim((string) $datos['centro_costo'])) ?: null;
 
         return response()->json($this->datos(PresupuestoGasto::guardarFila($editor, $presupuesto, $gasto, $datos, ...$this->motivo($request))));
     }
@@ -150,7 +155,8 @@ class GastoGeneralController extends Controller
     public function excel(Request $request, Proyecto $proyecto)
     {
         PresupuestoController::revisarAcceso($request, $proyecto);
-        $libro = GastosHoja::libro($this->presupuestoDe($proyecto));
+        $presupuesto = $this->presupuestoDe($proyecto);
+        $libro = $presupuesto->esTym() ? TymHoja::libro($presupuesto) : GastosHoja::libro($presupuesto);
 
         return response()->streamDownload(fn () => (new Xlsx($libro))->save('php://output'), 'gastos-generales-'.Str::slug($proyecto->codigo).'.xlsx',
             ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
@@ -190,7 +196,7 @@ class GastoGeneralController extends Controller
 
         return [
             'moneda' => $p->moneda,
-            'gastos' => $p->gastos()->get(['id', 'item', 'nivel', 'es_titulo', 'descripcion', 'unidad', 'incidencia', 'cantidad', 'duracion', 'precio', 'parcial', 'base', 'se_compra'])
+            'gastos' => $p->gastos()->get(['id', 'item', 'nivel', 'es_titulo', 'descripcion', 'centro_costo', 'unidad', 'incidencia', 'cantidad', 'duracion', 'precio', 'parcial', 'base', 'se_compra'])
                 ->map(fn (PresupuestoGasto $g) => $g->toArray() + ['motivo' => $ultimos[$g->id]->motivo ?? null, 'documento' => $ultimos[$g->id]->documento ?? null]),
             'resumen' => $p->resumen(),
             'resumen_base' => $p->resumenBase(),

@@ -5,16 +5,21 @@ namespace App\Http\Controllers;
 use App\Models\Apu;
 use App\Models\ApuComplemento;
 use App\Models\CuentaEmpleado;
+use App\Models\Empleado;
 use App\Models\Presupuesto;
 use App\Models\PresupuestoCambio;
+use App\Models\PresupuestoGasto;
 use App\Models\PresupuestoPartida;
 use App\Models\Proyecto;
 use App\Models\User;
 use App\Services\ApusExcel;
 use App\Services\ApusHoja;
 use App\Services\ModificatoriaHoja;
+use App\Services\TymExcel;
+use App\Services\TymHoja;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
@@ -94,7 +99,7 @@ class PresupuestoController extends Controller
         ], [
             'filas.max' => 'El presupuesto puede tener hasta '.self::FILAS_MAXIMO.' filas.',
         ]);
-        $filas = array_map(fn ($f) => array_intersect_key($f, array_flip(['id', 'item', 'descripcion', 'centro_costo', 'unidad', 'metrado', 'precio'])), $request->input('filas', []));
+        $filas = array_map(fn ($f) => array_intersect_key($f, array_flip(['id', 'item', 'descripcion', 'centro_costo', 'unidad', 'metrado', 'precio', ...Presupuesto::FACTORES])), $request->input('filas', []));
         $presupuesto = Presupuesto::guardar($editor, $proyecto, $request->input('cabecera', []), $filas);
 
         return response()->json($this->datos($request, $proyecto, $presupuesto));
@@ -166,16 +171,20 @@ class PresupuestoController extends Controller
             'archivo.max' => 'El archivo pesa demasiado (máximo 10 MB).',
             'archivo.mimes' => 'El archivo debe ser de Excel (.xlsx o .xls) o .csv.',
         ]);
-        Presupuesto::where('proyecto_id', $proyecto->id)->first()?->exigirBaseAbierta();
+        $actual = Presupuesto::where('proyecto_id', $proyecto->id)->first();
+        $actual?->exigirBaseAbierta();
+        $contrato = $request->input('tipo_contrato') ?: ($actual?->tipo_contrato ?? Presupuesto::contratoDe($proyecto));
+        if ($contrato === Presupuesto::TYM) {
+            return $this->importarTym($request, $proyecto, $editor, $actual);
+        }
         ['cabecera' => $cabExcel, 'filas' => $leidas, 'omitidas' => $omitidas, 'con_centros' => $conCentros] = $this->leer($request->file('archivo')->getRealPath());
 
         // La cabecera que no trae el Excel se mantiene como estaba.
-        $actual = Presupuesto::where('proyecto_id', $proyecto->id)->first();
         $cabecera = [];
         foreach (array_keys(Presupuesto::CABECERA) as $c) {
             $cabecera[$c] = $cabExcel[$c] ?? $actual?->{$c};
         }
-        $cabecera['tipo_contrato'] = $request->input('tipo_contrato') ?: ($actual?->tipo_contrato ?? Presupuesto::contratoDe($proyecto));
+        $cabecera['tipo_contrato'] = $contrato;
         $cabecera['moneda'] = $request->input('moneda') ?: ($actual?->moneda ?? 'PEN');
         if ($request->boolean('guardar') && ! $cabecera['tipo_contrato']) {
             throw ValidationException::withMessages(['tipo_contrato' => ['Elige el tipo de contrato antes de guardar.']]);
@@ -259,6 +268,48 @@ class PresupuestoController extends Controller
     }
 
     /**
+     * El Excel del contrato TYM trae todo junto: costo directo, gasto general,
+     * utilidad y otros costos. Se revisa y se guarda todo a la vez.
+     */
+    private function importarTym(Request $request, Proyecto $proyecto, Empleado $editor, ?Presupuesto $actual)
+    {
+        $r = TymExcel::revisar($request->file('archivo')->getRealPath());
+        $moneda = $request->input('moneda') ?: ($actual?->moneda ?? 'PEN');
+        ['directo' => $directo, 'gastos' => $gastos] = $r;
+        // Lo que el Excel no trae queda como estaba.
+        $resumen = ['utilidad_porcentaje' => $r['utilidad_porcentaje'] ?? $actual?->utilidad_porcentaje, 'otros_costos' => $r['otros_costos'] ?? $actual?->otros_costos ?? '0.00'];
+        $existentes = $actual ? $actual->partidas()->pluck('item') : collect();
+        $respuesta = [
+            'tym' => true,
+            'directo' => $directo,
+            'gastos' => $gastos,
+            'con_errores' => $directo['con_errores'] + ($gastos['con_errores'] ?? 0),
+            'resumen' => Presupuesto::calcularResumen($directo['total'], $gastos['total'] ?? $actual?->gastos_total, $resumen['utilidad_porcentaje'], $resumen['otros_costos']),
+            'existentes' => $existentes->count(),
+            'se_quitan' => $existentes->diff(array_column($directo['filas'], 'item'))->count(),
+            'guardado' => false,
+        ];
+        if (! $request->boolean('guardar')) {
+            return response()->json($respuesta);
+        }
+        if ($respuesta['con_errores']) {
+            return response()->json(['message' => 'El Excel tiene errores: corrígelos y vuelve a subirlo. No se guardó nada.'] + $respuesta, 422);
+        }
+        $presupuesto = DB::transaction(function () use ($editor, $proyecto, $actual, $moneda, $directo, $gastos, $resumen) {
+            $cabecera = ($actual?->only(array_keys(Presupuesto::CABECERA)) ?? []) + ['tipo_contrato' => Presupuesto::TYM, 'moneda' => $moneda];
+            $p = Presupuesto::guardar($editor, $proyecto, $cabecera, $directo['filas']);
+
+            return match (true) {
+                $gastos !== null => PresupuestoGasto::reemplazar($editor, $p, $gastos['filas'], $resumen),
+                $resumen['utilidad_porcentaje'] !== null => PresupuestoGasto::guardarResumen($editor, $p, $resumen, null, null),
+                default => $p,
+            };
+        });
+
+        return response()->json(['guardado' => true, 'presupuesto' => $this->datos($request, $proyecto, $presupuesto)] + $respuesta);
+    }
+
+    /**
      * «Subir APUs desde Excel»: lee la hoja APU del Excel de Control de
      * proyecto. Sin `guardar` solo muestra cómo quedarían, con sus errores y
      * avisos; con `guardar=1` guarda los APUs y pone sus precios en el
@@ -283,6 +334,7 @@ class PresupuestoController extends Controller
         if (! $presupuesto || ! $presupuesto->partidas()->exists()) {
             throw ValidationException::withMessages(['archivo' => ['Primero sube el presupuesto de este proyecto: cada APU se une a su partida.']]);
         }
+        $presupuesto->exigirSinTym('Un presupuesto TYM no lleva APUs.');
         $r = ApusExcel::revisar($request->file('archivo')->getRealPath(), $presupuesto, bcadd((string) $request->input('jornada'), '0', 2));
         $r['guardado'] = false;
         if (! $request->boolean('guardar')) {
@@ -321,6 +373,7 @@ class PresupuestoController extends Controller
         $editor = self::editor($request, $proyecto);
         $presupuesto = $this->presupuestoDe($proyecto, $partida);
         $request->validate(['recursos' => ['present', 'array', 'max:300'], 'recursos.*' => ['array'], 'motivo' => ['nullable', 'string'], 'documento' => ['nullable', 'string']], ['recursos.max' => 'Un APU puede tener hasta 300 recursos.']);
+        $presupuesto->exigirSinTym('Un presupuesto TYM no lleva APUs.');
         $limpio = Apu::limpiar($request->only(['rendimiento_unidad', 'rendimiento_mo', 'rendimiento_eq', 'recursos']), $partida, $presupuesto->jornada);
         $presupuesto = Presupuesto::modificar($editor, $presupuesto, $request->input('motivo'), $request->input('documento'),
             fn (Presupuesto $p) => Apu::guardarVarios($editor, $p, [$limpio], null, true));
@@ -399,12 +452,20 @@ class PresupuestoController extends Controller
         self::revisarAcceso($request, $proyecto);
         $presupuesto = Presupuesto::where('proyecto_id', $proyecto->id)->first();
 
+        if ($presupuesto?->esTym()) {
+            return self::enviar(TymHoja::libro($presupuesto), 'presupuesto-tym-'.Str::slug($proyecto->codigo).'.xlsx');
+        }
+
         return $this->descargar($presupuesto, $presupuesto?->partidas()->get() ?? collect(), 'presupuesto-'.Str::slug($proyecto->codigo).'.xlsx');
     }
 
-    /** El modelo vacío, para llenarlo a mano. */
-    public function modelo()
+    /** El modelo vacío, para llenarlo a mano (?contrato=tym: el de tiempo y materiales). */
+    public function modelo(Request $request)
     {
+        if ($request->input('contrato') === Presupuesto::TYM) {
+            return self::enviar(TymHoja::libro(null), 'modelo-presupuesto-tym.xlsx');
+        }
+
         return $this->descargar(null, collect(), 'modelo-presupuesto.xlsx');
     }
 
@@ -491,9 +552,13 @@ class PresupuestoController extends Controller
             ModificatoriaHoja::agregar($libro, $p, $partidas);
         }
 
-        return response()->streamDownload(function () use ($libro) {
-            (new Xlsx($libro))->save('php://output');
-        }, $nombre, ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
+        return self::enviar($libro, $nombre);
+    }
+
+    private static function enviar(Spreadsheet $libro, string $nombre)
+    {
+        return response()->streamDownload(fn () => (new Xlsx($libro))->save('php://output'), $nombre,
+            ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
     }
 
     /**
@@ -529,8 +594,12 @@ class PresupuestoController extends Controller
         $filaTitulos = null;
         $primeraFila = null;
         for ($f = 1; $f <= min(40, $ultimaFila); $f++) {
-            $col = $this->columnas(array_map(fn ($c) => $texto($c, $f), range(1, $ultimaColumna)));
+            $titulos = array_map(fn ($c) => $texto($c, $f), range(1, $ultimaColumna));
+            $col = $this->columnas($titulos);
             if (isset($col['item'], $col['descripcion'])) {
+                if (preg_grep('/^CANTIDAD DE (HH|HM|HORAS|MESES)/', array_map(self::comparable(...), $titulos))) {
+                    throw ValidationException::withMessages(['archivo' => ['Este Excel es el del contrato TYM (tiene horas y meses): elige TYM como tipo de contrato y vuelve a subirlo.']]);
+                }
                 $debajo = $f < $ultimaFila ? $this->columnas(array_map(fn ($c) => $texto($c, $f + 1), range(1, $ultimaColumna))) : [];
                 $dosFilas = $this->sonTitulos($debajo, $texto($col['item'], $f + 1), $texto($col['descripcion'], $f + 1));
                 // En dos filas manda la de abajo («METRADOS FINALES» arriba; «UND.» y «CANT.» debajo).
@@ -815,6 +884,9 @@ class PresupuestoController extends Controller
             'centro_costo' => $f['centro_costo'],
             'unidad' => $f['unidad'],
             'metrado' => $f['metrado'],
+            'cantidad' => $f['cantidad'] ?? null,
+            'horas' => $f['horas'] ?? null,
+            'meses' => $f['meses'] ?? null,
             'precio' => $f['precio'],
             'parcial' => $f['parcial'],
         ];

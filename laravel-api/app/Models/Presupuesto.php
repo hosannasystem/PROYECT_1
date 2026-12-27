@@ -40,8 +40,14 @@ class Presupuesto extends Model
         'lugar' => 300,
     ];
 
-    /** Contratos que usan este modelo de presupuesto (claves de Proyecto::MODALIDADES). TYM lleva otro modelo. */
-    public const CONTRATOS = ['suma_alzada', 'precios_unitarios', 'epc_llave_mano'];
+    /** Contratos con presupuesto (claves de Proyecto::MODALIDADES). */
+    public const CONTRATOS = ['suma_alzada', 'precios_unitarios', 'epc_llave_mano', self::TYM];
+
+    /** Tiempo y materiales: sin APUs; el metrado es cantidad × horas × meses. */
+    public const TYM = 'tym';
+
+    /** De donde sale el metrado de una partida TYM. */
+    public const FACTORES = ['cantidad', 'horas', 'meses'];
 
     /** Monedas del presupuesto: código => símbolo. */
     public const MONEDAS = ['PEN' => 'S/', 'USD' => 'US$'];
@@ -88,7 +94,7 @@ class Presupuesto extends Model
         return $b ? self::calcularResumen($this->base_total ?? $this->total, $b['gastos_total'], $b['utilidad_porcentaje'], $b['otros_costos']) : null;
     }
 
-    private static function calcularResumen(string $directo, ?string $gastosTotal, ?string $porcentaje, string $otros): array
+    public static function calcularResumen(string $directo, ?string $gastosTotal, ?string $porcentaje, string $otros): array
     {
         $gastos = $gastosTotal ?? '0.00';
         $utilidad = Apu::redondear(bcdiv(bcmul($directo, $porcentaje ?? '0', 8), '100', 8), 2);
@@ -111,6 +117,19 @@ class Presupuesto extends Model
     public function cambiosGastos(): HasMany
     {
         return $this->hasMany(PresupuestoGastoCambio::class);
+    }
+
+    public function esTym(): bool
+    {
+        return $this->tipo_contrato === self::TYM;
+    }
+
+    /** Lo que el presupuesto TYM no tiene (APUs) o todavía no tiene (fijar la base). */
+    public function exigirSinTym(string $mensaje): void
+    {
+        if ($this->esTym()) {
+            throw ValidationException::withMessages(['base' => $mensaje]);
+        }
     }
 
     /** El motivo (obligatorio) y el número de documento, limpios. @return array{0: string, 1: ?string} */
@@ -223,6 +242,8 @@ class Presupuesto extends Model
      *   repetirse en el presupuesto;
      * - fila con filas debajo = título: sin unidad, metrado ni precio, su
      *   parcial suma las de abajo; las demás: parcial = metrado × precio;
+     * - en el contrato TYM cada fila trae cantidad, horas y meses, y de ahí
+     *   sale su metrado (lo vacío no multiplica);
      * - las filas que no vienen se quitan (más adelante: salvo que un vale
      *   las use).
      *
@@ -242,9 +263,10 @@ class Presupuesto extends Model
         }
         $cab = self::limpiarCabecera($cabecera);
         $condiciones = self::condiciones($cabecera);
-        $limpias = self::limpiarFilas($filas);
+        $contrato = $condiciones['tipo_contrato'] ?? self::where('proyecto_id', $proyecto->id)->value('tipo_contrato') ?? self::contratoDe($proyecto);
+        $limpias = self::limpiarFilas($filas, $contrato === self::TYM);
 
-        return DB::transaction(function () use ($quien, $proyecto, $cab, $condiciones, $limpias, $conMotivo) {
+        return DB::transaction(function () use ($quien, $proyecto, $cab, $condiciones, $contrato, $limpias, $conMotivo) {
             // Los únicos de ítem y centro de costo se revisan al final (así se pueden intercambiar entre filas).
             DB::statement('SET CONSTRAINTS presupuesto_partidas_item_unico, presupuesto_partidas_centro_costo_unico DEFERRED');
             $presupuesto = self::where('proyecto_id', $proyecto->id)->lockForUpdate()->first();
@@ -255,6 +277,8 @@ class Presupuesto extends Model
                 $presupuesto->proyecto_id = $proyecto->id;
                 $presupuesto->tipo_contrato = self::contratoDe($proyecto);
                 $presupuesto->moneda = 'PEN';
+            } elseif ($contrato === self::TYM && Apu::whereIn('presupuesto_partida_id', $presupuesto->partidas()->select('id'))->exists()) {
+                throw ValidationException::withMessages(['cabecera.tipo_contrato' => 'Este presupuesto ya tiene APUs: no puede pasar a TYM.']);
             }
             foreach ($cab as $campo => $valor) {
                 $presupuesto->{$campo} = $valor;
@@ -291,7 +315,7 @@ class Presupuesto extends Model
                 }
                 $partida->presupuesto_id = $presupuesto->id;
                 $partida->orden = $n + 1;
-                foreach (['item', 'nivel', 'es_titulo', 'descripcion', 'centro_costo', 'unidad', 'metrado', 'precio', 'parcial', 'valoriza'] as $c) {
+                foreach (['item', 'nivel', 'es_titulo', 'descripcion', 'centro_costo', 'unidad', 'metrado', 'precio', 'parcial', 'valoriza', ...self::FACTORES] as $c) {
                     $partida->{$c} = $f[$c];
                 }
                 $partida->save();
@@ -330,6 +354,7 @@ class Presupuesto extends Model
             if ($p->base_fijada_en) {
                 throw ValidationException::withMessages(['base' => 'El presupuesto base ya estaba fijado.']);
             }
+            $p->exigirSinTym('En un presupuesto TYM todavía no se puede fijar la base: esa parte del sistema está en camino.');
             if (! $p->partidas()->exists()) {
                 throw ValidationException::withMessages(['base' => 'El presupuesto está vacío: primero súbelo desde Excel.']);
             }
@@ -426,7 +451,7 @@ class Presupuesto extends Model
     /** Todas las filas, como las pide guardar(). */
     private function filas(): array
     {
-        return $this->partidas()->get()->map->only(['id', 'item', 'descripcion', 'centro_costo', 'unidad', 'metrado', 'precio', 'valoriza'])->all();
+        return $this->partidas()->get()->map->only(['id', 'item', 'descripcion', 'centro_costo', 'unidad', 'metrado', 'precio', 'valoriza', ...self::FACTORES])->all();
     }
 
     /** Cambia solo los datos de la cabecera, contrato y moneda. */
@@ -434,6 +459,10 @@ class Presupuesto extends Model
     {
         return DB::transaction(function () use ($quien, $proyecto, $cabecera) {
             $p = self::where('proyecto_id', $proyecto->id)->lockForUpdate()->first();
+            $nuevo = $cabecera['tipo_contrato'] ?? null;
+            if ($p && $nuevo && ($nuevo === self::TYM) !== $p->esTym() && $p->partidas()->exists()) {
+                throw ValidationException::withMessages(['cabecera.tipo_contrato' => 'TYM lleva otro modelo de presupuesto: para cambiarlo, vuelve a subir el Excel con el nuevo tipo de contrato.']);
+            }
 
             return self::guardar($quien, $proyecto, $cabecera, $p?->filas() ?? [], true);
         });
@@ -509,8 +538,7 @@ class Presupuesto extends Model
     public static function revisar(array $cabecera, array $filas): array
     {
         $cab = self::limpiarCabecera($cabecera);
-        self::condiciones($cabecera);
-        $limpias = self::limpiarFilas($filas);
+        $limpias = self::limpiarFilas($filas, self::condiciones($cabecera)['tipo_contrato'] === self::TYM);
 
         return ['cabecera' => $cab, 'filas' => $limpias, 'total' => self::total($limpias)];
     }
@@ -552,8 +580,7 @@ class Presupuesto extends Model
         $r = ['tipo_contrato' => self::texto($cabecera['tipo_contrato'] ?? null), 'moneda' => self::texto($cabecera['moneda'] ?? null)];
         $errores = [];
         if ($r['tipo_contrato'] !== null && ! in_array($r['tipo_contrato'], self::CONTRATOS, true)) {
-            $errores['cabecera.tipo_contrato'] = $r['tipo_contrato'] === 'tym'
-                ? 'El contrato TYM (tiempo y materiales) lleva otro modelo de presupuesto, que todavía no está en el sistema.' : 'Elige el tipo de contrato.';
+            $errores['cabecera.tipo_contrato'] = 'Elige el tipo de contrato.';
         }
         if ($r['moneda'] !== null && ! isset(self::MONEDAS[$r['moneda']])) {
             $errores['cabecera.moneda'] = 'Elige la moneda: PEN o USD.';
@@ -591,7 +618,7 @@ class Presupuesto extends Model
      *
      * @return array<int, array<string, mixed>>
      */
-    private static function limpiarFilas(array $filas): array
+    private static function limpiarFilas(array $filas, bool $tym): array
     {
         $errores = [];
         $limpias = [];
@@ -644,6 +671,19 @@ class Presupuesto extends Model
             }
             $metrado = self::numero($f['metrado'] ?? null, 4, fn ($m) => $error('metrado', "el metrado $m."));
             $precio = self::numero($f['precio'] ?? null, 4, fn ($m) => $error('precio', "el precio $m."));
+            $factores = array_fill_keys(self::FACTORES, null);
+            if ($tym) {
+                foreach (['cantidad' => 'la cantidad', 'horas' => 'las horas', 'meses' => 'los meses'] as $c => $que) {
+                    $factores[$c] = self::numero($f[$c] ?? null, 4, fn ($m) => $error($c, "$que: $m."));
+                }
+                if ($precio !== null && $factores['cantidad'] === null) {
+                    $error('cantidad', 'falta la cantidad.');
+                }
+                $metrado = self::metradoTym($factores);
+                if ($metrado !== null && bccomp($metrado, '99999999999', 4) > 0) {
+                    $error('cantidad', 'cantidad × horas × meses es demasiado grande.');
+                }
+            }
 
             $id = $f['id'] ?? null;
             if ($id !== null && $id !== '' && ! (is_int($id) || ctype_digit((string) $id))) {
@@ -662,7 +702,7 @@ class Presupuesto extends Model
                 'metrado' => $metrado,
                 'precio' => $precio,
                 'valoriza' => (bool) ($f['valoriza'] ?? true),
-            ];
+            ] + $factores;
         }
         if ($errores) {
             throw ValidationException::withMessages($errores);
@@ -700,6 +740,14 @@ class Presupuesto extends Model
         usort($limpias, fn ($a, $b) => self::compararItems($a['item'], $b['item']));
 
         return self::conParciales($limpias);
+    }
+
+    /** cantidad × horas × meses (lo vacío no multiplica); null si todo está vacío. */
+    private static function metradoTym(array $factores): ?string
+    {
+        $con = array_filter($factores, fn ($v) => $v !== null);
+
+        return $con ? Apu::redondear(array_reduce($con, fn ($t, $v) => bcmul($t, $v, 12), '1'), 4) : null;
     }
 
     /**

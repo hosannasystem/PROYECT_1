@@ -22,6 +22,7 @@ const props = defineProps({
   quien: { type: String, default: 'empleado' },
   proyecto: { type: Object, required: true },
   puedeEditar: { type: Boolean, default: false },
+  tym: { type: Boolean, default: false }, // se suben con el costo directo; todavía no se fijan
 })
 
 const datos = ref(null)
@@ -165,7 +166,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
     <template v-if="datos">
       <div class="flex flex-wrap items-center gap-2 mb-3">
         <template v-if="puedeEditar">
-          <el-button v-if="!fijados" type="success" :icon="Upload" data-boton="importar-gastos" @click="importando = true">Subir gastos generales desde Excel</el-button>
+          <el-button v-if="!fijados && !tym" type="success" :icon="Upload" data-boton="importar-gastos" @click="importando = true">Subir gastos generales desde Excel</el-button>
           <el-button type="primary" :icon="Plus" data-boton="agregar-gasto" @click="editarGasto(null)">Agregar gasto</el-button>
           <el-button type="warning" :icon="Edit" :disabled="!elegida" data-boton="modificar-gasto" @click="editarGasto(elegida)">Modificar gasto</el-button>
           <el-tooltip content="Para sueldos y otros gastos que no pasan por requerimientos" placement="top">
@@ -173,7 +174,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
           </el-tooltip>
           <template v-if="!fijados">
             <el-button type="danger" plain :icon="Delete" :disabled="!elegida" data-boton="eliminar-gasto" @click="eliminar">Eliminar gasto</el-button>
-            <el-button type="primary" plain :icon="Lock" :disabled="!datos.gastos.length" data-boton="fijar-gastos" @click="fijar">Fijar gastos generales</el-button>
+            <el-button v-if="!tym" type="primary" plain :icon="Lock" :disabled="!datos.gastos.length" data-boton="fijar-gastos" @click="fijar">Fijar gastos generales</el-button>
           </template>
           <el-button v-else-if="!datos.tiene_cambios" :icon="Unlock" data-boton="abrir-gastos" @click="abrir">Volver a abrir</el-button>
         </template>
@@ -186,8 +187,8 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
       </p>
       <div class="grid gap-4 items-start" :class="fijados ? '' : 'min-[1750px]:grid-cols-[minmax(0,1fr)_360px]'">
         <TablaGastosModificatoria v-if="fijados" class="order-2 min-w-0" :filas="datos.gastos" :simbolo="simbolo" :puede-editar="puedeEditar" :elegida="elegida" @elegir="elegir" @historial="verHistorial" />
-        <TablaGastos v-else-if="datos.gastos.length" :puede-elegir="puedeEditar" :elegida="elegida" @elegir="elegir" :filas="datos.gastos" :simbolo="simbolo" class="order-2 min-[1750px]:order-1" />
-        <el-empty v-else class="order-2 min-[1750px]:order-1" :description="puedeEditar ? 'Todavía no hay gastos generales. Súbelos desde Excel o agrégalos uno por uno.' : 'Todavía no hay gastos generales.'" />
+        <TablaGastos v-else-if="datos.gastos.length" :modelo="tym ? 'dias' : 'gg'" :puede-elegir="puedeEditar" :elegida="elegida" @elegir="elegir" :filas="datos.gastos" :simbolo="simbolo" class="order-2 min-[1750px]:order-1" />
+        <el-empty v-else class="order-2 min-[1750px]:order-1" :description="puedeEditar ? `Todavía no hay gastos generales. ${tym ? 'Se suben en «Costo directo», con el Excel TYM' : 'Súbelos desde Excel'} o agrégalos uno por uno.` : 'Todavía no hay gastos generales.'" />
 
         <div class="order-1 w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-4 text-sm" :class="fijados ? 'max-w-2xl' : 'min-[1750px]:order-2 max-w-xl'" data-resumen>
           <div class="flex items-center justify-between mb-2">
@@ -223,7 +224,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
       </template>
     </el-dialog>
     <ImportarGastos v-if="puedeEditar" v-model="importando" :proyecto="proyecto" :resumen="r" :simbolo="simbolo" @guardado="alGuardar" />
-    <EditarGasto v-if="puedeEditar" v-model="editandoGasto" :proyecto="proyecto" :gasto="gastoEditado" :cerca="elegida" :gastos="datos?.gastos" :simbolo="simbolo" :con-motivo="fijados" @guardado="alGuardar" />
+    <EditarGasto v-if="puedeEditar" v-model="editandoGasto" :proyecto="proyecto" :gasto="gastoEditado" :cerca="elegida" :gastos="datos?.gastos" :simbolo="simbolo" :con-motivo="fijados" :tym="tym" @guardado="alGuardar" />
     <HistorialCambios v-model="viendoHistorial" gastos :quien="quien" :proyecto="proyecto" :partida="gastoHistorial" :simbolo="simbolo" />
   </div>
 </template>

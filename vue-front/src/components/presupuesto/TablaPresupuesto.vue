@@ -5,7 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Upload, Plus, Edit, Delete, Download, Search, EditPen, Check, Lock, Unlock, Clock } from '@element-plus/icons-vue'
 import { opcionesPresupuesto, verPresupuesto, guardarPresupuesto, guardarCabecera as enviarCabecera, fijarBase, abrirBase, excelPresupuesto, excelApus } from '@/api/presupuestos'
 import { descargarArchivo } from '@/utils/descargarArchivo'
-import { numeroS10, claseNivel, estaDebajo, itemSugerido, nombreProyecto, errorPresupuesto, simboloMoneda, textoContrato, CONTRATOS, MONEDAS } from '@/utils/presupuesto'
+import { numeroS10, claseNivel, estaDebajo, itemSugerido, nombreProyecto, errorPresupuesto, simboloMoneda, textoContrato, esTym, parcialDe, COLUMNAS_FACTOR, CONTRATOS, MONEDAS } from '@/utils/presupuesto'
 import { coincideTexto } from '@/utils/texto'
 import ImportarPresupuesto from '@/components/presupuesto/ImportarPresupuesto.vue'
 import ImportarApus from '@/components/presupuesto/ImportarApus.vue'
@@ -27,6 +27,9 @@ import ApuPartida from '@/components/presupuesto/ApuPartida.vue'
  * vuelve a calcular parciales y total.
  *
  * La pestaña «Gastos generales y resumen» es de GastosGenerales.vue.
+ *
+ * En el contrato TYM no hay APUs: cada fila lleva cantidad, horas y meses en vez
+ * de metrado, y el Excel trae también el gasto general.
  *
  * Con «Fijar presupuesto base» pasa a la modificatoria: se ve el base junto al
  * editado y cada cambio pide un motivo y queda en el historial.
@@ -60,6 +63,7 @@ const vista = ref('directo') // directo | gastos
 const enGastos = computed(() => vista.value === 'gastos' && partidas.value.length > 0)
 const cab = computed(() => datos.value?.presupuesto || null)
 const simbolo = computed(() => simboloMoneda(cab.value?.moneda))
+const tym = computed(() => esTym(cab.value?.tipo_contrato))
 const fijada = computed(() => !!cab.value?.base_fijada_en)
 const diferencia = computed(() => Number(cab.value?.total || 0) - Number(cab.value?.base_total || 0))
 
@@ -111,14 +115,15 @@ function alGuardar(nuevos) {
 async function enviar(filasNuevas, cabecera = cab.value) {
   guardando.value = true
   try {
+    const numero = (v) => (v === '' || v === undefined ? null : v)
     const limpias = filasNuevas.map((f) => ({
       id: f.id ?? null,
       item: f.item,
       descripcion: f.descripcion,
       centro_costo: f.centro_costo || null,
       unidad: f.unidad || null,
-      metrado: f.metrado === '' || f.metrado === undefined ? null : f.metrado,
-      precio: f.precio === '' || f.precio === undefined ? null : f.precio,
+      ...(tym.value ? { cantidad: numero(f.cantidad), horas: numero(f.horas), meses: numero(f.meses) } : { metrado: numero(f.metrado) }),
+      precio: numero(f.precio),
     }))
     alGuardar(await guardarPresupuesto(proyectoId.value, { cabecera: cabecera || {}, filas: limpias }))
     return true
@@ -143,6 +148,9 @@ function abrirAgregar() {
     descripcion: '',
     unidad: '',
     metrado: '',
+    cantidad: '',
+    horas: '',
+    meses: '',
     precio: '',
   }
   ventanaFila.value = true
@@ -153,6 +161,7 @@ function abrirModificar() {
   editando.value = elegida.value
   const p = elegida.value
   form.value = { item: p.item, centro_costo: p.centro_costo || '', descripcion: p.descripcion, unidad: p.unidad || '', metrado: p.metrado ?? '', precio: p.precio ?? '' }
+  if (tym.value) for (const c of ['cantidad', 'horas', 'meses', 'precio']) form.value[c] = p[c] === null ? '' : String(Number(p[c])) // 200.0000 → 200
   ventanaFila.value = true
 }
 
@@ -163,7 +172,7 @@ async function guardarFila() {
   if (!f.item || !f.descripcion) return ElMessage.warning('Escribe el ítem y la descripción.')
   if (esTituloForm.value) {
     f.unidad = ''
-    f.metrado = ''
+    f.metrado = f.cantidad = f.horas = f.meses = ''
     f.precio = ''
   }
   // Si un título cambia de ítem, sus filas de abajo cambian igual (01.02.05 → 01.03.05).
@@ -341,7 +350,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
             <div><span class="inline-block w-32 text-gray-500">Lugar</span> {{ cab?.lugar || '—' }}</div>
             <div v-if="cab"><span class="inline-block w-32 text-gray-500">Tipo de contrato</span> <b data-cab="contrato">{{ textoContrato(cab.tipo_contrato) || '—' }}</b></div>
             <div v-if="cab"><span class="inline-block w-32 text-gray-500">Moneda</span> <b data-cab="moneda">{{ cab.moneda }}</b></div>
-            <div v-if="cab"><span class="inline-block w-32 text-gray-500">Jornada</span> <b data-cab="jornada">{{ Number(cab.jornada) }} horas</b></div>
+            <div v-if="cab && !tym"><span class="inline-block w-32 text-gray-500">Jornada</span> <b data-cab="jornada">{{ Number(cab.jornada) }} horas</b></div>
           </div>
           <div class="text-right">
             <div class="text-gray-500">Costo directo</div>
@@ -361,7 +370,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
         <el-radio-button value="directo">Costo directo</el-radio-button>
         <el-radio-button value="gastos" data-vista-gastos>Gastos generales y resumen</el-radio-button>
       </el-radio-group>
-      <GastosGenerales v-if="enGastos && proyecto" :key="proyectoId" :quien="quien" :proyecto="proyecto" :puede-editar="puedeEditar" />
+      <GastosGenerales v-if="enGastos && proyecto" :key="proyectoId" :quien="quien" :proyecto="proyecto" :puede-editar="puedeEditar" :tym="tym" />
 
       <!-- Botones (como la hoja) -->
       <div v-if="!enGastos" class="flex flex-wrap items-center gap-2 mb-3">
@@ -373,11 +382,11 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
         </template>
         <template v-else-if="puedeEditar">
           <el-button type="success" :icon="Upload" data-boton="importar" @click="importando = true">Subir presupuesto desde Excel</el-button>
-          <el-button type="success" plain :icon="Upload" :disabled="!partidas.length" data-boton="importar-apus" @click="importandoApus = true">Subir APUs desde Excel</el-button>
+          <el-button v-if="!tym" type="success" plain :icon="Upload" :disabled="!partidas.length" data-boton="importar-apus" @click="importandoApus = true">Subir APUs desde Excel</el-button>
           <el-button type="primary" :icon="Plus" data-boton="agregar" @click="abrirAgregar">Agregar ítem</el-button>
           <el-button type="warning" :icon="Edit" :disabled="!elegida" data-boton="modificar" @click="abrirModificar">Modificar</el-button>
           <el-button type="danger" plain :icon="Delete" :disabled="!elegida" data-boton="eliminar" @click="eliminar">Eliminar ítem</el-button>
-          <el-button type="primary" plain :icon="Lock" :disabled="!partidas.length" data-boton="fijar-base" @click="cambiarBase(true)">Fijar presupuesto base</el-button>
+          <el-button v-if="!tym" type="primary" plain :icon="Lock" :disabled="!partidas.length" data-boton="fijar-base" @click="cambiarBase(true)">Fijar presupuesto base</el-button>
         </template>
         <el-button v-if="fijada" :icon="Clock" data-boton="historial" @click="verHistorial()">Historial de cambios</el-button>
         <el-button :icon="Download" :loading="bajando" :disabled="!partidas.length" data-boton="excel" @click="bajarExcel">Descargar Excel</el-button>
@@ -387,7 +396,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
       </div>
       <p v-if="puedeEditar && partidas.length && !enGastos" class="text-xs text-gray-500 mb-2">
         <template v-if="fijada">Haz clic en una fila y luego en «Modificar partida». Haz clic en el <b>precio</b> para ver o modificar su APU.</template>
-        <template v-else>Haz clic en una fila para elegirla y luego pulsa «Modificar» o «Eliminar ítem». «Agregar ítem» sugiere el ítem según la fila elegida. Haz clic en el <b>precio</b> para ver o modificar su APU.</template>
+        <template v-else>Haz clic en una fila para elegirla y luego pulsa «Modificar» o «Eliminar ítem». «Agregar ítem» sugiere el ítem según la fila elegida.<template v-if="!tym"> Haz clic en el <b>precio</b> para ver o modificar su APU.</template></template>
         <b v-if="elegida" class="ml-1" data-elegida>Elegida: {{ elegida.item }} {{ elegida.descripcion }}</b>
       </p>
 
@@ -406,24 +415,29 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
         data-tabla-presupuesto
         @row-click="(f) => puedeEditar && elegir(f)"
       >
-        <el-table-column label="Grupo de partida" width="190" show-overflow-tooltip>
+        <el-table-column label="Grupo de partida" :width="tym ? 130 : 190" show-overflow-tooltip>
           <template #default="{ row }"><span :class="claseNivel(1)" data-grupo>{{ row.grupo }}</span></template>
         </el-table-column>
-        <el-table-column label="Item" width="120">
+        <el-table-column label="Item" :width="tym ? 85 : 120">
           <template #default="{ row }"><span :class="claseNivel(row.nivel)" :data-item="row.item">{{ row.item }}</span></template>
         </el-table-column>
-        <el-table-column label="Descripción" min-width="340">
+        <el-table-column label="Descripción" :min-width="tym ? 250 : 340">
           <template #default="{ row }">
             <span :class="[claseNivel(row.nivel), row.es_titulo ? 'font-semibold' : '']" :style="{ paddingLeft: `${(row.nivel - 1) * 10}px` }">{{ row.descripcion }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="Und." prop="unidad" width="70" />
-        <el-table-column label="Metrado" width="105" align="right">
+        <el-table-column label="Und." prop="unidad" :width="tym ? 105 : 70" />
+        <template v-if="tym">
+          <el-table-column v-for="[campo, texto] in COLUMNAS_FACTOR.horas" :key="campo" :label="texto" width="80" align="right">
+            <template #default="{ row }"><span :data-factor="`${row.item}-${campo}`">{{ numeroS10(row[campo], 4) }}</span></template>
+          </el-table-column>
+        </template>
+        <el-table-column v-else label="Metrado" width="105" align="right">
           <template #default="{ row }">{{ numeroS10(row.metrado, 4) }}</template>
         </el-table-column>
         <el-table-column :label="`Precio ${simbolo}`" width="110" align="right">
           <template #default="{ row }">
-            <button v-if="!row.es_titulo && (puedeEditar || row.tiene_apu)" type="button" class="precio-apu" title="Ver su APU" :data-ver-apu="row.item" @click.stop="abrirApu(row)">
+            <button v-if="!tym && !row.es_titulo && (puedeEditar || row.tiene_apu)" type="button" class="precio-apu" title="Ver su APU" :data-ver-apu="row.item" @click.stop="abrirApu(row)">
               {{ numeroS10(row.precio, 4) || 'APU' }}
             </button>
             <template v-else>{{ numeroS10(row.precio, 4) }}</template>
@@ -432,7 +446,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
         <el-table-column :label="`Parcial ${simbolo}`" width="125" align="right">
           <template #default="{ row }"><span :class="claseNivel(row.nivel)" :data-parcial="row.item">{{ numeroS10(row.parcial) }}</span></template>
         </el-table-column>
-        <el-table-column label="APU" width="60" align="center">
+        <el-table-column v-if="!tym" label="APU" width="60" align="center">
           <template #default="{ row }"><el-icon v-if="row.tiene_apu" class="text-green-600" title="El precio sale de su APU" :data-tiene-apu="row.item"><Check /></el-icon></template>
         </el-table-column>
         <el-table-column label="Centro de costo" width="120">
@@ -455,20 +469,29 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
         <el-form-item label="Descripción">
           <el-input v-model="form.descripcion" type="textarea" :rows="2" maxlength="500" data-campo="descripcion" />
         </el-form-item>
-        <el-alert v-if="esTituloForm" type="info" :closable="false" class="mb-3" title="Esta fila es un título (tiene filas debajo): no lleva unidad, metrado ni precio; su parcial es la suma de las de abajo." />
+        <el-alert v-if="esTituloForm" type="info" :closable="false" class="mb-3" :title="`Esta fila es un título (tiene filas debajo): no lleva unidad, ${tym ? 'cantidad' : 'metrado'} ni precio; su parcial es la suma de las de abajo.`" />
         <div v-else class="grid grid-cols-3 gap-x-4">
           <el-form-item label="Und.">
             <el-input v-model="form.unidad" maxlength="20" placeholder="m2, und, m3…" data-campo="unidad" />
           </el-form-item>
-          <el-form-item label="Metrado">
+          <template v-if="tym">
+            <el-form-item v-for="[campo, texto] in COLUMNAS_FACTOR.horas" :key="campo" :label="texto">
+              <el-input v-model="form[campo]" inputmode="decimal" :data-campo="campo" />
+            </el-form-item>
+          </template>
+          <el-form-item v-else label="Metrado">
             <el-input v-model="form.metrado" inputmode="decimal" placeholder="0.00" data-campo="metrado" />
           </el-form-item>
           <el-form-item :label="`Precio ${simbolo}`">
             <el-input v-model="form.precio" inputmode="decimal" placeholder="0.00" :disabled="!!editando?.tiene_apu" data-campo="precio" />
             <div v-if="editando?.tiene_apu" class="text-xs text-gray-500 leading-tight mt-1">Sale de su APU.</div>
           </el-form-item>
+          <el-form-item v-if="tym" :label="`Subtotal ${simbolo}`"><b data-subtotal-form>{{ numeroS10(parcialDe(form, ['cantidad', 'horas', 'meses'])) }}</b></el-form-item>
         </div>
-        <p class="text-xs text-gray-500">
+        <p v-if="tym" class="text-xs text-gray-500">
+          Subtotal = cantidad × horas × meses × precio. Si las horas o los meses no se usan, déjalos vacíos. Para un título nuevo deja vacío todo eso. Los números van con punto decimal (1500.50).
+        </p>
+        <p v-else class="text-xs text-gray-500">
           Para un título nuevo deja vacíos unidad, metrado y precio. El parcial (metrado × precio) y el total los calcula el sistema. Los números van con punto decimal (1500.50).
         </p>
       </el-form>
@@ -484,7 +507,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
           <el-form-item label="Tipo de contrato">
             <el-select v-model="formCab.tipo_contrato" placeholder="Elige" data-cab-campo="tipo_contrato">
-              <el-option v-for="c in CONTRATOS" :key="c.valor" :label="c.texto" :value="c.valor" :disabled="c.pendiente" />
+              <el-option v-for="c in CONTRATOS" :key="c.valor" :label="c.texto" :value="c.valor" :disabled="partidas.length > 0 && esTym(c.valor) !== tym" />
             </el-select>
           </el-form-item>
           <el-form-item label="Moneda">

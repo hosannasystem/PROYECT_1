@@ -1,12 +1,13 @@
 // Ayudas del «Presupuesto base» (formato S10).
 
-/** Tipos de contrato de la hoja. TYM lleva otro modelo de presupuesto, que todavía no está. */
+/** Tipos de contrato de la hoja. TYM lleva otro modelo de presupuesto: sin APUs, con cantidad × horas × meses. */
 export const CONTRATOS = [
   { valor: 'suma_alzada', texto: 'Suma alzada' },
   { valor: 'precios_unitarios', texto: 'Precios unitarios' },
   { valor: 'epc_llave_mano', texto: 'Llave a mano (EPC)' },
-  { valor: 'tym', texto: 'TYM (tiempo y mat.)', pendiente: true },
+  { valor: 'tym', texto: 'TYM (tiempo y mat.)' },
 ]
+export const esTym = (contrato) => contrato === 'tym'
 export const textoContrato = (valor) => CONTRATOS.find((c) => c.valor === valor)?.texto || ''
 
 export const MONEDAS = [
@@ -88,6 +89,16 @@ export const piesDeMadera = (espesor, ancho, largo) => redondeo((num(espesor) * 
 export const kilosDeVarilla = (kgPorMetro, metros) => redondeo(num(kgPorMetro) * num(metros), 4)
 /** Cuántas unidades enteras hay que comprar para cubrir esa cantidad. */
 export const unidadesParaCubrir = (cantidad, equivale) => (num(equivale) > 0 && num(cantidad) > 0 ? Math.ceil(redondeo(num(cantidad) / num(equivale), 6)) : 0)
+
+// ───── Contrato TYM ─────
+/** Las columnas que multiplican al precio: [campo, título]. 'gg' = gastos generales; TYM: 'horas' = costo directo, 'dias' = gasto general. */
+export const COLUMNAS_FACTOR = {
+  gg: [['incidencia', 'Incidencia'], ['cantidad', 'Cantidad'], ['duracion', 'Duración']],
+  horas: [['cantidad', 'Cantidad'], ['horas', 'HH / HM'], ['meses', 'Meses']],
+  dias: [['cantidad', 'Cantidad'], ['incidencia', 'Días'], ['duracion', 'Meses']],
+}
+/** Multiplica esos campos por el precio; lo vacío no multiplica. Sin precio, 0. */
+export const parcialDe = (fila, campos) => campos.reduce((t, c) => (String(fila[c] ?? '').trim() === '' ? t : t * num(fila[c])), num(fila.precio))
 
 // ───── Modificatoria ─────
 const igual = (a, b) => (a ?? '') === (b ?? '') || (a !== null && b !== null && a !== '' && b !== '' && Number(a) === Number(b))

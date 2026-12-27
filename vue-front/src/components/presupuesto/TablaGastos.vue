@@ -1,13 +1,14 @@
 <script setup>
-import { numeroS10, claseNivel } from '@/utils/presupuesto'
+import { numeroS10, claseNivel, COLUMNAS_FACTOR } from '@/utils/presupuesto'
 
-/** Filas de gastos generales, por grupos (G1 → G1.2 → G1.2.1). Muestra también los errores y avisos de la revisión del Excel. */
+/** Filas de gastos generales, por grupos (G1 → G1.2 → G1.2.1). Muestra también los errores y avisos de la revisión del Excel. Con modelo 'horas' o 'dias' son las filas de un presupuesto TYM. */
 const props = defineProps({
   filas: { type: Array, required: true },
   simbolo: { type: String, default: 'S/' },
   alto: { type: String, default: undefined },
   puedeElegir: { type: Boolean, default: false },
   elegida: { type: Object, default: null },
+  modelo: { type: String, default: 'gg' }, // gg | horas | dias
 })
 defineEmits(['elegir'])
 const claseFila = ({ row }) => [row.es_titulo ? 'fila-titulo' : '', row.errores?.length ? 'fila-con-error' : '', props.puedeElegir ? 'cursor-pointer' : '', props.elegida && props.elegida.id === row.id ? 'fila-elegida' : ''].join(' ')
@@ -28,10 +29,11 @@ const claseFila = ({ row }) => [row.es_titulo ? 'fila-titulo' : '', row.errores?
         </div>
       </template>
     </el-table-column>
-    <el-table-column label="Unidad" prop="unidad" width="80" />
-    <el-table-column label="Incidencia" width="90" align="right"><template #default="{ row }">{{ numeroS10(row.incidencia, 4) }}</template></el-table-column>
-    <el-table-column label="Cantidad" width="90" align="right"><template #default="{ row }">{{ numeroS10(row.cantidad, 4) }}</template></el-table-column>
-    <el-table-column label="Duración" width="125" align="right"><template #default="{ row }">{{ numeroS10(row.duracion, 4) }}</template></el-table-column>
+    <el-table-column v-if="modelo !== 'gg'" label="Centro de costo" prop="centro_costo" width="95" />
+    <el-table-column label="Unidad" prop="unidad" :width="modelo === 'gg' ? 80 : 105" />
+    <el-table-column v-for="[campo, texto] in COLUMNAS_FACTOR[modelo]" :key="campo" :label="texto" :width="campo === 'duracion' && modelo === 'gg' ? 125 : 90" align="right">
+      <template #default="{ row }"><span :data-factor="`${row.item}-${campo}`">{{ numeroS10(row[campo], 4) }}</span></template>
+    </el-table-column>
     <el-table-column :label="`Precio ${simbolo}`" width="110" align="right"><template #default="{ row }">{{ numeroS10(row.precio, 4) }}</template></el-table-column>
     <el-table-column :label="`Parcial ${simbolo}`" width="125" align="right">
       <template #default="{ row }"><span :class="[claseNivel(row.nivel), row.es_titulo ? 'font-semibold' : '']" :data-parcial-gasto="row.item">{{ numeroS10(row.parcial) }}</span></template>

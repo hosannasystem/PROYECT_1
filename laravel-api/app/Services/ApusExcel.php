@@ -377,6 +377,19 @@ class ApusExcel
         }
     }
 
+    /** El texto de la celda sin calcular fórmulas (vacío si no tienen su valor guardado): para buscar títulos sin demorar. */
+    public static function escrito(Worksheet $hoja, int $c, int $f): string
+    {
+        $coordenada = Coordinate::stringFromColumnIndex($c).$f;
+        if (! $hoja->cellExists($coordenada)) {
+            return '';
+        }
+        $celda = $hoja->getCell($coordenada);
+        $v = $celda->isFormula() ? $celda->getOldCalculatedValue() : $celda->getValue();
+
+        return is_array($v) ? '' : trim(preg_replace('/\s+/u', ' ', (string) $v));
+    }
+
     public static function texto(Worksheet $hoja, int $c, int $f): string
     {
         $v = self::valor($hoja, $c, $f);

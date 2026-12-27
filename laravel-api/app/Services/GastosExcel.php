@@ -24,13 +24,7 @@ class GastosExcel
 
     public static function revisar(string $ruta): array
     {
-        try {
-            $lector = IOFactory::createReaderForFile($ruta);
-            $lector->setReadDataOnly(true);
-            $hojas = $lector->load($ruta)->getAllSheets();
-        } catch (Throwable) {
-            throw ValidationException::withMessages(['archivo' => ['No se pudo leer el archivo. ¿Es un Excel válido?']]);
-        }
+        $hojas = self::hojas($ruta);
         foreach ($hojas as $h) {
             [$fila, $col] = self::titulos($h);
             if ($fila !== null) {
@@ -40,6 +34,19 @@ class GastosExcel
         throw ValidationException::withMessages(['archivo' => ['No encontré la hoja de gastos generales. Debe tener las columnas Item, Descripción, Unidad, Incidencia, Cantidad, Duración, Unitario y Parcial.']]);
     }
 
+    /** @return array<int, Worksheet> */
+    public static function hojas(string $ruta): array
+    {
+        try {
+            $lector = IOFactory::createReaderForFile($ruta);
+            $lector->setReadDataOnly(true);
+
+            return $lector->load($ruta)->getAllSheets();
+        } catch (Throwable) {
+            throw ValidationException::withMessages(['archivo' => ['No se pudo leer el archivo. ¿Es un Excel válido?']]);
+        }
+    }
+
     /** @return array{0: ?int, 1: array<string, int>} fila de los títulos y la columna de cada uno */
     private static function titulos(Worksheet $h): array
     {
@@ -47,7 +54,7 @@ class GastosExcel
         for ($f = 1; $f <= min(30, $h->getHighestDataRow()); $f++) {
             $col = [];
             for ($c = 1; $c <= $columnas; $c++) {
-                $t = ApusExcel::comparable(ApusExcel::texto($h, $c, $f));
+                $t = ApusExcel::comparable(ApusExcel::escrito($h, $c, $f));
                 $que = match (true) {
                     $t === 'ITEM' => 'item',
                     str_starts_with($t, 'DESCRIPCION') => 'descripcion',
@@ -166,14 +173,14 @@ class GastosExcel
     }
 
     /** La utilidad (0.10 o 10 %) y otros costos, si alguna hoja trae el resumen del presupuesto. */
-    private static function resumen(array $hojas): array
+    public static function resumen(array $hojas): array
     {
         $r = ['utilidad_porcentaje' => null, 'otros_costos' => null];
         foreach ($hojas as $h) {
             $columnas = min(15, Coordinate::columnIndexFromString($h->getHighestDataColumn()));
             for ($f = 1; $f <= min(6000, $h->getHighestDataRow()); $f++) {
                 for ($c = 1; $c <= 4; $c++) {
-                    $t = ApusExcel::comparable(ApusExcel::texto($h, $c, $f));
+                    $t = ApusExcel::comparable(ApusExcel::escrito($h, $c, $f));
                     if (! preg_match('/^(UTILIDAD\b|OTROS( COSTOS)?$)/', $t, $m)) {
                         continue;
                     }

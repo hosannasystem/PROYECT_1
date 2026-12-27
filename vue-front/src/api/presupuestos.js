@@ -15,7 +15,7 @@ export function verPresupuesto(quien, proyectoId) {
   return request({ url: `${base(quien)}/${proyectoId}`, method: 'get', timeout: 60000 })
 }
 
-/** datos: { cabecera, filas: [{ id, item, descripcion, centro_costo, unidad, metrado, precio }] } — TODAS las filas. */
+/** datos: { cabecera, filas: [{ id, item, descripcion, centro_costo, unidad, metrado, precio }] } (en TYM, cantidad, horas y meses en vez de metrado) — TODAS las filas. */
 export function guardarPresupuesto(proyectoId, datos) {
   return request({ url: `/empleado/presupuestos/${proyectoId}`, method: 'put', data: datos, timeout: 60000 })
 }
@@ -44,7 +44,10 @@ export function cambiosPresupuesto(quien, proyectoId, partidaId, pagina = 1) {
   return request({ url: `${base(quien)}/${proyectoId}/cambios`, method: 'get', params: { page: pagina, ...(partidaId ? { partida: partidaId } : {}) } })
 }
 
-/** Revisa (guardar = false) o reemplaza el presupuesto con el Excel (guardar = true). condiciones: { tipo_contrato, moneda }. */
+/**
+ * Revisa (guardar = false) o reemplaza el presupuesto con el Excel (guardar = true). condiciones: { tipo_contrato, moneda }.
+ * Con TYM devuelve { tym: true, directo: { filas, total, total_excel }, gastos: igual | null, resumen, con_errores, se_quitan }.
+ */
 export function importarPresupuesto(proyectoId, archivo, condiciones, guardar = false) {
   const datos = new FormData()
   datos.append('archivo', archivo)
@@ -93,8 +96,8 @@ export function excelPresupuesto(quien, proyectoId) {
   return request({ url: `${base(quien)}/${proyectoId}/excel`, method: 'get', responseType: 'blob', timeout: 60000 })
 }
 
-export function modeloPresupuesto() {
-  return request({ url: '/empleado/presupuestos/modelo', method: 'get', responseType: 'blob', timeout: 60000 })
+export function modeloPresupuesto(contrato) {
+  return request({ url: '/empleado/presupuestos/modelo', method: 'get', params: { contrato }, responseType: 'blob', timeout: 60000 })
 }
 
 /** { moneda, gastos: [{ item, nivel, es_titulo, descripcion, unidad, incidencia, cantidad, duracion, precio, parcial }], resumen: { costo_directo, gastos_generales, utilidad, …, total }, actualizado_nombre, actualizado_en } */

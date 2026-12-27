@@ -10,7 +10,8 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Una fila de los gastos generales del presupuesto. Las que tienen otras
- * debajo (G1 → G1.2 → G1.2.1) son títulos y suman las de abajo.
+ * debajo (G1 → G1.2 → G1.2.1) son títulos y suman las de abajo. En el contrato
+ * TYM la incidencia son los días y la duración, los meses.
  * Todo cambio pasa por cambiar(): con los gastos fijados pide motivo y queda
  * en el historial.
  */
@@ -33,10 +34,10 @@ class PresupuestoGasto extends Model
         return $this->belongsTo(Presupuesto::class);
     }
 
-    /** incidencia × cantidad × duración × precio, a 2 decimales. */
+    /** incidencia × cantidad × duración × precio, a 2 decimales. Lo vacío no multiplica (pasa en TYM); sin precio es 0. */
     public static function parcial(?string $incidencia, ?string $cantidad, ?string $duracion, ?string $precio): string
     {
-        return Apu::redondear(bcmul(bcmul($incidencia ?? '0', $cantidad ?? '0', 8), bcmul($duracion ?? '0', $precio ?? '0', 8), 16), 2);
+        return Apu::redondear(bcmul(bcmul($incidencia ?? '1', $cantidad ?? '1', 8), bcmul($duracion ?? '1', $precio ?? '0', 8), 16), 2);
     }
 
     /**
@@ -188,7 +189,7 @@ class PresupuestoGasto extends Model
             self::exigirSinPedidos($sobran->values(), 'no se puede quitar, y no está en este Excel');
             $sobran->each->delete();
             foreach ($filas as $i => $f) {
-                ($habia[$f['item']] ?? new self)->forceFill(['presupuesto_id' => $p->id, 'orden' => $i + 1] + array_intersect_key($f, array_flip(['item', 'nivel', 'es_titulo', ...self::DATOS])))->save();
+                ($habia[$f['item']] ?? new self)->forceFill(['presupuesto_id' => $p->id, 'orden' => $i + 1] + array_intersect_key($f, array_flip(['item', 'nivel', 'es_titulo', ...self::DATOS])) + ['centro_costo' => $f['centro_costo'] ?? null])->save();
             }
             self::exigirSinPedidos($p->gastos()->where('es_titulo', true)->get(), 'no puede pasar a ser un grupo');
             $p->gastos_total = $total;
@@ -219,6 +220,10 @@ class PresupuestoGasto extends Model
             $g = $gasto ? $filas->firstWhere('id', $gasto->id) ?? abort(404) : new self;
             if ($g->es_titulo) {
                 $datos = ['descripcion' => $datos['descripcion']];
+            } elseif ($p->esTym()) {
+                if ($datos['precio'] !== null && $datos['cantidad'] === null) {
+                    throw ValidationException::withMessages(['cantidad' => 'Escribe la cantidad.']);
+                }
             } elseif ($datos['precio'] !== null && in_array(null, [$datos['incidencia'], $datos['cantidad'], $datos['duracion']], true)) {
                 throw ValidationException::withMessages(['cantidad' => 'Escribe la incidencia, la cantidad y la duración.']);
             }
@@ -286,6 +291,7 @@ class PresupuestoGasto extends Model
         return DB::transaction(function () use ($quien, $presupuesto) {
             $p = Presupuesto::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
             $error = match (true) {
+                $p->esTym() => 'En un presupuesto TYM todavía no se pueden fijar los gastos generales: esa parte del sistema está en camino.',
                 (bool) $p->gastos_fijados_en => 'Los gastos generales ya estaban fijados.',
                 ! $p->gastos()->exists() => 'Primero sube los gastos generales.',
                 $p->utilidad_porcentaje === null => 'Primero escribe el porcentaje de utilidad en el resumen.',
