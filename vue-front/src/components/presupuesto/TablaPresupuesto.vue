@@ -29,7 +29,7 @@ import ApuPartida from '@/components/presupuesto/ApuPartida.vue'
  * La pestaña «Gastos generales y resumen» es de GastosGenerales.vue.
  *
  * En el contrato TYM no hay APUs: cada fila lleva cantidad, horas y meses en vez
- * de metrado, y el Excel trae también el gasto general.
+ * de metrado, y el Excel trae también el gasto general (se suben y se fijan juntos).
  *
  * Con «Fijar presupuesto base» pasa a la modificatoria: se ve el base junto al
  * editado y cada cambio pide un motivo y queda en el historial.
@@ -246,7 +246,7 @@ async function cambiarBase(fijar) {
   try {
     await ElMessageBox.confirm(
       fijar
-        ? `El presupuesto base quedará en ${simbolo.value} ${numeroS10(cab.value.total)} y ya no cambiará. Desde ahora cada cambio se hará partida por partida, con su motivo, y quedará en el historial. Hazlo cuando el presupuesto y sus APUs ya estén completos.`
+        ? `El ${tym.value ? 'costo directo' : 'presupuesto base'} quedará en ${simbolo.value} ${numeroS10(cab.value.total)}${tym.value ? ', con sus gastos generales y su utilidad,' : ''} y ya no cambiará. Desde ahora cada cambio se hará partida por partida, con su motivo, y quedará en el historial. Hazlo cuando el presupuesto ${tym.value ? 'ya esté completo' : 'y sus APUs ya estén completos'}.`
         : 'El presupuesto base volverá a estar abierto, para corregirlo o subirlo otra vez. Solo se puede mientras no haya cambios registrados.',
       fijar ? 'Fijar presupuesto base' : 'Volver a abrir el presupuesto base',
       { confirmButtonText: fijar ? 'Fijar' : 'Volver a abrir', cancelButtonText: 'Cancelar', type: 'warning' }
@@ -377,7 +377,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
         <template v-if="puedeEditar && fijada">
           <el-button type="warning" :icon="Edit" :disabled="!elegida" data-boton="modificar-partida" @click="editarPartida(elegida)">Modificar partida</el-button>
           <el-button type="primary" :icon="Plus" data-boton="agregar-partida" @click="editarPartida(null)">Agregar partida</el-button>
-          <el-button type="success" plain :icon="Upload" data-boton="importar-apus" @click="importandoApus = true">Subir APUs desde Excel</el-button>
+          <el-button v-if="!tym" type="success" plain :icon="Upload" data-boton="importar-apus" @click="importandoApus = true">Subir APUs desde Excel</el-button>
           <el-button v-if="!cab.tiene_cambios" :icon="Unlock" data-boton="abrir-base" @click="cambiarBase(false)">Volver a abrir la base</el-button>
         </template>
         <template v-else-if="puedeEditar">
@@ -386,7 +386,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
           <el-button type="primary" :icon="Plus" data-boton="agregar" @click="abrirAgregar">Agregar ítem</el-button>
           <el-button type="warning" :icon="Edit" :disabled="!elegida" data-boton="modificar" @click="abrirModificar">Modificar</el-button>
           <el-button type="danger" plain :icon="Delete" :disabled="!elegida" data-boton="eliminar" @click="eliminar">Eliminar ítem</el-button>
-          <el-button v-if="!tym" type="primary" plain :icon="Lock" :disabled="!partidas.length" data-boton="fijar-base" @click="cambiarBase(true)">Fijar presupuesto base</el-button>
+          <el-button type="primary" plain :icon="Lock" :disabled="!partidas.length" data-boton="fijar-base" @click="cambiarBase(true)">Fijar presupuesto base</el-button>
         </template>
         <el-button v-if="fijada" :icon="Clock" data-boton="historial" @click="verHistorial()">Historial de cambios</el-button>
         <el-button :icon="Download" :loading="bajando" :disabled="!partidas.length" data-boton="excel" @click="bajarExcel">Descargar Excel</el-button>
@@ -395,13 +395,13 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
         <el-input v-model="buscar" :prefix-icon="Search" clearable placeholder="Buscar por descripción, partida o centro de costo" class="w-full sm:w-80" data-buscar />
       </div>
       <p v-if="puedeEditar && partidas.length && !enGastos" class="text-xs text-gray-500 mb-2">
-        <template v-if="fijada">Haz clic en una fila y luego en «Modificar partida». Haz clic en el <b>precio</b> para ver o modificar su APU.</template>
+        <template v-if="fijada">Haz clic en una fila y luego en «Modificar partida».<template v-if="!tym"> Haz clic en el <b>precio</b> para ver o modificar su APU.</template></template>
         <template v-else>Haz clic en una fila para elegirla y luego pulsa «Modificar» o «Eliminar ítem». «Agregar ítem» sugiere el ítem según la fila elegida.<template v-if="!tym"> Haz clic en el <b>precio</b> para ver o modificar su APU.</template></template>
         <b v-if="elegida" class="ml-1" data-elegida>Elegida: {{ elegida.item }} {{ elegida.descripcion }}</b>
       </p>
 
       <el-empty v-if="!cargando && datos && !partidas.length" :description="puedeEditar ? 'Este proyecto todavía no tiene presupuesto. Impórtalo desde Excel o agrégalo ítem por ítem.' : 'Este proyecto todavía no tiene presupuesto.'" />
-      <TablaModificatoria v-else-if="partidas.length && fijada && !enGastos" :key="proyectoId" :filas="filas" :simbolo="simbolo" :puede-editar="puedeEditar" :elegida="elegida" @elegir="elegir" @apu="abrirApu" @historial="verHistorial" />
+      <TablaModificatoria v-else-if="partidas.length && fijada && !enGastos" :tym="tym" :key="proyectoId" :filas="filas" :simbolo="simbolo" :puede-editar="puedeEditar" :elegida="elegida" @elegir="elegir" @apu="abrirApu" @historial="verHistorial" />
       <el-table
         v-else-if="partidas.length && !enGastos"
         ref="tabla"
@@ -528,7 +528,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
     </el-dialog>
 
     <ApuPartida v-model="viendoApu" :quien="quien" :proyecto="proyecto" :partida="partidaApu" :puede-editar="puedeEditar" :con-motivo="fijada" @guardado="alGuardar" />
-    <EditarPartida v-if="puedeEditar" v-model="editandoPartida" :proyecto="proyecto" :partida="partidaEditada" :cerca="elegida" :partidas="partidas" :simbolo="simbolo" @guardado="alGuardar" @apu="abrirApu" />
+    <EditarPartida v-if="puedeEditar" :tym="tym" v-model="editandoPartida" :proyecto="proyecto" :partida="partidaEditada" :cerca="elegida" :partidas="partidas" :simbolo="simbolo" @guardado="alGuardar" @apu="abrirApu" />
     <HistorialCambios v-model="viendoHistorial" :quien="quien" :proyecto="proyecto" :partida="partidaHistorial" :simbolo="simbolo" />
     <ImportarApus v-if="puedeEditar" v-model="importandoApus" :proyecto="proyecto" :presupuesto="cab" @guardado="alGuardar" />
     <ImportarPresupuesto v-if="puedeEditar" v-model="importando" :proyecto="proyecto" :presupuesto="cab" @guardado="alGuardar" />

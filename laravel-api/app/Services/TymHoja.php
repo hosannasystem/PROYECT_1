@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Presupuesto;
 use App\Models\PresupuestoGasto;
+use App\Models\PresupuestoPartida;
 use Illuminate\Support\Collection;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -15,7 +16,8 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 /**
  * El presupuesto TYM en Excel, con el modelo de Control de proyecto y sus
  * fórmulas: «COSTO DIRECTO» (con el pie: gasto general, utilidad, otros, IGV y
- * total) y «GASTO GENERAL». TymExcel lo puede volver a leer.
+ * total) y «GASTO GENERAL». TymExcel lo puede volver a leer. Con la base fijada
+ * lleva también las dos modificatorias: el base contra el editado.
  */
 class TymHoja
 {
@@ -28,6 +30,10 @@ class TymHoja
         $totalDirecto = self::tabla($directo, $p?->partidas()->get() ?? self::ejemplo(''), ['horas', 'meses'], 'CANTIDAD DE HH', 'TOTAL DE COSTO DIRECTO');
         $totalGasto = self::tabla($gasto, $p?->gastos()->get() ?? self::ejemplo('G'), ['incidencia', 'duracion'], 'CANTIDAD DE DIAS', 'TOTAL DE GASTO GENERAL');
         self::pie($directo, $p, $totalDirecto, $totalGasto);
+        if ($p?->base_fijada_en) {
+            self::modificatorias($libro, $p);
+        }
+        $libro->setActiveSheetIndex(0);
 
         return $libro;
     }
@@ -48,13 +54,9 @@ class TymHoja
     private static function tabla(Worksheet $h, Collection $filas, array $campos, string $tituloF, string $textoTotal): int
     {
         $h->fromArray(['CENTRO DE COSTO', 'ITEM', 'DESCRIPCION', 'CANTIDAD', 'UNIDAD DE MEDIDA', $tituloF, 'CANTIDAD DE MESES', 'PRECIO UNITARIO', 'SUBTOTAL'], null, 'A1');
-        $h->getStyle('A1:I1')->applyFromArray([
-            'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
-            'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER, 'wrapText' => true],
-            'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '002060']],
-        ]);
+        self::cabecera($h, 'A1:I1', '002060');
         $hijas = [];
-        foreach ($filas->values() as $i => $x) {
+        foreach ($filas->values()->filter(fn ($x) => $x->valoriza ?? true) as $i => $x) {
             $hijas[PresupuestoGasto::padre($x->item) ?? ''][] = 'I'.($i + 2);
         }
         foreach ($filas->values() as $i => $x) {
@@ -72,7 +74,7 @@ class TymHoja
                 }
             }
             if ($x->es_titulo) {
-                $h->setCellValue("I$f", GastosHoja::suma($hijas[$x->item] ?? []));
+                $h->setCellValue("I$f", isset($hijas[$x->item]) ? GastosHoja::suma($hijas[$x->item]) : 0);
                 $h->getStyle("A$f:I$f")->getFont()->setBold(true);
                 $h->getStyle("A$f:I$f")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB($x->nivel === 1 ? 'BDD7EE' : 'DDEBF7');
             } elseif ($x->precio !== null) {
@@ -91,6 +93,80 @@ class TymHoja
         $h->freezePane('A2');
 
         return $f;
+    }
+
+    private static function cabecera(Worksheet $h, string $rango, string $color): void
+    {
+        $h->getStyle($rango)->applyFromArray([
+            'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
+            'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER, 'wrapText' => true],
+            'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => $color]],
+        ]);
+    }
+
+    private static function modificatorias(Spreadsheet $libro, Presupuesto $p): void
+    {
+        $campos = ['descripcion', 'unidad', 'cantidad', 'horas', 'meses', 'precio', 'parcial'];
+        $cambios = $p->cambios()->orderBy('id')->get(['presupuesto_partida_id', 'motivo', 'documento'])->keyBy('presupuesto_partida_id');
+        $filas = $p->partidas()->get()->map(fn (PresupuestoPartida $x) => [
+            'item' => $x->item, 'es_titulo' => $x->es_titulo, 'valoriza' => $x->valoriza, 'cambio' => $cambios[$x->id] ?? null, 'ahora' => array_map(fn ($c) => $x->{$c}, $campos),
+            'base' => $x->base_descripcion === null ? null : array_map(fn ($c) => $x->{"base_$c"}, $campos),
+        ]);
+        self::modificatoria($libro->createSheet()->setTitle('MODIFICATORIA CD'), $filas, 'HH / HM', $p->base_total, $p->total);
+
+        $campos = ['descripcion', 'unidad', 'cantidad', 'incidencia', 'duracion', 'precio', 'parcial'];
+        $cambios = $p->cambiosGastos()->orderBy('id')->get(['presupuesto_gasto_id', 'motivo', 'documento'])->keyBy('presupuesto_gasto_id');
+        $filas = $p->gastos()->get()->map(fn (PresupuestoGasto $x) => [
+            'item' => $x->item, 'es_titulo' => $x->es_titulo, 'valoriza' => true, 'cambio' => $cambios[$x->id] ?? null, 'ahora' => array_map(fn ($c) => $x->{$c}, $campos),
+            'base' => $x->base === null ? null : array_map(fn ($c) => $x->base[$c], $campos),
+        ]);
+        self::modificatoria($libro->createSheet()->setTitle('MODIFICATORIA GG'), $filas, 'DIAS', $p->gastos_base['gastos_total'] ?? '0', $p->gastos_total ?? '0');
+    }
+
+    /** A la izquierda el base (B a H) y a la derecha el editado (I a O), con motivo, documento y si se valoriza. */
+    private static function modificatoria(Worksheet $h, Collection $filas, string $horas, string $base, string $total): void
+    {
+        $h->setCellValue('A1', 'PRESUPUESTO BASE')->mergeCells('A1:H1')->setCellValue('I1', 'EDITADO')->mergeCells('I1:R1');
+        $titulos = ['DESCRIPCION', 'U.M.', 'CANTIDAD', $horas, 'MESES', 'PRECIO', 'SUBTOTAL'];
+        $h->fromArray(['ITEM', ...$titulos, ...$titulos, 'MOTIVO', 'DOC. REFERENCIA', 'VALORIZA'], null, 'A2');
+        self::cabecera($h, 'A1:H2', '002060');
+        self::cabecera($h, 'I1:R2', '0070C0');
+        $f = 2;
+        foreach ($filas as $x) {
+            $f++;
+            $h->setCellValueExplicit("A$f", $x['item'], DataType::TYPE_STRING);
+            foreach ([['B', $x['base'] ?? ['(nuevo)']], ['I', $x['ahora']]] as [$desde, $valores]) {
+                foreach ($valores as $i => $v) {
+                    if ($v !== null) {
+                        $h->setCellValueExplicit(chr(ord($desde) + $i).$f, $v, $i < 2 ? DataType::TYPE_STRING : DataType::TYPE_NUMERIC);
+                    }
+                }
+            }
+            foreach (['P' => $x['cambio']?->motivo, 'Q' => $x['cambio']?->documento, 'R' => $x['es_titulo'] ? null : ($x['valoriza'] ? 'SI' : 'NO')] as $c => $v) {
+                if ($v !== null) {
+                    $h->setCellValueExplicit($c.$f, $v, DataType::TYPE_STRING);
+                }
+            }
+            if ($x['es_titulo']) {
+                $h->getStyle("A$f:R$f")->getFont()->setBold(true);
+            } elseif (! $x['valoriza']) {
+                $h->getStyle("I$f:R$f")->getFont()->getColor()->setRGB('808080');
+            }
+        }
+        $f++;
+        $h->setCellValue("B$f", 'TOTAL')->setCellValue("H$f", (float) $base)->setCellValue("O$f", (float) $total);
+        $h->getStyle("A$f:R$f")->getFont()->setBold(true);
+        foreach (['D3:G', 'K3:N'] as $r) {
+            $h->getStyle($r.$f)->getNumberFormat()->setFormatCode('#,##0.00##');
+        }
+        foreach (['H3:H', 'O3:O'] as $r) {
+            $h->getStyle($r.$f)->getNumberFormat()->setFormatCode('#,##0.00');
+        }
+        $h->getStyle("A1:R$f")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
+        foreach (range('A', 'R') as $c) {
+            $h->getColumnDimension($c)->setWidth(['A' => 10, 'B' => 45, 'C' => 14, 'H' => 15, 'I' => 45, 'J' => 14, 'O' => 15, 'P' => 40, 'Q' => 18][$c] ?? 12);
+        }
+        $h->freezePane('B3');
     }
 
     private static function pie(Worksheet $h, ?Presupuesto $p, int $totalDirecto, int $totalGasto): void

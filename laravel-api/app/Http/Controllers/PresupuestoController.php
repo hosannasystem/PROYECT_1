@@ -810,7 +810,7 @@ class PresupuestoController extends Controller
                 'base_fijada_en' => $p->base_fijada_en?->toIso8601String(),
                 'base_fijada_nombre' => $p->base_fijada_nombre,
                 'base_total' => $p->base_total,
-                'tiene_cambios' => $ultimos->isNotEmpty(),
+                'tiene_cambios' => $ultimos->isNotEmpty() || ($p->esTym() && $p->cambiosGastos()->exists()),
                 'actualizado_nombre' => $p->actualizado_nombre,
                 'actualizado_en' => $p->updated_at?->toIso8601String(),
             ]) : null,
@@ -820,7 +820,8 @@ class PresupuestoController extends Controller
                 'valoriza' => $pt->valoriza,
                 // null en una partida nueva (o si la base no está fijada).
                 'base' => $pt->base_descripcion === null ? null : ['descripcion' => $pt->base_descripcion, 'unidad' => $pt->base_unidad,
-                    'metrado' => $pt->base_metrado, 'precio' => $pt->base_precio, 'parcial' => $pt->base_parcial],
+                    'metrado' => $pt->base_metrado, 'precio' => $pt->base_precio, 'parcial' => $pt->base_parcial,
+                    'cantidad' => $pt->base_cantidad, 'horas' => $pt->base_horas, 'meses' => $pt->base_meses],
                 'motivo' => $ultimos[$pt->id]->motivo ?? null,
                 'documento' => $ultimos[$pt->id]->documento ?? null,
             ] + self::filaVista($pt->toArray()))->all()) : [],

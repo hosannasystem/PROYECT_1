@@ -112,15 +112,17 @@ export function camposCambiados(f, campos = ['descripcion', 'unidad', 'metrado',
 
 /** Lo mismo que diferenciasCambio, para un gasto general o para la utilidad y otros costos. */
 export function diferenciasGasto({ antes, despues }) {
+  const tym = 'centro_costo' in despues // solo lo llevan los de un presupuesto TYM
   const n4 = (v) => numeroS10(v, 4) || '—'
   const campos = [
     ['descripcion', 'Descripción', (v) => v],
     ['unidad', 'Unidad', (v) => v || '—'],
-    ['incidencia', 'Incidencia', n4],
+    ['incidencia', tym ? 'Días' : 'Incidencia', n4],
     ['cantidad', 'Cantidad', n4],
-    ['duracion', 'Duración', n4],
+    ['duracion', tym ? 'Meses' : 'Duración', n4],
     ['precio', 'Precio', n4],
     ['parcial', 'Parcial', (v) => numeroS10(v)],
+    ['centro_costo', 'Centro de costo', (v) => v || '—'],
     ['utilidad_porcentaje', 'Utilidad', (v) => (v === null ? '—' : `${n4(v)} %`)],
     ['otros_costos', 'Otros costos', (v) => numeroS10(v)],
   ]
@@ -138,7 +140,8 @@ export function diferenciasCambio({ antes, despues }) {
   const n4 = (v) => numeroS10(v, 4) || '—'
   if (antes) pon('Descripción', antes.descripcion, despues.descripcion)
   pon('Unidad', antes?.unidad, despues.unidad)
-  pon('Metrado', antes?.metrado, despues.metrado, n4)
+  if ('horas' in despues) for (const [c, texto] of COLUMNAS_FACTOR.horas) pon(texto, antes?.[c], despues[c], n4)
+  else pon('Metrado', antes?.metrado, despues.metrado, n4)
   pon('Precio', antes?.precio, despues.precio, n4)
   if (!despues.es_titulo) pon('Parcial', antes?.parcial, despues.parcial, (v) => numeroS10(v))
   pon('Centro de costo', antes?.centro_costo, despues.centro_costo)

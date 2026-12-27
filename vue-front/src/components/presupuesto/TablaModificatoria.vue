@@ -1,24 +1,27 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { Check, Clock } from '@element-plus/icons-vue'
-import { numeroS10, claseNivel, camposCambiados } from '@/utils/presupuesto'
+import { numeroS10, claseNivel, camposCambiados, COLUMNAS_FACTOR } from '@/utils/presupuesto'
 
 /**
  * El presupuesto con la base fijada, como la hoja «Editar presupuesto base»:
  * a la izquierda el base (no cambia) y a la derecha el editado, con motivo,
  * documento y si se valoriza. En ámbar, lo que cambió; en gris, lo que no se
- * valoriza (no suma).
+ * valoriza (no suma). En TYM, con cantidad, horas y meses en vez de metrado y
+ * sin APUs.
  */
 const props = defineProps({
   filas: { type: Array, default: () => [] },
   simbolo: { type: String, default: 'S/' },
   puedeEditar: { type: Boolean, default: false },
   elegida: { type: Object, default: null },
+  tym: { type: Boolean, default: false },
 })
+const factores = computed(() => (props.tym ? COLUMNAS_FACTOR.horas.map((x) => [...x, 75]) : [['metrado', 'Metrado', 90]]))
 const emit = defineEmits(['elegir', 'apu', 'historial'])
 
 const soloCambios = ref(false)
-const cambiadas = computed(() => new Map(props.filas.map((f) => [f.id, camposCambiados(f)])))
+const cambiadas = computed(() => new Map(props.filas.map((f) => [f.id, camposCambiados(f, ['descripcion', 'unidad', ...factores.value.map(([c]) => c), 'precio', 'parcial'])])))
 const visibles = computed(() => (soloCambios.value ? props.filas.filter((f) => f.motivo) : props.filas))
 const cambio = (f, c) => cambiadas.value.get(f.id)?.has(c)
 const claseFila = ({ row }) => [row.es_titulo ? 'fila-titulo' : '', !row.valoriza ? 'fila-no-valoriza' : '', props.elegida?.id === row.id ? 'fila-marcada' : ''].join(' ')
@@ -44,8 +47,8 @@ const claseTitulo = ({ column }) => (column.className === 'lado-base' ? 'titulo-
             <el-tag v-else size="small" type="success" data-nueva>Partida nueva</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="U.M." width="60" class-name="lado-base"><template #default="{ row }">{{ row.base?.unidad }}</template></el-table-column>
-        <el-table-column label="Metrado" width="90" align="right" class-name="lado-base"><template #default="{ row }">{{ numeroS10(row.base?.metrado, 4) }}</template></el-table-column>
+        <el-table-column label="U.M." :width="tym ? 90 : 60" class-name="lado-base"><template #default="{ row }">{{ row.base?.unidad }}</template></el-table-column>
+        <el-table-column v-for="[campo, texto, ancho] in factores" :key="campo" :label="texto" :width="ancho" align="right" class-name="lado-base"><template #default="{ row }">{{ numeroS10(row.base?.[campo], 4) }}</template></el-table-column>
         <el-table-column :label="`Precio ${simbolo}`" width="95" align="right" class-name="lado-base"><template #default="{ row }">{{ numeroS10(row.base?.precio, 4) }}</template></el-table-column>
         <el-table-column :label="`Parcial ${simbolo}`" width="110" align="right" class-name="lado-base">
           <template #default="{ row }"><span :data-parcial-base="row.item">{{ numeroS10(row.base?.parcial) }}</span></template>
@@ -55,11 +58,12 @@ const claseTitulo = ({ column }) => (column.className === 'lado-base' ? 'titulo-
         <el-table-column label="Descripción" prop="descripcion" width="250" class-name="lado-editado">
           <template #default="{ row }"><span :class="[row.valoriza ? claseNivel(row.nivel) : '', row.es_titulo ? 'font-semibold' : '']">{{ row.descripcion }}</span></template>
         </el-table-column>
-        <el-table-column label="U.M." prop="unidad" width="60" class-name="lado-editado" />
-        <el-table-column label="Metrado" prop="metrado" width="90" align="right" class-name="lado-editado"><template #default="{ row }">{{ numeroS10(row.metrado, 4) }}</template></el-table-column>
+        <el-table-column label="U.M." prop="unidad" :width="tym ? 90 : 60" class-name="lado-editado" />
+        <el-table-column v-for="[campo, texto, ancho] in factores" :key="campo" :label="texto" :prop="campo" :width="ancho" align="right" class-name="lado-editado"><template #default="{ row }">{{ numeroS10(row[campo], 4) }}</template></el-table-column>
         <el-table-column :label="`Precio ${simbolo}`" prop="precio" width="100" align="right" class-name="lado-editado">
           <template #default="{ row }">
-            <button v-if="!row.es_titulo && (puedeEditar || row.tiene_apu)" type="button" class="precio-apu" title="Ver su APU" :data-ver-apu="row.item" @click.stop="emit('apu', row)">{{ numeroS10(row.precio, 4) || 'APU' }}</button>
+            <template v-if="tym">{{ numeroS10(row.precio, 4) }}</template>
+            <button v-else-if="!row.es_titulo && (puedeEditar || row.tiene_apu)" type="button" class="precio-apu" title="Ver su APU" :data-ver-apu="row.item" @click.stop="emit('apu', row)">{{ numeroS10(row.precio, 4) || 'APU' }}</button>
           </template>
         </el-table-column>
         <el-table-column :label="`Parcial ${simbolo}`" prop="parcial" width="110" align="right" class-name="lado-editado">
@@ -71,7 +75,7 @@ const claseTitulo = ({ column }) => (column.className === 'lado-base' ? 'titulo-
           <template #default="{ row }"><b :class="row.valoriza ? 'text-green-700 dark:text-green-400' : 'text-red-600'" :data-valoriza="row.item">{{ row.es_titulo ? '' : row.valoriza ? 'Sí' : 'No' }}</b></template>
         </el-table-column>
       </el-table-column>
-      <el-table-column label="APU" width="50" align="center"><template #default="{ row }"><el-icon v-if="row.tiene_apu" class="text-green-600"><Check /></el-icon></template></el-table-column>
+      <el-table-column v-if="!tym" label="APU" width="50" align="center"><template #default="{ row }"><el-icon v-if="row.tiene_apu" class="text-green-600"><Check /></el-icon></template></el-table-column>
       <el-table-column label="Centro de costo" width="105"><template #default="{ row }"><span class="font-semibold">{{ row.centro_costo }}</span></template></el-table-column>
       <el-table-column label="Historial" width="75" align="center">
         <template #default="{ row }"><el-button v-if="row.motivo" :icon="Clock" size="small" text title="Ver sus cambios" aria-label="Ver sus cambios" :data-historial="row.item" @click.stop="emit('historial', row)" /></template>

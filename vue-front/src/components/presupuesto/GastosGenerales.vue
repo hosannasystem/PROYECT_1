@@ -22,7 +22,7 @@ const props = defineProps({
   quien: { type: String, default: 'empleado' },
   proyecto: { type: Object, required: true },
   puedeEditar: { type: Boolean, default: false },
-  tym: { type: Boolean, default: false }, // se suben con el costo directo; todavía no se fijan
+  tym: { type: Boolean, default: false }, // se suben y se fijan junto con el costo directo
 })
 
 const datos = ref(null)
@@ -176,7 +176,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
             <el-button type="danger" plain :icon="Delete" :disabled="!elegida" data-boton="eliminar-gasto" @click="eliminar">Eliminar gasto</el-button>
             <el-button v-if="!tym" type="primary" plain :icon="Lock" :disabled="!datos.gastos.length" data-boton="fijar-gastos" @click="fijar">Fijar gastos generales</el-button>
           </template>
-          <el-button v-else-if="!datos.tiene_cambios" :icon="Unlock" data-boton="abrir-gastos" @click="abrir">Volver a abrir</el-button>
+          <el-button v-else-if="!datos.tiene_cambios && !tym" :icon="Unlock" data-boton="abrir-gastos" @click="abrir">Volver a abrir</el-button>
         </template>
         <el-button v-if="fijados" :icon="Clock" data-boton="historial-gastos" @click="verHistorial()">Historial de cambios</el-button>
         <el-button :icon="Download" :loading="bajando" :disabled="!datos.gastos.length" data-boton="excel-gastos" @click="bajarExcel">Descargar Excel</el-button>
@@ -186,7 +186,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
         <b v-if="elegida" class="ml-1" data-gasto-elegido>Elegido: {{ elegida.item }} {{ elegida.descripcion }}</b>
       </p>
       <div class="grid gap-4 items-start" :class="fijados ? '' : 'min-[1750px]:grid-cols-[minmax(0,1fr)_360px]'">
-        <TablaGastosModificatoria v-if="fijados" class="order-2 min-w-0" :filas="datos.gastos" :simbolo="simbolo" :puede-editar="puedeEditar" :elegida="elegida" @elegir="elegir" @historial="verHistorial" />
+        <TablaGastosModificatoria v-if="fijados" :tym="tym" class="order-2 min-w-0" :filas="datos.gastos" :simbolo="simbolo" :puede-editar="puedeEditar" :elegida="elegida" @elegir="elegir" @historial="verHistorial" />
         <TablaGastos v-else-if="datos.gastos.length" :modelo="tym ? 'dias' : 'gg'" :puede-elegir="puedeEditar" :elegida="elegida" @elegir="elegir" :filas="datos.gastos" :simbolo="simbolo" class="order-2 min-[1750px]:order-1" />
         <el-empty v-else class="order-2 min-[1750px]:order-1" :description="puedeEditar ? `Todavía no hay gastos generales. ${tym ? 'Se suben en «Costo directo», con el Excel TYM' : 'Súbelos desde Excel'} o agrégalos uno por uno.` : 'Todavía no hay gastos generales.'" />
 

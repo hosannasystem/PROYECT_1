@@ -28,6 +28,7 @@ const parcial = computed(() => {
   const campos = NUMEROS.value.map(([c]) => c)
   return props.tym ? parcialDe(form.value, campos) : [...campos, 'precio'].reduce((t, c) => t * (Number(form.value[c]) || 0), 1)
 })
+const baseTexto = computed(() => NUMEROS.value.map(([c]) => numeroS10(props.gasto?.base?.[c], 4)).filter(Boolean).join(' × '))
 const sinCeros = (v) => (v === null || v === undefined || v === '' ? '' : String(Number(v)))
 
 watch(visible, (abierta) => {
@@ -74,7 +75,8 @@ async function guardar() {
     <div v-if="gasto?.base && !gasto.es_titulo" class="rounded bg-gray-100 dark:bg-gray-800 p-3 mb-4 text-sm" data-gasto-base>
       <div class="text-xs text-gray-500">Como quedó al fijarlo (no cambia)</div>
       <b>{{ gasto.base.descripcion }}</b>
-      <div>
+      <div v-if="tym">{{ baseTexto }} {{ gasto.base.unidad }} × {{ simbolo }} {{ numeroS10(gasto.base.precio, 4) || 0 }} = <b>{{ simbolo }} {{ numeroS10(gasto.base.parcial) }}</b></div>
+      <div v-else>
         {{ numeroS10(gasto.base.incidencia, 4) || 0 }} × {{ numeroS10(gasto.base.cantidad, 4) || 0 }} {{ gasto.base.unidad }} × {{ numeroS10(gasto.base.duracion, 4) || 0 }} × {{ simbolo }} {{ numeroS10(gasto.base.precio, 4) || 0 }} =
         <b>{{ simbolo }} {{ numeroS10(gasto.base.parcial) }}</b>
       </div>

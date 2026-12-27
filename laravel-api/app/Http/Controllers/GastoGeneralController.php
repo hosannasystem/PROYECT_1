@@ -21,6 +21,8 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
  */
 class GastoGeneralController extends Controller
 {
+    private const TYM_JUNTOS = 'En un presupuesto TYM los gastos generales se fijan y se abren junto con el costo directo, desde la pestaña «Costo directo».';
+
     public function show(Request $request, Proyecto $proyecto)
     {
         PresupuestoController::revisarAcceso($request, $proyecto);
@@ -126,14 +128,20 @@ class GastoGeneralController extends Controller
     {
         $editor = PresupuestoController::editor($request, $proyecto);
 
-        return response()->json($this->datos(PresupuestoGasto::fijar($editor, $this->presupuestoDe($proyecto))));
+        $presupuesto = $this->presupuestoDe($proyecto);
+        $presupuesto->exigirSinTym(self::TYM_JUNTOS);
+
+        return response()->json($this->datos(PresupuestoGasto::fijar($editor, $presupuesto)));
     }
 
     public function abrir(Request $request, Proyecto $proyecto)
     {
         PresupuestoController::editor($request, $proyecto);
 
-        return response()->json($this->datos(PresupuestoGasto::abrir($this->presupuestoDe($proyecto))));
+        $presupuesto = $this->presupuestoDe($proyecto);
+        $presupuesto->exigirSinTym(self::TYM_JUNTOS);
+
+        return response()->json($this->datos(PresupuestoGasto::abrir($presupuesto)));
     }
 
     /** El historial, o solo el de un gasto (?gasto=). */

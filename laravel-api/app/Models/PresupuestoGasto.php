@@ -136,8 +136,9 @@ class PresupuestoGasto extends Model
     /** Cómo está cada fila (id => datos). La 0 es la utilidad y otros costos. */
     private static function foto(Presupuesto $p): array
     {
-        return [0 => $p->only(['utilidad_porcentaje', 'otros_costos'])]
-            + $p->gastos()->get()->mapWithKeys(fn (self $g) => [$g->id => $g->only(['item', 'es_titulo', ...self::DATOS])])->all();
+        $campos = ['item', 'es_titulo', ...self::DATOS, ...($p->esTym() ? ['centro_costo'] : [])];
+
+        return [0 => $p->only(['utilidad_porcentaje', 'otros_costos'])] + $p->gastos()->get()->mapWithKeys(fn (self $g) => [$g->id => $g->only($campos)])->all();
     }
 
     /** Vuelve a calcular títulos, parciales y total con las filas que hay, en el orden dado (o el que tenían). */
@@ -291,7 +292,6 @@ class PresupuestoGasto extends Model
         return DB::transaction(function () use ($quien, $presupuesto) {
             $p = Presupuesto::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
             $error = match (true) {
-                $p->esTym() => 'En un presupuesto TYM todavía no se pueden fijar los gastos generales: esa parte del sistema está en camino.',
                 (bool) $p->gastos_fijados_en => 'Los gastos generales ya estaban fijados.',
                 ! $p->gastos()->exists() => 'Primero sube los gastos generales.',
                 $p->utilidad_porcentaje === null => 'Primero escribe el porcentaje de utilidad en el resumen.',

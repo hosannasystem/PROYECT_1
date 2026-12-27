@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { Clock } from '@element-plus/icons-vue'
-import { numeroS10, claseNivel, camposCambiados } from '@/utils/presupuesto'
+import { numeroS10, claseNivel, camposCambiados, COLUMNAS_FACTOR } from '@/utils/presupuesto'
 
 /** Los gastos generales ya fijados: a la izquierda el base (no cambia) y a la derecha el editado, con motivo y documento. En ámbar, lo que cambió. */
 const props = defineProps({
@@ -9,12 +9,13 @@ const props = defineProps({
   simbolo: { type: String, default: 'S/' },
   puedeEditar: { type: Boolean, default: false },
   elegida: { type: Object, default: null },
+  tym: { type: Boolean, default: false }, // días y meses en vez de incidencia y duración
 })
 const emit = defineEmits(['elegir', 'historial'])
 
 const soloCambios = ref(false)
 const CAMPOS = ['descripcion', 'unidad', 'incidencia', 'cantidad', 'duracion', 'precio', 'parcial']
-const NUMEROS = [['incidencia', 'Incid.', 70], ['cantidad', 'Cantidad', 85], ['duracion', 'Duración', 85], ['precio', 'Precio', 100]]
+const NUMEROS = computed(() => [...(props.tym ? COLUMNAS_FACTOR.dias.map((x) => [...x, 75]) : [['incidencia', 'Incid.', 70], ['cantidad', 'Cantidad', 85], ['duracion', 'Duración', 85]]), ['precio', 'Precio', 100]])
 const cambiadas = computed(() => new Map(props.filas.map((f) => [f.id, camposCambiados(f, CAMPOS)])))
 const visibles = computed(() => (soloCambios.value ? props.filas.filter((f) => f.motivo) : props.filas))
 const claseFila = ({ row }) => [row.es_titulo ? 'fila-titulo' : '', props.elegida?.id === row.id ? 'fila-marcada' : ''].join(' ')
@@ -39,7 +40,7 @@ const claseTitulo = ({ column }) => (column.className === 'lado-base' ? 'titulo-
             <el-tag v-else size="small" type="success" data-gasto-nuevo>Gasto nuevo</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="Und." width="60" class-name="lado-base"><template #default="{ row }">{{ row.base?.unidad }}</template></el-table-column>
+        <el-table-column label="Und." :width="tym ? 100 : 60" class-name="lado-base"><template #default="{ row }">{{ row.base?.unidad }}</template></el-table-column>
         <el-table-column v-for="[campo, texto, ancho] in NUMEROS" :key="campo" :label="texto" :width="ancho" align="right" class-name="lado-base"><template #default="{ row }">{{ numeroS10(row.base?.[campo], 4) }}</template></el-table-column>
         <el-table-column :label="`Parcial ${simbolo}`" width="105" align="right" class-name="lado-base"><template #default="{ row }"><span :data-parcial-gasto-base="row.item">{{ numeroS10(row.base?.parcial) }}</span></template></el-table-column>
       </el-table-column>
@@ -47,7 +48,7 @@ const claseTitulo = ({ column }) => (column.className === 'lado-base' ? 'titulo-
         <el-table-column label="Descripción" prop="descripcion" width="230" class-name="lado-editado">
           <template #default="{ row }"><span :class="[claseNivel(row.nivel), row.es_titulo ? 'font-semibold' : '']">{{ row.descripcion }}</span> <el-tag v-if="row.se_compra === false" size="small" type="info" data-no-se-compra>No se compra</el-tag></template>
         </el-table-column>
-        <el-table-column label="Und." prop="unidad" width="60" class-name="lado-editado" />
+        <el-table-column label="Und." prop="unidad" :width="tym ? 100 : 60" class-name="lado-editado" />
         <el-table-column v-for="[campo, texto, ancho] in NUMEROS" :key="campo" :label="texto" :prop="campo" :width="ancho" align="right" class-name="lado-editado"><template #default="{ row }">{{ numeroS10(row[campo], 4) }}</template></el-table-column>
         <el-table-column :label="`Parcial ${simbolo}`" prop="parcial" width="105" align="right" class-name="lado-editado"><template #default="{ row }"><span :data-parcial-gasto="row.item">{{ numeroS10(row.parcial) }}</span></template></el-table-column>
         <el-table-column label="Motivo" width="180" class-name="lado-editado"><template #default="{ row }"><span :data-motivo-gasto="row.item">{{ row.motivo }}</span></template></el-table-column>

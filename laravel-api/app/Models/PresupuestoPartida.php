@@ -35,6 +35,9 @@ class PresupuestoPartida extends Model
             'valoriza' => 'boolean',
             'base_metrado' => 'decimal:4',
             'base_precio' => 'decimal:4',
+            'base_cantidad' => 'decimal:4',
+            'base_horas' => 'decimal:4',
+            'base_meses' => 'decimal:4',
             'base_parcial' => 'decimal:2',
         ];
     }

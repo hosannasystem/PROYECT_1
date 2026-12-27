@@ -124,7 +124,7 @@ class Presupuesto extends Model
         return $this->tipo_contrato === self::TYM;
     }
 
-    /** Lo que el presupuesto TYM no tiene (APUs) o todavía no tiene (fijar la base). */
+    /** Para lo que el presupuesto TYM no tiene (APUs) o hace de otra forma. */
     public function exigirSinTym(string $mensaje): void
     {
         if ($this->esTym()) {
@@ -346,7 +346,14 @@ class Presupuesto extends Model
         }
     }
 
-    /** Fija el presupuesto base: guarda una copia de cada partida, que ya no cambia. */
+    /** Lo que se copia de cada partida al fijar la base (en base_*). */
+    private const CAMPOS_BASE = ['descripcion', 'unidad', 'metrado', 'precio', 'parcial', ...self::FACTORES];
+
+    /**
+     * Fija el presupuesto base: guarda una copia de cada partida, que ya no
+     * cambia. En TYM el costo directo y los gastos generales se suben juntos:
+     * también se fijan (y se vuelven a abrir) juntos.
+     */
     public static function fijarBase(Empleado $quien, self $presupuesto): self
     {
         return DB::transaction(function () use ($quien, $presupuesto) {
@@ -354,20 +361,16 @@ class Presupuesto extends Model
             if ($p->base_fijada_en) {
                 throw ValidationException::withMessages(['base' => 'El presupuesto base ya estaba fijado.']);
             }
-            $p->exigirSinTym('En un presupuesto TYM todavía no se puede fijar la base: esa parte del sistema está en camino.');
             if (! $p->partidas()->exists()) {
                 throw ValidationException::withMessages(['base' => 'El presupuesto está vacío: primero súbelo desde Excel.']);
             }
-            DB::table('presupuesto_partidas')->where('presupuesto_id', $p->id)->update([
-                'base_descripcion' => DB::raw('descripcion'), 'base_unidad' => DB::raw('unidad'), 'base_metrado' => DB::raw('metrado'),
-                'base_precio' => DB::raw('precio'), 'base_parcial' => DB::raw('parcial'),
-            ]);
+            DB::table('presupuesto_partidas')->where('presupuesto_id', $p->id)->update(collect(self::CAMPOS_BASE)->mapWithKeys(fn ($c) => ["base_$c" => DB::raw($c)])->all());
             $p->base_fijada_en = now();
             $p->base_fijada_nombre = $quien->nombre_completo;
             $p->base_total = $p->total;
             $p->save();
 
-            return $p;
+            return $p->esTym() ? PresupuestoGasto::fijar($quien, $p) : $p;
         });
     }
 
@@ -380,11 +383,11 @@ class Presupuesto extends Model
                 throw ValidationException::withMessages(['base' => 'El presupuesto ya tiene cambios registrados: el presupuesto base no se puede volver a abrir.']);
             }
             DB::table('presupuesto_partidas')->where('presupuesto_id', $p->id)
-                ->update(array_fill_keys(['base_descripcion', 'base_unidad', 'base_metrado', 'base_precio', 'base_parcial'], null));
+                ->update(array_fill_keys(array_map(fn ($c) => "base_$c", self::CAMPOS_BASE), null));
             $p->base_fijada_en = $p->base_fijada_nombre = $p->base_total = null;
             $p->save();
 
-            return $p;
+            return $p->esTym() ? PresupuestoGasto::abrir($p) : $p;
         });
     }
 
@@ -441,7 +444,7 @@ class Presupuesto extends Model
     /** Cómo están ahora las partidas y sus APUs: id => datos. */
     private function foto(): array
     {
-        return $this->partidas()->with('apu.recursos')->get()->mapWithKeys(fn (PresupuestoPartida $x) => [$x->id => $x->only(self::CAMPOS_CAMBIO) + [
+        return $this->partidas()->with('apu.recursos')->get()->mapWithKeys(fn (PresupuestoPartida $x) => [$x->id => $x->only([...self::CAMPOS_CAMBIO, ...($this->esTym() ? self::FACTORES : [])]) + [
             'apu' => $x->apu ? $x->apu->only(['rendimiento_unidad', 'rendimiento_mo', 'rendimiento_eq', 'precio']) + [
                 'recursos' => $x->apu->recursos->map->only(['tipo', 'descripcion', 'unidad', 'cuadrilla', 'cantidad', 'precio', 'parcial'])->all(),
             ] : null,
@@ -471,7 +474,7 @@ class Presupuesto extends Model
     /**
      * Con la base fijada: modifica una partida, o agrega una nueva si $partida
      * es null. Datos: item (solo nueva), descripcion, centro_costo, unidad,
-     * metrado, precio (si no tiene APU) y valoriza.
+     * metrado (en TYM: cantidad, horas y meses), precio (si no tiene APU) y valoriza.
      */
     public static function guardarPartida(Empleado $quien, Proyecto $proyecto, self $presupuesto, ?PresupuestoPartida $partida, array $datos, ?string $motivo, ?string $documento): self
     {
@@ -481,7 +484,7 @@ class Presupuesto extends Model
 
         return self::modificar($quien, $presupuesto, $motivo, $documento, function (self $p) use ($quien, $proyecto, $partida, $datos) {
             $filas = $p->filas();
-            $datos = array_intersect_key($datos, array_flip(['item', 'descripcion', 'centro_costo', 'unidad', 'metrado', 'precio', 'valoriza']));
+            $datos = array_intersect_key($datos, array_flip(['item', 'descripcion', 'centro_costo', 'unidad', 'metrado', 'precio', 'valoriza', ...self::FACTORES]));
             if ($partida) {
                 unset($datos['item']);
                 if ($partida->es_titulo) {

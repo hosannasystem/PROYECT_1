@@ -2,7 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { guardarPartida } from '@/api/presupuestos'
-import { numeroS10, itemSugerido, errorPresupuesto } from '@/utils/presupuesto'
+import { numeroS10, itemSugerido, errorPresupuesto, parcialDe, COLUMNAS_FACTOR } from '@/utils/presupuesto'
 import MotivoCambio from '@/components/presupuesto/MotivoCambio.vue'
 
 /**
@@ -16,7 +16,10 @@ const props = defineProps({
   cerca: { type: Object, default: null }, // fila elegida: sugiere el ítem de la nueva
   partidas: { type: Array, default: () => [] },
   simbolo: { type: String, default: 'S/' },
+  tym: { type: Boolean, default: false }, // con cantidad, horas y meses en vez de metrado
 })
+const factores = computed(() => (props.tym ? COLUMNAS_FACTOR.horas : [['metrado', 'Metrado']]))
+const baseTexto = computed(() => factores.value.map(([c]) => numeroS10(props.partida?.base?.[c], 4)).filter(Boolean).join(' × '))
 const visible = defineModel({ type: Boolean, default: false })
 const emit = defineEmits(['guardado', 'apu'])
 
@@ -25,7 +28,7 @@ const motivo = ref('')
 const documento = ref('')
 const guardando = ref(false)
 const error = ref('')
-const parcial = computed(() => (Number(form.value.metrado) || 0) * (Number(form.value.precio) || 0))
+const parcial = computed(() => (props.tym ? parcialDe(form.value, factores.value.map(([c]) => c)) : (Number(form.value.metrado) || 0) * (Number(form.value.precio) || 0)))
 
 watch(visible, (abierta) => {
   if (!abierta) return
@@ -35,7 +38,7 @@ watch(visible, (abierta) => {
     descripcion: p?.descripcion ?? '',
     centro_costo: p?.centro_costo ?? '',
     unidad: p?.unidad ?? '',
-    metrado: p?.metrado ? String(Number(p.metrado)) : '',
+    ...Object.fromEntries(factores.value.map(([c]) => [c, p?.[c] ? String(Number(p[c])) : ''])),
     precio: p?.precio ? String(Number(p.precio)) : '',
     valoriza: p?.valoriza ?? true,
   }
@@ -65,7 +68,7 @@ async function guardar() {
     <div v-if="partida?.base" class="rounded bg-gray-100 dark:bg-gray-800 p-3 mb-4 text-sm" data-asi-estaba>
       <div class="text-xs text-gray-500">En el presupuesto base (no cambia)</div>
       <b>{{ partida.base.descripcion }}</b>
-      <div v-if="!partida.es_titulo">{{ numeroS10(partida.base.metrado, 4) }} {{ partida.base.unidad }} × {{ simbolo }} {{ numeroS10(partida.base.precio, 4) }} = <b>{{ simbolo }} {{ numeroS10(partida.base.parcial) }}</b></div>
+      <div v-if="!partida.es_titulo">{{ baseTexto }} {{ partida.base.unidad }} × {{ simbolo }} {{ numeroS10(partida.base.precio, 4) }} = <b>{{ simbolo }} {{ numeroS10(partida.base.parcial) }}</b></div>
     </div>
     <el-form label-position="top" @submit.prevent>
       <div class="grid grid-cols-2 gap-x-4">
@@ -74,15 +77,16 @@ async function guardar() {
       </div>
       <el-form-item label="Descripción"><el-input v-model="form.descripcion" type="textarea" :rows="2" maxlength="500" data-campo="descripcion" /></el-form-item>
       <template v-if="!partida?.es_titulo">
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-x-4">
+        <div class="grid grid-cols-2 gap-x-4" :class="tym ? 'sm:grid-cols-3' : 'sm:grid-cols-4'">
           <el-form-item label="Unidad"><el-input v-model="form.unidad" maxlength="20" data-campo="unidad" /></el-form-item>
-          <el-form-item label="Metrado"><el-input v-model="form.metrado" inputmode="decimal" data-campo="metrado" /></el-form-item>
+          <el-form-item v-for="[campo, texto] in factores" :key="campo" :label="texto"><el-input v-model="form[campo]" inputmode="decimal" :data-campo="campo" /></el-form-item>
           <el-form-item :label="`Precio ${simbolo}`">
             <el-input v-model="form.precio" inputmode="decimal" :disabled="!!partida?.tiene_apu" data-campo="precio" />
             <el-button v-if="partida?.tiene_apu" link type="primary" size="small" @click="((visible = false), emit('apu', partida))">Cambiarlo en su APU</el-button>
           </el-form-item>
           <el-form-item :label="`Parcial ${simbolo}`"><b data-parcial-nuevo>{{ numeroS10(parcial) }}</b></el-form-item>
         </div>
+        <p v-if="tym" class="text-xs text-gray-500 mb-2">Parcial = cantidad × horas × meses × precio. Si las horas o los meses no se usan, déjalos vacíos.</p>
         <el-form-item label="¿Se valoriza?">
           <el-radio-group v-model="form.valoriza" data-campo="valoriza">
             <el-radio :value="true">Sí</el-radio>
