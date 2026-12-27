@@ -51,7 +51,7 @@ class Presupuesto extends Model
 
     protected function casts(): array
     {
-        return ['total' => 'decimal:2', 'jornada' => 'decimal:2'];
+        return ['total' => 'decimal:2', 'jornada' => 'decimal:2', 'base_fijada_en' => 'datetime', 'base_total' => 'decimal:2'];
     }
 
     public function proyecto(): BelongsTo
@@ -62,6 +62,11 @@ class Presupuesto extends Model
     public function partidas(): HasMany
     {
         return $this->hasMany(PresupuestoPartida::class)->orderBy('orden');
+    }
+
+    public function cambios(): HasMany
+    {
+        return $this->hasMany(PresupuestoCambio::class);
     }
 
     public function actualizadoPor(): BelongsTo
@@ -160,10 +165,13 @@ class Presupuesto extends Model
      * La cabecera trae también tipo_contrato y moneda; si no vienen, quedan los
      * que tenía (o, al crearlo, el contrato del proyecto y soles).
      *
+     * Con el presupuesto base fijado no se puede, salvo dentro de modificar()
+     * ($conMotivo).
+     *
      * @param  array<string, mixed>  $cabecera
      * @param  array<int, array<string, mixed>>  $filas
      */
-    public static function guardar(Empleado $quien, Proyecto $proyecto, array $cabecera, array $filas): self
+    public static function guardar(Empleado $quien, Proyecto $proyecto, array $cabecera, array $filas, bool $conMotivo = false): self
     {
         if ($quien->empresa_id !== $proyecto->empresa_id) {
             throw ValidationException::withMessages(['proyecto' => 'Ese proyecto no es de tu empresa.']);
@@ -172,10 +180,11 @@ class Presupuesto extends Model
         $condiciones = self::condiciones($cabecera);
         $limpias = self::limpiarFilas($filas);
 
-        return DB::transaction(function () use ($quien, $proyecto, $cab, $condiciones, $limpias) {
+        return DB::transaction(function () use ($quien, $proyecto, $cab, $condiciones, $limpias, $conMotivo) {
             // Los únicos de ítem y centro de costo se revisan al final (así se pueden intercambiar entre filas).
             DB::statement('SET CONSTRAINTS presupuesto_partidas_item_unico, presupuesto_partidas_centro_costo_unico DEFERRED');
             $presupuesto = self::where('proyecto_id', $proyecto->id)->lockForUpdate()->first();
+            $presupuesto?->exigirBaseAbierta($conMotivo);
             if (! $presupuesto) {
                 $presupuesto = new self;
                 $presupuesto->empresa_id = $proyecto->empresa_id;
@@ -218,7 +227,7 @@ class Presupuesto extends Model
                 }
                 $partida->presupuesto_id = $presupuesto->id;
                 $partida->orden = $n + 1;
-                foreach (['item', 'nivel', 'es_titulo', 'descripcion', 'centro_costo', 'unidad', 'metrado', 'precio', 'parcial'] as $c) {
+                foreach (['item', 'nivel', 'es_titulo', 'descripcion', 'centro_costo', 'unidad', 'metrado', 'precio', 'parcial', 'valoriza'] as $c) {
                     $partida->{$c} = $f[$c];
                 }
                 $partida->save();
@@ -237,6 +246,178 @@ class Presupuesto extends Model
         });
     }
 
+    // ───────────────────────── Modificatoria ─────────────────────────
+
+    /** Lo que se compara y se guarda de una partida en cada cambio. */
+    private const CAMPOS_CAMBIO = ['item', 'descripcion', 'centro_costo', 'unidad', 'metrado', 'precio', 'parcial', 'valoriza', 'es_titulo'];
+
+    public function exigirBaseAbierta(bool $conMotivo = false): void
+    {
+        if ($this->base_fijada_en && ! $conMotivo) {
+            throw ValidationException::withMessages(['base' => 'El presupuesto base ya está fijado: modifica partida por partida, con su motivo.']);
+        }
+    }
+
+    /** Fija el presupuesto base: guarda una copia de cada partida, que ya no cambia. */
+    public static function fijarBase(Empleado $quien, self $presupuesto): self
+    {
+        return DB::transaction(function () use ($quien, $presupuesto) {
+            $p = self::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
+            if ($p->base_fijada_en) {
+                throw ValidationException::withMessages(['base' => 'El presupuesto base ya estaba fijado.']);
+            }
+            if (! $p->partidas()->exists()) {
+                throw ValidationException::withMessages(['base' => 'El presupuesto está vacío: primero súbelo desde Excel.']);
+            }
+            DB::table('presupuesto_partidas')->where('presupuesto_id', $p->id)->update([
+                'base_descripcion' => DB::raw('descripcion'), 'base_unidad' => DB::raw('unidad'), 'base_metrado' => DB::raw('metrado'),
+                'base_precio' => DB::raw('precio'), 'base_parcial' => DB::raw('parcial'),
+            ]);
+            $p->base_fijada_en = now();
+            $p->base_fijada_nombre = $quien->nombre_completo;
+            $p->base_total = $p->total;
+            $p->save();
+
+            return $p;
+        });
+    }
+
+    /** Vuelve a abrir el presupuesto base (se fijó por error). Solo si todavía no tiene cambios. */
+    public static function abrirBase(self $presupuesto): self
+    {
+        return DB::transaction(function () use ($presupuesto) {
+            $p = self::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
+            if ($p->cambios()->exists()) {
+                throw ValidationException::withMessages(['base' => 'El presupuesto ya tiene cambios registrados: el presupuesto base no se puede volver a abrir.']);
+            }
+            DB::table('presupuesto_partidas')->where('presupuesto_id', $p->id)
+                ->update(array_fill_keys(['base_descripcion', 'base_unidad', 'base_metrado', 'base_precio', 'base_parcial'], null));
+            $p->base_fijada_en = $p->base_fijada_nombre = $p->base_total = null;
+            $p->save();
+
+            return $p;
+        });
+    }
+
+    /**
+     * Hace un cambio en un presupuesto con la base fijada y deja en el
+     * historial cada partida que quedó distinta (con su APU), con quién, el
+     * motivo y el documento. Si nada cambió, avisa y no guarda. Con la base
+     * todavía abierta solo hace el cambio, sin motivo ni historial.
+     *
+     * @param  callable(self): mixed  $hacer
+     */
+    public static function modificar(Empleado $quien, self $presupuesto, ?string $motivo, ?string $documento, callable $hacer): self
+    {
+        return DB::transaction(function () use ($quien, $presupuesto, $motivo, $documento, $hacer) {
+            $p = self::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
+            if (! $p->base_fijada_en) {
+                $hacer($p);
+
+                return $p->fresh();
+            }
+            [$motivo, $documento] = [self::texto($motivo), self::texto($documento)];
+            $errores = array_filter([
+                'motivo' => $motivo === null ? 'Escribe el motivo del cambio.' : (mb_strlen($motivo) > 500 ? 'El motivo tiene más de 500 caracteres.' : null),
+                'documento' => mb_strlen((string) $documento) > 60 ? 'El número de documento tiene más de 60 caracteres.' : null,
+            ]);
+            if ($errores) {
+                throw ValidationException::withMessages($errores);
+            }
+            $totalAntes = $p->total;
+            $antes = $p->foto();
+            $hacer($p);
+            $p = $p->fresh();
+            $ahora = now();
+            $cambios = [];
+            foreach ($p->foto() as $id => $f) {
+                $previo = $antes[$id] ?? null;
+                // El parcial de un título cambia solo, por sus partidas: no es un cambio suyo.
+                $propio = fn (?array $x) => $x === null ? null : ($x['es_titulo'] ? array_diff_key($x, ['parcial' => 1]) : $x);
+                if ($propio($previo) === $propio($f)) {
+                    continue;
+                }
+                $cambios[] = [
+                    'presupuesto_id' => $p->id, 'presupuesto_partida_id' => $id,
+                    'tipo' => $previo === null ? 'nueva' : ($previo['apu'] !== $f['apu'] ? 'apu' : 'partida'),
+                    'antes' => $previo === null ? null : json_encode($previo, JSON_UNESCAPED_UNICODE), 'despues' => json_encode($f, JSON_UNESCAPED_UNICODE),
+                    'motivo' => $motivo, 'documento' => $documento, 'total_antes' => $totalAntes, 'total_despues' => $p->total,
+                    'cambiado_por' => $quien->id, 'cambiado_nombre' => $quien->nombre_completo, 'created_at' => $ahora,
+                ];
+            }
+            if (! $cambios) {
+                throw ValidationException::withMessages(['cambio' => 'No cambiaste nada: no hay qué guardar.']);
+            }
+            foreach (array_chunk($cambios, 500) as $grupo) {
+                PresupuestoCambio::insert($grupo);
+            }
+
+            return $p;
+        });
+    }
+
+    /** Cómo están ahora las partidas y sus APUs: id => datos. */
+    private function foto(): array
+    {
+        return $this->partidas()->with('apu.recursos')->get()->mapWithKeys(fn (PresupuestoPartida $x) => [$x->id => $x->only(self::CAMPOS_CAMBIO) + [
+            'apu' => $x->apu ? $x->apu->only(['rendimiento_unidad', 'rendimiento_mo', 'rendimiento_eq', 'precio']) + [
+                'recursos' => $x->apu->recursos->map->only(['tipo', 'descripcion', 'unidad', 'cuadrilla', 'cantidad', 'precio', 'parcial'])->all(),
+            ] : null,
+        ]])->all();
+    }
+
+    /** Todas las filas, como las pide guardar(). */
+    private function filas(): array
+    {
+        return $this->partidas()->get()->map->only(['id', 'item', 'descripcion', 'centro_costo', 'unidad', 'metrado', 'precio', 'valoriza'])->all();
+    }
+
+    /** Cambia solo los datos de la cabecera, contrato y moneda. */
+    public static function guardarCabecera(Empleado $quien, Proyecto $proyecto, array $cabecera): self
+    {
+        return DB::transaction(function () use ($quien, $proyecto, $cabecera) {
+            $p = self::where('proyecto_id', $proyecto->id)->lockForUpdate()->first();
+
+            return self::guardar($quien, $proyecto, $cabecera, $p?->filas() ?? [], true);
+        });
+    }
+
+    /**
+     * Con la base fijada: modifica una partida, o agrega una nueva si $partida
+     * es null. Datos: item (solo nueva), descripcion, centro_costo, unidad,
+     * metrado, precio (si no tiene APU) y valoriza.
+     */
+    public static function guardarPartida(Empleado $quien, Proyecto $proyecto, self $presupuesto, ?PresupuestoPartida $partida, array $datos, ?string $motivo, ?string $documento): self
+    {
+        if (! $presupuesto->base_fijada_en) {
+            throw ValidationException::withMessages(['base' => 'Primero fija el presupuesto base.']);
+        }
+
+        return self::modificar($quien, $presupuesto, $motivo, $documento, function (self $p) use ($quien, $proyecto, $partida, $datos) {
+            $filas = $p->filas();
+            $datos = array_intersect_key($datos, array_flip(['item', 'descripcion', 'centro_costo', 'unidad', 'metrado', 'precio', 'valoriza']));
+            if ($partida) {
+                unset($datos['item']);
+                if ($partida->es_titulo) {
+                    $datos = array_intersect_key($datos, ['descripcion' => 1, 'centro_costo' => 1]);
+                } elseif ($partida->apu()->exists()) {
+                    unset($datos['precio']); // sale de su APU
+                }
+                $filas = array_map(fn ($f) => $f['id'] === $partida->id ? array_replace($f, $datos) : $f, $filas);
+            } else {
+                $filas[] = $datos;
+            }
+            try {
+                self::guardar($quien, $proyecto, $p->only(array_keys(self::CABECERA)), $filas, true);
+            } catch (ValidationException $e) {
+                // «Fila 71 (ítem 1.05): …» → «Ítem 1.05: …»: aquí no hay número de fila.
+                throw ValidationException::withMessages(['partida' => array_map(
+                    fn ($m) => preg_replace(['/^Fila \d+ \(ítem ([^)]+)\): /u', '/^Fila \d+: /u', '/ \(también en la fila \d+\)/u'], ['Ítem $1: ', '', ''], $m),
+                    collect($e->errors())->flatten()->all())]);
+            }
+        });
+    }
+
     /**
      * El precio de cada partida con APU es el de su APU: lo pone y vuelve a
      * calcular parciales y total. Una partida que pasó a ser título pierde su APU.
@@ -250,7 +431,7 @@ class Presupuesto extends Model
             return;
         }
         $filas = self::conParciales($partidas->map(fn (PresupuestoPartida $p) => [
-            'item' => $p->item, 'nivel' => $p->nivel, 'es_titulo' => $p->es_titulo, 'metrado' => $p->metrado, 'precio' => $precios[$p->id] ?? $p->precio,
+            'item' => $p->item, 'nivel' => $p->nivel, 'es_titulo' => $p->es_titulo, 'valoriza' => $p->valoriza, 'metrado' => $p->metrado, 'precio' => $precios[$p->id] ?? $p->precio,
         ])->all());
         foreach ($partidas->values() as $i => $p) {
             $p->precio = $filas[$i]['precio'];
@@ -420,6 +601,7 @@ class Presupuesto extends Model
                 'unidad' => $unidad,
                 'metrado' => $metrado,
                 'precio' => $precio,
+                'valoriza' => (bool) ($f['valoriza'] ?? true),
             ];
         }
         if ($errores) {
@@ -444,6 +626,7 @@ class Presupuesto extends Model
         foreach ($limpias as &$f) {
             if (isset($titulos[$f['item']])) {
                 $f['es_titulo'] = true;
+                $f['valoriza'] = true;
                 if ($f['unidad'] !== null || $f['metrado'] !== null || $f['precio'] !== null) {
                     $errores["filas.{$f['pos']}.unidad"] = "Fila {$f['fila']} (ítem {$f['item']}): es un título (tiene partidas debajo), no lleva unidad, metrado ni precio.";
                 }
@@ -461,6 +644,7 @@ class Presupuesto extends Model
 
     /**
      * Pone el parcial de cada fila (ya ordenadas por ítem; con item, es_titulo, metrado y precio).
+     * Una partida con valoriza = false conserva su parcial, pero no suma en su título.
      *
      * @param  array<int, array<string, mixed>>  $filas
      * @return array<int, array<string, mixed>>
@@ -479,7 +663,7 @@ class Presupuesto extends Model
             if ($f['es_titulo']) {
                 $parcial[$f['item']] ??= '0.00';
             }
-            if (($padre = self::padre($f['item'])) !== null) {
+            if (($padre = self::padre($f['item'])) !== null && ($f['valoriza'] ?? true)) {
                 $parcial[$padre] = bcadd($parcial[$padre] ?? '0.00', $parcial[$f['item']], 2);
             }
         }
@@ -502,7 +686,7 @@ class Presupuesto extends Model
     {
         $total = '0.00';
         foreach ($limpias as $f) {
-            if ($f['nivel'] === 1) {
+            if ($f['nivel'] === 1 && ($f['valoriza'] ?? true)) {
                 $total = bcadd($total, $f['parcial'], 2);
             }
         }

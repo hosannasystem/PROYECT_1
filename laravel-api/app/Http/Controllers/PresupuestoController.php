@@ -5,11 +5,13 @@ namespace App\Http\Controllers;
 use App\Models\Apu;
 use App\Models\CuentaEmpleado;
 use App\Models\Presupuesto;
+use App\Models\PresupuestoCambio;
 use App\Models\PresupuestoPartida;
 use App\Models\Proyecto;
 use App\Models\User;
 use App\Services\ApusExcel;
 use App\Services\ApusHoja;
+use App\Services\ModificatoriaHoja;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -73,11 +75,17 @@ class PresupuestoController extends Controller
     /**
      * Guarda el presupuesto tal como queda en la pantalla: cabecera y TODAS
      * las filas (id si ya existía, item, descripcion, centro_costo, unidad,
-     * metrado, precio). Las que no vienen se quitan.
+     * metrado, precio). Las que no vienen se quitan. Con solo_cabecera = true
+     * cambia solo los datos del presupuesto (también con la base fijada).
      */
     public function update(Request $request, Proyecto $proyecto)
     {
         $editor = $this->editor($request, $proyecto);
+        if ($request->boolean('solo_cabecera')) {
+            $request->validate(['cabecera' => ['required', 'array']]);
+
+            return response()->json($this->datos($request, $proyecto, Presupuesto::guardarCabecera($editor, $proyecto, $request->input('cabecera'))));
+        }
         $request->validate([
             'cabecera' => ['nullable', 'array'],
             'filas' => ['present', 'array', 'max:'.self::FILAS_MAXIMO],
@@ -89,6 +97,52 @@ class PresupuestoController extends Controller
         $presupuesto = Presupuesto::guardar($editor, $proyecto, $request->input('cabecera', []), $filas);
 
         return response()->json($this->datos($request, $proyecto, $presupuesto));
+    }
+
+    /** «Fijar presupuesto base»: desde aquí cada cambio lleva motivo y queda en el historial. */
+    public function fijarBase(Request $request, Proyecto $proyecto)
+    {
+        $editor = $this->editor($request, $proyecto);
+        $presupuesto = Presupuesto::fijarBase($editor, Presupuesto::where('proyecto_id', $proyecto->id)->firstOrFail());
+
+        return response()->json($this->datos($request, $proyecto, $presupuesto));
+    }
+
+    /** Vuelve a abrir la base, si todavía no hay cambios. */
+    public function abrirBase(Request $request, Proyecto $proyecto)
+    {
+        $this->editor($request, $proyecto);
+        $presupuesto = Presupuesto::abrirBase(Presupuesto::where('proyecto_id', $proyecto->id)->firstOrFail());
+
+        return response()->json($this->datos($request, $proyecto, $presupuesto));
+    }
+
+    /** Con la base fijada: agrega una partida (sin {partida}) o modifica una, con motivo y número de documento. */
+    public function guardarPartida(Request $request, Proyecto $proyecto, ?PresupuestoPartida $partida = null)
+    {
+        $editor = $this->editor($request, $proyecto);
+        $presupuesto = Presupuesto::where('proyecto_id', $proyecto->id)
+            ->when($partida?->exists, fn ($q) => $q->whereKey($partida->presupuesto_id))->firstOrFail();
+        $request->validate(['valoriza' => ['sometimes', 'boolean'], 'motivo' => ['nullable', 'string'], 'documento' => ['nullable', 'string']]);
+        $presupuesto = Presupuesto::guardarPartida($editor, $proyecto, $presupuesto, $partida?->exists ? $partida : null, $request->all(), $request->input('motivo'), $request->input('documento'));
+
+        return response()->json($this->datos($request, $proyecto, $presupuesto));
+    }
+
+    /** Historial de cambios del presupuesto, o de una partida (`partida`), del más nuevo al más antiguo. */
+    public function cambios(Request $request, Proyecto $proyecto)
+    {
+        $this->revisarAcceso($request, $proyecto);
+        $request->validate(['partida' => ['nullable', 'integer']]);
+        $presupuesto = Presupuesto::where('proyecto_id', $proyecto->id)->firstOrFail();
+        $pagina = $presupuesto->cambios()->when($request->input('partida'), fn ($q, $id) => $q->where('presupuesto_partida_id', $id))->orderByDesc('id')->paginate(50);
+
+        return response()->json([
+            'cambios' => collect($pagina->items())->map(fn (PresupuestoCambio $c) => $c->only(['id', 'tipo', 'antes', 'despues', 'motivo', 'documento', 'total_antes', 'total_despues', 'cambiado_nombre'])
+                + ['cambiado_en' => $c->created_at->toIso8601String()]),
+            'total' => $pagina->total(),
+            'por_pagina' => $pagina->perPage(),
+        ]);
     }
 
     /**
@@ -111,6 +165,7 @@ class PresupuestoController extends Controller
             'archivo.max' => 'El archivo pesa demasiado (máximo 10 MB).',
             'archivo.mimes' => 'El archivo debe ser de Excel (.xlsx o .xls) o .csv.',
         ]);
+        Presupuesto::where('proyecto_id', $proyecto->id)->first()?->exigirBaseAbierta();
         ['cabecera' => $cabExcel, 'filas' => $leidas, 'omitidas' => $omitidas, 'con_centros' => $conCentros] = $this->leer($request->file('archivo')->getRealPath());
 
         // La cabecera que no trae el Excel se mantiene como estaba.
@@ -206,7 +261,7 @@ class PresupuestoController extends Controller
      * «Subir APUs desde Excel»: lee la hoja APU del Excel de Control de
      * proyecto. Sin `guardar` solo muestra cómo quedarían, con sus errores y
      * avisos; con `guardar=1` guarda los APUs y pone sus precios en el
-     * presupuesto. Si hay un error no guarda nada.
+     * presupuesto (con motivo, si la base está fijada). Si hay un error no guarda nada.
      */
     public function importarApus(Request $request, Proyecto $proyecto)
     {
@@ -214,6 +269,8 @@ class PresupuestoController extends Controller
         $request->validate([
             'archivo' => ['required', 'file', 'max:10240', 'mimes:xlsx,xls'],
             'guardar' => ['nullable', 'boolean'],
+            'motivo' => ['nullable', 'string'],
+            'documento' => ['nullable', 'string'],
             'jornada' => ['required', 'numeric', 'gt:0', 'max:24', 'decimal:0,2'],
         ], [
             'archivo.required' => 'Elige el archivo de Excel.',
@@ -236,7 +293,8 @@ class PresupuestoController extends Controller
         if (! $r['apus']) {
             throw ValidationException::withMessages(['archivo' => ['Ningún APU de este Excel corresponde a una partida del presupuesto. No se guardó nada.']]);
         }
-        $presupuesto = Apu::guardarVarios($editor, $presupuesto, $r['apus'], $r['jornada']);
+        $presupuesto = Presupuesto::modificar($editor, $presupuesto, $request->input('motivo'), $request->input('documento'),
+            fn (Presupuesto $p) => Apu::guardarVarios($editor, $p, $r['apus'], $r['jornada'], true));
         $r['guardado'] = true;
         $r['total'] = $presupuesto->total;
         $r['presupuesto'] = $this->datos($request, $proyecto, $presupuesto);
@@ -261,9 +319,10 @@ class PresupuestoController extends Controller
     {
         $editor = $this->editor($request, $proyecto);
         $presupuesto = $this->presupuestoDe($proyecto, $partida);
-        $request->validate(['recursos' => ['present', 'array', 'max:300'], 'recursos.*' => ['array']], ['recursos.max' => 'Un APU puede tener hasta 300 recursos.']);
+        $request->validate(['recursos' => ['present', 'array', 'max:300'], 'recursos.*' => ['array'], 'motivo' => ['nullable', 'string'], 'documento' => ['nullable', 'string']], ['recursos.max' => 'Un APU puede tener hasta 300 recursos.']);
         $limpio = Apu::limpiar($request->only(['rendimiento_unidad', 'rendimiento_mo', 'rendimiento_eq', 'recursos']), $partida, $presupuesto->jornada);
-        $presupuesto = Apu::guardarVarios($editor, $presupuesto, [$limpio]);
+        $presupuesto = Presupuesto::modificar($editor, $presupuesto, $request->input('motivo'), $request->input('documento'),
+            fn (Presupuesto $p) => Apu::guardarVarios($editor, $p, [$limpio], null, true));
 
         return response()->json($this->datosApu($presupuesto, $partida->fresh()) + ['presupuesto' => $this->datos($request, $proyecto, $presupuesto)]);
     }
@@ -402,6 +461,9 @@ class PresupuestoController extends Controller
             $hoja->getColumnDimension($col)->setWidth($ancho);
         }
         $hoja->freezePane('A'.($ft + 1));
+        if ($p?->base_fijada_en) {
+            ModificatoriaHoja::agregar($libro, $p, $partidas);
+        }
 
         return response()->streamDownload(function () use ($libro) {
             (new Xlsx($libro))->save('php://output');
@@ -638,6 +700,9 @@ class PresupuestoController extends Controller
     private function datos(Request $request, Proyecto $proyecto, ?Presupuesto $p): array
     {
         $padre = $proyecto->proyecto_padre_id ? Proyecto::whereKey($proyecto->proyecto_padre_id)->value('codigo') : null;
+        // El último cambio de cada partida: su motivo y documento salen en la tabla.
+        $ultimos = $p?->base_fijada_en ? $p->cambios()->selectRaw('DISTINCT ON (presupuesto_partida_id) presupuesto_partida_id, motivo, documento')
+            ->orderBy('presupuesto_partida_id')->orderByDesc('id')->get()->keyBy('presupuesto_partida_id') : collect();
 
         return [
             'proyecto' => self::proyecto($proyecto, $padre) + ['contrato_proyecto' => Presupuesto::contratoDe($proyecto)],
@@ -647,10 +712,23 @@ class PresupuestoController extends Controller
                 'moneda' => $p->moneda,
                 'jornada' => $p->jornada,
                 'total' => $p->total,
+                'base_fijada_en' => $p->base_fijada_en?->toIso8601String(),
+                'base_fijada_nombre' => $p->base_fijada_nombre,
+                'base_total' => $p->base_total,
+                'tiene_cambios' => $ultimos->isNotEmpty(),
                 'actualizado_nombre' => $p->actualizado_nombre,
                 'actualizado_en' => $p->updated_at?->toIso8601String(),
             ]) : null,
-            'partidas' => $p ? self::conGrupo($p->partidas()->withExists('apu')->get()->map(fn (PresupuestoPartida $pt) => ['id' => $pt->id, 'tiene_apu' => (bool) $pt->apu_exists] + self::filaVista($pt->toArray()))->all()) : [],
+            'partidas' => $p ? self::conGrupo($p->partidas()->withExists('apu')->get()->map(fn (PresupuestoPartida $pt) => [
+                'id' => $pt->id,
+                'tiene_apu' => (bool) $pt->apu_exists,
+                'valoriza' => $pt->valoriza,
+                // null en una partida nueva (o si la base no está fijada).
+                'base' => $pt->base_descripcion === null ? null : ['descripcion' => $pt->base_descripcion, 'unidad' => $pt->base_unidad,
+                    'metrado' => $pt->base_metrado, 'precio' => $pt->base_precio, 'parcial' => $pt->base_parcial],
+                'motivo' => $ultimos[$pt->id]->motivo ?? null,
+                'documento' => $ultimos[$pt->id]->documento ?? null,
+            ] + self::filaVista($pt->toArray()))->all()) : [],
             'puede_editar' => $request->user() instanceof CuentaEmpleado,
         ];
     }

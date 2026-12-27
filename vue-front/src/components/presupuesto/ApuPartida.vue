@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Edit, Check, Download, Plus, Delete } from '@element-plus/icons-vue'
 import { verApu, guardarApu, excelApus } from '@/api/presupuestos'
+import MotivoCambio from '@/components/presupuesto/MotivoCambio.vue'
 import { descargarArchivo } from '@/utils/descargarArchivo'
 import { numeroS10, simboloMoneda, errorPresupuesto, TIPOS_RECURSO, calcularApu, esPorcentaje, porCuadrilla } from '@/utils/presupuesto'
 
@@ -19,6 +20,7 @@ const props = defineProps({
   proyecto: { type: Object, default: null },
   partida: { type: Object, default: null },
   puedeEditar: { type: Boolean, default: false },
+  conMotivo: { type: Boolean, default: false }, // la base está fijada: el cambio pide motivo
 })
 const visible = defineModel({ type: Boolean, default: false })
 const emit = defineEmits(['guardado'])
@@ -30,6 +32,8 @@ const guardando = ref(false)
 const bajando = ref(false)
 const errorGuardar = ref('')
 const form = ref(vacio())
+const motivo = ref('')
+const documento = ref('')
 let inicial = ''
 let clave = 0
 
@@ -107,6 +111,8 @@ watch(visible, async (abierta) => {
 function modificar() {
   if (!datos.value.apu) form.value.rendimiento_unidad = partida.value.unidad ? `${partida.value.unidad}/DIA` : ''
   inicial = JSON.stringify(form.value)
+  motivo.value = ''
+  documento.value = ''
   editando.value = true
 }
 
@@ -145,11 +151,14 @@ async function alCerrar(cerrar) {
 }
 
 async function guardar() {
+  if (props.conMotivo && !motivo.value.trim()) return (errorGuardar.value = 'Escribe el motivo del cambio.')
   guardando.value = true
   errorGuardar.value = ''
   const antes = Number(partida.value.precio || 0)
   try {
     const r = await guardarApu(props.proyecto.id, props.partida.id, {
+      motivo: motivo.value,
+      documento: documento.value,
       rendimiento_unidad: form.value.rendimiento_unidad,
       rendimiento_mo: form.value.rendimiento_mo,
       rendimiento_eq: form.value.rendimiento_eq,
@@ -276,6 +285,7 @@ async function bajar() {
             Los números van con punto decimal. En unidades <b>HH</b> y <b>HM</b> con cuadrilla, la cantidad la calcula el sistema. En <b>%MO</b> escribe el porcentaje (3) y el sistema lo aplica a la mano de obra.
           </p>
           <p v-else-if="datos.apu?.actualizado_nombre" class="text-xs text-gray-400 mt-2">Actualizado por {{ datos.apu.actualizado_nombre }}</p>
+          <MotivoCambio v-if="editando && conMotivo" v-model:motivo="motivo" v-model:documento="documento" class="mt-3" />
           <el-alert v-if="errorGuardar" :title="errorGuardar" type="error" show-icon :closable="false" class="mt-2" data-error-apu />
         </template>
       </template>

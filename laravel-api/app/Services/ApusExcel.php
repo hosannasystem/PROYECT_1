@@ -120,7 +120,7 @@ class ApusExcel
         foreach ($quedan as $a) {
             $nuevos[$a->presupuesto_partida_id] = Apu::calcular($a->recursos->map->only(['tipo', 'descripcion', 'unidad', 'cuadrilla', 'cantidad', 'precio'])->all(), $a->rendimiento_mo, $a->rendimiento_eq, $jornada)['precio'];
         }
-        $filas = Presupuesto::conParciales($partidas->map(fn ($p) => ['item' => $p->item, 'nivel' => $p->nivel, 'es_titulo' => $p->es_titulo, 'metrado' => $p->metrado, 'precio' => $nuevos[$p->id] ?? $p->precio])->all());
+        $filas = Presupuesto::conParciales($partidas->map(fn ($p) => ['item' => $p->item, 'nivel' => $p->nivel, 'es_titulo' => $p->es_titulo, 'valoriza' => $p->valoriza, 'metrado' => $p->metrado, 'precio' => $nuevos[$p->id] ?? $p->precio])->all());
         $parciales = array_column($filas, 'parcial', 'item');
         foreach ($apus as &$a) {
             $a['parcial'] = $a['precio'] === null ? null : ($parciales[$a['item']] ?? null);

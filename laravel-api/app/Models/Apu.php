@@ -189,14 +189,15 @@ class Apu extends Model
      * Guarda los APUs de esas partidas (reemplaza el que tuvieran) y pone sus
      * precios en el presupuesto. Los APUs de otras partidas se conservan; si
      * cambia la jornada, se vuelven a calcular con la nueva. Sin jornada, queda
-     * la que tenía el presupuesto.
+     * la que tenía el presupuesto. $conMotivo: solo lo pasa Presupuesto::modificar.
      *
      * @param  array<int, array<string, mixed>>  $apus  partida_id, rendimiento_unidad, rendimiento_mo, rendimiento_eq, recursos
      */
-    public static function guardarVarios(Empleado $quien, Presupuesto $presupuesto, array $apus, ?string $jornada = null): Presupuesto
+    public static function guardarVarios(Empleado $quien, Presupuesto $presupuesto, array $apus, ?string $jornada = null, bool $conMotivo = false): Presupuesto
     {
-        return DB::transaction(function () use ($quien, $presupuesto, $apus, $jornada) {
+        return DB::transaction(function () use ($quien, $presupuesto, $apus, $jornada, $conMotivo) {
             $presupuesto = Presupuesto::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
+            $presupuesto->exigirBaseAbierta($conMotivo);
             $jornada ??= $presupuesto->jornada;
             $otraJornada = bccomp($jornada, (string) $presupuesto->jornada, 2) !== 0;
             $presupuesto->jornada = $jornada;

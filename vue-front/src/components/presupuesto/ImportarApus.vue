@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { UploadFilled, Check, RefreshLeft } from '@element-plus/icons-vue'
 import { importarApus } from '@/api/presupuestos'
+import MotivoCambio from '@/components/presupuesto/MotivoCambio.vue'
 import { numeroS10, nombreProyecto, simboloMoneda, errorPresupuesto, TIPOS_RECURSO } from '@/utils/presupuesto'
 
 /**
@@ -20,6 +21,8 @@ const visible = defineModel({ type: Boolean, default: false })
 const emit = defineEmits(['guardado'])
 
 const jornada = ref(8)
+const motivo = ref('')
+const documento = ref('')
 const archivo = ref(null)
 const revision = ref(null)
 const revisando = ref(false)
@@ -30,7 +33,10 @@ const ver = ref('todos') // todos | avisos | errores
 const simbolo = computed(() => simboloMoneda(props.presupuesto?.moneda))
 
 watch(visible, (abierta) => {
-  if (abierta) jornada.value = Number(props.presupuesto?.jornada ?? 8)
+  if (!abierta) return
+  jornada.value = Number(props.presupuesto?.jornada ?? 8)
+  motivo.value = ''
+  documento.value = ''
 })
 
 const conAvisos = computed(() => (revision.value?.apus || []).filter((a) => a.avisos.length).length)
@@ -63,9 +69,10 @@ async function revisar(elegido) {
 }
 
 async function guardar() {
+  if (props.presupuesto?.base_fijada_en && !motivo.value.trim()) return ElMessage.warning('Escribe el motivo del cambio.')
   guardando.value = true
   try {
-    const r = await importarApus(props.proyecto.id, archivo.value, jornada.value, true)
+    const r = await importarApus(props.proyecto.id, archivo.value, jornada.value, true, { motivo: motivo.value, documento: documento.value })
     ElMessage.success(`${r.apus.length} APUs guardados. Total del presupuesto: ${simbolo.value} ${numeroS10(r.total)}.`)
     emit('guardado', r.presupuesto)
     visible.value = false
@@ -181,6 +188,7 @@ function otroArchivo() {
         </el-table-column>
         <el-table-column label="Parcial" width="115" align="right"><template #default="{ row }">{{ numeroS10(row.parcial) }}</template></el-table-column>
       </el-table>
+      <MotivoCambio v-if="presupuesto?.base_fijada_en" v-model:motivo="motivo" v-model:documento="documento" />
       <p class="text-xs text-gray-500">Abre la flecha de cada fila para ver sus recursos. En negrita, los precios que cambian en el presupuesto.</p>
     </div>
 

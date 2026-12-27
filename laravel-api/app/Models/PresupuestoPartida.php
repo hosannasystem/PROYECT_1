@@ -28,6 +28,10 @@ class PresupuestoPartida extends Model
             'metrado' => 'decimal:4',
             'precio' => 'decimal:4',
             'parcial' => 'decimal:2',
+            'valoriza' => 'boolean',
+            'base_metrado' => 'decimal:4',
+            'base_precio' => 'decimal:4',
+            'base_parcial' => 'decimal:2',
         ];
     }
 

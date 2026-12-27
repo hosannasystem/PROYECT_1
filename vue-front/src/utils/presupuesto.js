@@ -67,6 +67,55 @@ export function numeroS10(valor, decimales = 2) {
   return (decimales === 4 ? formato4 : formato2).format(n)
 }
 
+// ───── Modificatoria ─────
+const igual = (a, b) => (a ?? '') === (b ?? '') || (a !== null && b !== null && a !== '' && b !== '' && Number(a) === Number(b))
+
+/** Qué campos de una partida son distintos del presupuesto base (nueva: todos). */
+export function camposCambiados(f) {
+  const campos = ['descripcion', 'unidad', 'metrado', 'precio', 'parcial']
+  const c = new Set(f.base ? campos.filter((x) => !igual(f[x], f.base[x])) : campos)
+  if (!f.valoriza) c.add('valoriza')
+  return c
+}
+
+/** Un cambio del historial, campo por campo: [{ campo, antes, despues }]. antes = null en lo nuevo. */
+export function diferenciasCambio({ antes, despues }) {
+  const r = []
+  const pon = (campo, a, d, ver = (v) => (v === null || v === '' ? '—' : v)) => {
+    if (antes ? !igual(a, d) : d !== null && d !== '') r.push({ campo, antes: antes ? ver(a ?? null) : null, despues: ver(d ?? null) })
+  }
+  const n4 = (v) => numeroS10(v, 4) || '—'
+  if (antes) pon('Descripción', antes.descripcion, despues.descripcion)
+  pon('Unidad', antes?.unidad, despues.unidad)
+  pon('Metrado', antes?.metrado, despues.metrado, n4)
+  pon('Precio', antes?.precio, despues.precio, n4)
+  if (!despues.es_titulo) pon('Parcial', antes?.parcial, despues.parcial, (v) => numeroS10(v))
+  pon('Centro de costo', antes?.centro_costo, despues.centro_costo)
+  if (antes ? antes.valoriza !== despues.valoriza : !despues.valoriza) r.push({ campo: 'Valoriza', antes: antes ? (antes.valoriza ? 'Sí' : 'No') : null, despues: despues.valoriza ? 'Sí' : 'No' })
+  if (!antes || JSON.stringify(antes.apu) === JSON.stringify(despues.apu)) return r
+
+  // APU: rendimientos y recursos (se emparejan por sección y nombre, en orden).
+  const a = antes.apu, d = despues.apu
+  if (!a || !d) return [...r, { campo: 'APU', antes: a ? 'tenía' : 'no tenía', despues: d ? `${d.recursos.length} recursos` : 'sin APU' }]
+  pon('Rendimiento MO', a.rendimiento_mo, d.rendimiento_mo, n4)
+  pon('Rendimiento EQ', a.rendimiento_eq, d.rendimiento_eq, n4)
+  const quedan = [...a.recursos]
+  for (const x of d.recursos) {
+    const i = quedan.findIndex((y) => y.tipo === x.tipo && y.descripcion === x.descripcion)
+    if (i < 0) {
+      r.push({ campo: 'Recurso agregado', antes: null, despues: `${x.descripcion}: ${n4(x.cantidad)} ${x.unidad} × ${n4(x.precio)}` })
+      continue
+    }
+    const [y] = quedan.splice(i, 1)
+    pon(`${x.descripcion}, unidad`, y.unidad, x.unidad)
+    pon(`${x.descripcion}, cuadrilla`, y.cuadrilla, x.cuadrilla, n4)
+    pon(`${x.descripcion}, cantidad`, y.cantidad, x.cantidad, n4)
+    pon(`${x.descripcion}, precio`, y.precio, x.precio, n4)
+  }
+  for (const y of quedan) r.push({ campo: 'Recurso quitado', antes: null, despues: y.descripcion })
+  return r
+}
+
 /** Color del S10 por nivel: 1 rojo, 2 azul, 3 fucsia; los demás, normal. */
 export function claseNivel(nivel) {
   return (

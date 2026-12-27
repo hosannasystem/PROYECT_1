@@ -20,6 +20,30 @@ export function guardarPresupuesto(proyectoId, datos) {
   return request({ url: `/empleado/presupuestos/${proyectoId}`, method: 'put', data: datos, timeout: 60000 })
 }
 
+/** Solo los datos del presupuesto (cabecera, contrato y moneda). También con la base fijada. */
+export function guardarCabecera(proyectoId, cabecera) {
+  return request({ url: `/empleado/presupuestos/${proyectoId}`, method: 'put', data: { solo_cabecera: true, cabecera }, timeout: 60000 })
+}
+
+/** Fija (o, si no tiene cambios, vuelve a abrir) el presupuesto base. */
+export function fijarBase(proyectoId) {
+  return request({ url: `/empleado/presupuestos/${proyectoId}/base`, method: 'post', timeout: 60000 })
+}
+export function abrirBase(proyectoId) {
+  return request({ url: `/empleado/presupuestos/${proyectoId}/base`, method: 'delete', timeout: 60000 })
+}
+
+/** Con la base fijada: modifica una partida o, sin partidaId, agrega una. datos incluye motivo y documento. */
+export function guardarPartida(proyectoId, partidaId, datos) {
+  const url = `/empleado/presupuestos/${proyectoId}/partidas`
+  return request({ url: partidaId ? `${url}/${partidaId}` : url, method: partidaId ? 'put' : 'post', data: datos, timeout: 60000 })
+}
+
+/** { cambios: [{ tipo, antes, despues, motivo, documento, total_antes, total_despues, cambiado_nombre, cambiado_en }], total, por_pagina } */
+export function cambiosPresupuesto(quien, proyectoId, partidaId, pagina = 1) {
+  return request({ url: `${base(quien)}/${proyectoId}/cambios`, method: 'get', params: { page: pagina, ...(partidaId ? { partida: partidaId } : {}) } })
+}
+
 /** Revisa (guardar = false) o reemplaza el presupuesto con el Excel (guardar = true). condiciones: { tipo_contrato, moneda }. */
 export function importarPresupuesto(proyectoId, archivo, condiciones, guardar = false) {
   const datos = new FormData()
@@ -30,11 +54,12 @@ export function importarPresupuesto(proyectoId, archivo, condiciones, guardar = 
   return request({ url: `/empleado/presupuestos/${proyectoId}/importar`, method: 'post', data: datos, timeout: 120000 })
 }
 
-/** Revisa (guardar = false) o guarda los APUs de la hoja «APU» del Excel. jornada: horas por día. */
-export function importarApus(proyectoId, archivo, jornada, guardar = false) {
+/** Revisa (guardar = false) o guarda los APUs de la hoja «APU» del Excel. jornada: horas por día. cambio: { motivo, documento }, si la base está fijada. */
+export function importarApus(proyectoId, archivo, jornada, guardar = false, cambio = {}) {
   const datos = new FormData()
   datos.append('archivo', archivo)
   datos.append('jornada', jornada)
+  for (const [campo, valor] of Object.entries(cambio)) datos.append(campo, valor)
   if (guardar) datos.append('guardar', '1')
   return request({ url: `/empleado/presupuestos/${proyectoId}/apus/importar`, method: 'post', data: datos, timeout: 120000 })
 }
