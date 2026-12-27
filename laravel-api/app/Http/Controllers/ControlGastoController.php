@@ -5,13 +5,14 @@ namespace App\Http\Controllers;
 use App\Models\CuentaEmpleado;
 use App\Models\Presupuesto;
 use App\Models\Proyecto;
+use App\Models\User;
 use App\Services\AprobacionPrecios;
 use App\Services\ControlGasto;
 use Illuminate\Http\Request;
 
 /**
- * «Control del gasto»: solo el administrador corporativo, porque muestra
- * precios. Lo presupuestado en los APUs contra las órdenes de cada obra.
+ * «Control del gasto»: solo el administrador corporativo
+ * (/empleado/control-gasto) y el gerente (/staff/control-gasto), porque muestra precios. Lo presupuestado en los APUs contra las órdenes de cada obra.
  */
 class ControlGastoController extends Controller
 {
@@ -50,9 +51,12 @@ class ControlGastoController extends Controller
 
     private function empresa(Request $request): int
     {
-        $cuenta = $request->user();
-        abort_unless($cuenta instanceof CuentaEmpleado && AprobacionPrecios::administradoresCorporativos($cuenta->empresa_id)->where('cuenta_empleado_id', $cuenta->id)->exists(), 403, 'Solo el administrador corporativo ve el control del gasto.');
+        $actor = $request->user();
+        $puede = $actor instanceof User
+            ? $actor->esGerente() && $actor->empresa_id !== null
+            : $actor instanceof CuentaEmpleado && AprobacionPrecios::administradoresCorporativos($actor->empresa_id)->where('cuenta_empleado_id', $actor->id)->exists();
+        abort_unless($puede, 403, 'Solo el gerente y el administrador corporativo ven el control del gasto.');
 
-        return $cuenta->empresa_id;
+        return $actor->empresa_id;
     }
 }

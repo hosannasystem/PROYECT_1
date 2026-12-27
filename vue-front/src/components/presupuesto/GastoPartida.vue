@@ -6,7 +6,7 @@ import { numeroS10, simboloMoneda } from '@/utils/presupuesto'
 import ComprasGasto from './ComprasGasto.vue'
 
 /** Una partida del control del gasto: cada insumo, su complemento, lo pedido y sus órdenes. */
-const props = defineProps({ proyectoId: { type: Number, default: null }, partida: { type: Object, default: null } })
+const props = defineProps({ quien: { type: String, default: 'empleado' }, proyectoId: { type: Number, default: null }, partida: { type: Object, default: null } })
 const visible = defineModel({ type: Boolean, default: false })
 const datos = ref(null)
 const cargando = ref(false)
@@ -16,7 +16,7 @@ watch(visible, async (v) => {
   datos.value = null
   cargando.value = true
   try {
-    datos.value = await verGastoPartida(props.proyectoId, props.partida.id)
+    datos.value = await verGastoPartida(props.quien, props.proyectoId, props.partida.id)
   } catch {
     ElMessage.error('No se pudo cargar la partida.')
   } finally {

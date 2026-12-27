@@ -921,7 +921,12 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/presupue
     Route::post('/{proyecto}/partidas', [PresupuestoController::class, 'guardarPartida'])->whereNumber('proyecto');
     Route::put('/{proyecto}/partidas/{partida}', [PresupuestoController::class, 'guardarPartida'])->whereNumber(['proyecto', 'partida']);
 });
-// «Control del gasto»: solo el administrador corporativo (lo revisa el controlador).
+// «Control del gasto»: solo el gerente y el administrador corporativo (lo revisa el controlador).
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->prefix('staff/control-gasto')->group(function () {
+    Route::get('/opciones', [ControlGastoController::class, 'opciones']);
+    Route::get('/{proyecto}', [ControlGastoController::class, 'show'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/partidas/{partida}', [ControlGastoController::class, 'partida'])->whereNumber(['proyecto', 'partida']);
+});
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/control-gasto')->group(function () {
     Route::get('/opciones', [ControlGastoController::class, 'opciones']);
     Route::get('/{proyecto}', [ControlGastoController::class, 'show'])->whereNumber('proyecto');
