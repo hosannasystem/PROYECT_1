@@ -53,11 +53,17 @@ class Apu extends Model
         return str_starts_with(trim((string) $unidad), '%');
     }
 
+    /** ¿Se mide en horas (HH, HM)? */
+    public static function enHoras(?string $unidad): bool
+    {
+        return in_array(mb_strtoupper(rtrim(trim((string) $unidad), '.')), self::UNIDADES_HORA, true);
+    }
+
     /** ¿Su cantidad la calcula el sistema con la cuadrilla y el rendimiento? */
     public static function porCuadrilla(array $recurso, ?string $rendimiento): bool
     {
         return in_array($recurso['tipo'], ['mano_obra', 'equipo'], true)
-            && in_array(mb_strtoupper(rtrim(trim((string) $recurso['unidad']), '.')), self::UNIDADES_HORA, true)
+            && self::enHoras($recurso['unidad'])
             && $recurso['cuadrilla'] !== null && $rendimiento !== null && bccomp($rendimiento, '0', 4) > 0;
     }
 

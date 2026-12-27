@@ -15,6 +15,7 @@ import HistorialCambios from '@/components/presupuesto/HistorialCambios.vue'
 import GastosGenerales from '@/components/presupuesto/GastosGenerales.vue'
 import ApuPartida from '@/components/presupuesto/ApuPartida.vue'
 import HorasTym from '@/components/presupuesto/HorasTym.vue'
+import InsumosPartida from '@/components/presupuesto/InsumosPartida.vue'
 
 /**
  * «Presupuesto base» (hoja «Parte de administrador», formato S10) de cada
@@ -60,10 +61,11 @@ const filas = computed(() =>
     ? partidas.value.filter((p) => coincideTexto(p.descripcion, buscar.value) || coincideTexto(p.item, buscar.value) || coincideTexto(p.centro_costo, buscar.value))
     : partidas.value
 )
-const vista = ref('directo') // directo | gastos | horas (solo TYM)
+const vista = ref('directo') // directo | gastos | insumos (con APUs) | horas (solo TYM)
+const enInsumos = computed(() => vista.value === 'insumos' && hayApus.value)
 const enHoras = computed(() => vista.value === 'horas' && tym.value && partidas.value.length > 0)
 const enGastos = computed(() => vista.value === 'gastos' && partidas.value.length > 0)
-const enDirecto = computed(() => !enGastos.value && !enHoras.value)
+const enDirecto = computed(() => !enGastos.value && !enHoras.value && !enInsumos.value)
 const cab = computed(() => datos.value?.presupuesto || null)
 const simbolo = computed(() => simboloMoneda(cab.value?.moneda))
 const tym = computed(() => esTym(cab.value?.tipo_contrato))
@@ -90,6 +92,7 @@ async function cargar() {
   cargando.value = true
   try {
     datos.value = await verPresupuesto(props.quien, proyectoId.value)
+    if (enDirecto.value) vista.value = 'directo' // la pestaña que se veía no existe en este presupuesto
   } catch {
     ElMessage.error('No se pudo cargar el presupuesto.')
   } finally {
@@ -388,10 +391,12 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
       <el-radio-group v-if="partidas.length" v-model="vista" class="mb-3" data-vista>
         <el-radio-button value="directo">Costo directo</el-radio-button>
         <el-radio-button value="gastos" data-vista-gastos>Gastos generales y resumen</el-radio-button>
+        <el-radio-button v-if="hayApus" value="insumos">Insumos</el-radio-button>
         <el-radio-button v-if="tym" value="horas">Horas reales</el-radio-button>
       </el-radio-group>
       <GastosGenerales v-if="enGastos && proyecto" :key="proyectoId" :quien="quien" :proyecto="proyecto" :puede-editar="puedeEditar" :tym="tym" />
 
+      <InsumosPartida v-if="enInsumos && proyecto" :quien="quien" :proyecto-id="proyectoId" />
       <HorasTym v-if="enHoras && proyecto" :quien="quien" :proyecto-id="proyectoId" :puede-editar="puedeEditar" />
 
       <!-- Botones (como la hoja) -->

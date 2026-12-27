@@ -914,6 +914,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/presupue
     Route::get('/{proyecto}/partidas/{partida}/apu', [PresupuestoController::class, 'apu'])->whereNumber(['proyecto', 'partida']);
     Route::get('/{proyecto}/cambios', [PresupuestoController::class, 'cambios'])->whereNumber('proyecto');
     Route::get('/{proyecto}/horas', [PresupuestoController::class, 'horas'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/insumos', [PresupuestoController::class, 'insumos'])->whereNumber('proyecto');
     Route::put('/{proyecto}/horas', [PresupuestoController::class, 'enlazarHoras'])->whereNumber('proyecto');
     Route::get('/{proyecto}/gastos', [GastoGeneralController::class, 'show'])->whereNumber('proyecto');
     Route::get('/{proyecto}/gastos/cambios', [GastoGeneralController::class, 'cambios'])->whereNumber('proyecto');
@@ -956,6 +957,7 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administ
     Route::get('/{proyecto}/partidas/{partida}/apu', [PresupuestoController::class, 'apu'])->whereNumber(['proyecto', 'partida']);
     Route::get('/{proyecto}/cambios', [PresupuestoController::class, 'cambios'])->whereNumber('proyecto');
     Route::get('/{proyecto}/horas', [PresupuestoController::class, 'horas'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/insumos', [PresupuestoController::class, 'insumos'])->whereNumber('proyecto');
     Route::get('/{proyecto}/gastos', [GastoGeneralController::class, 'show'])->whereNumber('proyecto');
     Route::get('/{proyecto}/gastos/cambios', [GastoGeneralController::class, 'cambios'])->whereNumber('proyecto');
     Route::get('/{proyecto}/gastos/excel', [GastoGeneralController::class, 'excel'])->whereNumber('proyecto');

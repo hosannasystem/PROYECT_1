@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\ApusExcel;
 use App\Services\ApusHoja;
 use App\Services\HorasTym;
+use App\Services\InsumosPartida;
 use App\Services\ModificatoriaHoja;
 use App\Services\TymExcel;
 use App\Services\TymHoja;
@@ -446,6 +447,16 @@ class PresupuestoController extends Controller
         $datos = $request->validate(['insumo' => ['required', 'string', 'max:300'], 'unidad' => ['required', 'string', 'max:20']]);
 
         return response()->json(['equivalencias' => ApuComplemento::equivalencias($proyecto->empresa_id, $datos['insumo'], $datos['unidad'])]);
+    }
+
+    /** «Insumos por partida»: los recursos de todos los APUs por el metrado de su partida. */
+    public function insumos(Request $request, Proyecto $proyecto)
+    {
+        self::revisarAcceso($request, $proyecto);
+        $presupuesto = Presupuesto::where('proyecto_id', $proyecto->id)->firstOrFail();
+        $presupuesto->exigirSinTym('Un presupuesto TYM no lleva APUs.');
+
+        return response()->json(InsumosPartida::de($presupuesto));
     }
 
     /** Los APUs en Excel, con el modelo de la hoja APU: todos, o solo el de `partida`. */
