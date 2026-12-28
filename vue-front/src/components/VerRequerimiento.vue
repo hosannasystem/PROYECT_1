@@ -69,8 +69,6 @@ const formato = (n) => String(n ?? '').padStart(4, '0')
         <template #default="{ row }">
           {{ row.descripcion }}
           <el-tag v-if="row.material_id" size="small" type="info" class="ml-1">catálogo</el-tag>
-          <div v-if="row.partida" class="text-xs text-gray-500" data-de-partida>Partida {{ row.partida.item }} {{ row.partida.descripcion }}<template v-if="row.insumo"> · {{ row.insumo }}</template><template v-if="!req.proyecto_id && row.partida.presupuesto?.proyecto"> · {{ row.partida.presupuesto.proyecto.codigo }}</template></div>
-          <div v-if="row.gasto" class="text-xs text-gray-500" data-de-gasto>Gasto general {{ row.gasto.item }} {{ row.gasto.descripcion }}<template v-if="row.gasto.presupuesto?.proyecto"> · {{ row.gasto.presupuesto.proyecto.codigo }}</template></div>
           <div v-if="row.excede" class="text-xs text-red-600" data-excede>Pasa lo previsto en {{ numeroS10(row.excede, 4) }} {{ row.insumo_unidad }}</div>
           <el-tag v-if="row.fuera_presupuesto" size="small" type="warning" data-fuera>Fuera de presupuesto</el-tag>
         </template>
@@ -81,7 +79,13 @@ const formato = (n) => String(n ?? '').padStart(4, '0')
       <el-table-column label="CANTIDAD" width="95" align="right">
         <template #default="{ row }">{{ cantidad(row.cantidad) }}</template>
       </el-table-column>
-      <el-table-column label="CENTRO DE COSTO" prop="centro_costo" width="120" />
+      <el-table-column label="CENTRO DE COSTO" min-width="190">
+        <template #default="{ row }">
+          <div v-if="row.centro_costo">{{ row.centro_costo }}</div>
+          <div v-if="row.partida" data-de-partida>Partida {{ row.partida.item }} {{ row.partida.descripcion }}<template v-if="row.insumo && row.insumo.toUpperCase() !== row.descripcion"> · {{ row.insumo }}</template><template v-if="!req.proyecto_id && row.partida.presupuesto?.proyecto"> · {{ row.partida.presupuesto.proyecto.codigo }}</template></div>
+          <div v-if="row.gasto" data-de-gasto>Gasto general {{ row.gasto.item }} {{ row.gasto.descripcion }}<template v-if="row.gasto.presupuesto?.proyecto"> · {{ row.gasto.presupuesto.proyecto.codigo }}</template></div>
+        </template>
+      </el-table-column>
       <el-table-column label="OBSERVACIONES" prop="observaciones" min-width="150" />
       <el-table-column label="FASE" width="80" align="center">
         <template #default="{ row }">
