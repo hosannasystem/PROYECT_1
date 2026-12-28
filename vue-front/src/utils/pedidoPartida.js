@@ -14,9 +14,9 @@ export function quedaPorPedir(insumo, fila, enFormulario = 0) {
  * `partes` (cuánto necesita cada partida) y `cantidad` es el total.
  */
 const milesimas = (v) => Math.round((Number(String(v ?? '').replace(',', '.')) || 0) * 1000)
-const CARGA = ['presupuesto_partida_id', 'insumo_clave', 'compra_clave', '_partida', '_insumo', 'cantidad', 'centro_costo']
+const CARGA = ['presupuesto_partida_id', 'insumo_clave', 'compra_clave', 'recurso_clave', '_partida', '_insumo', 'cantidad', 'centro_costo']
 const solo = (de) => Object.fromEntries(CARGA.map((c) => [c, de[c] ?? null]))
-const mismaCarga = (a, b) => a.presupuesto_partida_id === b.presupuesto_partida_id && a.insumo_clave === b.insumo_clave && a.compra_clave === b.compra_clave
+const mismaCarga = (a, b) => a.presupuesto_partida_id === b.presupuesto_partida_id && a.insumo_clave === b.insumo_clave && a.compra_clave === b.compra_clave && a.recurso_clave === b.recurso_clave
 
 /** Las partidas de una fila: sus partes o, si es para una sola, ella misma. */
 export const partesDe = (f) => (f.partes?.length ? f.partes : f.presupuesto_partida_id ? [f] : [])
@@ -31,7 +31,7 @@ export function totalizar(f) {
 }
 /** Deja la fila con esas partidas: con una sola vuelve a ser un ítem común. */
 export function ponerPartes(f, partes) {
-  if (partes.length > 1) Object.assign(f, { partes, presupuesto_partida_id: null, insumo_clave: null, compra_clave: null, _partida: null, _insumo: null, centro_costo: '' })
+  if (partes.length > 1) Object.assign(f, { partes, presupuesto_partida_id: null, insumo_clave: null, compra_clave: null, recurso_clave: null, _partida: null, _insumo: null, centro_costo: '' })
   else Object.assign(f, solo(partes[0]), { partes: [], redondeado: false, centro_costo: partes[0].centro_costo || '' })
   totalizar(f)
 }

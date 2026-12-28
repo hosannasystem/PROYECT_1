@@ -10,8 +10,8 @@ import { numeroS10, simboloMoneda, nombreProyecto, GRUPOS_COSTO } from '@/utils/
 
 /**
  * «Control del gasto» (gerente y administrador corporativo): el costo directo de los APUs
- * contra las órdenes de compra, por partida y para los grupos marcados. Por ahora solo
- * los materiales tienen gasto registrado. Al tocar una partida se ve cada
+ * contra las órdenes de compra, por partida y para los grupos marcados. La mano de
+ * obra y los equipos propios todavía no tienen gasto registrado. Al tocar una partida se ve cada
  * insumo con sus pedidos y órdenes. En otra pestaña, los gastos generales. Un
  * presupuesto TYM no tiene APUs: su costo directo se ve por monto.
  */
@@ -55,21 +55,31 @@ async function cargar() {
     cargando.value = false
   }
 }
-const conMovimiento = (p) => Number(p.gastado) || Number(p.en_tramite) || p.pasa_cantidad || p.fuera || p.sin_cambio
+const conMovimiento = (p) => p.gastado || p.en_tramite || p.pasa_cantidad || p.fuera || p.sin_cambio
 const marcado = (g) => grupos.value.includes(g)
 const sumar = (montos) => montos.reduce((s, m) => s + Math.round(Number(m || 0) * 100), 0) / 100
-const presupuestoDe = (g) => sumar((datos.value?.partidas || []).map((p) => p.grupos[g]))
-/** Cada partida con solo los grupos marcados. El gasto es de los materiales. */
+const presupuestoDe = (g) => sumar((datos.value?.partidas || []).map((p) => p.grupos[g]?.presupuestado))
+const MONTOS = ['presupuestado', 'gastado', 'en_tramite', 'saldo']
+/** Cada partida con solo los grupos marcados. */
 const porGrupos = computed(() => (datos.value?.partidas || []).filter((p) => grupos.value.some((g) => g in p.grupos)).map((p) => {
-  const presupuestado = sumar(grupos.value.map((g) => p.grupos[g]))
-  if (!marcado('material')) return { ...p, presupuestado, gastado: 0, en_tramite: 0, saldo: presupuestado, pasa_insumo: false, pasa_cantidad: false, fuera: 0, sin_cambio: 0 }
-  return { ...p, presupuestado, saldo: sumar([presupuestado, -p.gastado, -p.en_tramite]) }
+  const suyos = grupos.value.map((g) => p.grupos[g]).filter(Boolean)
+  return {
+    ...p,
+    ...Object.fromEntries(MONTOS.map((c) => [c, sumar(suyos.map((x) => x[c]))])),
+    ...Object.fromEntries(['pasa_costo', 'pasa_cantidad'].map((c) => [c, suyos.some((x) => x[c])])),
+    ...Object.fromEntries(['fuera', 'sin_cambio'].map((c) => [c, suyos.reduce((s, x) => s + x[c], 0)])),
+  }
 }))
-const sinGasto = computed(() => GRUPOS_COSTO.filter((g) => g.valor !== 'material' && marcado(g.valor) && presupuestoDe(g.valor)).map((g) => g.texto))
+/** Los grupos marcados que no tienen ni una orden: su saldo es todo lo presupuestado. */
+const sinGasto = computed(() => GRUPOS_COSTO.filter((g) => marcado(g.valor) && presupuestoDe(g.valor) && !datos.value.partidas.some((p) => Number(p.grupos[g.valor]?.gastado) || Number(p.grupos[g.valor]?.en_tramite))).map((g) => g.texto))
+const avisoGasto = computed(() => [
+  sinGasto.value.length && `${sinGasto.value.join(', ')}: todavía sin gasto registrado. Su saldo es todo lo presupuestado.`,
+  marcado('equipo') && presupuestoDe('equipo') && 'En Equipos solo se cuentan los alquilados con una orden, no los propios.',
+].filter(Boolean).join(' '))
 const filas = computed(() => porGrupos.value.filter((p) => !soloMovidas.value || conMovimiento(p)))
 const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
 const tarjetas = computed(() => {
-  const t = Object.fromEntries(['presupuestado', 'gastado', 'en_tramite', 'saldo'].map((c) => [c, sumar(porGrupos.value.map((p) => p[c]))]))
+  const t = Object.fromEntries(MONTOS.map((c) => [c, sumar(porGrupos.value.map((p) => p[c]))]))
   return [
     { clave: 'presupuestado', texto: 'Presupuestado', valor: t.presupuestado },
     { clave: 'gastado', texto: 'Gastado (órdenes aprobadas)', valor: t.gastado },
@@ -115,9 +125,9 @@ function abrir(p) {
               <div class="text-lg font-semibold" :class="{ 'text-red-600': t.rojo }" :data-total="t.clave">{{ dinero(t.valor) }}</div>
             </div>
           </div>
-          <el-alert v-if="sinGasto.length" class="!mb-3" type="info" show-icon :closable="false" data-aviso="sin-gasto"
-            :title="`${sinGasto.join(', ')}: todavía sin gasto registrado. Su saldo es todo lo presupuestado.`" />
-          <el-alert v-if="marcado('material') && datos.total.sin_cambio" class="!mb-3" type="warning" show-icon :closable="false" data-aviso="sin-cambio"
+          <el-alert v-if="avisoGasto" class="!mb-3" type="info" show-icon :closable="false" data-aviso="sin-gasto"
+            :title="avisoGasto" />
+          <el-alert v-if="porGrupos.some((p) => p.sin_cambio)" class="!mb-3" type="warning" show-icon :closable="false" data-aviso="sin-cambio"
             title="Hay compras en otra moneda que no se sumaron porque falta el tipo de cambio de su fecha. Pide a Contabilidad o Logística que lo registre." />
           <el-checkbox v-model="soloMovidas" class="mb-1" data-solo-movidas>Ver solo las partidas con pedidos o gasto</el-checkbox>
           <el-table :data="filas" border size="small" max-height="62vh" row-class-name="cursor-pointer" :empty-text="grupos.length ? 'No hay partidas para mostrar' : 'Marca al menos un grupo'" data-tabla-gasto @row-click="abrir">
@@ -127,7 +137,7 @@ function abrir(p) {
                 <span :data-partida-gasto="row.item">{{ row.descripcion }}</span>
                 <div class="flex flex-wrap gap-1">
                   <el-tag v-if="!row.valoriza" size="small" type="info">No se valoriza</el-tag>
-                  <el-tag v-if="row.pasa_insumo" size="small" type="danger">Pasa el costo</el-tag>
+                  <el-tag v-if="row.pasa_costo" size="small" type="danger">Pasa el costo</el-tag>
                   <el-tag v-if="row.pasa_cantidad" size="small" type="warning">Pasa la cantidad</el-tag>
                   <el-tag v-if="row.fuera" size="small" type="warning">{{ row.fuera }} fuera de presupuesto</el-tag>
                   <el-tag v-if="row.sin_cambio" size="small" type="danger">Falta tipo de cambio</el-tag>

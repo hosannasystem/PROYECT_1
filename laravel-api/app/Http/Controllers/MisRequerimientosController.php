@@ -103,14 +103,14 @@ class MisRequerimientosController extends Controller
         return response()->json(['data' => PedidoPorGasto::gastos($this->lugar($request))]);
     }
 
-    /** Los insumos de una partida (o su complemento): previsto, ya pedido y lo que queda. Solo cantidades. */
+    /** Los insumos de una partida (o su complemento): previsto, ya pedido y lo que queda; y sus subcontratos, equipos y herramientas. Solo cantidades. */
     public function insumos(Request $request, int $partida)
     {
         $lugar = $this->lugar($request);
         $p = PedidoPorPartida::partida($lugar, $partida);
         abort_unless($p, 404, 'Esa partida no es de tu obra o ya no se valoriza.');
 
-        return response()->json(['partida' => PedidoPorPartida::partidaVista($p), 'insumos' => PedidoPorPartida::insumos($p, $lugar->empresa_id)->values()]);
+        return response()->json(['partida' => PedidoPorPartida::partidaVista($p) + ['recursos' => PedidoPorPartida::recursosConPedidos($p, $lugar->empresa_id)->values()], 'insumos' => PedidoPorPartida::insumos($p, $lugar->empresa_id)->values()]);
     }
 
     private function lugar(Request $request): Empleado
@@ -176,11 +176,13 @@ class MisRequerimientosController extends Controller
             'items.*.presupuesto_gasto_id' => ['nullable', 'integer'],
             'items.*.insumo_clave' => ['nullable', 'string', 'max:330'],
             'items.*.compra_clave' => ['nullable', 'string', 'max:330'],
+            'items.*.recurso_clave' => ['nullable', 'string', 'max:345'],
             // El mismo material para varias partidas: cuánto necesita cada una.
             'items.*.partes' => ['nullable', 'array', 'min:2', 'max:100'],
             'items.*.partes.*.presupuesto_partida_id' => ['required', 'integer'],
             'items.*.partes.*.insumo_clave' => ['nullable', 'string', 'max:330'],
             'items.*.partes.*.compra_clave' => ['nullable', 'string', 'max:330'],
+            'items.*.partes.*.recurso_clave' => ['nullable', 'string', 'max:345'],
             'items.*.partes.*.centro_costo' => ['nullable', 'string', 'max:50'],
             'items.*.partes.*.cantidad' => ['required', 'numeric', 'gt:0', 'max:99999999999'],
             // El jefe envía lo que guardó un digitador de su área.
@@ -326,6 +328,8 @@ class MisRequerimientosController extends Controller
      * - a mano: descripción y unidad obligatorias;
      * - de un insumo del presupuesto: la partida es de su obra y la unidad es
      *   la de ese insumo (o la de su complemento), para poder sumar lo pedido;
+     * - de un subcontrato, equipo o herramienta del APU: solo se anota a cuál va
+     *   (se controla por monto); sin unidad, va con la del APU;
      * - para varias partidas (`partes`): cada una se revisa igual y queda en `repartos`;
      * - con $obligaCargo, cada uno se carga a una partida o a un gasto general.
      */
@@ -340,28 +344,32 @@ class MisRequerimientosController extends Controller
 
         $usaPartidas = PedidoPorPartida::usa($lugar);
         $gastos = PedidoPorGasto::validos($lugar, collect($items)->pluck('presupuesto_gasto_id')->filter()->unique()->values());
-        $partidas = $tym = $numeros = [];
+        $partidas = $recursos = $tym = $numeros = [];
         foreach (collect($items)->flatMap(fn ($x) => [$x, ...($x['partes'] ?? [])])->pluck('presupuesto_partida_id')->filter()->unique() as $id) {
             $p = $usaPartidas ? PedidoPorPartida::partida($lugar, (int) $id) : null;
             $numeros[(int) $id] = $p?->item;
             $tym[(int) $id] = (bool) $p?->presupuesto->esTym(); // sin APU: se controla por monto
+            $recursos[(int) $id] = $p ? PedidoPorPartida::recursos($p, $unidades->where('activo', true)) : null;
             $partidas[(int) $id] = $p ? ($tym[(int) $id] ? collect() : PedidoPorPartida::insumos($p, $empresaId)) : null;
         }
 
         // La partida y el insumo de un ítem o de una de sus partes, con la fila del APU (o de su complemento) con que se pide; o el mensaje de error.
-        $cargar = function (array $x) use ($partidas, $tym, $usaPartidas, $clase): array|string {
+        $cargar = function (array $x) use ($partidas, $recursos, $tym, $usaPartidas, $clase): array|string {
             $id = (int) $x['presupuesto_partida_id'];
             $insumos = $partidas[$id];
             $insumo = $insumos?->get($x['insumo_clave'] ?? '');
             $compra = collect($insumo['filas'] ?? [])->firstWhere('compra_clave', $x['compra_clave'] ?? null);
+            $recurso = $recursos[$id]?->get($x['recurso_clave'] ?? '');
 
             return match (true) {
                 $insumos === null => $usaPartidas ? 'Esa partida no es de tu obra o ya no se valoriza (o no se compra): vuelve a elegirla.' : 'Desde este lugar no se pide por partida.',
                 ! empty($x['insumo_clave']) && $clase !== Requerimiento::CLASE_MATERIAL => 'Los insumos del APU se piden con un requerimiento de materiales.',
-                ! empty($x['insumo_clave']) && ! $compra => 'El APU de esa partida cambió: quita el ítem y vuelve a elegirlo.',
+                ! empty($x['insumo_clave']) && ! empty($x['recurso_clave']) => 'Elige un insumo o un recurso del APU, no los dos.',
+                (! empty($x['insumo_clave']) && ! $compra) || (! empty($x['recurso_clave']) && ! $recurso) => 'El APU de esa partida cambió: quita el ítem y vuelve a elegirlo.',
                 $compra && $insumo['reemplazado'] => "«{$insumo['insumo']}» ahora se pide por su detalle: quita el ítem y elígelo en «Elegir por partida».",
                 // Lo de una partida que no sale de su APU se permite, pero queda marcado.
-                default => [['presupuesto_partida_id' => $id, 'fuera_presupuesto' => ! $compra && ! $tym[$id]]
+                default => [['presupuesto_partida_id' => $id, 'fuera_presupuesto' => ! $compra && ! $recurso && ! $tym[$id]]
+                    + ($recurso ? ['recurso_clave' => $recurso['clave'], 'recurso' => $recurso['recurso']] : [])
                     + ($compra ? ['insumo_clave' => $insumo['clave'], 'insumo' => $insumo['insumo'], 'insumo_unidad' => $insumo['unidad'],
                         'compra_clave' => $compra['compra_clave'], 'equivale' => $compra['equivale']] : []), $compra],
             };
@@ -427,9 +435,11 @@ class MisRequerimientosController extends Controller
                 if ($fila['descripcion'] === null) {
                     $errores["items.$i.descripcion"] = [$clase === Requerimiento::CLASE_MATERIAL ? 'Elige un material del catálogo o escribe la descripción.' : 'Escribe la descripción del servicio.'];
                 }
-                $unidad = $unidades->get((int) ($compra ? $compra['unidad_medida_id'] : $item['unidad_medida_id'] ?? 0));
-                if ($compra && ! $unidad) {
-                    $porCrear[$i] = $compra['unidad']; // la del APU; se busca o crea si todo lo demás está bien
+                // La del insumo; o la escrita y, si falta, la del recurso del APU.
+                $delApu = $compra ?? (empty($item['unidad_medida_id']) && isset($fila['recurso_clave']) ? $recursos[$fila['presupuesto_partida_id']][$fila['recurso_clave']] : null);
+                $unidad = $unidades->get((int) ($delApu ? $delApu['unidad_medida_id'] : $item['unidad_medida_id'] ?? 0));
+                if (($delApu['unidad'] ?? null) !== null && ! $unidad) {
+                    $porCrear[$i] = $delApu['unidad']; // la del APU; se busca o crea si todo lo demás está bien
                 } elseif (! $unidad || ! $unidad->activo) {
                     $errores["items.$i.unidad_medida_id"] = ['Elige la unidad de medida.'];
                 } else {
@@ -475,7 +485,7 @@ class MisRequerimientosController extends Controller
                 return [[], null, "$numero se controla por monto: ponla en un ítem aparte.", 'partes'];
             }
             [$fila, $compra] = $carga;
-            $clave = $fila['presupuesto_partida_id'].'|'.($fila['insumo_clave'] ?? '').'|'.($fila['compra_clave'] ?? '');
+            $clave = $fila['presupuesto_partida_id'].'|'.($fila['insumo_clave'] ?? '').'|'.($fila['compra_clave'] ?? '').'|'.($fila['recurso_clave'] ?? '');
             if (isset($repartos[$clave])) {
                 return [[], null, "La partida $numero está dos veces en este ítem.", 'partes'];
             }

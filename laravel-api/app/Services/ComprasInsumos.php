@@ -113,7 +113,7 @@ class ComprasInsumos
             ->leftJoin('unidades_medida as u', 'u.id', '=', 'i.unidad_medida_id')
             ->leftJoin('orden_items as oi', fn ($j) => $j->on('oi.requerimiento_item_id', '=', 'i.id')->where('oi.vigente', true))
             ->leftJoin('ordenes as o', 'o.id', '=', 'oi.orden_id')->leftJoin('tipos_orden as t', 't.id', '=', 'o.tipo_orden_id')
-            ->whereIn('c.presupuesto_partida_id', $partidas)->whereNotIn('r.estado', PedidoPorPartida::NO_CUENTAN)
+            ->whereIn('c.presupuesto_partida_id', $partidas)->whereNull('c.recurso_clave')->whereNotIn('r.estado', PedidoPorPartida::NO_CUENTAN)
             ->orderBy('r.fecha')->orderBy('i.id')->orderBy('c.reparto_id')->orderBy('oi.id')
             ->get(['i.id', 'c.reparto_id', 'c.presupuesto_partida_id', 'c.insumo_clave', 'c.insumo', 'c.insumo_unidad', 'c.equivale', 'i.descripcion', 'c.cantidad', 'c.necesita', 'c.antes', 'i.cantidad as item_cantidad', 'u.abreviatura as unidad',
                 'r.correlativo', 'r.codigo_area', 'r.anio', 'r.fecha', 'r.area_nombre', 'oi.cantidad as orden_cantidad',

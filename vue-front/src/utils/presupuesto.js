@@ -33,6 +33,8 @@ export const GRUPOS_COSTO = [
   { valor: 'material', texto: 'Insumos materiales' },
   { valor: 'herramienta', texto: 'Herramientas manuales' },
 ]
+/** «Subcontratos», de la clave de un recurso del APU («subcontrato|FLETE|GLOBAL»). */
+export const grupoDeRecurso = (clave) => GRUPOS_COSTO.find((g) => g.valor === clave?.split('|')[0])?.texto || ''
 
 // ───── Cálculo del APU (las mismas reglas del servidor, Apu::calcular; aquí solo para mostrar mientras se escribe) ─────
 export const esPorcentaje = (unidad) => (unidad || '').trim().startsWith('%')

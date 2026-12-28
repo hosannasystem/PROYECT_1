@@ -2,17 +2,19 @@
 import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { partidasParaPedir, insumosParaPedir } from '@/api/misRequerimientos'
-import { numeroS10 } from '@/utils/presupuesto'
+import { numeroS10, grupoDeRecurso } from '@/utils/presupuesto'
 import { quedaPorPedir } from '@/utils/pedidoPartida'
 
 /**
- * Elegir materiales por partida (Producción y Residente): los insumos de su APU
- * o su complemento, con lo previsto, lo ya pedido y lo que queda. Solo
- * cantidades. `enFormulario(clave, compra?)`: lo que ya está en las filas sin enviar.
+ * Elegir por partida (Producción y Residente): los insumos de su APU o su
+ * complemento, con lo previsto, lo ya pedido y lo que queda; y sus subcontratos,
+ * equipos y herramientas, que se controlan por monto. En un requerimiento de
+ * servicios (`servicio`) no salen los materiales. Solo cantidades. `enFormulario(clave, compra?)`: lo que ya está en las filas sin enviar.
  */
 const props = defineProps({
   empleadoId: { type: Number, default: null },
   enFormulario: { type: Function, required: true },
+  servicio: { type: Boolean, default: false },
 })
 const emit = defineEmits(['agregar', 'otro'])
 const visible = defineModel({ type: Boolean, default: false })
@@ -20,13 +22,14 @@ const partidas = ref([])
 const partidaId = ref(null)
 const datos = ref(null)
 const filas = ref([])
+const recursos = ref([])
 const cargando = ref(false)
 let cargadasDe = null
 
 async function abrir() {
   if (cargadasDe === props.empleadoId) return partidaId.value && elegir()
   partidaId.value = datos.value = null
-  filas.value = partidas.value = []
+  filas.value = recursos.value = partidas.value = []
   cargando.value = true
   try {
     partidas.value = (await partidasParaPedir(props.empleadoId)).data.filter((p) => !p.tym) // las TYM no tienen APU
@@ -50,14 +53,15 @@ const claseFila = ({ row }) => (row.insumo.reemplazado ? 'fila-reemplazada' : ro
 async function elegir() {
   const id = partidaId.value
   datos.value = null
-  filas.value = []
+  filas.value = recursos.value = []
   if (!id) return
   cargando.value = true
   try {
     const r = await insumosParaPedir(props.empleadoId, id)
     if (id !== partidaId.value) return
     datos.value = r
-    filas.value = conDetalles(r.insumos).flatMap((insumo) => insumo.filas.map((f, i) => {
+    recursos.value = r.partida.recursos.map((x) => ({ ...x, elegida: false }))
+    filas.value = conDetalles(props.servicio ? [] : r.insumos).flatMap((insumo) => insumo.filas.map((f, i) => {
       // De un detalle queda lo que dice su cantidad; un material con detalles ya no se pide.
       const queda = insumo.reemplazado ? 0 : quedaPorPedir(insumo, insumo.detalle ? { ...f, cantidad: insumo.referencia } : f, props.enFormulario(insumo, f.compra_clave))
       return { insumo, f, primera: i === 0, cuantas: insumo.filas.length, elegida: false, queda, cantidad: queda > 0 ? String(queda) : '' }
@@ -84,11 +88,13 @@ const grupos = computed(() => {
 })
 const grupoElegido = computed(() => partidas.value.find((p) => p.id === partidaId.value)?.grupo)
 const elegidas = computed(() => filas.value.filter((x) => x.elegida))
+const recursosElegidos = computed(() => recursos.value.filter((x) => x.elegida))
+const cuantas = computed(() => elegidas.value.length + recursosElegidos.value.length)
 const unir = ({ row, columnIndex }) => (columnIndex >= 1 && columnIndex <= 3 ? (row.primera ? [row.cuantas, 1] : [0, 0]) : [1, 1])
 const pedidoTotal = (insumo) => Number(insumo.pedido) + props.enFormulario(insumo)
 
 function agregar() {
-  emit('agregar', elegidas.value.map((x) => ({ partida: datos.value.partida, insumo: x.insumo, fila: x.f, cantidad: x.cantidad })))
+  emit('agregar', elegidas.value.map((x) => ({ partida: datos.value.partida, insumo: x.insumo, fila: x.f, cantidad: x.cantidad })), recursosElegidos.value.map((recurso) => ({ partida: datos.value.partida, recurso })))
   visible.value = false
 }
 function otro() {
@@ -98,7 +104,7 @@ function otro() {
 </script>
 
 <template>
-  <el-dialog v-model="visible" title="Elegir materiales por partida" width="min(1050px, 96vw)" top="5vh" append-to-body data-elegir-insumos>
+  <el-dialog v-model="visible" title="Elegir por partida" width="min(1050px, 96vw)" top="5vh" append-to-body data-elegir-insumos>
     <el-select v-model="partidaId" filterable :filter-method="(t) => (busca = t)" no-match-text="Ninguna partida coincide" no-data-text="Ninguna partida coincide" placeholder="Busca por número, nombre o grupo de partida" class="w-full" popper-class="lista-por-grupo" data-partida @change="elegir" @visible-change="busca = ''">
       <el-option-group v-for="g in grupos" :key="g.titulo" :label="g.titulo">
         <el-option v-for="p in g.lista" :key="p.id" :value="p.id" :label="`${p.item} ${p.descripcion}`">
@@ -134,14 +140,30 @@ function otro() {
             </template>
           </el-table-column>
         </el-table>
-        <el-alert v-else type="info" show-icon :closable="false" title="Esta partida no tiene insumos materiales en su APU." />
-        <el-button link type="primary" class="mt-2" data-boton="otro-material" @click="otro">Pedir otro material que no está en este APU</el-button>
+        <template v-if="recursos.length">
+          <h4 class="mb-1 font-semibold" :class="{ 'mt-4': filas.length }">Subcontratos, equipos y herramientas</h4>
+          <p class="mb-1 text-xs text-gray-500">Marca a cuál va lo que pides. Después escribes en el requerimiento qué es y cuánto.{{ servicio ? '' : ' Si es un servicio o un alquiler, pídelo con un requerimiento de servicios.' }}</p>
+          <el-table :data="recursos" border size="small" max-height="40vh" data-tabla-recursos>
+            <el-table-column width="44" align="center"><template #default="{ row }"><el-checkbox v-model="row.elegida" :data-elegir-recurso="row.recurso" /></template></el-table-column>
+            <el-table-column label="Grupo" width="170"><template #default="{ row }">{{ grupoDeRecurso(row.clave) }}</template></el-table-column>
+            <el-table-column label="Recurso del APU" prop="recurso" min-width="200" />
+            <el-table-column label="Previsto" width="130" align="right"><template #default="{ row }">{{ row.previsto === null ? 'Por monto' : `${numeroS10(row.previsto, 4)} ${row.unidad}` }}</template></el-table-column>
+            <el-table-column label="Ya pedido" min-width="230">
+              <template #default="{ row }">
+                <div v-for="(x, i) in row.pedidos" :key="i" class="leading-4" data-recurso-pedido>{{ x.requerimiento }}: {{ numeroS10(x.cantidad, 3) }} {{ x.unidad }} · {{ x.descripcion }}</div>
+                <span v-if="!row.pedidos.length" class="text-gray-400">Nada todavía</span>
+              </template>
+            </el-table-column>
+          </el-table>
+        </template>
+        <el-alert v-if="!filas.length && !recursos.length" type="info" show-icon :closable="false" :title="servicio ? 'El APU de esta partida no tiene subcontratos, equipos ni herramientas.' : 'El APU de esta partida no tiene nada que pedir.'" />
+        <el-button link type="primary" class="mt-2" data-boton="otro-material" @click="otro">{{ servicio ? 'Pedir otro servicio que no está en este APU' : 'Pedir otro material que no está en este APU' }}</el-button>
       </template>
-      <el-empty v-else-if="!cargando" :image-size="60" :description="partidas.length ? 'Elige una partida para ver sus materiales' : 'No hay partidas para pedir'" />
+      <el-empty v-else-if="!cargando" :image-size="60" :description="partidas.length ? 'Elige una partida para ver qué puedes pedir' : 'No hay partidas para pedir'" />
     </div>
     <template #footer>
       <el-button @click="visible = false">Cancelar</el-button>
-      <el-button type="primary" :disabled="!elegidas.length" data-boton="agregar-insumos" @click="agregar">Agregar al requerimiento{{ elegidas.length ? ` (${elegidas.length})` : '' }}</el-button>
+      <el-button type="primary" :disabled="!cuantas" data-boton="agregar-insumos" @click="agregar">Agregar al requerimiento{{ cuantas ? ` (${cuantas})` : '' }}</el-button>
     </template>
   </el-dialog>
 </template>

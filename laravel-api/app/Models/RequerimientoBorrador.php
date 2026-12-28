@@ -34,10 +34,10 @@ class RequerimientoBorrador extends Model
     ];
 
     /** Lo que se guarda de cada ítem (tal como lo dejó el digitador). */
-    public const CAMPOS_ITEM = ['material_id', 'descripcion', 'unidad_medida_id', 'cantidad', 'centro_costo', 'observaciones', 'fase_proyecto_id', 'presupuesto_partida_id', 'presupuesto_gasto_id', 'insumo_clave', 'compra_clave'];
+    public const CAMPOS_ITEM = ['material_id', 'descripcion', 'unidad_medida_id', 'cantidad', 'centro_costo', 'observaciones', 'fase_proyecto_id', 'presupuesto_partida_id', 'presupuesto_gasto_id', 'insumo_clave', 'compra_clave', 'recurso_clave'];
 
     /** Lo que se guarda de cada partida de un ítem que se pide para varias («partes»). */
-    public const CAMPOS_PARTE = ['cantidad', 'centro_costo', 'presupuesto_partida_id', 'insumo_clave', 'compra_clave'];
+    public const CAMPOS_PARTE = ['cantidad', 'centro_costo', 'presupuesto_partida_id', 'insumo_clave', 'compra_clave', 'recurso_clave'];
 
     private const ENTEROS = ['material_id', 'unidad_medida_id', 'fase_proyecto_id', 'presupuesto_partida_id', 'presupuesto_gasto_id'];
 
@@ -164,7 +164,7 @@ class RequerimientoBorrador extends Model
         $f = [];
         foreach ($campos as $c) {
             $v = $de[$c] ?? null;
-            $v = is_scalar($v) ? (in_array($c, self::ENTEROS, true) ? (int) $v ?: null : mb_substr(trim((string) $v), 0, str_ends_with($c, '_clave') ? 330 : 300)) : null;
+            $v = is_scalar($v) ? (in_array($c, self::ENTEROS, true) ? (int) $v ?: null : mb_substr(trim((string) $v), 0, str_ends_with($c, '_clave') ? 345 : 300)) : null;
             $f[$c] = $v === '' ? null : $v;
         }
 
