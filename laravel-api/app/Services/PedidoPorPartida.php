@@ -59,9 +59,20 @@ class PedidoPorPartida
      */
     public static function partidas(Empleado $lugar): Collection
     {
-        return (self::consulta($lugar)?->withExists('apu')->with('presupuesto.proyecto:id,codigo,nombre,proyecto_padre_id')->get() ?? collect())
+        $partidas = self::consulta($lugar)?->withExists('apu')->with('presupuesto.proyecto:id,codigo,nombre,proyecto_padre_id')->get() ?? collect();
+        $grupos = self::grupos($partidas->pluck('presupuesto_id')->unique()->values());
+
+        return $partidas
             ->sortBy(fn (PresupuestoPartida $p) => [$p->presupuesto->proyecto->proyecto_padre_id ?? $p->presupuesto->proyecto->id, $p->presupuesto->proyecto->proyecto_padre_id !== null, $p->presupuesto_id, $p->orden])->values()
-            ->map(fn (PresupuestoPartida $p) => self::partidaVista($p) + ['tiene_apu' => (bool) $p->apu_exists]);
+            ->map(fn (PresupuestoPartida $p) => self::partidaVista($p) + ['tiene_apu' => (bool) $p->apu_exists,
+                'grupo' => $grupos->get($p->presupuesto_id.'|'.explode('.', (string) $p->item, 2)[0])]);
+    }
+
+    /** El grupo de partida (la fila de primer nivel) por «presupuesto|número». @return Collection<string, string> */
+    private static function grupos(Collection $presupuestos): Collection
+    {
+        return PresupuestoPartida::whereIn('presupuesto_id', $presupuestos)->where('es_titulo', true)->where('item', 'not like', '%.%')->get(['presupuesto_id', 'item', 'descripcion'])
+            ->mapWithKeys(fn (PresupuestoPartida $p) => [$p->presupuesto_id.'|'.$p->item => trim($p->item.' '.$p->descripcion)]);
     }
 
     public static function partida(Empleado $lugar, int $id): ?PresupuestoPartida

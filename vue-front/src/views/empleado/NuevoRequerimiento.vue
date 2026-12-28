@@ -74,7 +74,7 @@ const opcionesCargo = computed(() => {
   const poner = (grupo, valor, x) => g.set(grupo, [...(g.get(grupo) || []), { valor, texto: `${x.item} ${x.descripcion}${x.reembolsable ? ' (reembolsable)' : ''}`, grupo: x.grupo }])
   for (const x of partidas.value.filter((p) => p.tym)) poner(`Costo directo · ${x.proyecto} ${x.proyecto_nombre}`, `p${x.id}`, x)
   for (const x of gastos.value) poner(`Gastos generales · ${x.proyecto} ${x.proyecto_nombre}`, `g${x.id}`, x)
-  for (const x of partidas.value.filter((p) => !p.tym)) poner(`Partidas · ${x.proyecto}`, `p${x.id}`, x)
+  for (const x of partidas.value.filter((p) => !p.tym)) poner(`Partidas · ${x.proyecto}${x.grupo ? ` · ${x.grupo}` : ''}`, `p${x.id}`, x)
   return [...g].map(([grupo, lista]) => ({ grupo, lista }))
 })
 const gastoDe = (f) => (f.presupuesto_gasto_id ? gastos.value.find((x) => x.id === f.presupuesto_gasto_id) : null)

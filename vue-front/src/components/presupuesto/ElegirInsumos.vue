@@ -59,11 +59,21 @@ async function elegir() {
     cargando.value = false
   }
 }
+/** Se busca por número, nombre o grupo de partida, sin importar tildes ni mayúsculas. */
+const busca = ref('')
+const simple = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const grupos = computed(() => {
+  const palabras = simple(busca.value).split(/\s+/).filter(Boolean)
   const g = new Map()
-  for (const p of partidas.value) g.set(p.proyecto, [...(g.get(p.proyecto) || []), p])
-  return [...g].map(([proyecto, lista]) => ({ proyecto, lista }))
+  for (const p of partidas.value) {
+    const texto = simple(`${p.item} ${p.descripcion} ${p.grupo || ''}`)
+    if (!palabras.every((x) => texto.includes(x))) continue
+    const titulo = [p.proyecto, p.grupo].filter(Boolean).join(' · ')
+    g.set(titulo, [...(g.get(titulo) || []), p])
+  }
+  return [...g].map(([titulo, lista]) => ({ titulo, lista }))
 })
+const grupoElegido = computed(() => partidas.value.find((p) => p.id === partidaId.value)?.grupo)
 const elegidas = computed(() => filas.value.filter((x) => x.elegida))
 const unir = ({ row, columnIndex }) => (columnIndex >= 1 && columnIndex <= 3 ? (row.primera ? [row.cuantas, 1] : [0, 0]) : [1, 1])
 const pedidoTotal = (insumo) => Number(insumo.pedido) + props.enFormulario(insumo)
@@ -80,8 +90,8 @@ function otro() {
 
 <template>
   <el-dialog v-model="visible" title="Elegir materiales por partida" width="min(1050px, 96vw)" top="5vh" append-to-body data-elegir-insumos>
-    <el-select v-model="partidaId" filterable placeholder="Busca la partida por número o nombre" class="w-full" data-partida @change="elegir">
-      <el-option-group v-for="g in grupos" :key="g.proyecto" :label="g.proyecto">
+    <el-select v-model="partidaId" filterable :filter-method="(t) => (busca = t)" no-match-text="Ninguna partida coincide" no-data-text="Ninguna partida coincide" placeholder="Busca por número, nombre o grupo de partida" class="w-full" popper-class="lista-por-grupo" data-partida @change="elegir" @visible-change="busca = ''">
+      <el-option-group v-for="g in grupos" :key="g.titulo" :label="g.titulo">
         <el-option v-for="p in g.lista" :key="p.id" :value="p.id" :label="`${p.item} ${p.descripcion}`">
           <b>{{ p.item }}</b> {{ p.descripcion }} <span class="text-xs text-gray-400">{{ p.tiene_apu ? '' : '(sin APU)' }}</span>
         </el-option>
@@ -90,7 +100,7 @@ function otro() {
 
     <div v-loading="cargando" class="mt-3 min-h-24">
       <template v-if="datos">
-        <p class="mb-2 text-sm text-gray-600 dark:text-gray-300">Metrado de la partida: <b>{{ numeroS10(datos.partida.metrado, 4) }} {{ datos.partida.unidad }}</b>. Las cantidades son para toda la partida.</p>
+        <p class="mb-2 text-sm text-gray-600 dark:text-gray-300"><span v-if="grupoElegido" data-grupo-partida>Grupo: <b>{{ grupoElegido }}</b>. </span>Metrado de la partida: <b>{{ numeroS10(datos.partida.metrado, 4) }} {{ datos.partida.unidad }}</b>. Las cantidades son para toda la partida.</p>
         <el-table v-if="filas.length" :data="filas" :span-method="unir" border size="small" max-height="52vh" data-tabla-insumos>
           <el-table-column width="44" align="center"><template #default="{ row }"><el-checkbox v-model="row.elegida" :data-elegir="row.f.descripcion" /></template></el-table-column>
           <el-table-column label="Insumo del APU" min-width="170"><template #default="{ row }">{{ row.insumo.insumo }}</template></el-table-column>
@@ -122,3 +132,13 @@ function otro() {
     </template>
   </el-dialog>
 </template>
+
+<style>
+/* La lista se dibuja fuera del componente: por eso sin «scoped». */
+.lista-por-grupo .el-select-group__title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--el-color-primary);
+  background: var(--el-fill-color-light);
+}
+</style>
