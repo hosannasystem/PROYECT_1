@@ -26,6 +26,9 @@ watch(visible, async (v) => {
 const conMateriales = computed(() => props.grupos.includes('material') && !!datos.value?.insumos.length)
 const fuera = computed(() => (datos.value?.fuera || []).filter((l) => props.grupos.includes(l.grupo)))
 const secciones = computed(() => GRUPOS_COSTO.filter((g) => props.grupos.includes(g.valor)).map((g) => ({ ...g, filas: (datos.value?.recursos || []).filter((r) => r.tipo === g.valor) })).filter((s) => s.filas.length))
+/** Los detalles de un material que ya se compraron: el original no se pide, así que su precio de compra es el de ellos. */
+const detallesComprados = (row) => (row.detalle ? [] : datos.value.insumos.filter((x) => x.detalle && x.detalle_de === row.insumo && x.precio_compra !== null))
+const pasaPrecio = (row, x) => row.precio_apu !== null && x.unidad === row.unidad && Number(x.precio_compra) > Number(row.precio_apu)
 const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
 </script>
 
@@ -54,8 +57,14 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
           <el-table-column label="Previsto" width="95" align="right"><template #default="{ row }">{{ row.detalle ? 'Detalle' : numeroS10(row.necesita, 4) }}</template></el-table-column>
           <el-table-column label="Pedido" width="95" align="right"><template #default="{ row }"><span :class="{ 'text-red-600 font-semibold': row.pasa_cantidad }">{{ numeroS10(row.pedido, 4) }}</span></template></el-table-column>
           <el-table-column label="Precio APU" width="95" align="right"><template #default="{ row }">{{ numeroS10(row.precio_apu, 4) }}</template></el-table-column>
-          <el-table-column label="Precio de compra" width="105" align="right">
-            <template #default="{ row }"><span :class="{ 'text-red-600 font-semibold': row.precio_apu !== null && Number(row.precio_compra) > Number(row.precio_apu) }">{{ numeroS10(row.precio_compra, 4) }}</span></template>
+          <el-table-column label="Precio de compra" width="135" align="right">
+            <template #default="{ row }">
+              <span :class="{ 'text-red-600 font-semibold': pasaPrecio(row, row) }">{{ numeroS10(row.precio_compra, 4) }}</span>
+              <div v-for="x in detallesComprados(row)" :key="x.insumo + x.unidad" class="leading-4" data-precio-detalle>
+                <span :class="{ 'text-red-600 font-semibold': pasaPrecio(row, x) }">{{ numeroS10(x.precio_compra, 4) }}</span>
+                <div class="text-xs text-gray-500">por {{ x.unidad }} de {{ x.insumo }}</div>
+              </div>
+            </template>
           </el-table-column>
           <el-table-column label="Presupuestado" width="115" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestado) }}</template></el-table-column>
           <el-table-column label="Gastado" width="105" align="right"><template #default="{ row }"><span :data-gastado="row.insumo">{{ numeroS10(row.gastado) }}</span></template></el-table-column>
@@ -64,7 +73,7 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
             <template #default="{ row }"><b :class="{ 'text-red-600': row.pasa_costo }">{{ numeroS10(row.saldo) }}</b><div v-if="row.sin_cambio" class="text-xs text-red-600">falta tipo de cambio</div></template>
           </el-table-column>
         </el-table>
-        <p class="mt-2 text-xs text-gray-500">Los precios de compra están sin IGV y por cada unidad del APU, para compararlos con el precio del APU.</p>
+        <p class="mt-2 text-xs text-gray-500">Los precios de compra están sin IGV y por cada unidad del APU, para compararlos con el precio del APU. Si un material se compra por sus detalles, sale el precio de cada uno con su propia unidad.</p>
         </template>
         <section v-for="s in secciones" :key="s.valor" class="mt-4" :data-seccion-gasto="s.valor">
           <h4 class="font-semibold">{{ s.texto }}</h4>
