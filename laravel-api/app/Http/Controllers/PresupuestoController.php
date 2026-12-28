@@ -8,6 +8,7 @@ use App\Models\CuentaEmpleado;
 use App\Models\Empleado;
 use App\Models\Presupuesto;
 use App\Models\PresupuestoCambio;
+use App\Models\PresupuestoEliminado;
 use App\Models\PresupuestoGasto;
 use App\Models\PresupuestoPartida;
 use App\Models\Proyecto;
@@ -108,6 +109,20 @@ class PresupuestoController extends Controller
         $presupuesto = Presupuesto::guardar($editor, $proyecto, $request->input('cabecera', []), $filas);
 
         return response()->json($this->datos($request, $proyecto, $presupuesto));
+    }
+
+    /** «Eliminar todo el presupuesto»: pide el código del proyecto, el motivo y el total que se veía. */
+    public function eliminar(Request $request, Proyecto $proyecto)
+    {
+        $editor = self::editor($request, $proyecto);
+        $datos = $request->validate(['codigo' => ['required', 'string'], 'motivo' => ['nullable', 'string'], 'total' => ['required', 'decimal:0,2']],
+            ['codigo.required' => 'Escribe el código del proyecto para confirmar.']);
+        if (mb_strtoupper(trim($datos['codigo'])) !== mb_strtoupper($proyecto->codigo)) {
+            throw ValidationException::withMessages(['codigo' => ['El código no es el de este proyecto.']]);
+        }
+        Presupuesto::eliminarTodo($editor, Presupuesto::where('proyecto_id', $proyecto->id)->firstOrFail(), $datos['motivo'] ?? null, (string) $datos['total']);
+
+        return response()->json($this->datos($request, $proyecto, null));
     }
 
     /** «Fijar presupuesto base»: desde aquí cada cambio lleva motivo y queda en el historial. */
@@ -923,6 +938,8 @@ class PresupuestoController extends Controller
                 'motivo' => $ultimos[$pt->id]->motivo ?? null,
                 'documento' => $ultimos[$pt->id]->documento ?? null,
             ] + self::filaVista($pt->toArray()))->all()) : [],
+            'eliminados' => PresupuestoEliminado::where('proyecto_id', $proyecto->id)->orderByDesc('id')->limit(20)->get()
+                ->map(fn (PresupuestoEliminado $x) => $x->only(['id', 'moneda', 'total', 'partidas', 'apus', 'motivo', 'eliminado_nombre']) + ['eliminado_en' => $x->created_at->toIso8601String()]),
             'puede_editar' => $request->user() instanceof CuentaEmpleado && Presupuesto::editor($request->user(), $proyecto) !== null,
         ];
     }

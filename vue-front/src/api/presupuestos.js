@@ -33,6 +33,11 @@ export function abrirBase(proyectoId) {
   return request({ url: `/empleado/presupuestos/${proyectoId}/base`, method: 'delete', timeout: 60000 })
 }
 
+/** Elimina el presupuesto completo. datos: { codigo (del proyecto), motivo, total (el que se veía) }. */
+export function eliminarPresupuesto(proyectoId, datos) {
+  return request({ url: `/empleado/presupuestos/${proyectoId}`, method: 'delete', data: datos, timeout: 60000 })
+}
+
 /** Con la base fijada: modifica una partida o, sin partidaId, agrega una. datos incluye motivo y documento. */
 export function guardarPartida(proyectoId, partidaId, datos) {
   const url = `/empleado/presupuestos/${proyectoId}/partidas`

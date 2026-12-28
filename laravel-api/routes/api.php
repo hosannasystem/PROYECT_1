@@ -909,6 +909,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/presupue
     Route::get('/modelo', [PresupuestoController::class, 'modelo']);
     Route::get('/{proyecto}', [PresupuestoController::class, 'show'])->whereNumber('proyecto');
     Route::put('/{proyecto}', [PresupuestoController::class, 'update'])->whereNumber('proyecto');
+    Route::delete('/{proyecto}', [PresupuestoController::class, 'eliminar'])->whereNumber('proyecto');
     Route::get('/{proyecto}/excel', [PresupuestoController::class, 'excel'])->whereNumber('proyecto');
     Route::get('/{proyecto}/apus/excel', [PresupuestoController::class, 'excelApus'])->whereNumber('proyecto');
     Route::get('/{proyecto}/apus/modelo', [PresupuestoController::class, 'modeloApus'])->whereNumber('proyecto');

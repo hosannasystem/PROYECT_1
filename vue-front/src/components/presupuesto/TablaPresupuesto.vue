@@ -9,6 +9,7 @@ import { numeroS10, claseNivel, estaDebajo, itemSugerido, nombreProyecto, errorP
 import { coincideTexto } from '@/utils/texto'
 import ImportarPresupuesto from '@/components/presupuesto/ImportarPresupuesto.vue'
 import ImportarApus from '@/components/presupuesto/ImportarApus.vue'
+import EliminarPresupuesto from '@/components/presupuesto/EliminarPresupuesto.vue'
 import TablaModificatoria from '@/components/presupuesto/TablaModificatoria.vue'
 import EditarPartida from '@/components/presupuesto/EditarPartida.vue'
 import HistorialCambios from '@/components/presupuesto/HistorialCambios.vue'
@@ -50,6 +51,7 @@ const elegida = ref(null)
 const tabla = ref(null)
 const importando = ref(false)
 const importandoApus = ref(false)
+const eliminandoTodo = ref(false)
 const bajando = ref(false)
 const guardando = ref(false)
 
@@ -399,6 +401,13 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
       <InsumosPartida v-if="enInsumos && proyecto" :quien="quien" :proyecto-id="proyectoId" :codigo="proyecto.codigo" />
       <HorasTym v-if="enHoras && proyecto" :quien="quien" :proyecto-id="proyectoId" :puede-editar="puedeEditar" />
 
+      <details v-if="datos?.eliminados?.length && enDirecto" class="text-xs text-gray-500 mb-3" data-eliminados>
+        <summary class="cursor-pointer">Presupuestos eliminados en este proyecto ({{ datos.eliminados.length }})</summary>
+        <div v-for="x in datos.eliminados" :key="x.id" class="mt-1 pl-4">
+          {{ fechaHora(x.eliminado_en) }} · {{ x.eliminado_nombre }} · {{ x.partidas }} partidas por {{ simboloMoneda(x.moneda) }} {{ numeroS10(x.total) }} · Motivo: {{ x.motivo }}
+        </div>
+      </details>
+
       <!-- Botones (como la hoja) -->
       <div v-if="enDirecto" class="flex flex-wrap items-center gap-2 mb-3">
         <template v-if="puedeEditar && fijada">
@@ -414,6 +423,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
           <el-button type="warning" :icon="Edit" :disabled="!elegida" data-boton="modificar" @click="abrirModificar">Modificar</el-button>
           <el-button type="danger" plain :icon="Delete" :disabled="!elegida" data-boton="eliminar" @click="eliminar">Eliminar ítem</el-button>
           <el-button type="primary" plain :icon="Lock" :disabled="!partidas.length" data-boton="fijar-base" @click="cambiarBase(true)">Fijar presupuesto base</el-button>
+          <el-button v-if="partidas.length" type="danger" :icon="Delete" data-boton="eliminar-todo" @click="eliminandoTodo = true">Eliminar todo el presupuesto</el-button>
         </template>
         <el-tooltip v-if="puedeEditar && tym" content="Para la mano de obra, los equipos propios y lo demás que no pasa por requerimientos" placement="top">
           <el-button :disabled="!suyas.length" data-boton="no-se-compra-partida" @click="marcarCompra">{{ !elegida || algunaSeCompra ? 'No se compra' : 'Sí se compra' }}</el-button>
@@ -561,6 +571,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
     <EditarPartida v-if="puedeEditar" :tym="tym" v-model="editandoPartida" :proyecto="proyecto" :partida="partidaEditada" :cerca="elegida" :partidas="partidas" :simbolo="simbolo" @guardado="alGuardar" @apu="abrirApu" />
     <HistorialCambios v-model="viendoHistorial" :quien="quien" :proyecto="proyecto" :partida="partidaHistorial" :simbolo="simbolo" />
     <ImportarApus v-if="puedeEditar" v-model="importandoApus" :proyecto="proyecto" :presupuesto="cab" :partidas="partidas" @guardado="alGuardar" />
+    <EliminarPresupuesto v-if="puedeEditar" v-model="eliminandoTodo" :proyecto="proyecto" :presupuesto="cab" :partidas="partidas" @guardado="alGuardar" @descargar="bajarExcel" />
     <ImportarPresupuesto v-if="puedeEditar" v-model="importando" :proyecto="proyecto" :presupuesto="cab" @guardado="alGuardar" />
   </div>
 </template>

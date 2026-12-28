@@ -384,6 +384,44 @@ class Presupuesto extends Model
         });
     }
 
+    /**
+     * Elimina el presupuesto completo (partidas, APUs, gastos generales y
+     * datos), porque se subió uno que no era, y deja constancia. No se puede con
+     * la base o los gastos fijados, ni si un requerimiento o un vale ya lo usa.
+     * $total es el que vio la persona: si cambió mientras tanto, avisa.
+     */
+    public static function eliminarTodo(Empleado $quien, self $presupuesto, ?string $motivo, string $total): void
+    {
+        $motivo = self::texto($motivo);
+        if ($motivo === null || mb_strlen($motivo) > 500) {
+            throw ValidationException::withMessages(['motivo' => $motivo === null ? 'Escribe el motivo.' : 'El motivo tiene más de 500 caracteres.']);
+        }
+        DB::transaction(function () use ($quien, $presupuesto, $motivo, $total) {
+            $p = self::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
+            if ($p->base_fijada_en || $p->gastos_fijados_en) {
+                throw ValidationException::withMessages(['base' => ($p->base_fijada_en ? 'El presupuesto base ya está fijado' : 'Los gastos generales ya están fijados').': no se puede eliminar. Si todavía no tiene cambios, primero vuelve a abrirlo.']);
+            }
+            if (bccomp($p->total, $total, 2) !== 0) {
+                throw ValidationException::withMessages(['total' => 'El presupuesto cambió mientras lo veías. Vuelve a cargar la página y revísalo antes de eliminarlo.']);
+            }
+            // Bloquea las filas: un vale o requerimiento que las elija ahora mismo espera, y no se cuela.
+            $partidas = $p->partidas()->lockForUpdate()->pluck('id');
+            $gastos = $p->gastos()->lockForUpdate()->pluck('id');
+            $pedidos = RequerimientoItem::where(fn ($q) => $q->whereIn('presupuesto_partida_id', $partidas)->orWhereIn('presupuesto_gasto_id', $gastos))->distinct()->count('requerimiento_id');
+            $vales = ValeSalidaItem::whereIn('presupuesto_partida_id', $partidas)->distinct()->count('vale_salida_id');
+            if ($pedidos || $vales) {
+                $usan = implode(' y ', array_filter([$pedidos ? "$pedidos requerimiento(s)" : null, $vales ? "$vales vale(s) de salida" : null]));
+                throw ValidationException::withMessages(['uso' => "No se puede eliminar: ya lo usan $usan. Puedes corregirlo partida por partida o subir otra vez el Excel."]);
+            }
+            (new PresupuestoEliminado)->forceFill([
+                'empresa_id' => $p->empresa_id, 'proyecto_id' => $p->proyecto_id, 'moneda' => $p->moneda, 'total' => $p->total,
+                'partidas' => $p->partidas()->where('es_titulo', false)->count(), 'apus' => $p->partidas()->whereHas('apu')->count(), 'gastos' => $gastos->count(),
+                'motivo' => $motivo, 'eliminado_por' => $quien->id, 'eliminado_nombre' => $quien->nombre_completo,
+            ])->save();
+            $p->delete(); // lo demás se borra en cascada
+        });
+    }
+
     /** Vuelve a abrir el presupuesto base (se fijó por error). Solo si todavía no tiene cambios. */
     public static function abrirBase(self $presupuesto): self
     {
