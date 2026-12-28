@@ -240,7 +240,7 @@ onMounted(async () => {
             </template>
           </el-table-column>
           <el-table-column label="N.º DE ORDEN" width="115" label-class-name="cab-morada">
-            <template #default="{ row }"><span class="font-mono whitespace-nowrap">{{ row.orden_numero }}</span></template>
+            <template #default="{ row }"><span class="font-mono whitespace-nowrap">{{ row.orden_numero || 'Por generar' }}</span></template>
           </el-table-column>
           <el-table-column label="REINGRESO DE ATENCIÓN" width="130" label-class-name="cab-morada">
             <template #default="{ row }">

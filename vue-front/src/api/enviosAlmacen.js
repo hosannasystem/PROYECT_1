@@ -20,11 +20,22 @@ export function prepararEnvioAlmacen(ordenId) {
   return request({ url: `${E}/preparar/${ordenId}`, method: 'get' })
 }
 
+/** Requerimientos con la orden «después de recibir» (una fila por proveedor). Mismos params y forma que las órdenes. */
+export function listarSinOrdenEnvio(params) {
+  return request({ url: `${E}/sin-orden`, method: 'get', params })
+}
+
+/** { orden (sin número), productos (con precios sugeridos), almacen_sugerido_id, moneda_id, incluye_igv } */
+export function prepararEnvioSinOrden(requerimientoEnvioId) {
+  return request({ url: `${E}/preparar-sin-orden/${requerimientoEnvioId}`, method: 'get' })
+}
+
 export function verEnvioAlmacen(id) {
   return request({ url: `${E}/${id}`, method: 'get' })
 }
 
-/** datos: { orden_id, almacen_id, items: [{ orden_item_id, cantidad }], guia_serie, guia_numero, guia_fecha } */
+/** datos: { orden_id, almacen_id, items: [{ orden_item_id, cantidad }], guia_serie, guia_numero, guia_fecha }.
+ * Sin orden: { requerimiento_envio_id, moneda_id, incluye_igv, items: [{ asignacion_id, cantidad, precio, cotizacion_precio_envio_id }], … } */
 export function crearEnvioAlmacen(datos) {
   return request({ url: E, method: 'post', data: datos })
 }

@@ -66,6 +66,7 @@ class EnvioAlmacenItem extends Model
             'item' => 'integer',
             'cantidad' => 'decimal:3',
             'cantidad_recibida' => 'decimal:3',
+            'precio' => 'decimal:4',
             'fecha_ingreso' => 'date:Y-m-d',
             'recibido_en' => 'datetime',
         ];

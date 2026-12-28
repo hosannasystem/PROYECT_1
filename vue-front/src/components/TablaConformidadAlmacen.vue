@@ -83,7 +83,7 @@ const REINGRESO_TIPO = { en_ruta: 'primary', borrador: 'warning', pendiente: 'da
             <div class="text-xs text-gray-500">
               {{ cantidad(row.cantidad) }} {{ row.unidad }}<template v-if="row.conformidad"> · recibido {{ cantidad(row.recibido) }}</template>
             </div>
-            <div class="text-xs text-gray-500">{{ row.orden_numero }} · {{ row.proveedor }}</div>
+            <div class="text-xs text-gray-500">{{ row.orden_numero || 'Orden por generar' }} · {{ row.proveedor }}</div>
           </template>
         </el-table-column>
         <el-table-column label="ALMACÉN" width="130">

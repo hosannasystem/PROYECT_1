@@ -12,6 +12,7 @@ use App\Models\Requerimiento;
 use App\Models\RequerimientoEnvio;
 use App\Models\RequerimientoItemAsignacion as Asignacion;
 use App\Models\TerminoOrden;
+use App\Models\TipoRequerimiento;
 use App\Mail\OrdenProveedorMail;
 use App\Services\AprobacionOrdenes;
 use App\Services\CorreoEmpresa;
@@ -96,12 +97,13 @@ class OrdenController extends Controller
         $empresaId = $this->cuenta($request)->empresa_id;
         $req = $envio->requerimiento()->with(['tipoRequerimiento.tipoOrden:id,nombre,abreviatura,activo', 'proyecto:id,codigo,nombre,numero_contrato'])->first();
         abort_unless($req && $req->empresa_id === $empresaId, 404);
+        $this->verificarMomento($req);
         $envio->load('proveedor:id,codigo,ruc,razon_social,direccion,celular,correo');
 
         $libres = $this->asignacionesLibres($envio);
         $sugeridos = PreciosSugeridos::para($empresaId, $envio->proveedor_id, $libres->map(fn ($a) => $a->item));
         $tipoOrden = $req->tipoRequerimiento?->tipoOrden;
-        $monedaSugerida = $this->monedaSugerida($empresaId, $sugeridos);
+        $monedaSugerida = PreciosSugeridos::moneda($empresaId, collect($sugeridos)->flatten(1));
 
         $empresa = $req->empresa()->first(['id', 'razon_social', 'ruc', 'direccion', 'correo', 'telefono', 'logo_path']);
 
@@ -154,7 +156,9 @@ class OrdenController extends Controller
         try {
             $orden = DB::transaction(function () use ($data, $envio, $req, $tipoOrdenId, $empresaId, $logistico) {
                 Requerimiento::whereKey($req->id)->lockForUpdate()->first();
-                abort_unless(in_array($req->fresh()->estado, self::CON_ATENDIDOS, true), 409, 'Este requerimiento ya no admite órdenes.');
+                $actual = $req->fresh();
+                abort_unless(in_array($actual->estado, self::CON_ATENDIDOS, true), 409, 'Este requerimiento ya no admite órdenes.');
+                $this->verificarMomento($actual);
                 $asignaciones = $this->asignacionesElegidas($envio, $data['items']);
                 $hoy = now()->setTimezone(Requerimiento::ZONA);
                 $cond = CondicionPago::find($data['condicion_pago_id']);
@@ -379,21 +383,11 @@ class OrdenController extends Controller
 
     // ------------------------------------------------------------------
 
-    /**
-     * Moneda que más precios de lista tiene; si empatan, soles (PEN); sin
-     * precios de lista, soles.
-     */
-    private function monedaSugerida(int $empresaId, array $sugeridos): ?int
+    /** Si el requerimiento genera la orden «después de recibir», no se hace con lo pedido. */
+    private function verificarMomento(Requerimiento $req): void
     {
-        $pen = Moneda::where('empresa_id', $empresaId)->where('activo', true)->where('codigo', 'PEN')->value('id');
-        $conteo = collect($sugeridos)->flatten(1)->pluck('moneda_id')->countBy();
-        if ($conteo->isEmpty()) {
-            return $pen ? (int) $pen : null;
-        }
-        $max = $conteo->max();
-        $mejores = $conteo->filter(fn ($n) => $n === $max)->keys();
-
-        return (int) ($mejores->contains($pen) ? $pen : $mejores->first());
+        abort_if($req->orden_momento === TipoRequerimiento::ORDEN_DESPUES, 409,
+            'Este requerimiento genera la orden después de recibir el material: primero mándalo al almacén en «Envío a almacén».');
     }
 
     private function validar(Request $request, int $empresaId, bool $nueva): array
@@ -507,6 +501,7 @@ class OrdenController extends Controller
             ->leftJoin('proyectos as pr', 'pr.id', '=', 'r.proyecto_id')
             ->where('r.empresa_id', $empresaId)
             ->whereIn('r.estado', self::CON_ATENDIDOS)
+            ->where('r.orden_momento', TipoRequerimiento::ORDEN_ANTES)
             ->where('a.estado', Asignacion::ATENDIDO)
             ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('orden_items')
                 ->whereColumn('orden_items.requerimiento_item_id', 'a.requerimiento_item_id')->where('orden_items.vigente', true))

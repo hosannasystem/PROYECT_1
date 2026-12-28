@@ -46,6 +46,12 @@ class RequerimientoEnvio extends Model
         return $this->belongsTo(Empleado::class, 'empleado_id');
     }
 
+    /** Envíos a almacén sin orden de lo que atendió este proveedor. */
+    public function enviosAlmacen(): HasMany
+    {
+        return $this->hasMany(EnvioAlmacen::class)->orderBy('id');
+    }
+
     /** Todas, también las retiradas (historial). */
     public function asignaciones(): HasMany
     {

@@ -24,7 +24,7 @@ class GuiaAlmacenMail extends Mailable
     public function envelope(): Envelope
     {
         $e = $this->envio;
-        $empresa = $e->orden->empresa;
+        $empresa = $e->empresa;
 
         return new Envelope(
             from: new Address($empresa->correo_envio, $empresa->correo_envio_nombre ?: $empresa->razon_social),
@@ -38,7 +38,7 @@ class GuiaAlmacenMail extends Mailable
 
         return new Content(view: 'correos.guia_almacen', with: [
             'e' => $e,
-            'empresa' => $e->orden->empresa,
+            'empresa' => $e->empresa,
             'mensaje' => self::mensaje($e),
             'nombre' => $this->pdf['nombre'],
         ]);
@@ -54,6 +54,7 @@ class GuiaAlmacenMail extends Mailable
         $e->loadMissing(['requerimiento', 'orden.tipoOrden']);
 
         return "Hola, se envía la guía del requerimiento N° {$e->requerimiento->numero} del área de {$e->requerimiento->area_nombre}"
-            .' con número de '.OrdenProveedorMail::nombreOrden($e->orden)." N° {$e->orden->numero} para tu registro de ingreso a almacén.";
+            .($e->orden ? ' con número de '.OrdenProveedorMail::nombreOrden($e->orden)." N° {$e->orden->numero}" : ' (la orden se generará con lo que recibas)')
+            .' para tu registro de ingreso a almacén.';
     }
 }

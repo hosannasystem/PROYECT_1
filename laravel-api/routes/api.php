@@ -688,6 +688,9 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::get('/opciones', [EnvioAlmacenController::class, 'opciones']);
     Route::get('/ordenes', [EnvioAlmacenController::class, 'ordenes']);
     Route::get('/preparar/{orden}', [EnvioAlmacenController::class, 'preparar'])->whereNumber('orden');
+    // Requerimientos con la orden «después de recibir».
+    Route::get('/sin-orden', [EnvioAlmacenController::class, 'sinOrden']);
+    Route::get('/preparar-sin-orden/{requerimientoEnvio}', [EnvioAlmacenController::class, 'prepararSinOrden'])->whereNumber('requerimientoEnvio');
     Route::post('/', [EnvioAlmacenController::class, 'store']);
     Route::get('/{envio}', [EnvioAlmacenController::class, 'show'])->whereNumber('envio');
     Route::put('/{envio}', [EnvioAlmacenController::class, 'update'])->whereNumber('envio');

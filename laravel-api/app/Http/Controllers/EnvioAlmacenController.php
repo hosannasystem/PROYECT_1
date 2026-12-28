@@ -9,9 +9,13 @@ use App\Models\Empleado;
 use App\Models\Empresa;
 use App\Models\EnvioAlmacen;
 use App\Models\EnvioAlmacenItem;
+use App\Models\Moneda;
 use App\Models\Orden;
 use App\Models\OrdenItem;
+use App\Models\RequerimientoEnvio;
 use App\Services\CorreoEmpresa;
+use App\Services\EnvioSinOrden;
+use App\Services\PreciosSugeridos;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -29,6 +33,10 @@ use Illuminate\Validation\ValidationException;
  * - Paso 2 «Registrar guía»: serie, número y fecha, a mano.
  * - Paso 3 «Enviar guía a almacén»: sube el PDF de la guía, que va por
  *   correo al «correo de guías» del almacén. El PDF NO se guarda.
+ *
+ * Si el requerimiento genera la orden «después de recibir», el envío nace
+ * sin orden, de lo que atendió el proveedor, y en el paso 1 se registra el
+ * precio acordado (App\Services\EnvioSinOrden). El almacén no ve precios.
  *
  * Mientras no se envía, es un borrador (se corrige o se borra). Enviado,
  * queda «en ruta» para el responsable del almacén; se anula solo si el
@@ -52,6 +60,7 @@ class EnvioAlmacenController extends Controller
             'estados' => collect(EnvioAlmacen::ESTADOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             'estados_item' => collect(EnvioAlmacenItem::ESTADOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             'correo_envio' => Empresa::find($empresaId)?->tieneCorreoEnvio() ?? false,
+            'monedas' => Moneda::where('empresa_id', $empresaId)->where('activo', true)->orderBy('id')->get(['id', 'nombre', 'codigo', 'simbolo']),
         ]);
     }
 
@@ -109,6 +118,54 @@ class EnvioAlmacenController extends Controller
         ]);
     }
 
+    /** Lo mismo que `ordenes`, pero de los requerimientos con la orden «después de recibir»: una fila por requerimiento y proveedor. */
+    public function sinOrden(Request $request)
+    {
+        $request->validate([
+            'ver' => ['nullable', Rule::in(['pendientes', 'todas'])],
+            'buscar' => ['nullable', 'string', 'max:100'],
+            'por_pagina' => ['nullable', 'integer', 'min:5', 'max:100'],
+        ]);
+        $base = EnvioSinOrden::consulta($this->cuenta($request)->empresa_id, trim((string) $request->query('buscar')));
+        $pagina = (clone $base)->when($request->query('ver', 'pendientes') === 'pendientes', fn ($q) => EnvioSinOrden::soloPendientes($q))
+            ->with(['enviosAlmacen.almacen:id,nombre,codigo,tipo', 'enviosAlmacen.items:id,envio_almacen_id,estado,comentario,estado_material'])
+            ->orderByDesc('id')->paginate((int) ($request->query('por_pagina') ?: 20));
+
+        return response()->json([
+            'data' => collect($pagina->items())->map(function (RequerimientoEnvio $re) {
+                $productos = EnvioSinOrden::productos($re);
+
+                return EnvioSinOrden::cabecera($re) + [
+                    'guias_proveedor' => [],
+                    'productos' => count($productos),
+                    'por_mandar' => count(array_filter($productos, fn ($p) => $p['pendiente'] > 0)),
+                ] + $this->resumenEnvios($re->enviosAlmacen);
+            })->values(),
+            'total' => $pagina->total(),
+            'pagina' => $pagina->currentPage(),
+            'por_pagina' => $pagina->perPage(),
+            'pendientes' => EnvioSinOrden::soloPendientes(clone $base)->count(),
+        ]);
+    }
+
+    /** Datos para armar un envío nuevo sin orden. */
+    public function prepararSinOrden(Request $request, RequerimientoEnvio $requerimientoEnvio)
+    {
+        $req = $requerimientoEnvio->requerimiento;
+        abort_unless($req->empresa_id === $this->cuenta($request)->empresa_id, 404);
+        EnvioSinOrden::verificar($req);
+        $productos = EnvioSinOrden::productos($requerimientoEnvio);
+        $anterior = collect($productos)->pluck('anterior')->filter()->first();
+
+        return response()->json(['data' => [
+            'orden' => EnvioSinOrden::cabecera($requerimientoEnvio),
+            'productos' => $productos,
+            'almacen_sugerido_id' => $this->almacenSugerido($req->empresa_id, $req->proyecto_id),
+            'moneda_id' => $anterior['moneda_id'] ?? PreciosSugeridos::moneda($req->empresa_id, collect($productos)->pluck('sugeridos')->flatten(1)),
+            'incluye_igv' => $anterior['incluye_igv'] ?? true,
+        ]]);
+    }
+
     /** Datos para armar un envío nuevo de una orden: productos con lo que falta mandar y almacén sugerido. */
     public function preparar(Request $request, Orden $orden)
     {
@@ -117,7 +174,7 @@ class EnvioAlmacenController extends Controller
         return response()->json(['data' => [
             'orden' => $this->cabeceraOrden($orden),
             'productos' => $this->productos($orden),
-            'almacen_sugerido_id' => $this->almacenSugerido($orden),
+            'almacen_sugerido_id' => $this->almacenSugerido($orden->empresa_id, $orden->proyecto_id),
         ]]);
     }
 
@@ -132,7 +189,11 @@ class EnvioAlmacenController extends Controller
     public function store(Request $request)
     {
         $cuenta = $this->cuenta($request);
-        $data = $this->validar($request, true);
+        $sinOrden = $request->filled('requerimiento_envio_id');
+        $data = $this->validar($request, true, $sinOrden);
+        if ($sinOrden) {
+            return $this->storeSinOrden($cuenta, $data);
+        }
         $orden = Orden::find($data['orden_id']);
         abort_unless($orden && $orden->empresa_id === $cuenta->empresa_id, 404, 'Esa orden no existe.');
         $logistico = $this->empleadoLogistica($cuenta);
@@ -152,11 +213,35 @@ class EnvioAlmacenController extends Controller
         return response()->json(['message' => 'Envío guardado. Falta enviar la guía al almacén.', 'data' => $this->detalle($envio->fresh())], 201);
     }
 
+    private function storeSinOrden(CuentaEmpleado $cuenta, array $data)
+    {
+        $re = RequerimientoEnvio::with('requerimiento')->find($data['requerimiento_envio_id']);
+        abort_unless($re && $re->requerimiento->empresa_id === $cuenta->empresa_id, 404, 'Ese requerimiento no existe.');
+        $logistico = $this->empleadoLogistica($cuenta);
+
+        $envio = $this->guardando(fn () => DB::transaction(function () use ($data, $re, $logistico) {
+            $req = EnvioSinOrden::bloquear($re);
+            $almacen = $this->almacenValido($req->empresa_id, $data['almacen_id']);
+            $e = new EnvioAlmacen($this->guia($data));
+            $e->forceFill(['empresa_id' => $req->empresa_id, 'requerimiento_envio_id' => $re->id, 'requerimiento_id' => $req->id,
+                'proveedor_id' => $re->proveedor_id, 'almacen_id' => $almacen->id, 'empleado_id' => $logistico->id,
+                'moneda_id' => $data['moneda_id'], 'incluye_igv' => (bool) $data['incluye_igv']])->save();
+            EnvioSinOrden::guardarItems($e, $re, $data['items']);
+
+            return $e;
+        }));
+
+        return response()->json(['message' => 'Envío guardado. Falta enviar la guía al almacén.', 'data' => $this->detalle($envio->fresh())], 201);
+    }
+
     /** Corrige un borrador (productos, almacén y guía). */
     public function update(Request $request, EnvioAlmacen $envio)
     {
         $this->verificarEnvio($request, $envio);
-        $data = $this->validar($request, false);
+        $data = $this->validar($request, false, $envio->sinOrden());
+        if ($envio->sinOrden()) {
+            return $this->updateSinOrden($envio, $data);
+        }
 
         $this->guardando(fn () => DB::transaction(function () use ($data, $envio) {
             $o = Orden::whereKey($envio->orden_id)->lockForUpdate()->first();
@@ -169,6 +254,23 @@ class EnvioAlmacenController extends Controller
             $e->save();
             $e->items()->delete();
             $this->guardarItems($e, $o, $data['items']);
+        }));
+
+        return response()->json(['message' => 'Envío corregido.', 'data' => $this->detalle($envio->fresh())]);
+    }
+
+    private function updateSinOrden(EnvioAlmacen $envio, array $data)
+    {
+        $this->guardando(fn () => DB::transaction(function () use ($data, $envio) {
+            $re = $envio->requerimientoEnvio;
+            EnvioSinOrden::bloquear($re);
+            $e = EnvioAlmacen::whereKey($envio->id)->lockForUpdate()->first();
+            abort_unless($e->editable(), 409, 'Este envío ya se mandó al almacén: ya no se puede cambiar.');
+            $almacen = $this->almacenValido($e->empresa_id, $data['almacen_id']);
+            $e->fill($this->guia($data));
+            $e->forceFill(['almacen_id' => $almacen->id, 'moneda_id' => $data['moneda_id'], 'incluye_igv' => (bool) $data['incluye_igv']])->save();
+            $e->items()->delete();
+            EnvioSinOrden::guardarItems($e, $re, $data['items']);
         }));
 
         return response()->json(['message' => 'Envío corregido.', 'data' => $this->detalle($envio->fresh())]);
@@ -201,11 +303,17 @@ class EnvioAlmacenController extends Controller
         if ($envio->guia_serie === null) {
             throw ValidationException::withMessages(['guia_serie' => ['Registra la guía (serie, número y fecha) antes de enviarla.']]);
         }
-        $orden = $envio->orden;
-        abort_unless($orden->estado === Orden::ENVIADA, 409, 'La orden ya no está enviada al proveedor.');
         $almacen = $this->almacenValido($envio->empresa_id, $envio->almacen_id);
         // Las cantidades siguen valiendo (otro envío pudo mandar lo pendiente).
-        $this->revisarCantidades($envio->items()->get()->map(fn ($i) => ['orden_item_id' => $i->orden_item_id, 'cantidad' => (float) $i->cantidad])->all(), $orden, $envio->id);
+        if ($envio->sinOrden()) {
+            EnvioSinOrden::verificar($envio->requerimiento);
+            EnvioSinOrden::revisar($envio->requerimientoEnvio, $envio->items()->get()->map(fn ($i) => ['asignacion_id' => $i->requerimiento_item_asignacion_id,
+                'cantidad' => (float) $i->cantidad])->all(), (int) $envio->moneda_id, $envio->id);
+        } else {
+            $orden = $envio->orden;
+            abort_unless($orden->estado === Orden::ENVIADA, 409, 'La orden ya no está enviada al proveedor.');
+            $this->revisarCantidades($envio->items()->get()->map(fn ($i) => ['orden_item_id' => $i->orden_item_id, 'cantidad' => (float) $i->cantidad])->all(), $orden, $envio->id);
+        }
 
         /** @var UploadedFile $f */
         $f = $request->file('guia_pdf');
@@ -270,6 +378,7 @@ class EnvioAlmacenController extends Controller
 
         return [
             'id' => $o->id,
+            'sin_orden' => false,
             'numero' => $o->numero,
             'estado' => $o->estado,
             'tipo_orden' => $o->tipoOrden?->nombre,
@@ -293,14 +402,20 @@ class EnvioAlmacenController extends Controller
             ->whereHas('envio', fn ($q) => $q->where('estado', '<>', EnvioAlmacen::ANULADO))
             ->selectRaw('orden_item_id, SUM(cantidad) as c')->groupBy('orden_item_id')->pluck('c', 'orden_item_id');
         $porMandar = $o->items->filter(fn ($i) => (float) $i->cantidad > (float) ($enviados[$i->id] ?? 0))->count();
-        $items = $o->enviosAlmacen->where('estado', '<>', EnvioAlmacen::ANULADO)->flatMap->items;
 
         return $this->cabeceraOrden($o) + [
             'guias_proveedor' => $guiasProveedor->all(),
             'productos' => $o->items->count(),
             'por_mandar' => $porMandar,
-            'estado_almacen' => self::resumenEstados($items),
-            'envios' => $o->enviosAlmacen->map(fn (EnvioAlmacen $e) => [
+        ] + $this->resumenEnvios($o->enviosAlmacen);
+    }
+
+    /** Los envíos de una fila de la lista y en qué quedó lo mandado. */
+    private function resumenEnvios($envios): array
+    {
+        return [
+            'estado_almacen' => self::resumenEstados($envios->where('estado', '<>', EnvioAlmacen::ANULADO)->flatMap->items),
+            'envios' => $envios->map(fn (EnvioAlmacen $e) => [
                 'id' => $e->id,
                 'guia' => $e->guia,
                 'guia_fecha' => $e->guia_fecha?->format('Y-m-d'),
@@ -333,7 +448,10 @@ class EnvioAlmacenController extends Controller
             'estado_texto' => EnvioAlmacen::ESTADOS[$e->estado] ?? $e->estado,
             'editable' => $e->editable(),
             'anulable' => $e->anulable(),
-            'orden' => $this->cabeceraOrden($orden),
+            'orden' => $e->sinOrden() ? EnvioSinOrden::cabecera($e->requerimientoEnvio) : $this->cabeceraOrden($orden),
+            'moneda_id' => $e->moneda_id,
+            'moneda' => $e->moneda?->only(['id', 'nombre', 'codigo', 'simbolo']),
+            'incluye_igv' => $e->incluye_igv,
             'almacen' => $e->almacen ? self::almacen($e->almacen) : null,
             'guia_serie' => $e->guia_serie,
             'guia_numero' => $e->guia_numero,
@@ -350,6 +468,9 @@ class EnvioAlmacenController extends Controller
                 'id' => $i->id,
                 'item' => $i->item,
                 'orden_item_id' => $i->orden_item_id,
+                'asignacion_id' => $i->requerimiento_item_asignacion_id,
+                'precio' => $i->precio === null ? null : (float) $i->precio,
+                'cotizacion_precio_envio_id' => $i->cotizacion_precio_envio_id,
                 'descripcion' => $i->descripcion,
                 'unidad' => $i->unidadMedida?->abreviatura,
                 'cantidad' => (float) $i->cantidad,
@@ -369,7 +490,7 @@ class EnvioAlmacenController extends Controller
                 'reingresos' => $i->reingresos->count(),
             ])->values()->all(),
             // Para corregir un borrador: productos de la orden con lo que falta mandar (sin contar este envío).
-            'productos' => $e->editable() ? $this->productos($orden, $e->id) : null,
+            'productos' => ! $e->editable() ? null : ($e->sinOrden() ? EnvioSinOrden::productos($e->requerimientoEnvio, $e->id) : $this->productos($orden, $e->id)),
         ];
     }
 
@@ -388,32 +509,47 @@ class EnvioAlmacenController extends Controller
             ])->values()->all();
     }
 
-    /** Almacén de obra del proyecto de la orden (si hay uno solo activo); en corporativas, nada. */
-    private function almacenSugerido(Orden $o): ?int
+    /** Almacén de obra del proyecto (si hay uno solo activo); en corporativas, nada. */
+    private function almacenSugerido(int $empresaId, ?int $proyectoId): ?int
     {
-        if (! $o->proyecto_id) {
+        if (! $proyectoId) {
             return null;
         }
-        $ids = Almacen::where('empresa_id', $o->empresa_id)->where('estado', 'activo')->where('tipo', 'proyecto')
-            ->where('proyecto_id', $o->proyecto_id)->pluck('id');
+        $ids = Almacen::where('empresa_id', $empresaId)->where('estado', 'activo')->where('tipo', 'proyecto')
+            ->where('proyecto_id', $proyectoId)->pluck('id');
 
         return $ids->count() === 1 ? $ids->first() : null;
     }
 
     // ---------- Reglas ----------
 
-    private function validar(Request $request, bool $nuevo): array
+    private function validar(Request $request, bool $nuevo, bool $sinOrden): array
     {
+        $empresaId = $this->cuenta($request)->empresa_id;
         $data = $request->validate([
-            'orden_id' => $nuevo ? ['required', 'integer'] : ['prohibited'],
+            'orden_id' => $nuevo && ! $sinOrden ? ['required', 'integer'] : ['prohibited'],
+            'requerimiento_envio_id' => $nuevo && $sinOrden ? ['required', 'integer'] : ['prohibited'],
             'almacen_id' => ['required', 'integer'],
             'guia_serie' => ['nullable', 'string', 'max:10', 'regex:/^[A-Za-z0-9]+$/', 'required_with:guia_numero,guia_fecha'],
             'guia_numero' => ['nullable', 'string', 'max:20', 'regex:/^\d+$/', 'required_with:guia_serie,guia_fecha'],
             'guia_fecha' => ['nullable', 'date_format:Y-m-d', 'required_with:guia_serie,guia_numero'],
             'items' => ['required', 'array', 'min:1', 'max:200'],
-            'items.*.orden_item_id' => ['required', 'integer', 'distinct'],
             'items.*.cantidad' => ['required', 'numeric', 'gt:0', 'max:99999999999', 'decimal:0,3'],
-        ], [
+        ] + ($sinOrden ? [
+            'moneda_id' => ['required', 'integer', Rule::exists('monedas', 'id')->where('empresa_id', $empresaId)->where('activo', true)],
+            'incluye_igv' => ['required', 'boolean'],
+            'items.*.asignacion_id' => ['required', 'integer', 'distinct'],
+            'items.*.precio' => ['required', 'numeric', 'gt:0', 'max:9999999999', 'decimal:0,4'],
+            'items.*.cotizacion_precio_envio_id' => ['nullable', 'integer'],
+        ] : [
+            'items.*.orden_item_id' => ['required', 'integer', 'distinct'],
+        ]), [
+            'moneda_id.required' => 'Elige la moneda del precio acordado.',
+            'moneda_id.exists' => 'Esa moneda no existe o está inactiva.',
+            'items.*.asignacion_id.distinct' => 'Un producto está repetido.',
+            'items.*.precio.required' => 'Escribe el precio acordado.',
+            'items.*.precio.gt' => 'El precio debe ser mayor que 0.',
+            'items.*.precio.decimal' => 'El precio puede tener hasta 4 decimales.',
             'almacen_id.required' => 'Elige el almacén al que va el material.',
             'items.required' => 'Marca al menos un producto que manda el proveedor.',
             'items.min' => 'Marca al menos un producto que manda el proveedor.',

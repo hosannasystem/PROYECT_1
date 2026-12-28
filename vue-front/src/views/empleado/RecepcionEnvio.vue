@@ -163,7 +163,7 @@ onMounted(cargar)
         <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Ingreso a almacén · Guía <span class="font-mono" data-guia>{{ envio?.guia }}</span></h2>
         <p v-if="envio" class="text-sm text-gray-500 dark:text-gray-400">
           Requerimiento <span class="font-mono">{{ envio.requerimiento_numero }}</span> ({{ envio.area }} · {{ ambito(envio) }}) ·
-          {{ envio.orden_numero }} · {{ envio.proveedor }} · Almacén <b>{{ envio.almacen?.nombre }}</b> ·
+          {{ envio.orden_numero || 'Orden por generar' }} · {{ envio.proveedor }} · Almacén <b>{{ envio.almacen?.nombre }}</b> ·
           Guía del {{ fechaCorta(envio.guia_fecha) }}, enviada por {{ envio.logistico }} el {{ fechaHora(envio.enviado_en).texto }}
         </p>
       </div>

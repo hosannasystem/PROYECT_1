@@ -488,6 +488,12 @@ export default [
     meta: { actor: 'empleado', modulo: 'logistica', menu: '/empleado/envios-almacen' },
   },
   {
+    path: '/empleado/envios-almacen/nuevo-sin-orden/:reqEnvio(\\d+)',
+    name: 'empleado-envio-almacen-sin-orden',
+    component: () => import('@/views/empleado/EnvioAlmacen.vue'),
+    meta: { actor: 'empleado', modulo: 'logistica', menu: '/empleado/envios-almacen' },
+  },
+  {
     path: '/empleado/envios-almacen/:id(\\d+)',
     name: 'empleado-envio-almacen',
     component: () => import('@/views/empleado/EnvioAlmacen.vue'),
