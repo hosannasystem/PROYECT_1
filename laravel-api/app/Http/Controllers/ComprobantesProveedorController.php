@@ -49,7 +49,7 @@ class ComprobantesProveedorController extends Controller
         $buscar = trim((string) ($request->validate(['buscar' => ['nullable', 'string', 'max:50']])['buscar'] ?? ''));
         $ordenes = Orden::where('empresa_id', $p->empresa_id)->where('proveedor_id', $p->id)->where('estado', Orden::ENVIADA)
             ->when($buscar !== '', fn ($q) => $this->porNumeroOrden($q, $buscar))
-            ->with(['tipoOrden:id,nombre,abreviatura', 'moneda:id,codigo,simbolo', 'requerimiento:id,correlativo,codigo_area,anio', 'proyecto:id,nombre'])
+            ->with(['tipoOrden:id,nombre,abreviatura', 'moneda:id,codigo,simbolo', 'requerimiento:id,correlativo,codigo_area,anio', 'proyecto:id,nombre', 'envioAlmacen:id,guia_serie,guia_numero,guia_fecha'])
             ->withSum(['comprobantes as facturado' => fn ($q) => $q->where('estado', '<>', Comprobante::ANULADO)], 'monto')
             ->withCount(['comprobantes as comprobantes_vigentes' => fn ($q) => $q->where('estado', '<>', Comprobante::ANULADO)])
             ->orderByDesc('enviada_proveedor_en')->orderByDesc('id')->limit(200)->get();
@@ -62,6 +62,9 @@ class ComprobantesProveedorController extends Controller
             'tipo_orden_abreviatura' => $o->tipoOrden?->abreviatura,
             'requerimiento_numero' => $o->requerimiento?->numero,
             'proyecto' => $o->proyecto?->nombre,
+            // La guía con la que el almacén recibió el material (órdenes «después de recibir»).
+            'guia_recibida' => $o->envioAlmacen ? ['guia' => $o->envioAlmacen->guia, 'serie' => $o->envioAlmacen->guia_serie, 'numero' => $o->envioAlmacen->guia_numero,
+                'fecha' => $o->envioAlmacen->guia_fecha?->format('Y-m-d')] : null,
             'moneda' => $o->moneda?->simbolo,
             'total' => (float) $o->total,
             'facturado' => round((float) $o->facturado, 2),
@@ -286,6 +289,7 @@ class ComprobantesProveedorController extends Controller
             'orden_id' => $c->orden_id,
             'orden_numero' => $c->orden?->numero,
             'orden_total' => (float) $c->orden?->total,
+            'guia_recibida' => $c->orden?->envioAlmacen?->guia,
             'tipo_orden' => $c->orden?->tipoOrden?->nombre,
             'tipo_orden_abreviatura' => $c->orden?->tipoOrden?->abreviatura,
             'requerimiento_numero' => $c->orden?->requerimiento?->numero,

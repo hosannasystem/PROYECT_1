@@ -11,6 +11,7 @@ export const ITEM_TEXTO = {
   conforme: 'Conforme',
   observado: 'Observado',
   reingreso_en_ruta: 'Reingreso en ruta',
+  cerrado: 'Faltante cerrado',
   anulado: 'Anulado',
 }
 export const ITEM_TIPO = {
@@ -19,6 +20,7 @@ export const ITEM_TIPO = {
   conforme: 'success',
   observado: 'danger',
   reingreso_en_ruta: 'warning',
+  cerrado: 'info',
   anulado: 'info',
 }
 

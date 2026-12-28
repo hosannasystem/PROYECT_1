@@ -147,6 +147,27 @@ class Requerimiento extends Model
         return $this->hasMany(RequerimientoEnvio::class)->orderBy('enviado_en')->orderBy('id');
     }
 
+    /** Cambios de «cuándo se genera la orden», el último primero. */
+    public function ordenCambios(): HasMany
+    {
+        return $this->hasMany(RequerimientoOrdenCambio::class)->orderByDesc('id');
+    }
+
+    /**
+     * Por qué ya no se puede cambiar cuándo se genera la orden (null = sí se
+     * puede): solo materiales aprobados, sin orden ni envío a almacén.
+     */
+    public function bloqueoOrdenMomento(): ?string
+    {
+        return match (true) {
+            $this->clase !== self::CLASE_MATERIAL => 'Los servicios siempre generan la orden antes: no pasan por almacén.',
+            ! in_array($this->estado, self::ESTADOS_LOGISTICA, true) => 'Solo se cambia en un requerimiento aprobado.',
+            Orden::where('requerimiento_id', $this->id)->where('estado', '<>', Orden::ANULADA)->exists() => 'Ya no se puede cambiar: el requerimiento tiene una orden.',
+            EnvioAlmacen::where('requerimiento_id', $this->id)->where('estado', '<>', EnvioAlmacen::ANULADO)->exists() => 'Ya no se puede cambiar: el requerimiento tiene un envío a almacén.',
+            default => null,
+        };
+    }
+
     public function comentarios(): HasMany
     {
         return $this->hasMany(RequerimientoComentario::class)->orderBy('created_at')->orderBy('id');
@@ -200,8 +221,8 @@ class Requerimiento extends Model
         return "(requerimientos.estado = '".self::ATENDIDO."'
             AND EXISTS (SELECT 1 FROM requerimiento_items ri WHERE ri.requerimiento_id = requerimientos.id)
             AND NOT EXISTS (SELECT 1 FROM requerimiento_items ri WHERE ri.requerimiento_id = requerimientos.id AND (
-                COALESCE((SELECT SUM(ea.cantidad) FROM envio_almacen_items ea WHERE ea.requerimiento_item_id = ri.id AND ea.estado = 'conforme'), 0) < ri.cantidad
-                OR EXISTS (SELECT 1 FROM envio_almacen_items eb WHERE eb.requerimiento_item_id = ri.id AND eb.estado NOT IN ('conforme', 'anulado')))))";
+                COALESCE((SELECT SUM(ea.cantidad) FROM envio_almacen_items ea WHERE ea.requerimiento_item_id = ri.id AND ea.estado IN ('conforme', 'cerrado')), 0) < ri.cantidad
+                OR EXISTS (SELECT 1 FROM envio_almacen_items eb WHERE eb.requerimiento_item_id = ri.id AND eb.estado NOT IN ('conforme', 'cerrado', 'anulado')))))";
     }
 
     public function getSeguimientoTextoAttribute(): string

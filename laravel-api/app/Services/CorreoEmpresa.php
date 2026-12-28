@@ -196,8 +196,8 @@ class CorreoEmpresa
      */
     public function enviarGuiaAlmacen(EnvioAlmacen $envio, array $pdf): ?string
     {
-        $envio->loadMissing(['orden.empresa', 'orden.tipoOrden', 'requerimiento', 'almacen', 'proveedor', 'items.unidadMedida']);
-        $empresa = $envio->orden->empresa;
+        $envio->loadMissing(['empresa', 'orden.tipoOrden', 'requerimiento', 'almacen', 'proveedor', 'items.unidadMedida']);
+        $empresa = $envio->empresa;
         if (! $empresa->tieneCorreoEnvio()) {
             return 'El gerente aún no configuró el «Correo de envío» de la empresa.';
         }
@@ -222,8 +222,8 @@ class CorreoEmpresa
      */
     public function enviarReingreso(ReingresoAlmacen $r, array $pdf): array
     {
-        $r->loadMissing(['proveedor', 'item.unidadMedida', 'item.envio.orden.empresa', 'item.envio.orden.tipoOrden', 'item.envio.requerimiento', 'item.envio.almacen']);
-        $empresa = $r->item->envio->orden->empresa;
+        $r->loadMissing(['proveedor', 'item.unidadMedida', 'item.envio.empresa', 'item.envio.orden.tipoOrden', 'item.envio.requerimiento', 'item.envio.almacen']);
+        $empresa = $r->item->envio->empresa;
         $resultado = ['enviados' => [], 'errores' => []];
         foreach (CorreoRecepcion::where('empresa_id', $empresa->id)->queRecibe('guias')->orderBy('id')->get() as $destino) {
             try {

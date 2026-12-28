@@ -163,7 +163,7 @@ onMounted(cargar)
         <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Ingreso a almacén · Guía <span class="font-mono" data-guia>{{ envio?.guia }}</span></h2>
         <p v-if="envio" class="text-sm text-gray-500 dark:text-gray-400">
           Requerimiento <span class="font-mono">{{ envio.requerimiento_numero }}</span> ({{ envio.area }} · {{ ambito(envio) }}) ·
-          {{ envio.orden_numero }} · {{ envio.proveedor }} · Almacén <b>{{ envio.almacen?.nombre }}</b> ·
+          {{ envio.orden_numero || 'Orden por generar' }} · {{ envio.proveedor }} · Almacén <b>{{ envio.almacen?.nombre }}</b> ·
           Guía del {{ fechaCorta(envio.guia_fecha) }}, enviada por {{ envio.logistico }} el {{ fechaHora(envio.enviado_en).texto }}
         </p>
       </div>
@@ -184,7 +184,7 @@ onMounted(cargar)
         <el-table-column label="CANTIDAD" width="80" align="right">
           <template #default="{ row }">{{ cantidad(row.cantidad) }}</template>
         </el-table-column>
-        <el-table-column label="C.C." width="65" align="center" prop="centro_costo" />
+        <el-table-column label="CENTRO DE COSTO" width="170"><template #default="{ row }"><span class="whitespace-pre-line" data-centro-costo>{{ row.centro_costo }}</span></template></el-table-column>
         <el-table-column label="OBSERVACIONES" width="120" prop="observaciones" />
         <el-table-column label="AGREGAR ALMACÉN" width="90" align="center" label-class-name="cab-verde-claro">
           <template #default="{ row }">

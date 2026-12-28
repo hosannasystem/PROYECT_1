@@ -87,6 +87,7 @@ class Orden extends Model
             'fecha' => 'date:Y-m-d',
             'requerimiento_id' => 'integer',
             'requerimiento_envio_id' => 'integer',
+            'envio_almacen_id' => 'integer',
             'proveedor_id' => 'integer',
             'proyecto_id' => 'integer',
             'moneda_id' => 'integer',
@@ -167,6 +168,12 @@ class Orden extends Model
         return $this->hasMany(OrdenAprobacion::class)->orderBy('ronda')->orderBy('decidido_en');
     }
 
+    /** La guía recibida con la que se hizo (solo si el requerimiento genera la orden «después de recibir»). */
+    public function envioAlmacen(): BelongsTo
+    {
+        return $this->belongsTo(EnvioAlmacen::class);
+    }
+
     /** Envíos de sus productos al almacén (Bloque F). */
     public function enviosAlmacen(): HasMany
     {
@@ -182,6 +189,12 @@ class Orden extends Model
     public function getNumeroAttribute(): ?string
     {
         return $this->correlativo === null ? null : self::formatoNumero($this->correlativo, $this->anio);
+    }
+
+    /** «OC 00001-2026». */
+    public function numeroConTipo(): string
+    {
+        return trim($this->tipoOrden?->abreviatura.' '.$this->numero);
     }
 
     public static function formatoNumero(int $correlativo, int $anio): string

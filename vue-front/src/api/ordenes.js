@@ -61,7 +61,12 @@ export function prepararOrden(envioId) {
   return request({ url: `/empleado/ordenes/preparar/${envioId}`, method: 'get' })
 }
 
-/** datos: { requerimiento_envio_id, moneda_id, condicion_pago_id, incluye_igv, items: [{ asignacion_id, precio, cotizacion_precio_envio_id }] } */
+/** Igual que prepararOrden, con lo que el almacén recibió conforme en una guía. */
+export function prepararOrdenRecibida(envioAlmacenId) {
+  return request({ url: `/empleado/ordenes/preparar-recibido/${envioAlmacenId}`, method: 'get' })
+}
+
+/** datos: { requerimiento_envio_id | envio_almacen_id (guía recibida), moneda_id, condicion_pago_id, incluye_igv, items: [{ asignacion_id, precio, cotizacion_precio_envio_id }] } */
 export function generarOrden(datos) {
   return request({ url: '/empleado/ordenes', method: 'post', data: datos })
 }

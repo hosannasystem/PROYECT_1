@@ -23,7 +23,7 @@ class ReingresoProveedorMail extends Mailable
     public function envelope(): Envelope
     {
         $r = $this->reingreso;
-        $empresa = $r->item->envio->orden->empresa;
+        $empresa = $r->item->envio->empresa;
 
         return new Envelope(
             from: new Address($empresa->correo_envio, $empresa->correo_envio_nombre ?: $empresa->razon_social),
@@ -40,7 +40,7 @@ class ReingresoProveedorMail extends Mailable
             'r' => $r,
             'i' => $r->item,
             'e' => $e,
-            'empresa' => $e->orden->empresa,
+            'empresa' => $e->empresa,
             'mensaje' => self::mensaje($r),
             'nombre' => $this->pdf['nombre'],
         ]);
@@ -53,10 +53,10 @@ class ReingresoProveedorMail extends Mailable
 
     public static function mensaje(ReingresoAlmacen $r): string
     {
-        $r->loadMissing(['proveedor', 'item.envio.orden.tipoOrden']);
+        $r->loadMissing(['proveedor', 'item.envio.orden.tipoOrden', 'item.envio.requerimiento']);
         $orden = $r->item->envio->orden;
 
         return "El proveedor {$r->proveedor->razon_social} ha enviado la guía {$r->guia} por el reingreso de material faltante de la "
-            .OrdenProveedorMail::nombreOrden($orden)." N° {$orden->numero}.";
+            .($orden ? OrdenProveedorMail::nombreOrden($orden)." N° {$orden->numero}." : "guía {$r->item->envio->guia} del requerimiento N° {$r->item->envio->requerimiento->numero}.");
     }
 }

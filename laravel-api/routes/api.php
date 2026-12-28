@@ -614,6 +614,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::get('/proveedores', [EnvioRequerimientoController::class, 'proveedores']);
     Route::get('/{requerimiento}/envio', [EnvioRequerimientoController::class, 'show'])->whereNumber('requerimiento');
     Route::post('/{requerimiento}/enviar', [EnvioRequerimientoController::class, 'enviar'])->whereNumber('requerimiento');
+    Route::put('/{requerimiento}/orden-momento', [EnvioRequerimientoController::class, 'ordenMomento'])->whereNumber('requerimiento');
     Route::post('/{requerimiento}/envios/{envio}/whatsapp', [EnvioRequerimientoController::class, 'whatsapp'])->whereNumber(['requerimiento', 'envio']);
     Route::post('/{requerimiento}/envios/{envio}/correo', [EnvioRequerimientoController::class, 'correo'])->whereNumber(['requerimiento', 'envio']);
 });
@@ -669,6 +670,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::get('/opciones', [OrdenController::class, 'opciones']);
     Route::get('/por-generar', [OrdenController::class, 'porGenerar']);
     Route::get('/preparar/{envio}', [OrdenController::class, 'preparar'])->whereNumber('envio');
+    Route::get('/preparar-recibido/{envioAlmacen}', [OrdenController::class, 'prepararRecibido'])->whereNumber('envioAlmacen');
     Route::get('/', [OrdenController::class, 'index']);
     Route::post('/', [OrdenController::class, 'store']);
     Route::get('/{orden}', [OrdenController::class, 'show'])->whereNumber('orden');
@@ -687,12 +689,16 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::get('/opciones', [EnvioAlmacenController::class, 'opciones']);
     Route::get('/ordenes', [EnvioAlmacenController::class, 'ordenes']);
     Route::get('/preparar/{orden}', [EnvioAlmacenController::class, 'preparar'])->whereNumber('orden');
+    // Requerimientos con la orden «después de recibir».
+    Route::get('/sin-orden', [EnvioAlmacenController::class, 'sinOrden']);
+    Route::get('/preparar-sin-orden/{requerimientoEnvio}', [EnvioAlmacenController::class, 'prepararSinOrden'])->whereNumber('requerimientoEnvio');
     Route::post('/', [EnvioAlmacenController::class, 'store']);
     Route::get('/{envio}', [EnvioAlmacenController::class, 'show'])->whereNumber('envio');
     Route::put('/{envio}', [EnvioAlmacenController::class, 'update'])->whereNumber('envio');
     Route::delete('/{envio}', [EnvioAlmacenController::class, 'destroy'])->whereNumber('envio');
     Route::post('/{envio}/enviar', [EnvioAlmacenController::class, 'enviar'])->whereNumber('envio');
     Route::post('/{envio}/anular', [EnvioAlmacenController::class, 'anular'])->whereNumber('envio');
+    Route::post('/{envio}/items/{item}/cerrar-faltante', [EnvioAlmacenController::class, 'cerrarFaltante'])->whereNumber(['envio', 'item']);
 });
 
 // «Movimiento entre almacenes», parte del logístico: pide llevar material del

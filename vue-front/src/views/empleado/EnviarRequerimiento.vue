@@ -4,6 +4,7 @@ import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Back, Document, Promotion, Search, Close, ChatDotRound, Message, User, Box } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
+import OrdenMomento from '@/components/OrdenMomento.vue'
 import { verEnvioRequerimiento, proveedoresParaEnviar, enviarRequerimiento, whatsappEnvio, correoEnvio, pdfRequerimiento } from '@/api/requerimientos'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { fechaCorta, fechaHora, cantidad, ESTADO_TIPO, ESTADO_CLASE, estadoVer, RESPUESTA_TIPO } from '@/utils/requerimiento'
@@ -235,6 +236,8 @@ onMounted(cargar)
           <div><span class="text-gray-400">Fecha:</span> {{ fechaCorta(d.fecha) }} · {{ d.tipo_requerimiento?.nombre }}</div>
         </div>
 
+        <OrdenMomento :req="d" @cambiado="(x) => (d = x)" />
+
         <!-- Comentarios del gerente y del administrador corporativo -->
         <div v-if="d.comentarios.length" class="mb-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 ring-1 ring-amber-200 dark:ring-amber-800 p-3" data-comentarios>
           <div class="mb-1 flex items-center gap-1 text-sm font-semibold text-amber-800 dark:text-amber-300"><el-icon><ChatDotRound /></el-icon> Comentarios</div>
@@ -263,7 +266,7 @@ onMounted(cargar)
             <el-table-column label="DESCRIPCIÓN" prop="descripcion" min-width="160" />
             <el-table-column label="UNIDAD DE MEDIDA" width="95"><template #default="{ row }">{{ row.unidad_medida?.nombre }}</template></el-table-column>
             <el-table-column label="CANTIDAD" width="102" align="right"><template #default="{ row }">{{ cantidad(row.cantidad) }}</template></el-table-column>
-            <el-table-column label="C.C." prop="centro_costo" width="62" />
+            <el-table-column label="CENTRO DE COSTO" min-width="160"><template #default="{ row }"><span class="whitespace-pre-line" data-centro-costo>{{ row.centro_costo }}</span></template></el-table-column>
             <el-table-column label="OBSERVACIONES" prop="observaciones" min-width="145" />
             <el-table-column label="FASE" width="62" align="center"><template #default="{ row }">{{ row.fase?.codigo }}</template></el-table-column>
             <el-table-column label="ATENDER" width="98" align="center" class-name="col-atender">

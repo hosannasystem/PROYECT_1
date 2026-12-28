@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\CorreoRecepcion;
 use App\Models\EnvioAlmacen;
 use App\Models\EnvioAlmacenItem;
+use App\Models\Orden;
 use App\Models\Proveedor;
 use App\Models\ReingresoAlmacen;
 use App\Models\Requerimiento;
@@ -55,12 +56,13 @@ class ConformidadProveedorController extends Controller
                 $like = '%'.str_replace(['%', '_'], ['\%', '\_'], mb_strtoupper($buscar)).'%';
                 $q->where(fn ($w) => $w->where('descripcion', 'like', $like)
                     ->orWhereHas('envio.requerimiento', fn ($r) => $r->whereRaw("LPAD(correlativo::text, 4, '0') || '-' || LPAD(codigo_area::text, 4, '0') || '-' || anio LIKE ?", [$like]))
-                    ->orWhereHas('envio.orden', fn ($o) => $o->whereRaw("LPAD(correlativo::text, 5, '0') || '-' || anio LIKE ?", [$like])));
+                    ->orWhereHas('envio.orden', fn ($o) => $o->whereRaw("LPAD(correlativo::text, 5, '0') || '-' || anio LIKE ?", [$like]))
+                    ->orWhereHas('ordenItemGenerado.orden', fn ($o) => $o->where('estado', Orden::ENVIADA)->whereRaw("LPAD(correlativo::text, 5, '0') || '-' || anio LIKE ?", [$like])));
             });
         $observados = [EnvioAlmacenItem::OBSERVADO, EnvioAlmacenItem::REINGRESO_EN_RUTA];
         $items = (clone $base)
             ->when($request->query('ver', 'observados') === 'observados', fn ($q) => $q->whereIn('estado', $observados))
-            ->with(['envio.requerimiento:id,correlativo,codigo_area,anio,area_nombre', 'envio.orden:id,correlativo,anio,tipo_orden_id', 'envio.orden.tipoOrden:id,abreviatura',
+            ->with(['envio.requerimiento:id,correlativo,codigo_area,anio,area_nombre', 'envio.orden:id,correlativo,anio,tipo_orden_id', 'envio.orden.tipoOrden:id,abreviatura', 'ordenItemGenerado.orden.tipoOrden:id,abreviatura',
                 'envio.almacen:id,nombre', 'unidadMedida:id,abreviatura', 'reingresos'])
             ->orderByDesc('recibido_en')->orderBy('id')->limit(300)->get();
 
@@ -193,7 +195,7 @@ class ConformidadProveedorController extends Controller
             'id' => $i->id,
             'requerimiento_numero' => $e->requerimiento?->numero,
             'area' => $e->requerimiento?->area_nombre,
-            'orden_numero' => $e->orden ? trim($e->orden->tipoOrden?->abreviatura.' '.$e->orden->numero) : null,
+            'orden_numero' => $i->numeroOrden(soloEnviada: true),
             'almacen' => $e->almacen?->nombre,
             'guia_envio' => $e->guia,
             'descripcion' => $i->descripcion,
@@ -202,7 +204,12 @@ class ConformidadProveedorController extends Controller
             'recibido' => $recibido,
             'faltante' => max(0.0, round((float) $i->cantidad - $recibido, 3)),
             'estado' => $i->estado,
-            'conformidad' => $i->estado === EnvioAlmacenItem::CONFORME ? 'CONFORME' : 'OBSERVADO',
+            'conformidad' => match ($i->estado) {
+                EnvioAlmacenItem::CONFORME => 'CONFORME',
+                EnvioAlmacenItem::CERRADO => 'FALTANTE CERRADO',
+                default => 'OBSERVADO',
+            },
+            'cierre_cantidad' => $i->cierre_cantidad === null ? null : (float) $i->cierre_cantidad,
             'comentario' => $i->comentario,
             'estado_material' => EnvioAlmacenItem::ESTADOS_MATERIAL[$i->estado_material] ?? null,
             'fecha_ingreso' => $i->fecha_ingreso?->format('Y-m-d'),

@@ -14,6 +14,9 @@ import { listarTiposRequerimiento, guardarLoteTiposRequerimiento } from '@/api/t
  * - «Guardar» guarda todo junto (todo o nada) y bloquea las filas; la
  *   lista vuelve ordenada por código.
  * - «Editar» habilita corregir las filas ya guardadas.
+ * - «Generar orden» (antes o después de recibir en almacén) es el valor
+ *   inicial de cada requerimiento: solo lo cambia el gerente y solo en
+ *   los de materiales.
  * No se borran: un tipo que ya no se usa se pasa a «Inactivo».
  * La usan el gerente (actor 'staff') y los empleados con Logística o
  * Administración (actor 'empleado').
@@ -26,6 +29,7 @@ const props = defineProps({
 const filas = ref([])
 const tiposOrden = ref([]) // [{ id, nombre, abreviatura, activo }] de la empresa
 const clases = ref([]) // [{ valor, texto }]: cómo se llena el requerimiento
+const momentos = ref([]) // [{ valor, texto }]: cuándo se genera la orden
 const cargando = ref(true) // true desde el inicio: no se agregan filas hasta tener la lista
 const guardando = ref(false)
 const editando = ref(false)
@@ -48,6 +52,7 @@ function desdeApi(f) {
     codigo: String(f.codigo),
     tipo_orden_id: f.tipo_orden_id,
     clase: f.clase,
+    orden_momento: f.orden_momento,
     activo: f.activo,
     _tipoOrdenOriginal: f.tipo_orden_id, // puede seguir con él aunque esté inactivo
   }
@@ -68,7 +73,7 @@ function siguienteCodigo() {
 }
 
 function filaNueva() {
-  return { _key: `n${siguienteClave++}`, id: null, nombre: '', codigo: siguienteCodigo(), tipo_orden_id: null, clase: null, activo: true }
+  return { _key: `n${siguienteClave++}`, id: null, nombre: '', codigo: siguienteCodigo(), tipo_orden_id: null, clase: null, orden_momento: 'antes', activo: true }
 }
 
 /** Lo que viaja al backend. */
@@ -80,8 +85,15 @@ function paraApi(f) {
     codigo: codigo === '' ? '' : Number(codigo),
     tipo_orden_id: f.tipo_orden_id,
     clase: f.clase,
+    orden_momento: f.orden_momento,
     activo: f.activo,
   }
+}
+
+const textoMomento = (v) => momentos.value.find((m) => m.valor === v)?.texto || '—'
+/** Solo los de materiales pasan por almacén: los demás vuelven a «antes». */
+function alCambiarClase(fila) {
+  if (fila.clase !== 'material' && props.actor === 'staff') fila.orden_momento = 'antes'
 }
 
 const firma = (f) => JSON.stringify(paraApi(f))
@@ -93,6 +105,7 @@ const activos = computed(() => filas.value.filter((f) => f.id && f.activo).lengt
 function ponerFilas(respuesta) {
   tiposOrden.value = respuesta.tipos_orden || []
   clases.value = respuesta.clases || []
+  momentos.value = respuesta.orden_momentos || []
   filas.value = respuesta.data.map(desdeApi)
   firmasGuardadas = Object.fromEntries(filas.value.map((f) => [f.id, firma(f)]))
 }
@@ -220,7 +233,7 @@ defineExpose({ hayCambios })
 </script>
 
 <template>
-  <div class="max-w-6xl">
+  <div class="max-w-7xl">
     <div class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 overflow-hidden">
       <el-table
         :data="filas"
@@ -318,7 +331,7 @@ defineExpose({ hayCambios })
           </template>
           <template #default="{ row }">
             <template v-if="esEditable(row)">
-              <el-select v-model="row.clase" placeholder="Elige" :class="{ 'con-error': errorDe(row, 'clase') }">
+              <el-select v-model="row.clase" placeholder="Elige" :class="{ 'con-error': errorDe(row, 'clase') }" @change="alCambiarClase(row)">
                 <el-option v-for="c in clases" :key="c.valor" :label="c.texto" :value="c.valor" />
               </el-select>
               <div v-if="errorDe(row, 'clase')" class="msg-error">{{ errorDe(row, 'clase') }}</div>
@@ -326,6 +339,23 @@ defineExpose({ hayCambios })
             <el-tag v-else :type="row.clase === 'restringido' ? 'info' : row.clase === 'material' ? 'primary' : 'warning'" size="small">
               {{ clases.find((c) => c.valor === row.clase)?.texto || '—' }}
             </el-tag>
+          </template>
+        </el-table-column>
+
+        <el-table-column min-width="230">
+          <template #header>
+            <el-tooltip content="Valor inicial de cada requerimiento de materiales. Logística lo puede cambiar en uno, con motivo. Solo el gerente cambia este valor." placement="top">
+              <span class="cursor-help">Generar orden</span>
+            </el-tooltip>
+          </template>
+          <template #default="{ row }">
+            <template v-if="esEditable(row) && actor === 'staff' && row.clase === 'material'">
+              <el-select v-model="row.orden_momento" :class="{ 'con-error': errorDe(row, 'orden_momento') }" :data-generar-orden="row.nombre">
+                <el-option v-for="m in momentos" :key="m.valor" :label="m.texto" :value="m.valor" />
+              </el-select>
+            </template>
+            <span v-else :data-generar-orden-texto="row.nombre">{{ textoMomento(row.orden_momento) }}</span>
+            <div v-if="errorDe(row, 'orden_momento')" class="msg-error">{{ errorDe(row, 'orden_momento') }}</div>
           </template>
         </el-table-column>
 

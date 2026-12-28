@@ -16,7 +16,7 @@ const dinero = (v) => `${simboloMoneda(props.moneda)} ${numeroS10(v)}`
 const tarjetas = computed(() => [
   { clave: 'presupuestado', texto: `${props.directo ? 'Costo directo presupuestado' : 'Gastos generales presupuestados'}${reembolsables.value.filas.length || props.datos.no_se_compran.length ? ' (lo que se compra)' : ''}` },
   { clave: 'gastado', texto: 'Gastado (órdenes aprobadas)' },
-  { clave: 'en_tramite', texto: 'En trámite (por aprobar)' },
+  { clave: 'en_tramite', texto: 'En trámite (por aprobar o recibido sin orden)' },
   { clave: 'saldo', texto: 'Saldo', rojo: Number(props.datos.total.saldo) < 0 },
 ])
 </script>

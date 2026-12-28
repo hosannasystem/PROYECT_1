@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Carbon;
 use LogicException;
 
 /**
@@ -13,6 +14,7 @@ use LogicException;
  *
  * Estados: por_enviar → en_ruta → conforme (OK) | observado (FALTANTE)
  * → reingreso_en_ruta (el proveedor reenvía) → conforme | observado …
+ * Observado, si nació sin orden → cerrado: Logística cierra el faltante.
  */
 class EnvioAlmacenItem extends Model
 {
@@ -26,6 +28,9 @@ class EnvioAlmacenItem extends Model
 
     public const REINGRESO_EN_RUTA = 'reingreso_en_ruta';
 
+    /** Lo que falta ya no llegará; a la orden entra `cierre_cantidad`. */
+    public const CERRADO = 'cerrado';
+
     public const ANULADO = 'anulado';
 
     public const ESTADOS = [
@@ -34,6 +39,7 @@ class EnvioAlmacenItem extends Model
         self::CONFORME => 'Conforme',
         self::OBSERVADO => 'Observado',
         self::REINGRESO_EN_RUTA => 'Reingreso en ruta',
+        self::CERRADO => 'Faltante cerrado',
         self::ANULADO => 'Anulado',
     ];
 
@@ -66,8 +72,11 @@ class EnvioAlmacenItem extends Model
             'item' => 'integer',
             'cantidad' => 'decimal:3',
             'cantidad_recibida' => 'decimal:3',
+            'precio' => 'decimal:4',
             'fecha_ingreso' => 'date:Y-m-d',
             'recibido_en' => 'datetime',
+            'cierre_cantidad' => 'decimal:3',
+            'cerrado_en' => 'datetime',
         ];
     }
 
@@ -79,6 +88,23 @@ class EnvioAlmacenItem extends Model
     public function ordenItem(): BelongsTo
     {
         return $this->belongsTo(OrdenItem::class);
+    }
+
+    /** Su producto en la orden que se hizo con lo recibido (si el envío nació sin orden). */
+    public function ordenItemGenerado(): HasOne
+    {
+        return $this->hasOne(OrdenItem::class)->where('vigente', true);
+    }
+
+    /** La orden de este producto; con $soloEnviada, nada si el proveedor todavía no la recibe. */
+    public function numeroOrden(bool $soloEnviada = false): ?string
+    {
+        if ($this->envio->orden) {
+            return $this->envio->orden->numeroConTipo(); // el envío nació de ella: el proveedor ya la tenía
+        }
+        $o = $this->ordenItemGenerado?->orden;
+
+        return $o && (! $soloEnviada || $o->estado === Orden::ENVIADA) ? $o->numeroConTipo() : null;
     }
 
     public function requerimientoItem(): BelongsTo
@@ -152,6 +178,43 @@ class EnvioAlmacenItem extends Model
             MovimientoAlmacen::entrada($this, $this->envio->almacen_id, MovimientoAlmacen::ORIGEN_RECEPCION, $this, (float) $this->cantidad_recibida,
                 $this->fecha_ingreso->toDateString(), $this->estado_material, $this->ubicacion, $empleado);
         }
+    }
+
+    /** Lo que entra a la orden: lo enviado, o lo que se aceptó al cerrar el faltante. */
+    public function cantidadParaOrden(): string
+    {
+        return $this->estado === self::CERRADO ? $this->cierre_cantidad : $this->cantidad;
+    }
+
+    /** Desde cuándo se puede hacer su orden. */
+    public function listoDesde(): ?Carbon
+    {
+        return $this->cerrado_en ?? $this->reingresos->max('recibido_en') ?? $this->recibido_en;
+    }
+
+    public function cerradoPor(): BelongsTo
+    {
+        return $this->belongsTo(Empleado::class, 'cerrado_por');
+    }
+
+    /** Lo que se puede aceptar al cerrar el faltante: lo recibido, sin pasar lo enviado. */
+    public function maximoCierre(): float
+    {
+        return min($this->cantidadTotalRecibida(), (float) $this->cantidad);
+    }
+
+    /**
+     * Cierra el faltante: lo que falta ya no se espera y a la orden entra
+     * $cantidad. Borra el reingreso que el proveedor no llegó a enviar.
+     * Guarda. Llamar dentro de una transacción.
+     */
+    public function cerrarFaltante(float $cantidad, string $motivo, Empleado $empleado): void
+    {
+        if ($this->estado !== self::OBSERVADO || ! $this->envio->sinOrden()) {
+            throw new LogicException('Solo se cierra el faltante de un producto observado de una guía sin orden.');
+        }
+        $this->reingresoAbierto()->delete();
+        $this->forceFill(['estado' => self::CERRADO, 'cierre_cantidad' => $cantidad, 'cierre_motivo' => $motivo, 'cerrado_en' => now(), 'cerrado_por' => $empleado->id])->save();
     }
 
     /** Abre un reingreso (borrador del proveedor) para un producto observado. Guarda. */

@@ -247,6 +247,7 @@ class MisRequerimientosController extends Controller
                     'anio' => (int) $hoy->year,
                     'fecha' => $hoy->toDateString(),
                     'clase' => $clase,
+                    'orden_momento' => $clase === Requerimiento::CLASE_MATERIAL ? $tipo->orden_momento : TipoRequerimiento::ORDEN_ANTES,
                     'estado' => Requerimiento::PENDIENTE,
                     'nivel_actual' => 1,
                     'solicitante_nombre' => mb_strtoupper($empleado->nombre_completo),

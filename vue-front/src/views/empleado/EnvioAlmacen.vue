@@ -5,10 +5,11 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Upload, Delete, WarningFilled } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
 import {
-  opcionesEnviosAlmacen, prepararEnvioAlmacen, verEnvioAlmacen, crearEnvioAlmacen, corregirEnvioAlmacen,
-  borrarEnvioAlmacen, enviarGuiaAlmacen, anularEnvioAlmacen,
+  opcionesEnviosAlmacen, prepararEnvioAlmacen, prepararEnvioSinOrden, verEnvioAlmacen, crearEnvioAlmacen, corregirEnvioAlmacen,
+  borrarEnvioAlmacen, enviarGuiaAlmacen, anularEnvioAlmacen, cerrarFaltanteEnvio,
 } from '@/api/enviosAlmacen'
 import { fechaCorta, fechaHora } from '@/utils/requerimiento'
+import { calcularTotales, dinero, precio as fmtPrecio } from '@/utils/orden'
 import { ENVIO_TIPO, ENVIO_TEXTO, ITEM_TIPO, cantidad, hoyLima } from '@/utils/envioAlmacen'
 
 /**
@@ -17,6 +18,9 @@ import { ENVIO_TIPO, ENVIO_TEXTO, ITEM_TIPO, cantidad, hoyLima } from '@/utils/e
  *    almacén. 2) Registrar la guía: serie, número y fecha. 3) Enviar la
  *    guía al almacén: el PDF va al correo de guías (no se guarda).
  * Enviado, muestra lo que registra el almacén (solo para ver).
+ * Sin orden (requerimiento con la orden «después de recibir»): en el paso 1
+ * va además el precio acordado, con el que luego se hará la orden. El
+ * almacén no lo ve.
  */
 const router = useRouter()
 const route = useRoute()
@@ -30,8 +34,11 @@ const tipos = ref([])
 const correoEnvio = ref(true)
 const orden = ref(null)
 const envio = ref(null) // detalle guardado (null si es nuevo)
-const productos = ref([]) // [{ orden_item_id, item, descripcion, unidad, cantidad, enviado, pendiente, marcado, manda }]
+const productos = ref([]) // [{ clave, item, descripcion, unidad, cantidad, enviado, pendiente, marcado, manda, precio, origen: 'lista'|'mano' }]
 const almacenId = ref(null)
+const monedas = ref([])
+const monedaId = ref(null)
+const incluyeIgv = ref(true)
 const guia = ref({ serie: '', numero: '', fecha: '' })
 const errores = ref({})
 const pdf = ref(null)
@@ -44,19 +51,80 @@ const porTipo = computed(() => tipos.value.map((t) => ({ ...t, lista: almacenes.
 const marcados = computed(() => productos.value.filter((p) => p.marcado))
 const err = (k) => errores.value[k]?.[0]
 
+// ---------- Sin orden: cerrar un faltante ----------
+const cierre = ref(null) // { item, cantidad, motivo }
+const cerrando = ref(false)
+const erroresCierre = ref({})
+function abrirCierre(item) {
+  erroresCierre.value = {}
+  cierre.value = { item, cantidad: item.maximo_cierre, motivo: '' }
+}
+async function cerrarFaltante() {
+  cerrando.value = true
+  erroresCierre.value = {}
+  try {
+    const r = await cerrarFaltanteEnvio(envio.value.id, cierre.value.item.id, { cantidad: cierre.value.cantidad, motivo: cierre.value.motivo })
+    envio.value = r.data
+    cierre.value = null
+    ElMessage.success(r.message)
+  } catch (e) {
+    erroresCierre.value = e?.response?.data?.errors || {}
+    ElMessage.error(Object.values(erroresCierre.value)[0]?.[0] || e?.response?.data?.message || 'No se pudo cerrar el faltante.')
+  } finally {
+    cerrando.value = false
+  }
+}
+
+// ---------- Sin orden: precio acordado ----------
+const sinOrden = computed(() => !!orden.value?.sin_orden)
+const simbolo = computed(() => (monedas.value.find((m) => m.id === monedaId.value) || envio.value?.moneda)?.simbolo || '')
+const sugerencia = (p) => p.sugeridos?.find((s) => s.moneda_id === monedaId.value) || null
+const valorLista = (s) => (s ? Number(incluyeIgv.value ? s.con_igv : s.sin_igv) : null)
+const totales = computed(() => calcularTotales(marcados.value.map((p) => [p.manda || 0, p.precio || 0]), incluyeIgv.value))
+const totalesEnviado = computed(() => calcularTotales((envio.value?.items || []).map((i) => [i.cantidad, i.precio || 0]), envio.value?.incluye_igv ?? true))
+/** Al cambiar la moneda o el IGV, los precios que vienen de la lista se actualizan. */
+function alCambiarMoneda() {
+  for (const p of productos.value) {
+    if (p.origen === 'lista') p.precio = valorLista(sugerencia(p))
+  }
+  cambios.value = true
+}
+function alEscribirPrecio(p) {
+  const s = valorLista(sugerencia(p))
+  p.origen = p.precio === null || p.precio === undefined || (s !== null && Number(p.precio) === s) ? 'lista' : 'mano'
+  cambios.value = true
+}
+function usarLista(p) {
+  p.precio = valorLista(sugerencia(p))
+  p.origen = 'lista'
+  cambios.value = true
+}
+
 function deProductos(lista, items = []) {
-  const elegidos = Object.fromEntries(items.map((i) => [i.orden_item_id, i.cantidad]))
-  productos.value = lista.map((p) => ({
-    ...p,
-    marcado: items.length ? p.orden_item_id in elegidos : p.pendiente > 0,
-    manda: elegidos[p.orden_item_id] ?? (p.pendiente > 0 ? p.pendiente : null),
-  }))
+  const claveDe = (x) => x.asignacion_id ?? x.orden_item_id
+  const elegidos = Object.fromEntries(items.map((i) => [claveDe(i), i]))
+  productos.value = lista.map((p) => {
+    const clave = claveDe(p)
+    const ya = elegidos[clave]
+    const deLista = valorLista(sugerencia(p))
+    const precio = ya ? ya.precio : (p.anterior?.precio ?? deLista)
+    return {
+      ...p,
+      clave,
+      marcado: items.length ? !!ya : p.pendiente > 0,
+      manda: ya?.cantidad ?? (p.pendiente > 0 ? p.pendiente : null),
+      precio,
+      origen: precio === null || precio === deLista ? 'lista' : 'mano',
+    }
+  })
 }
 
 function deEnvio(d) {
   envio.value = d
   orden.value = d.orden
   almacenId.value = d.almacen?.id ?? null
+  monedaId.value = d.moneda_id
+  incluyeIgv.value = d.incluye_igv ?? true
   guia.value = { serie: d.guia_serie || '', numero: d.guia_numero || '', fecha: d.guia_fecha || '' }
   if (d.editable) deProductos(d.productos || [], d.items)
   cambios.value = false
@@ -69,43 +137,52 @@ async function cargar() {
     almacenes.value = op.almacenes
     tipos.value = op.tipos
     correoEnvio.value = op.correo_envio
+    monedas.value = op.monedas
     if (route.params.id) {
       deEnvio((await verEnvioAlmacen(route.params.id)).data)
     } else {
-      const p = (await prepararEnvioAlmacen(route.params.orden)).data
+      const p = (await (route.params.reqEnvio ? prepararEnvioSinOrden(route.params.reqEnvio) : prepararEnvioAlmacen(route.params.orden))).data
       orden.value = p.orden
       almacenId.value = p.almacen_sugerido_id
+      monedaId.value = p.moneda_id ?? null
+      incluyeIgv.value = p.incluye_igv ?? true
       guia.value = { serie: '', numero: '', fecha: hoyLima() }
       deProductos(p.productos)
     }
   } catch (e) {
     ElMessage.error(e?.response?.data?.message || 'No se pudo cargar.')
-    router.push({ name: 'empleado-envios-almacen' })
+    volver()
   } finally {
     cargando.value = false
   }
 }
 
+/** A la lista, en la pestaña de este envío. */
+const volver = () => router.push({ name: 'empleado-envios-almacen', query: sinOrden.value || route.params.reqEnvio ? { tipo: 'sin-orden' } : {} })
+
 function cuerpo() {
   const g = guia.value
   const conGuia = g.serie.trim() || g.numero.trim()
   return {
-    ...(esNuevo.value ? { orden_id: orden.value.id } : {}),
+    ...(esNuevo.value ? { [sinOrden.value ? 'requerimiento_envio_id' : 'orden_id']: orden.value.id } : {}),
+    ...(sinOrden.value ? { moneda_id: monedaId.value, incluye_igv: incluyeIgv.value } : {}),
     almacen_id: almacenId.value,
-    items: marcados.value.map((p) => ({ orden_item_id: p.orden_item_id, cantidad: p.manda })),
+    items: marcados.value.map((p) => (sinOrden.value
+      ? { asignacion_id: p.clave, cantidad: p.manda, precio: p.precio, cotizacion_precio_envio_id: p.origen === 'lista' ? sugerencia(p)?.cotizacion_precio_envio_id || null : null }
+      : { orden_item_id: p.clave, cantidad: p.manda })),
     guia_serie: conGuia ? g.serie.trim().toUpperCase() : null,
     guia_numero: conGuia ? g.numero.trim() : null,
     guia_fecha: conGuia ? g.fecha || null : null,
   }
 }
 
-/** Errores de los productos vienen por posición (items.N): los paso a su orden_item_id. */
+/** Errores de los productos vienen por posición (items.N): los paso a su producto (el del precio, aparte). */
 function mostrarErrores(e) {
   const lista = e?.response?.data?.errors || {}
   const datos = {}
   for (const [k, v] of Object.entries(lista)) {
     const m = k.match(/^items\.(\d+)\.(\w+)$/)
-    if (m && marcados.value[m[1]]) datos[`p${marcados.value[m[1]].orden_item_id}`] = v
+    if (m && marcados.value[m[1]]) datos[`${m[2] === 'precio' ? 'precio' : 'p'}${marcados.value[m[1]].clave}`] = v
     else datos[k] = v
   }
   errores.value = datos
@@ -184,7 +261,7 @@ async function borrar() {
   try {
     await borrarEnvioAlmacen(envio.value.id)
     ElMessage.success('Envío borrado.')
-    router.push({ name: 'empleado-envios-almacen' })
+    volver()
   } catch (e) {
     ElMessage.error(e?.response?.data?.message || 'No se pudo borrar.')
   }
@@ -227,14 +304,22 @@ onMounted(cargar)
 <template>
   <EmpleadoLayout>
     <div class="mb-4 flex flex-wrap items-start gap-3">
-      <el-button :icon="ArrowLeft" circle size="small" @click="router.push({ name: 'empleado-envios-almacen' })" />
+      <el-button :icon="ArrowLeft" circle size="small" @click="volver" />
       <div class="flex-1 min-w-0">
         <h2 class="text-lg font-semibold text-brand-primary dark:text-white">
           Envío a almacén
           <el-tag v-if="envio" size="small" class="ml-2 align-middle" :type="ENVIO_TIPO[envio.estado]" data-estado-envio>{{ ENVIO_TEXTO[envio.estado] }}</el-tag>
         </h2>
         <p v-if="orden" class="text-sm text-gray-500 dark:text-gray-400">
-          {{ orden.tipo_orden_abreviatura }} <span class="font-mono">{{ orden.numero }}</span> · Requerimiento
+          <template v-if="sinOrden">
+            <span v-if="envio?.ordenes_generadas?.length" data-ordenes-generadas>
+              Orden con lo recibido:
+              <el-link v-for="o in envio.ordenes_generadas" :key="o.id" type="primary" class="font-mono mr-1" @click="router.push({ name: 'empleado-orden', params: { id: o.id } })">{{ o.numero }}</el-link>
+            </span>
+            <b v-else class="text-amber-600" data-sin-orden>Sin orden (se hará con lo recibido)</b>
+          </template>
+          <template v-else>{{ orden.tipo_orden_abreviatura }} <span class="font-mono">{{ orden.numero }}</span></template>
+          · Requerimiento
           <span class="font-mono">{{ orden.requerimiento_numero }}</span> ({{ orden.area }} · {{ ambito(orden) }}) ·
           {{ orden.proveedor?.razon_social }}
         </p>
@@ -275,6 +360,18 @@ onMounted(cargar)
           </div>
         </div>
 
+        <div v-if="sinOrden" class="flex flex-wrap items-center gap-3 mb-3" data-precio-acordado>
+          <div>
+            <div class="text-xs text-gray-500 mb-1">Moneda del precio acordado</div>
+            <el-select v-model="monedaId" class="!w-48" placeholder="Elige" data-moneda :class="{ 'con-error': err('moneda_id') }" @change="alCambiarMoneda">
+              <el-option v-for="m in monedas" :key="m.id" :label="`${m.nombre} (${m.simbolo})`" :value="m.id" />
+            </el-select>
+            <div v-if="err('moneda_id')" class="msg-error">{{ err('moneda_id') }}</div>
+          </div>
+          <el-checkbox v-model="incluyeIgv" class="mt-4" data-igv @change="alCambiarMoneda">Los precios incluyen IGV</el-checkbox>
+          <span class="mt-4 text-xs text-gray-500">Con estos precios se hará la orden. El almacén no los ve.</span>
+        </div>
+
         <el-table :data="productos" size="small" class="tabla-excel" data-tabla-productos>
           <el-table-column width="45" align="center">
             <template #header><el-checkbox :model-value="todos" @change="marcarTodo" /></template>
@@ -285,7 +382,7 @@ onMounted(cargar)
           <el-table-column label="ÍTEM" prop="item" width="55" align="center" />
           <el-table-column label="DESCRIPCIÓN" min-width="220" prop="descripcion" />
           <el-table-column label="U.M." width="70" align="center" prop="unidad" />
-          <el-table-column label="CANTIDAD DE LA ORDEN" width="105" align="right">
+          <el-table-column :label="sinOrden ? 'CANTIDAD PEDIDA' : 'CANTIDAD DE LA ORDEN'" width="105" align="right">
             <template #default="{ row }">{{ cantidad(row.cantidad) }}</template>
           </el-table-column>
           <el-table-column label="YA ENVIADO" width="90" align="right">
@@ -294,13 +391,28 @@ onMounted(cargar)
           <el-table-column label="CANTIDAD QUE MANDA" width="150">
             <template #default="{ row }">
               <el-input-number v-if="row.pendiente > 0" v-model="row.manda" :min="0.001" :max="row.pendiente" :step="1" :controls="false"
-                size="small" class="!w-full" :disabled="!row.marcado" :data-cantidad="row.item" :class="{ 'con-error': err(`p${row.orden_item_id}`) }" @change="cambios = true" />
+                size="small" class="!w-full" :disabled="!row.marcado" :data-cantidad="row.item" :class="{ 'con-error': err(`p${row.clave}`) }" @change="cambios = true" />
               <span v-else class="text-xs text-green-600">Ya se mandó todo</span>
-              <div v-if="err(`p${row.orden_item_id}`)" class="msg-error">{{ err(`p${row.orden_item_id}`) }}</div>
+              <div v-if="err(`p${row.clave}`)" class="msg-error">{{ err(`p${row.clave}`) }}</div>
               <div v-else-if="row.pendiente > 0" class="text-xs text-gray-400">Falta: {{ cantidad(row.pendiente) }}</div>
             </template>
           </el-table-column>
+          <el-table-column v-if="sinOrden" :label="`PRECIO ACORDADO ${simbolo}`" width="170">
+            <template #default="{ row }">
+              <template v-if="row.pendiente > 0">
+                <el-input-number v-model="row.precio" :min="0" :precision="4" :controls="false" size="small" class="!w-full" :disabled="!row.marcado"
+                  :data-precio="row.item" :class="{ 'con-error': err(`precio${row.clave}`) }" @change="alEscribirPrecio(row)" />
+                <div v-if="err(`precio${row.clave}`)" class="msg-error">{{ err(`precio${row.clave}`) }}</div>
+                <el-button v-else-if="row.origen === 'mano' && sugerencia(row)" link type="primary" size="small" @click="usarLista(row)">Usar precio de lista: {{ fmtPrecio(valorLista(sugerencia(row))) }}</el-button>
+                <div v-else class="text-xs text-gray-400">{{ sugerencia(row) ? 'Precio de lista aprobado' : 'Sin precio de lista' }}</div>
+              </template>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="sinOrden" :label="`IMPORTE ${simbolo}`" width="110" align="right">
+            <template #default="{ row }">{{ row.marcado ? dinero((row.manda || 0) * (row.precio || 0)) : '' }}</template>
+          </el-table-column>
         </el-table>
+        <div v-if="sinOrden" class="mt-2 text-right text-sm" data-total-acordado>Total acordado de este envío: <b>{{ simbolo }} {{ dinero(totales.total) }}</b> <span class="text-xs text-gray-500">con IGV</span></div>
         <div v-if="err('items')" class="msg-error mt-1">{{ err('items') }}</div>
       </section>
 
@@ -374,6 +486,9 @@ onMounted(cargar)
           <el-table-column label="CANTIDAD RECIBIDA" width="95" align="right">
             <template #default="{ row }">{{ row.total_recibido === null ? '' : cantidad(row.total_recibido) }}</template>
           </el-table-column>
+          <el-table-column v-if="envio.moneda_id" :label="`PRECIO ACORDADO ${envio.moneda?.simbolo || ''}`" width="100" align="right">
+            <template #default="{ row }">{{ row.precio === null ? '' : fmtPrecio(row.precio) }}</template>
+          </el-table-column>
           <el-table-column label="FECHA DE INGRESO" width="100" align="center">
             <template #default="{ row }">{{ fechaCorta(row.fecha_ingreso) }}</template>
           </el-table-column>
@@ -388,15 +503,37 @@ onMounted(cargar)
             <template #default="{ row }">
               <el-tag size="small" :type="ITEM_TIPO[row.estado]" :data-estado-item="row.item">{{ row.estado_texto }}</el-tag>
               <div v-if="row.recibido_por" class="text-xs text-gray-500 leading-tight mt-0.5">{{ row.recibido_por }}</div>
+              <el-button v-if="row.puede_cerrar" link type="primary" size="small" :data-cerrar-faltante="row.item" @click="abrirCierre(row)">Cerrar faltante</el-button>
+              <div v-if="row.estado === 'cerrado'" class="text-xs text-gray-500 leading-tight mt-0.5" :data-cierre="row.item">Se aceptó {{ cantidad(row.cierre_cantidad) }}: {{ row.cierre_motivo }} ({{ row.cerrado_por }})</div>
             </template>
           </el-table-column>
         </el-table>
+        <div v-if="envio.moneda_id" class="mt-2 text-right text-sm" data-total-enviado>Total acordado de lo enviado: <b>{{ envio.moneda?.simbolo }} {{ dinero(totalesEnviado.total) }}</b> <span class="text-xs text-gray-500">con IGV</span></div>
         <div v-if="envio.anulable" class="mt-3">
           <el-button type="danger" plain data-anular @click="anular">Anular envío</el-button>
           <span class="text-xs text-gray-500 ml-2">Solo mientras el almacén no reciba nada.</span>
         </div>
       </section>
     </template>
+
+    <el-dialog :model-value="!!cierre" title="Cerrar faltante" width="min(480px, 95vw)" data-dialogo-cierre @close="cierre = null">
+      <template v-if="cierre">
+        <p class="text-sm mb-3">
+          <b>{{ cierre.item.descripcion }}</b>: se enviaron {{ cantidad(cierre.item.cantidad) }} {{ cierre.item.unidad }} y el almacén recibió {{ cantidad(cierre.item.total_recibido) }}.
+          Úsalo si el proveedor ya no mandará lo que falta. La orden saldrá solo por la cantidad que aceptes. No se puede deshacer.
+        </p>
+        <div class="text-xs text-gray-500 mb-1">Cantidad que se acepta y se paga (0 = nada)</div>
+        <el-input-number v-model="cierre.cantidad" :min="0" :max="cierre.item.maximo_cierre" :controls="false" class="!w-40" data-cierre-cantidad />
+        <div v-if="erroresCierre.cantidad" class="msg-error">{{ erroresCierre.cantidad[0] }}</div>
+        <div class="text-xs text-gray-500 mb-1 mt-3">Motivo</div>
+        <el-input v-model="cierre.motivo" type="textarea" :rows="2" maxlength="300" placeholder="Ej.: el proveedor ya no tiene stock" data-cierre-motivo />
+        <div v-if="erroresCierre.motivo" class="msg-error">{{ erroresCierre.motivo[0] }}</div>
+      </template>
+      <template #footer>
+        <el-button @click="cierre = null">Cancelar</el-button>
+        <el-button type="primary" :loading="cerrando" :disabled="!cierre?.motivo.trim() || cierre?.cantidad === null || cierre?.cantidad === undefined" data-confirmar-cierre @click="cerrarFaltante">Cerrar faltante</el-button>
+      </template>
+    </el-dialog>
   </EmpleadoLayout>
 </template>
 

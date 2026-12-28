@@ -470,6 +470,12 @@ export default [
     meta: { actor: 'empleado', modulo: 'logistica', menu: '/empleado/ordenes' },
   },
   {
+    path: '/empleado/ordenes/nueva-recibida/:recibido(\\d+)',
+    name: 'empleado-orden-recibida',
+    component: () => import('@/views/empleado/Orden.vue'),
+    meta: { actor: 'empleado', modulo: 'logistica', menu: '/empleado/ordenes' },
+  },
+  {
     path: '/empleado/ordenes/:id(\\d+)',
     name: 'empleado-orden',
     component: () => import('@/views/empleado/Orden.vue'),
@@ -484,6 +490,12 @@ export default [
   {
     path: '/empleado/envios-almacen/nuevo/:orden(\\d+)',
     name: 'empleado-envio-almacen-nuevo',
+    component: () => import('@/views/empleado/EnvioAlmacen.vue'),
+    meta: { actor: 'empleado', modulo: 'logistica', menu: '/empleado/envios-almacen' },
+  },
+  {
+    path: '/empleado/envios-almacen/nuevo-sin-orden/:reqEnvio(\\d+)',
+    name: 'empleado-envio-almacen-sin-orden',
     component: () => import('@/views/empleado/EnvioAlmacen.vue'),
     meta: { actor: 'empleado', modulo: 'logistica', menu: '/empleado/envios-almacen' },
   },

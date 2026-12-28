@@ -38,6 +38,11 @@ export function enviarRequerimiento(id, asignaciones) {
   return request({ url: `/empleado/requerimientos/${id}/enviar`, method: 'post', data: { asignaciones }, timeout: 120000 })
 }
 
+/** Cambia cuándo se genera la orden: 'antes' | 'despues' de recibir en almacén. Devuelve { message, data }. */
+export function cambiarOrdenMomento(id, ordenMomento, motivo) {
+  return request({ url: `/empleado/requerimientos/${id}/orden-momento`, method: 'put', data: { orden_momento: ordenMomento, motivo } })
+}
+
 /** Envía (otra vez) el correo con el PDF al proveedor de ese envío. */
 export function correoEnvio(id, envioId) {
   return request({ url: `/empleado/requerimientos/${id}/envios/${envioId}/correo`, method: 'post', timeout: 60000 })

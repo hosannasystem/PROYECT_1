@@ -104,7 +104,8 @@ onMounted(cargar)
           <el-table-column label="ÁREA" width="150" prop="area" />
           <el-table-column label="ORDEN / PROVEEDOR" min-width="180">
             <template #default="{ row }">
-              <div class="font-mono">{{ row.orden_numero }}</div>
+              <div v-if="row.orden_numero" class="font-mono">{{ row.orden_numero }}</div>
+              <el-tag v-else size="small" type="warning">Orden por generar</el-tag>
               <div class="text-xs text-gray-500">{{ row.proveedor }}</div>
             </template>
           </el-table-column>

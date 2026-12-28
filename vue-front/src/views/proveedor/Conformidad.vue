@@ -191,7 +191,8 @@ onMounted(async () => {
         </el-table-column>
         <el-table-column label="VER LA CONFORMIDAD DE ALMACÉN" width="120" align="center">
           <template #default="{ row }">
-            <el-tag size="small" :type="row.conformidad === 'CONFORME' ? 'success' : 'danger'" :data-conformidad="row.descripcion">{{ row.conformidad }}</el-tag>
+            <el-tag size="small" :type="{ CONFORME: 'success', 'FALTANTE CERRADO': 'info' }[row.conformidad] || 'danger'" :data-conformidad="row.descripcion">{{ row.conformidad }}</el-tag>
+            <div v-if="row.cierre_cantidad !== null" class="text-xs text-gray-500 mt-0.5">Se aceptó {{ cantidad(row.cierre_cantidad) }}. Ya no envíes el resto.</div>
           </template>
         </el-table-column>
         <el-table-column label="COMENTARIO DE ALMACÉN" width="150" label-class-name="cab-amarilla">
@@ -240,7 +241,7 @@ onMounted(async () => {
             </template>
           </el-table-column>
           <el-table-column label="N.º DE ORDEN" width="115" label-class-name="cab-morada">
-            <template #default="{ row }"><span class="font-mono whitespace-nowrap">{{ row.orden_numero }}</span></template>
+            <template #default="{ row }"><span class="font-mono whitespace-nowrap">{{ row.orden_numero || 'Por generar' }}</span></template>
           </el-table-column>
           <el-table-column label="REINGRESO DE ATENCIÓN" width="130" label-class-name="cab-morada">
             <template #default="{ row }">

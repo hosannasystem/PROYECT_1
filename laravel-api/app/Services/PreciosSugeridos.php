@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Cotizacion;
 use App\Models\CotizacionPrecioEnvio;
+use App\Models\Moneda;
 use Illuminate\Support\Collection;
 
 /**
@@ -72,6 +73,23 @@ class PreciosSugeridos
         }
 
         return $resultado;
+    }
+
+    /**
+     * Moneda que más precios de lista tiene; si empatan, soles (PEN); sin
+     * precios de lista, soles. $sugerencias: todas, en una sola lista.
+     */
+    public static function moneda(int $empresaId, Collection $sugerencias): ?int
+    {
+        $pen = Moneda::where('empresa_id', $empresaId)->where('activo', true)->where('codigo', 'PEN')->value('id');
+        $conteo = $sugerencias->pluck('moneda_id')->countBy();
+        if ($conteo->isEmpty()) {
+            return $pen ? (int) $pen : null;
+        }
+        $max = $conteo->max();
+        $mejores = $conteo->filter(fn ($n) => $n === $max)->keys();
+
+        return (int) ($mejores->contains($pen) ? $pen : $mejores->first());
     }
 
     /** ¿Ese envío de precio puede usarse en una orden de ese proveedor y moneda? */

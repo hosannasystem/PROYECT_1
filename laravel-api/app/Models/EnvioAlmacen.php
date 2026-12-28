@@ -13,6 +13,10 @@ use LogicException;
  * de una orden ENVIADA, con la guía (serie, número, fecha). El PDF de la
  * guía va por correo al «correo de guías» del almacén y no se guarda.
  *
+ * Si el requerimiento genera la orden «después de recibir», nace sin orden:
+ * de lo que atendió un proveedor (requerimiento_envio), con el precio
+ * acordado en cada producto, su moneda y si incluye IGV.
+ *
  * Estados: borrador (el logístico lo arma; se puede borrar) → en_ruta (el
  * almacén ya lo ve) → anulado (solo si el almacén no recibió nada).
  */
@@ -43,6 +47,7 @@ class EnvioAlmacen extends Model
     {
         return [
             'guia_fecha' => 'date:Y-m-d',
+            'incluye_igv' => 'boolean',
             'enviado_en' => 'datetime',
             'correo_enviado_en' => 'datetime',
             'anulado_en' => 'datetime',
@@ -52,6 +57,35 @@ class EnvioAlmacen extends Model
     public function orden(): BelongsTo
     {
         return $this->belongsTo(Orden::class);
+    }
+
+    /** Nació sin orden (se hace con lo recibido conforme: ver ordenesGeneradas). */
+    public function sinOrden(): bool
+    {
+        return $this->orden_id === null;
+    }
+
+    /** Órdenes no anuladas hechas con lo que se recibió de esta guía. */
+    public function ordenesGeneradas(): HasMany
+    {
+        return $this->hasMany(Orden::class)->where('estado', '<>', Orden::ANULADA)->orderBy('id');
+    }
+
+    /** «OC 00001-2026»: la orden con que nació o las que se hicieron con lo recibido. */
+    public function numeroOrden(): ?string
+    {
+        return ($this->orden ? collect([$this->orden]) : $this->ordenesGeneradas)->map(fn (Orden $o) => $o->numeroConTipo())->implode(', ') ?: null;
+    }
+
+    /** El proveedor y sus productos en el requerimiento (solo si nació sin orden). */
+    public function requerimientoEnvio(): BelongsTo
+    {
+        return $this->belongsTo(RequerimientoEnvio::class);
+    }
+
+    public function moneda(): BelongsTo
+    {
+        return $this->belongsTo(Moneda::class);
     }
 
     public function requerimiento(): BelongsTo

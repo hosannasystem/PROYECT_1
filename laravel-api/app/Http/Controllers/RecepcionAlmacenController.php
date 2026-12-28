@@ -86,7 +86,7 @@ class RecepcionAlmacenController extends Controller
         $pagina = (clone $base)
             ->when($request->query('ver', 'por_recibir') === 'por_recibir', $enRuta)
             ->with(['almacen:id,nombre,codigo,tipo', 'proveedor:id,ruc,razon_social', 'requerimiento:id,correlativo,codigo_area,anio,fecha,area_nombre,proyecto_id',
-                'requerimiento.proyecto:id,codigo', 'orden:id,correlativo,anio,tipo_orden_id', 'orden.tipoOrden:id,abreviatura', 'items:id,envio_almacen_id,estado'])
+                'requerimiento.proyecto:id,codigo', 'orden:id,correlativo,anio,tipo_orden_id', 'orden.tipoOrden:id,abreviatura', 'ordenesGeneradas.tipoOrden:id,abreviatura', 'items:id,envio_almacen_id,estado'])
             ->orderByDesc('enviado_en')->orderByDesc('id')
             ->paginate((int) ($request->query('por_pagina') ?: 20));
 
@@ -293,7 +293,7 @@ class RecepcionAlmacenController extends Controller
             'area' => $req?->area_nombre,
             'ambito' => $req?->proyecto_id ? 'proyecto' : 'corporativo',
             'proyecto' => $req?->proyecto?->codigo,
-            'orden_numero' => $e->orden ? $e->orden->tipoOrden?->abreviatura.' '.$e->orden->numero : null,
+            'orden_numero' => $e->numeroOrden(),
             'proveedor' => $e->proveedor?->razon_social,
             'guia' => $e->guia,
             'guia_fecha' => $e->guia_fecha?->format('Y-m-d'),
@@ -310,7 +310,8 @@ class RecepcionAlmacenController extends Controller
     {
         $e->loadMissing(['almacen.proyecto:id,codigo,nombre', 'almacen.responsable:id,nombre_completo', 'proveedor:id,ruc,razon_social',
             'requerimiento.proyecto:id,codigo', 'orden.tipoOrden:id,abreviatura', 'logistico:id,nombre_completo',
-            'items.unidadMedida:id,abreviatura', 'items.recibidoPor:id,nombre_completo', 'items.requerimientoItem:id,centro_costo,observaciones', 'items.reingresos']);
+            'items.unidadMedida:id,abreviatura', 'items.recibidoPor:id,nombre_completo', 'items.requerimientoItem:id,descripcion,centro_costo,observaciones,presupuesto_partida_id,presupuesto_gasto_id,insumo',
+            'items.requerimientoItem.partida.presupuesto.proyecto', 'items.requerimientoItem.gasto.presupuesto.proyecto', 'items.reingresos']);
 
         return $this->fila($e) + [
             'almacen' => EnvioAlmacenController::almacen($e->almacen),
@@ -322,7 +323,7 @@ class RecepcionAlmacenController extends Controller
                 'descripcion' => $i->descripcion,
                 'unidad' => $i->unidadMedida?->abreviatura,
                 'cantidad' => (float) $i->cantidad,
-                'centro_costo' => $i->requerimientoItem?->centro_costo,
+                'centro_costo' => implode("\n", $i->requerimientoItem?->lineasCentroCosto((bool) $e->requerimiento?->proyecto_id) ?? []),
                 'observaciones' => $i->requerimientoItem?->observaciones,
                 'estado' => $i->estado,
                 'estado_texto' => EnvioAlmacenItem::ESTADOS[$i->estado] ?? $i->estado,
