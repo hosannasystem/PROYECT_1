@@ -5,7 +5,7 @@ import { Edit, Check, Download, Plus, Delete } from '@element-plus/icons-vue'
 import { verApu, guardarApu, excelApus, guardarComplemento } from '@/api/presupuestos'
 import MotivoCambio from '@/components/presupuesto/MotivoCambio.vue'
 import { descargarArchivo } from '@/utils/descargarArchivo'
-import { numeroS10, simboloMoneda, errorPresupuesto, TIPOS_RECURSO, calcularApu, esPorcentaje, esDetalle, porCuadrilla } from '@/utils/presupuesto'
+import { numeroS10, simboloMoneda, errorPresupuesto, TIPOS_RECURSO, calcularApu, esPorcentaje, esDetalle, porCuadrilla, originales, originalParecido } from '@/utils/presupuesto'
 
 /**
  * El APU de una partida, con la forma de la hoja APU: a la izquierda por
@@ -100,6 +100,8 @@ function llenar() {
         })),
       }
     : vacio()
+  // De qué fila es cada detalle: '' = de ninguna; sin definir, la propone el sistema.
+  a?.recursos.forEach((r, i) => r.detalle && (form.value.recursos[i].detalleDe = form.value.recursos[r.detalle_de]?.clave ?? ''))
   inicial = JSON.stringify(form.value)
   errorGuardar.value = ''
 }
@@ -143,6 +145,9 @@ function agregar(tipo, conPrecio = !datos.value?.apu) {
     sinPrecio: tipo === 'material' && !conPrecio,
   })
 }
+/** El material del que es detalle esa fila: el elegido o, si no se eligió, el parecido. */
+const originalDe = (r) => (!esDetalle(r) ? undefined : r.detalleDe === undefined ? originalParecido(r, form.value.recursos) : originales(form.value.recursos).find((x) => x.clave === r.detalleDe))
+const tieneDetalle = (r) => !esDetalle(r) && form.value.recursos.some((x) => originalDe(x)?.clave === r.clave)
 const quitar = (r) => (form.value.recursos = form.value.recursos.filter((x) => x.clave !== r.clave))
 
 /** ¿Puede perder lo escrito? Pregunta solo si cambió algo. */
@@ -185,6 +190,7 @@ async function guardar() {
         // Un porcentaje mal escrito se manda tal cual, para que el servidor lo diga.
         cantidad: Number.isNaN(cantidadReal(x)) ? x.cantidad : cantidadReal(x),
         precio: esPorcentaje(x.unidad) ? '' : x.precio,
+        detalle_de: esDetalle(x) && originalDe(x) ? form.value.recursos.indexOf(originalDe(x)) : null,
       })),
     })
     datos.value = { partida: r.partida, jornada: r.jornada, moneda: r.moneda, apu: r.apu, complementos: r.complementos }
@@ -277,7 +283,13 @@ async function bajar() {
                   <template v-if="editando">
                     <td>
                       <el-input v-model="r.descripcion" size="small" maxlength="300" placeholder="Descripción" data-r="descripcion" />
-                      <div v-if="esDetalle(r)" class="text-xs text-gray-500 mt-1" data-detalle>Sin precio: solo detalle, no suma ni se multiplica por el metrado.</div>
+                      <div v-if="esDetalle(r)" class="flex items-center gap-2 text-xs text-gray-500 mt-1" data-detalle>
+                        <span class="whitespace-nowrap">Detalle de</span>
+                        <el-select :model-value="originalDe(r)?.clave" size="small" clearable placeholder="Elige el material original" data-r="detalle-de" @update:model-value="(v) => (r.detalleDe = v ?? '')">
+                          <el-option v-for="o in originales(form.recursos)" :key="o.clave" :value="o.clave" :label="`${o.descripcion} (${o.unidad})`" />
+                        </el-select>
+                      </div>
+                      <div v-else-if="tieneDetalle(r)" class="text-xs text-amber-700 dark:text-amber-400 mt-1" data-con-detalle>Se pide por su detalle</div>
                     </td>
                     <td><el-input v-model="r.unidad" size="small" maxlength="20" data-r="unidad" /></td>
                     <td><el-input v-if="s.cuadrilla" v-model="r.cuadrilla" size="small" inputmode="decimal" data-r="cuadrilla" /></td>
@@ -293,7 +305,8 @@ async function bajar() {
                   <template v-else>
                     <td>
                       {{ r.descripcion }}
-                      <el-tag v-if="esDetalle(r)" size="small" type="info" class="ml-2" data-detalle>Solo detalle</el-tag>
+                      <el-tag v-if="esDetalle(r)" size="small" type="success" class="ml-2" data-detalle>{{ originalDe(r) ? `Detalle de ${originalDe(r).descripcion}` : 'Solo detalle' }}</el-tag>
+                      <el-tag v-else-if="tieneDetalle(r)" size="small" type="info" class="ml-2" data-con-detalle>Se pide por su detalle</el-tag>
                     </td>
                     <td class="text-center">{{ r.unidad }}</td><td class="num">{{ numeroS10(r.cuadrilla, 4) }}</td><td class="num">{{ verCantidad(c) }}</td><td class="num">{{ esDetalle(r) ? '' : numeroS10(c.precio, 4) }}</td>
                   </template>
@@ -319,7 +332,7 @@ async function bajar() {
             <div v-for="x in sueltos" :key="x.insumo + x.unidad">{{ x.insumo }} ({{ x.unidad }}) <el-button v-if="puedeEditar" link type="danger" size="small" @click="quitarSuelto(x)">Quitar</el-button></div>
           </el-alert>
           <p v-if="editando" class="text-xs text-gray-500 mt-2">
-            Los números van con punto decimal. En unidades <b>HH</b> y <b>HM</b> con cuadrilla, la cantidad la calcula el sistema. En <b>%MO</b> escribe el porcentaje (3) y el sistema lo aplica a la mano de obra. <template v-if="datos.apu">En materiales, <b>Agregar</b> pone un detalle sin precio, que no se multiplica por el metrado. Si es un material nuevo que sí suma, usa <b>Con precio</b>.</template>
+            Los números van con punto decimal. En unidades <b>HH</b> y <b>HM</b> con cuadrilla, la cantidad la calcula el sistema. En <b>%MO</b> escribe el porcentaje (3) y el sistema lo aplica a la mano de obra. <template v-if="datos.apu">En materiales, <b>Agregar</b> pone un detalle sin precio, que no se multiplica por el metrado: indica de qué material es, y en los requerimientos se pedirá el detalle en vez del original. Si es un material nuevo que sí suma, usa <b>Con precio</b>.</template>
           </p>
           <p v-else-if="datos.apu?.actualizado_nombre" class="text-xs text-gray-400 mt-2">Actualizado por {{ datos.apu.actualizado_nombre }}</p>
           <MotivoCambio v-if="editando && conMotivo" v-model:motivo="motivo" v-model:documento="documento" class="mt-3" />

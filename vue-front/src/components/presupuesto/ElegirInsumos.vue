@@ -39,6 +39,14 @@ async function abrir() {
 }
 watch(visible, (v) => v && abrir())
 
+/** Cada material seguido de sus detalles. */
+const conDetalles = (insumos) => {
+  const de = (x) => insumos.filter((d) => d.detalle && d.detalle_de === x.insumo)
+  const sueltos = insumos.filter((d) => d.detalle && !insumos.some((x) => x.reemplazado && x.insumo === d.detalle_de))
+  return [...insumos.filter((x) => !x.detalle).flatMap((x) => (x.reemplazado ? [x, ...de(x)] : [x])), ...sueltos]
+}
+const claseFila = ({ row }) => (row.insumo.reemplazado ? 'fila-reemplazada' : row.insumo.detalle ? 'fila-detalle' : '')
+
 async function elegir() {
   const id = partidaId.value
   datos.value = null
@@ -49,8 +57,9 @@ async function elegir() {
     const r = await insumosParaPedir(props.empleadoId, id)
     if (id !== partidaId.value) return
     datos.value = r
-    filas.value = r.insumos.flatMap((insumo) => insumo.filas.map((f, i) => {
-      const queda = quedaPorPedir(insumo, f, props.enFormulario(insumo, f.compra_clave))
+    filas.value = conDetalles(r.insumos).flatMap((insumo) => insumo.filas.map((f, i) => {
+      // De un detalle queda lo que dice su cantidad; un material con detalles ya no se pide.
+      const queda = insumo.reemplazado ? 0 : quedaPorPedir(insumo, insumo.detalle ? { ...f, cantidad: insumo.referencia } : f, props.enFormulario(insumo, f.compra_clave))
       return { insumo, f, primera: i === 0, cuantas: insumo.filas.length, elegida: false, queda, cantidad: queda > 0 ? String(queda) : '' }
     }))
   } catch (e) {
@@ -101,9 +110,13 @@ function otro() {
     <div v-loading="cargando" class="mt-3 min-h-24">
       <template v-if="datos">
         <p class="mb-2 text-sm text-gray-600 dark:text-gray-300"><span v-if="grupoElegido" data-grupo-partida>Grupo: <b>{{ grupoElegido }}</b>. </span>Metrado de la partida: <b>{{ numeroS10(datos.partida.metrado, 4) }} {{ datos.partida.unidad }}</b>. Las cantidades son para toda la partida.</p>
-        <el-table v-if="filas.length" :data="filas" :span-method="unir" border size="small" max-height="52vh" data-tabla-insumos>
-          <el-table-column width="44" align="center"><template #default="{ row }"><el-checkbox v-model="row.elegida" :data-elegir="row.f.descripcion" /></template></el-table-column>
-          <el-table-column label="Insumo del APU" min-width="170"><template #default="{ row }">{{ row.insumo.insumo }}</template></el-table-column>
+        <el-table v-if="filas.length" :data="filas" :span-method="unir" :row-class-name="claseFila" border size="small" max-height="52vh" data-tabla-insumos>
+          <el-table-column width="44" align="center"><template #default="{ row }"><el-checkbox v-model="row.elegida" :disabled="row.insumo.reemplazado" :data-elegir="row.f.descripcion" /></template></el-table-column>
+          <el-table-column label="Insumo del APU" min-width="170"><template #default="{ row }">
+              <template v-if="row.insumo.detalle">↳ </template>{{ row.insumo.insumo }}
+              <div v-if="row.insumo.reemplazado" class="text-xs" data-reemplazado>No se pide: usa su detalle</div>
+              <div v-else-if="row.insumo.detalle_de" class="text-xs text-green-700 dark:text-green-400">Detalle de {{ row.insumo.detalle_de }}</div>
+            </template></el-table-column>
           <el-table-column label="Previsto" width="120" align="right"><template #default="{ row }"><span v-if="row.insumo.detalle" class="text-gray-500" data-detalle-insumo>Detalle<template v-if="Number(row.insumo.referencia)">: {{ numeroS10(row.insumo.referencia, 4) }} {{ row.insumo.unidad }}</template></span><template v-else>{{ numeroS10(row.insumo.necesita, 4) }} {{ row.insumo.unidad }}</template></template></el-table-column>
           <el-table-column label="Ya pedido" width="120" align="right">
             <template #default="{ row }"><span :data-pedido="row.insumo.insumo" :class="{ 'text-red-600 font-semibold': !row.insumo.detalle && pedidoTotal(row.insumo) > Number(row.insumo.previsto) }">{{ numeroS10(pedidoTotal(row.insumo), 4) }} {{ row.insumo.unidad }}</span></template>
@@ -114,10 +127,10 @@ function otro() {
               <div v-if="row.f.compra_clave" class="text-xs text-gray-500">1 {{ row.f.unidad }} = {{ numeroS10(row.f.equivale, 4) }} {{ row.insumo.unidad }}</div>
             </template>
           </el-table-column>
-          <el-table-column label="Queda" width="120" align="right"><template #default="{ row }">{{ row.insumo.detalle ? '—' : `${numeroS10(row.queda, 4)} ${row.f.unidad}` }}</template></el-table-column>
+          <el-table-column label="Queda" width="120" align="right"><template #default="{ row }">{{ row.insumo.reemplazado || (row.insumo.detalle && !Number(row.insumo.referencia)) ? '—' : `${numeroS10(row.queda, 4)} ${row.f.unidad}` }}</template></el-table-column>
           <el-table-column label="Cantidad a pedir" width="130">
             <template #default="{ row }">
-              <el-input v-model="row.cantidad" inputmode="decimal" placeholder="0" :data-cantidad="row.f.descripcion" @input="(v) => { row.cantidad = v.replace(',', '.').replace(/[^0-9.]/g, ''); row.elegida = !!row.cantidad }" />
+              <el-input v-model="row.cantidad" :disabled="row.insumo.reemplazado" inputmode="decimal" :placeholder="row.insumo.reemplazado ? '—' : '0'" :data-cantidad="row.f.descripcion" @input="(v) => { row.cantidad = v.replace(',', '.').replace(/[^0-9.]/g, ''); row.elegida = !!row.cantidad }" />
             </template>
           </el-table-column>
         </el-table>
@@ -140,5 +153,12 @@ function otro() {
   font-weight: 700;
   color: var(--el-color-primary);
   background: var(--el-fill-color-light);
+}
+[data-tabla-insumos] .el-table__body tr.fila-reemplazada > td.el-table__cell {
+  background: var(--el-fill-color) !important;
+  color: var(--el-text-color-placeholder);
+}
+[data-tabla-insumos] .el-table__body tr.fila-detalle > td.el-table__cell {
+  background: rgb(22 163 74 / 0.1) !important;
 }
 </style>

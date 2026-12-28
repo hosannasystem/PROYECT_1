@@ -546,6 +546,9 @@ class PresupuestoController extends Controller
     private function datosApu(Presupuesto $presupuesto, PresupuestoPartida $partida): array
     {
         $apu = $partida->apu()->with('recursos')->first();
+        // De qué fila es cada detalle (por su lugar en la lista, como lo manda la pantalla).
+        $originales = $apu?->recursos->values()->map(fn ($r) => $r->tipo === 'material' && ! $r->detalle ? ApuComplemento::clave($r->descripcion, $r->unidad) : null)->all() ?? [];
+        $filaDe = fn (?string $clave) => $clave !== null && ($i = array_search($clave, $originales, true)) !== false ? $i : null;
 
         return [
             'partida' => $partida->only(['id', 'item', 'descripcion', 'unidad', 'metrado', 'precio', 'parcial']),
@@ -554,7 +557,7 @@ class PresupuestoController extends Controller
             'complementos' => ApuComplemento::dePartida($partida),
             'apu' => $apu ? $apu->only(['rendimiento_unidad', 'rendimiento_mo', 'rendimiento_eq', 'precio', 'actualizado_nombre']) + [
                 'actualizado_en' => $apu->updated_at?->toIso8601String(),
-                'recursos' => $apu->recursos->map->only(['tipo', 'descripcion', 'unidad', 'cuadrilla', 'cantidad', 'precio', 'parcial', 'detalle'])->values(),
+                'recursos' => $apu->recursos->map(fn ($r) => $r->only(['tipo', 'descripcion', 'unidad', 'cuadrilla', 'cantidad', 'precio', 'parcial', 'detalle']) + ['detalle_de' => $filaDe($r->detalle_de)])->values(),
             ] : null,
         ];
     }

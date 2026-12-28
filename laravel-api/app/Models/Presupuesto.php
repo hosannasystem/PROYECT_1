@@ -526,7 +526,7 @@ class Presupuesto extends Model
     {
         return $this->partidas()->with('apu.recursos')->get()->mapWithKeys(fn (PresupuestoPartida $x) => [$x->id => $x->only([...self::CAMPOS_CAMBIO, ...($this->esTym() ? self::FACTORES : [])]) + [
             'apu' => $x->apu ? $x->apu->only(['rendimiento_unidad', 'rendimiento_mo', 'rendimiento_eq', 'precio']) + [
-                'recursos' => $x->apu->recursos->map->only(['tipo', 'descripcion', 'unidad', 'cuadrilla', 'cantidad', 'precio', 'parcial', 'detalle'])->all(),
+                'recursos' => $x->apu->recursos->map->only(['tipo', 'descripcion', 'unidad', 'cuadrilla', 'cantidad', 'precio', 'parcial', 'detalle', 'detalle_de'])->all(),
             ] : null,
         ]])->all();
     }

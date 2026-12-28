@@ -44,7 +44,8 @@ class ComprasInsumos
             $previstos = $p->valoriza ? ApuComplemento::dePartida($p, $complementos[$p->id] ?? collect())->whereNotNull('necesita')
                 ->keyBy(fn (array $x) => ApuComplemento::clave($x['insumo'], $x['unidad'])) : collect();
 
-            return $previstos->keys()->concat($pedidos->keys())->unique()->map(function (string $clave) use ($p, $previstos, $pedidos) {
+            // Un material con detalles ya no se pide: solo sale si se pidió antes.
+            return $previstos->reject(fn (array $x, string $clave) => $x['reemplazado'] && ! isset($pedidos[$clave]))->keys()->concat($pedidos->keys())->unique()->map(function (string $clave) use ($p, $previstos, $pedidos) {
                 $x = $previstos[$clave] ?? null;
                 $suyos = $pedidos[$clave] ?? collect();
                 $pedido = self::sumar($suyos, 'en_apu');
@@ -57,7 +58,12 @@ class ComprasInsumos
                 return [
                     'clave' => $clave, 'insumo' => $x['insumo'] ?? $suyos[0]->insumo, 'unidad' => $x['unidad'] ?? $suyos[0]->insumo_unidad,
                     'partida_id' => $p->id, 'item' => $p->item, 'descripcion' => $p->descripcion,
-                    'previsto' => $x['necesita'] ?? '0.0000', 'tope' => $tope, 'pedido' => $pedido, 'comprado' => self::sumar($suyos, 'comprado'),
+                    'previsto' => match (true) {
+                        ! $x => '0.0000',
+                        $x['detalle'] => $x['referencia'],
+                        $x['reemplazado'] => $pedido,
+                        default => $x['necesita'],
+                    }, 'tope' => $tope, 'pedido' => $pedido, 'comprado' => self::sumar($suyos, 'comprado'),
                     'pasa' => self::hay(bcsub($pedido, $tope, 4)),
                     'pedidos' => $suyos->map(fn (object $l) => self::linea($l, $p))->values(),
                 ];

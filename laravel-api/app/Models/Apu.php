@@ -16,7 +16,8 @@ use Illuminate\Validation\ValidationException;
  * - recursos en «%MO»: precio = suma de la mano de obra de la partida;
  * - parcial = cantidad × precio; precio de la partida = suma de parciales.
  * Un material sin precio es «solo detalle»: no suma y su cantidad es la
- * escrita, sin multiplicarla por el metrado.
+ * escrita, sin multiplicarla por el metrado. Si es detalle de otro material
+ * (detalle_de), se pide el detalle y no el original.
  * El precio de la partida en el presupuesto es el de su APU.
  */
 class Apu extends Model
@@ -145,6 +146,7 @@ class Apu extends Model
         }
         // En el orden de la hoja: por secciones.
         $orden = array_flip(array_keys(self::TIPOS));
+        $originales = [];
         foreach (array_values($datos['recursos'] ?? []) as $i => $x) {
             $clave = "recursos.$i";
             $tipo = is_string($x['tipo'] ?? null) ? $x['tipo'] : '';
@@ -172,6 +174,9 @@ class Apu extends Model
             if ($recurso['detalle']) {
                 $recurso['precio'] = '0.000000';
                 $recurso['cantidad'] ??= '0.00000000';
+                $recurso['detalle_de'] = is_numeric($x['detalle_de'] ?? null) ? (int) $x['detalle_de'] : null; // qué fila; abajo, su clave
+            } elseif ($tipo === 'material' && ! self::esPorcentaje($unidad)) {
+                $originales[$i] = ApuComplemento::clave($nombre, $unidad);
             }
             if ($recurso['cantidad'] === null && ! self::porCuadrilla($recurso, $tipo === 'mano_obra' ? $r['rendimiento_mo'] : $r['rendimiento_eq'])) {
                 $errores["$clave.cantidad"] ??= "$donde: falta la cantidad".($recurso['cuadrilla'] !== null ? ' (o el rendimiento, para calcularla con la cuadrilla).' : '.');
@@ -185,6 +190,12 @@ class Apu extends Model
             }
             $r['recursos'][] = $recurso;
         }
+        foreach ($r['recursos'] as &$recurso) {
+            if (($recurso['detalle_de'] ?? null) !== null) {
+                $recurso['detalle_de'] = $originales[$recurso['detalle_de']] ?? null;
+            }
+        }
+        unset($recurso);
         if (! array_filter($r['recursos'], fn ($x) => ! $x['detalle']) && ! $errores) {
             $errores['recursos'] = $r['recursos'] ? 'Agrega al menos un recurso con precio al APU.' : 'Agrega al menos un recurso al APU.';
         }
@@ -232,14 +243,16 @@ class Apu extends Model
                 $apu->actualizado_por = $quien->id;
                 $apu->actualizado_nombre = $quien->nombre_completo;
                 $apu->save();
+                // El Excel no dice de qué material es cada detalle: se conserva lo que había.
+                $tenian = $apu->recursos()->where('detalle', true)->get()->mapWithKeys(fn (ApuRecurso $r) => [ApuComplemento::clave($r->descripcion, $r->unidad) => $r->detalle_de]);
                 $apu->recursos()->delete();
-                $apu->ponerRecursos($a['recursos'], $jornada);
+                $apu->ponerRecursos(array_map(fn ($r) => ($r['detalle'] ?? false) ? $r + ['detalle_de' => $tenian[ApuComplemento::clave($r['descripcion'], $r['unidad'])] ?? null] : $r, $a['recursos']), $jornada);
             }
             // Los que no vinieron siguen, pero con la jornada de ahora.
             $venian = array_column($apus, 'partida_id');
             $otros = $otraJornada ? self::whereIn('presupuesto_partida_id', $partidas->keys()->diff($venian))->with('recursos')->get() : [];
             foreach ($otros as $apu) {
-                $recursos = $apu->recursos->map(fn (ApuRecurso $r) => $r->only(['tipo', 'descripcion', 'unidad', 'cuadrilla', 'cantidad', 'precio', 'detalle']))->all();
+                $recursos = $apu->recursos->map(fn (ApuRecurso $r) => $r->only(['tipo', 'descripcion', 'unidad', 'cuadrilla', 'cantidad', 'precio', 'detalle', 'detalle_de']))->all();
                 $apu->recursos()->delete();
                 $apu->ponerRecursos($recursos, $jornada);
             }
@@ -255,7 +268,7 @@ class Apu extends Model
         $ahora = now();
         ApuRecurso::insert(array_map(fn ($x, $i) => [
             'apu_id' => $this->id, 'orden' => $i + 1, 'tipo' => $x['tipo'], 'descripcion' => $x['descripcion'], 'unidad' => $x['unidad'],
-            'cuadrilla' => $x['cuadrilla'], 'cantidad' => $x['cantidad'], 'precio' => $x['precio'], 'parcial' => $x['parcial'], 'detalle' => $x['detalle'] ?? false,
+            'cuadrilla' => $x['cuadrilla'], 'cantidad' => $x['cantidad'], 'precio' => $x['precio'], 'parcial' => $x['parcial'], 'detalle' => $x['detalle'] ?? false, 'detalle_de' => $x['detalle_de'] ?? null,
             'created_at' => $ahora, 'updated_at' => $ahora,
         ], array_values($r['recursos']), array_keys(array_values($r['recursos']))));
         $this->precio = $r['precio'];

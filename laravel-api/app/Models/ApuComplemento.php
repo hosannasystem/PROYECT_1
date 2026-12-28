@@ -50,8 +50,10 @@ class ApuComplemento extends Model
             ->reject(fn (ApuRecurso $r) => Apu::esPorcentaje($r->unidad))
             ->groupBy(fn (ApuRecurso $r) => self::clave($r->descripcion, $r->unidad)) ?? collect();
         $metrado = $partida->metrado ?? '0';
+        $normales = $materiales->filter(fn (Collection $rs) => $rs->contains('detalle', false));
+        $conDetalle = $materiales->diffKeys($normales)->flatten(1)->pluck('detalle_de')->filter()->flip();
 
-        $lista = $materiales->map(function (Collection $rs, string $clave) use ($guardados, $metrado) {
+        $lista = $materiales->map(function (Collection $rs, string $clave) use ($guardados, $metrado, $normales, $conDetalle) {
             $necesita = $costo = '0';
             $detalle = $rs->every('detalle', true);
             foreach ($rs->where('detalle', false) as $r) {
@@ -62,7 +64,10 @@ class ApuComplemento extends Model
 
             return self::resumen($rs[0]->descripcion, $rs[0]->unidad, Apu::redondear($necesita, 4), Apu::redondear($costo, 2), $guardados[$clave] ?? collect())
                 // Solo detalle: no hay nada previsto; la cantidad escrita es una referencia.
-                + ['detalle' => $detalle, 'referencia' => $detalle ? $rs->reduce(fn (string $s, ApuRecurso $r) => bcadd($s, $r->cantidad, 4), '0.0000') : null];
+                + ['detalle' => $detalle, 'referencia' => $detalle ? $rs->reduce(fn (string $s, ApuRecurso $r) => bcadd($s, $r->cantidad, 4), '0.0000') : null,
+                    'detalle_de' => $detalle ? ($normales[$rs->pluck('detalle_de')->filter()->first() ?? ''][0]->descripcion ?? null) : null,
+                    // Tiene detalles: ya no se pide el original, se piden ellos.
+                    'reemplazado' => ! $detalle && isset($conDetalle[$clave])];
         });
         $sueltos = $guardados->diffKeys($materiales)->map(fn (Collection $items) => self::resumen($items[0]->insumo, $items[0]->unidad, null, null, $items));
 

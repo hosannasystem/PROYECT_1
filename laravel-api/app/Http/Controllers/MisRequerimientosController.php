@@ -364,6 +364,8 @@ class MisRequerimientosController extends Controller
                     $errores["items.$i.presupuesto_partida_id"] = ['Los insumos del APU se piden con un requerimiento de materiales.'];
                 } elseif (! empty($item['insumo_clave']) && ! $compra) {
                     $errores["items.$i.presupuesto_partida_id"] = ['El APU de esa partida cambió: quita el ítem y vuelve a elegirlo.'];
+                } elseif ($compra && $insumo['reemplazado']) {
+                    $errores["items.$i.presupuesto_partida_id"] = ["«{$insumo['insumo']}» ahora se pide por su detalle: quita el ítem y elígelo en «Elegir por partida»."];
                 } else {
                     $fila['presupuesto_partida_id'] = (int) $item['presupuesto_partida_id'];
                     if ($compra) {

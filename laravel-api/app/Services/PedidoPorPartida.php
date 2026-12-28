@@ -119,6 +119,8 @@ class PedidoPorPartida
                 'previsto' => self::previsto($x),
                 'detalle' => $x['detalle'],
                 'referencia' => $x['referencia'],
+                'detalle_de' => $x['detalle_de'],
+                'reemplazado' => $x['reemplazado'],
                 'pedido' => self::sumar($suyos, 'en_apu'),
                 'filas' => $filas->map(function (array $f) use ($suyos, $unidades, $materiales) {
                     $unidad = self::unidad($unidades, $f['unidad']);

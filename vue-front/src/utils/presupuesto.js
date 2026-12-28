@@ -43,6 +43,16 @@ export function porCuadrilla(r, rendimiento) {
 /** Material sin precio: solo detalle. No suma y su cantidad no se multiplica por el metrado. */
 export const esDetalle = (r) => r.tipo === 'material' && !esPorcentaje(r.unidad) && String(r.precio ?? '').trim() === ''
 
+const primeraPalabra = (t) => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase().split(/\s+/)[0]
+/** Los materiales del APU que pueden tener detalles. */
+export const originales = (recursos) => recursos.filter((r) => r.tipo === 'material' && !esPorcentaje(r.unidad) && !esDetalle(r))
+/** El único material que empieza con la misma palabra (ESMALTE VERDE → ESMALTE), o undefined. */
+export function originalParecido(detalle, recursos) {
+  const p = primeraPalabra(detalle.descripcion)
+  const hay = p.length > 2 ? originales(recursos).filter((r) => primeraPalabra(r.descripcion) === p) : []
+  return hay.length === 1 ? hay[0] : undefined
+}
+
 /** { recursos: [{ …, cantidad, precio, parcial }], precio } */
 export function calcularApu(recursos, rendimientoMo, rendimientoEq, jornada) {
   const r = recursos.map((x) => {
@@ -171,6 +181,7 @@ export function diferenciasCambio({ antes, despues }) {
     pon(`${x.descripcion}, cuadrilla`, y.cuadrilla, x.cuadrilla, n4)
     pon(`${x.descripcion}, cantidad`, y.cantidad, x.cantidad, n4)
     pon(`${x.descripcion}, precio`, y.precio, x.precio, n4)
+    pon(`${x.descripcion}, detalle de`, y.detalle_de, x.detalle_de, (v) => v?.split('|')[0])
   }
   for (const y of quedan) r.push({ campo: 'Recurso quitado', antes: null, despues: y.descripcion })
   return r
