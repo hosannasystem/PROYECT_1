@@ -82,6 +82,7 @@ class ValeSalidaController extends Controller
                 'area' => $f['area_id'] ? $lugar->area?->nombre : null,
             ])->values(),
             'partidas' => $this->partidas($almacen->proyecto_id),
+            'sin_conformidad' => ValeSalida::sinConformidad($almacen->proyecto_id),
             // Para el vale retornable: los trabajadores activos de la obra (lista de Recursos Humanos).
             'trabajadores' => Trabajador::where('proyecto_id', Trabajador::proyectoDeLista(Proyecto::findOrFail($almacen->proyecto_id))->id)
                 ->where('activo', true)->orderBy('codigo')->get(['id', 'codigo', 'nombre_completo', 'cargo'])
@@ -293,10 +294,10 @@ class ValeSalidaController extends Controller
         return $pdf->generar($vale, $vale->despachos()->where('numero', $numero)->firstOrFail());
     }
 
-    /** Partidas (no títulos) del presupuesto del proyecto, para elegir. */
+    /** Partidas (no títulos) del presupuesto del proyecto, si ya está conforme, para elegir. */
     private function partidas(int $proyectoId): array
     {
-        $p = Presupuesto::where('proyecto_id', $proyectoId)->first();
+        $p = Presupuesto::where('proyecto_id', $proyectoId)->whereNotNull('base_fijada_en')->first();
         if (! $p) {
             return [];
         }

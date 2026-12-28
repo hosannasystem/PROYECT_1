@@ -66,6 +66,8 @@ const partidas = ref([])
 const gastos = ref([])
 const conCargo = computed(() => !!lugar.value && (lugar.value.usa_partidas || lugar.value.usa_gastos))
 const obligaCargo = computed(() => !!(esRestringido.value ? lugar.value?.obliga_cargo_restringido : lugar.value?.obliga_cargo))
+// Aviso si su presupuesto sigue en borrador: se puede guardar, no enviar.
+const sinConformidad = computed(() => (esRestringido.value ? lugar.value?.sin_conformidad_restringido : lugar.value?.sin_conformidad) || '')
 const cargoDe = (f) => (f.presupuesto_gasto_id ? `g${f.presupuesto_gasto_id}` : f.presupuesto_partida_id ? `p${f.presupuesto_partida_id}` : null)
 const opcionesCargo = computed(() => {
   const g = new Map()
@@ -398,6 +400,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
         :title="guardadoAbierto.estado === 'enviado' ? `Ya fue enviado por ${guardadoAbierto.revisado_nombre} como requerimiento ${guardadoAbierto.requerimiento?.numero}.` : `Fue descartado por ${guardadoAbierto.revisado_nombre}: ${guardadoAbierto.motivo_descarte}`" />
       <el-alert v-else-if="esDigitador" type="warning" show-icon :closable="false" data-aviso="digitador"
         :title="lugar.jefes.length ? `En este lugar eres DIGITADOR: solo guardas el requerimiento; lo revisa y lo envía: ${lugar.jefes.join(' o ')}.` : 'En este lugar eres DIGITADOR, pero nadie más de tu área puede enviarlo. Avisa al gerente.'" />
+      <el-alert v-if="!soloVer && sinConformidad" type="warning" show-icon :closable="false" data-aviso="sin-conformidad" :title="`${sinConformidad} Todavía no puedes enviar este requerimiento.`" />
       <!-- Cabecera -->
       <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-4">
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -566,7 +569,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
             <span class="text-sm text-gray-500">Solo se guarda: todavía no se envía para aprobación.</span>
           </template>
           <template v-else>
-            <el-button type="success" :icon="Check" :loading="guardando" :disabled="!empleadoId || !tipoId" data-boton="enviar" @click="guardar">Enviar requerimiento</el-button>
+            <el-button type="success" :icon="Check" :loading="guardando" :disabled="!empleadoId || !tipoId || !!sinConformidad" data-boton="enviar" @click="guardar">Enviar requerimiento</el-button>
             <template v-if="esJefeRevisando">
               <el-button :icon="Document" :loading="guardando" data-boton="guardar-correccion" @click="guardarDigitador">Guardar corrección</el-button>
               <el-button type="danger" plain :icon="CircleClose" data-boton="descartar" @click="descartar">Descartar</el-button>

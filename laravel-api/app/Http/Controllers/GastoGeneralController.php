@@ -21,7 +21,7 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
  */
 class GastoGeneralController extends Controller
 {
-    private const TYM_JUNTOS = 'En un presupuesto TYM los gastos generales se fijan y se abren junto con el costo directo, desde la pestaña «Costo directo».';
+    private const TYM_JUNTOS = 'En un presupuesto TYM la conformidad de los gastos generales se da y se quita junto con la del costo directo, desde la pestaña «Costo directo».';
 
     public function show(Request $request, Proyecto $proyecto)
     {
@@ -50,7 +50,7 @@ class GastoGeneralController extends Controller
             throw ValidationException::withMessages(['archivo' => ['Primero sube el presupuesto base de este proyecto: es el costo directo.']]);
         }
         if ($presupuesto->gastos_fijados_en) {
-            throw ValidationException::withMessages(['archivo' => ['Los gastos generales ya están fijados: modifícalos fila por fila, con su motivo.']]);
+            throw ValidationException::withMessages(['archivo' => ['Los gastos generales ya están conformes: modifícalos fila por fila, con su motivo.']]);
         }
         $presupuesto->exigirSinTym('En un presupuesto TYM los gastos generales se suben junto con el costo directo, desde la pestaña «Costo directo».');
         $r = GastosExcel::revisar($request->file('archivo')->getRealPath());
@@ -109,7 +109,7 @@ class GastoGeneralController extends Controller
         $editor = PresupuestoController::editor($request, $proyecto);
         $presupuesto = $this->presupuestoDe($proyecto, $gasto);
         if ($presupuesto->gastos_fijados_en) {
-            throw ValidationException::withMessages(['base' => 'Los gastos generales ya están fijados: para quitar un gasto, pon su cantidad en 0.']);
+            throw ValidationException::withMessages(['base' => 'Los gastos generales ya están conformes: para quitar un gasto, pon su cantidad en 0.']);
         }
 
         return response()->json($this->datos(PresupuestoGasto::eliminar($editor, $presupuesto, $gasto)));

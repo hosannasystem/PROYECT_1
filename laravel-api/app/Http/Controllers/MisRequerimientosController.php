@@ -59,6 +59,9 @@ class MisRequerimientosController extends Controller
                 'usa_gastos' => PedidoPorGasto::usa($e),
                 'obliga_cargo' => PedidoPorGasto::obliga($e, false),
                 'obliga_cargo_restringido' => PedidoPorGasto::obliga($e, true),
+                // Su presupuesto sigue en borrador: el aviso con que no podrá enviar.
+                'sin_conformidad' => PedidoPorGasto::sinConformidad($e, false),
+                'sin_conformidad_restringido' => PedidoPorGasto::sinConformidad($e, true),
                 'pide_restringidos' => PedidoPorGasto::esAdministradorCorporativo($e),
                 'jefes' => $e->digitador ? RequerimientoBorrador::jefesDe($e)->pluck('nombre_completo')->values() : [],
             ];
@@ -220,6 +223,9 @@ class MisRequerimientosController extends Controller
             throw ValidationException::withMessages(['empleado_id' => ['El gerente aún no configuró quién aprueba estos requerimientos. Avísale.']]);
         }
 
+        if ($aviso = PedidoPorGasto::sinConformidad($empleado, $tipo->clase === TipoRequerimiento::RESTRINGIDO)) {
+            throw ValidationException::withMessages(['empleado_id' => [$aviso]]);
+        }
         $items = $this->validarItems($empresaId, $clase, $data['items'], $empleado, PedidoPorGasto::obliga($empleado, $tipo->clase === TipoRequerimiento::RESTRINGIDO));
 
         try {

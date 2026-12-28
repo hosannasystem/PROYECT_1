@@ -29,7 +29,7 @@ onMounted(async () => {
       if (p.es_titulo) titulos[p.nivel - 1] = p
       return { ...p, grupo, esta: !p.es_titulo && props.codigos.includes(p.item.toUpperCase()) }
     })
-    if (!partidas.value.length) aviso.value = 'Este proyecto todavía no tiene presupuesto. Lo registran el residente de obra o el administrador corporativo en «Presupuesto base».'
+    if (!partidas.value.length) aviso.value = 'Este proyecto todavía no tiene presupuesto. Lo registran Control de proyecto o el administrador corporativo en «Presupuesto base».'
   } catch (e) {
     aviso.value = errorDe(e, 'No se pudo cargar el presupuesto.')
   } finally {

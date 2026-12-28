@@ -292,7 +292,7 @@ class PresupuestoGasto extends Model
         return DB::transaction(function () use ($quien, $presupuesto) {
             $p = Presupuesto::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
             $error = match (true) {
-                (bool) $p->gastos_fijados_en => 'Los gastos generales ya estaban fijados.',
+                (bool) $p->gastos_fijados_en => 'Los gastos generales ya estaban conformes.',
                 ! $p->gastos()->exists() => 'Primero sube los gastos generales.',
                 $p->utilidad_porcentaje === null => 'Primero escribe el porcentaje de utilidad en el resumen.',
                 default => null,
@@ -312,14 +312,15 @@ class PresupuestoGasto extends Model
         });
     }
 
-    /** Vuelve a abrirlos, mientras no haya cambios registrados. */
+    /** Vuelve a abrirlos, mientras no haya cambios registrados ni pedidos. */
     public static function abrir(Presupuesto $presupuesto): Presupuesto
     {
         return DB::transaction(function () use ($presupuesto) {
             $p = Presupuesto::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
             if ($p->cambiosGastos()->exists()) {
-                throw ValidationException::withMessages(['base' => 'Los gastos generales ya tienen cambios registrados: no se pueden volver a abrir.']);
+                throw ValidationException::withMessages(['base' => 'Los gastos generales ya tienen cambios registrados: no se les puede quitar la conformidad.']);
             }
+            Presupuesto::exigirSinUso(collect(), $p->gastos()->lockForUpdate()->pluck('id'));
             self::where('presupuesto_id', $p->id)->update(['base' => null]);
             $p->gastos_fijados_en = $p->gastos_fijados_nombre = $p->gastos_base = null;
             $p->save();

@@ -349,10 +349,43 @@ class Presupuesto extends Model
     /** Lo que se compara y se guarda de una partida en cada cambio. */
     private const CAMPOS_CAMBIO = ['item', 'descripcion', 'centro_costo', 'unidad', 'metrado', 'precio', 'parcial', 'valoriza', 'es_titulo'];
 
+    /**
+     * «Conforme» = con el presupuesto base fijado. Hasta entonces es un
+     * borrador: ni los requerimientos ni los vales pueden usar sus partidas
+     * (los gastos generales tienen su propia conformidad: gastos_fijados_en).
+     */
+    public function esConforme(): bool
+    {
+        return $this->base_fijada_en !== null;
+    }
+
+    /** @param  iterable<int, string>  $codigos  de los proyectos con el presupuesto en borrador */
+    public static function avisoBorrador(iterable $codigos): string
+    {
+        return 'El presupuesto de '.collect($codigos)->implode(', ').' todavía está en borrador: falta que Control de proyecto o el administrador corporativo le den su conformidad.';
+    }
+
+    /** «3 requerimiento(s) y 1 vale(s) de salida» que usan esas filas (también los anulados), o null. */
+    private static function quienesUsan(Collection $partidas, Collection $gastos): ?string
+    {
+        $pedidos = RequerimientoItem::where(fn ($q) => $q->whereIn('presupuesto_partida_id', $partidas)->orWhereIn('presupuesto_gasto_id', $gastos))->distinct()->count('requerimiento_id');
+        $vales = ValeSalidaItem::whereIn('presupuesto_partida_id', $partidas)->distinct()->count('vale_salida_id');
+
+        return implode(' y ', array_filter([$pedidos ? "$pedidos requerimiento(s)" : null, $vales ? "$vales vale(s) de salida" : null])) ?: null;
+    }
+
+    /** Quitar la conformidad solo se puede si nadie usó todavía esas filas. */
+    public static function exigirSinUso(Collection $partidas, Collection $gastos): void
+    {
+        if ($usan = self::quienesUsan($partidas, $gastos)) {
+            throw ValidationException::withMessages(['uso' => "No se puede quitar la conformidad: ya lo usan $usan. Cambia lo que haga falta con su motivo."]);
+        }
+    }
+
     public function exigirBaseAbierta(bool $conMotivo = false): void
     {
         if ($this->base_fijada_en && ! $conMotivo) {
-            throw ValidationException::withMessages(['base' => 'El presupuesto base ya está fijado: modifica partida por partida, con su motivo.']);
+            throw ValidationException::withMessages(['base' => 'El presupuesto ya está conforme: modifica partida por partida, con su motivo.']);
         }
     }
 
@@ -360,16 +393,17 @@ class Presupuesto extends Model
     private const CAMPOS_BASE = ['descripcion', 'unidad', 'metrado', 'precio', 'parcial', ...self::FACTORES];
 
     /**
-     * Fija el presupuesto base: guarda una copia de cada partida, que ya no
+     * «Dar conformidad». Fija el presupuesto base: guarda una copia de cada partida, que ya no
      * cambia. En TYM el costo directo y los gastos generales se suben juntos:
-     * también se fijan (y se vuelven a abrir) juntos.
+     * también se fijan (y se vuelven a abrir) juntos. En los demás, $conGastos
+     * da conformidad a los gastos generales en el mismo paso.
      */
-    public static function fijarBase(Empleado $quien, self $presupuesto): self
+    public static function fijarBase(Empleado $quien, self $presupuesto, bool $conGastos = false): self
     {
-        return DB::transaction(function () use ($quien, $presupuesto) {
+        return DB::transaction(function () use ($quien, $presupuesto, $conGastos) {
             $p = self::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
             if ($p->base_fijada_en) {
-                throw ValidationException::withMessages(['base' => 'El presupuesto base ya estaba fijado.']);
+                throw ValidationException::withMessages(['base' => 'El presupuesto ya estaba conforme.']);
             }
             if (! $p->partidas()->exists()) {
                 throw ValidationException::withMessages(['base' => 'El presupuesto está vacío: primero súbelo desde Excel.']);
@@ -380,7 +414,7 @@ class Presupuesto extends Model
             $p->base_total = $p->total;
             $p->save();
 
-            return $p->esTym() ? PresupuestoGasto::fijar($quien, $p) : $p;
+            return $p->esTym() || $conGastos ? PresupuestoGasto::fijar($quien, $p) : $p;
         });
     }
 
@@ -399,7 +433,7 @@ class Presupuesto extends Model
         DB::transaction(function () use ($quien, $presupuesto, $motivo, $total) {
             $p = self::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
             if ($p->base_fijada_en || $p->gastos_fijados_en) {
-                throw ValidationException::withMessages(['base' => ($p->base_fijada_en ? 'El presupuesto base ya está fijado' : 'Los gastos generales ya están fijados').': no se puede eliminar. Si todavía no tiene cambios, primero vuelve a abrirlo.']);
+                throw ValidationException::withMessages(['base' => ($p->base_fijada_en ? 'El presupuesto ya está conforme' : 'Los gastos generales ya están conformes').': no se puede eliminar. Si todavía no tiene cambios ni lo usó nadie, primero quítale la conformidad.']);
             }
             if (bccomp($p->total, $total, 2) !== 0) {
                 throw ValidationException::withMessages(['total' => 'El presupuesto cambió mientras lo veías. Vuelve a cargar la página y revísalo antes de eliminarlo.']);
@@ -407,10 +441,7 @@ class Presupuesto extends Model
             // Bloquea las filas: un vale o requerimiento que las elija ahora mismo espera, y no se cuela.
             $partidas = $p->partidas()->lockForUpdate()->pluck('id');
             $gastos = $p->gastos()->lockForUpdate()->pluck('id');
-            $pedidos = RequerimientoItem::where(fn ($q) => $q->whereIn('presupuesto_partida_id', $partidas)->orWhereIn('presupuesto_gasto_id', $gastos))->distinct()->count('requerimiento_id');
-            $vales = ValeSalidaItem::whereIn('presupuesto_partida_id', $partidas)->distinct()->count('vale_salida_id');
-            if ($pedidos || $vales) {
-                $usan = implode(' y ', array_filter([$pedidos ? "$pedidos requerimiento(s)" : null, $vales ? "$vales vale(s) de salida" : null]));
+            if ($usan = self::quienesUsan($partidas, $gastos)) {
                 throw ValidationException::withMessages(['uso' => "No se puede eliminar: ya lo usan $usan. Puedes corregirlo partida por partida o subir otra vez el Excel."]);
             }
             (new PresupuestoEliminado)->forceFill([
@@ -422,14 +453,15 @@ class Presupuesto extends Model
         });
     }
 
-    /** Vuelve a abrir el presupuesto base (se fijó por error). Solo si todavía no tiene cambios. */
+    /** «Quitar conformidad» (se dio por error). Solo si todavía no tiene cambios ni lo usó nadie. */
     public static function abrirBase(self $presupuesto): self
     {
         return DB::transaction(function () use ($presupuesto) {
             $p = self::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
             if ($p->cambios()->exists()) {
-                throw ValidationException::withMessages(['base' => 'El presupuesto ya tiene cambios registrados: el presupuesto base no se puede volver a abrir.']);
+                throw ValidationException::withMessages(['base' => 'El presupuesto ya tiene cambios registrados: no se le puede quitar la conformidad.']);
             }
+            self::exigirSinUso($p->partidas()->lockForUpdate()->pluck('id'), collect());
             DB::table('presupuesto_partidas')->where('presupuesto_id', $p->id)
                 ->update(array_fill_keys(array_map(fn ($c) => "base_$c", self::CAMPOS_BASE), null));
             $p->base_fijada_en = $p->base_fijada_nombre = $p->base_total = null;

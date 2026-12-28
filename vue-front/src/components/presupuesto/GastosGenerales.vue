@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Upload, EditPen, Edit, Plus, Delete, Lock, Unlock, Clock, Download } from '@element-plus/icons-vue'
+import { Upload, EditPen, Edit, Plus, Delete, CircleCheck, Unlock, Clock, Download } from '@element-plus/icons-vue'
 import { verGastos, guardarResumenPresupuesto, eliminarGasto, fijarGastos, abrirGastos, excelGastos, marcarCompraGasto } from '@/api/presupuestos'
 import { numeroS10, simboloMoneda, errorPresupuesto } from '@/utils/presupuesto'
 import { descargarArchivo } from '@/utils/descargarArchivo'
@@ -15,7 +15,7 @@ import MotivoCambio from '@/components/presupuesto/MotivoCambio.vue'
 /**
  * Gastos generales del presupuesto y su resumen: costo directo + gastos
  * generales + utilidad + otros costos + IGV. Se suben desde Excel o se
- * escriben fila por fila. Con «Fijar gastos generales» queda el base a la
+ * escriben fila por fila. Con «Dar conformidad» queda el base a la
  * vista y cada cambio (también la utilidad) pide motivo y va al historial.
  */
 const props = defineProps({
@@ -114,13 +114,13 @@ async function marcarCompra() {
 }
 const fijar = () =>
   confirmar(
-    'Fijar gastos generales',
-    `Los gastos generales quedarán en ${simbolo.value} ${numeroS10(r.value.gastos_generales)} y la utilidad en ${numeroS10(r.value.utilidad_porcentaje, 4)} %, como base. Desde ahora cada cambio pedirá su motivo y quedará en el historial. Hazlo cuando ya estén completos.`,
-    'Fijar',
+    'Dar conformidad a los gastos generales',
+    `Los gastos generales quedarán en ${simbolo.value} ${numeroS10(r.value.gastos_generales)} y la utilidad en ${numeroS10(r.value.utilidad_porcentaje, 4)} %, como base. Ya se podrán cargar requerimientos a ellos. Desde ahora cada cambio pedirá su motivo y quedará en el historial. Hazlo cuando ya estén completos.`,
+    'Dar conformidad',
     fijarGastos,
-    'Gastos generales fijados.'
+    'Gastos generales conformes.'
   )
-const abrir = () => confirmar('Volver a abrir los gastos generales', 'Volverán a estar abiertos, para corregirlos o subirlos otra vez. Solo se puede mientras no haya cambios registrados.', 'Volver a abrir', abrirGastos, 'Gastos generales abiertos otra vez.')
+const abrir = () => confirmar('Quitar la conformidad de los gastos generales', 'Volverán a ser un borrador, para corregirlos o subirlos otra vez. Solo se puede mientras no haya cambios registrados ni requerimientos cargados a ellos.', 'Quitar conformidad', abrirGastos, 'Los gastos generales vuelven a ser un borrador.')
 
 const bajando = ref(false)
 async function bajarExcel() {
@@ -174,13 +174,14 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
           </el-tooltip>
           <template v-if="!fijados">
             <el-button type="danger" plain :icon="Delete" :disabled="!elegida" data-boton="eliminar-gasto" @click="eliminar">Eliminar gasto</el-button>
-            <el-button v-if="!tym" type="primary" plain :icon="Lock" :disabled="!datos.gastos.length" data-boton="fijar-gastos" @click="fijar">Fijar gastos generales</el-button>
+            <el-button v-if="!tym" type="success" plain :icon="CircleCheck" :disabled="!datos.gastos.length" data-boton="fijar-gastos" @click="fijar">Dar conformidad a los gastos generales</el-button>
           </template>
-          <el-button v-else-if="!datos.tiene_cambios && !tym" :icon="Unlock" data-boton="abrir-gastos" @click="abrir">Volver a abrir</el-button>
+          <el-button v-else-if="!datos.tiene_cambios && !tym" :icon="Unlock" data-boton="abrir-gastos" @click="abrir">Quitar conformidad</el-button>
         </template>
         <el-button v-if="fijados" :icon="Clock" data-boton="historial-gastos" @click="verHistorial()">Historial de cambios</el-button>
         <el-button :icon="Download" :loading="bajando" :disabled="!datos.gastos.length" data-boton="excel-gastos" @click="bajarExcel">Descargar Excel</el-button>
       </div>
+      <el-tag v-if="datos.gastos.length" :type="fijados ? 'success' : 'warning'" class="mb-2" data-estado-gastos>{{ fijados ? 'Gastos generales conformes' : 'Gastos generales en borrador: todavía no se puede cargar requerimientos a ellos' }}</el-tag>
       <p v-if="puedeEditar && datos.gastos.length" class="text-xs text-gray-500 mb-2">
         Haz clic en una fila y luego en «Modificar gasto».<template v-if="fijados"> Para quitar un gasto, pon su cantidad en 0.</template>
         <b v-if="elegida" class="ml-1" data-gasto-elegido>Elegido: {{ elegida.item }} {{ elegida.descripcion }}</b>
@@ -202,7 +203,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
             <span v-if="l.monto === null" class="text-gray-400" :data-resumen-monto="l.id">{{ l.falta }}</span>
             <span v-else class="whitespace-nowrap text-right" :class="[base ? 'w-32 sm:w-36' : '', base && Number(base[l.id]) !== Number(l.monto) ? 'text-amber-700 dark:text-amber-400' : '']" :data-resumen-monto="l.id">{{ simbolo }} {{ numeroS10(l.monto) }}</span>
           </div>
-          <p v-if="fijados" class="text-xs text-gray-400 mt-2">Gastos generales fijados por {{ datos.fijados_nombre }} · {{ fechaHora(datos.fijados_en) }}</p>
+          <p v-if="fijados" class="text-xs text-gray-400 mt-2">Gastos generales conformes: {{ datos.fijados_nombre }} · {{ fechaHora(datos.fijados_en) }}</p>
           <p v-if="datos.actualizado_nombre" class="text-xs text-gray-400" :class="fijados ? '' : 'mt-2'">Actualizado por {{ datos.actualizado_nombre }} · {{ fechaHora(datos.actualizado_en) }}</p>
         </div>
       </div>

@@ -23,7 +23,8 @@ use Illuminate\Validation\ValidationException;
  *   área (inventario inicial), cualquier área la pide sin requerimiento.
  * - No se pide más de lo DISPONIBLE: stock de la fila − lo que otros vales
  *   ya solicitados esperan recibir.
- * - Partida del presupuesto del proyecto (obligatoria si tiene presupuesto).
+ * - Partida del presupuesto del proyecto (obligatoria si tiene presupuesto;
+ *   mientras siga en borrador, el vale se guarda pero no se solicita).
  * - Un DIGITADOR solo guarda (borrador); lo solicita el jefe de su área.
  * - Al SOLICITAR toma número, la versión/fecha del formato y el área que
  *   autoriza según el «Flujo de vales» (sin área: pasa directo al almacén).
@@ -467,6 +468,14 @@ class ValeSalida extends Model
             ->where('area_id', $areaId)->where('activo', true)->orderBy('nombre_completo')->orderBy('id')->get();
     }
 
+    /** Si el presupuesto de ese proyecto sigue en borrador: el aviso con que no se puede solicitar un vale. */
+    public static function sinConformidad(int $proyectoId): ?string
+    {
+        $p = Presupuesto::where('proyecto_id', $proyectoId)->whereNull('base_fijada_en')->whereHas('partidas', fn ($q) => $q->where('es_titulo', false))->first();
+
+        return $p ? Presupuesto::avisoBorrador([Proyecto::whereKey($proyectoId)->value('codigo')]).' Puedes guardar el vale, pero todavía no solicitarlo.' : null;
+    }
+
     /**
      * Revisa los ítems. Siempre: la fila del stock (su área), el ítem del
      * requerimiento, la partida y la cantidad. Al solicitar, además: que
@@ -488,7 +497,10 @@ class ValeSalida extends Model
         if (count($items) > self::MAXIMO_ITEMS) {
             throw ValidationException::withMessages(['items' => 'Un vale puede tener hasta '.self::MAXIMO_ITEMS.' ítems.']);
         }
-        $presupuesto = Presupuesto::where('proyecto_id', $almacen->proyecto_id)->first();
+        if ($solicitar && ($aviso = self::sinConformidad($almacen->proyecto_id))) {
+            throw ValidationException::withMessages(['items' => $aviso]);
+        }
+        $presupuesto = Presupuesto::where('proyecto_id', $almacen->proyecto_id)->whereNotNull('base_fijada_en')->first();
         $partidas = $presupuesto ? PresupuestoPartida::where('presupuesto_id', $presupuesto->id)->get()->keyBy('id') : collect();
         $conPresupuesto = $partidas->contains(fn ($p) => ! $p->es_titulo);
         $errores = [];

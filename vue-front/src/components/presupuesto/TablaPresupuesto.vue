@@ -2,13 +2,14 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Upload, Plus, Edit, Delete, Download, Search, EditPen, Check, Lock, Unlock, Clock } from '@element-plus/icons-vue'
-import { opcionesPresupuesto, verPresupuesto, guardarPresupuesto, guardarCabecera as enviarCabecera, fijarBase, abrirBase, excelPresupuesto, excelApus, marcarCompraPartida } from '@/api/presupuestos'
+import { Upload, Plus, Edit, Delete, Download, Search, EditPen, Check, CircleCheck, Unlock, Clock } from '@element-plus/icons-vue'
+import { opcionesPresupuesto, verPresupuesto, guardarPresupuesto, guardarCabecera as enviarCabecera, abrirBase, excelPresupuesto, excelApus, marcarCompraPartida } from '@/api/presupuestos'
 import { descargarArchivo } from '@/utils/descargarArchivo'
 import { numeroS10, claseNivel, estaDebajo, itemSugerido, nombreProyecto, errorPresupuesto, simboloMoneda, textoContrato, esTym, parcialDe, COLUMNAS_FACTOR, CONTRATOS, MONEDAS } from '@/utils/presupuesto'
 import { coincideTexto } from '@/utils/texto'
 import ImportarPresupuesto from '@/components/presupuesto/ImportarPresupuesto.vue'
 import ImportarApus from '@/components/presupuesto/ImportarApus.vue'
+import ConformidadPresupuesto from '@/components/presupuesto/ConformidadPresupuesto.vue'
 import EliminarPresupuesto from '@/components/presupuesto/EliminarPresupuesto.vue'
 import TablaModificatoria from '@/components/presupuesto/TablaModificatoria.vue'
 import EditarPartida from '@/components/presupuesto/EditarPartida.vue'
@@ -32,10 +33,10 @@ import InsumosPartida from '@/components/presupuesto/InsumosPartida.vue'
  * La pestaña «Gastos generales y resumen» es de GastosGenerales.vue.
  *
  * En el contrato TYM no hay APUs: cada fila lleva cantidad, horas y meses en vez
- * de metrado, y el Excel trae también el gasto general (se suben y se fijan juntos).
+ * de metrado, y el Excel trae también el gasto general (se suben y se les da conformidad juntos).
  *
- * Con «Fijar presupuesto base» pasa a la modificatoria: se ve el base junto al
- * editado y cada cambio pide un motivo y queda en el historial.
+ * Nace como borrador: las áreas no pueden usarlo. Con «Dar conformidad» ya
+ * pueden, y pasa a la modificatoria: se ve el base junto al editado y cada cambio pide un motivo y queda en el historial.
  */
 const props = defineProps({ quien: { type: String, default: 'empleado' } })
 const route = useRoute()
@@ -52,6 +53,7 @@ const tabla = ref(null)
 const importando = ref(false)
 const importandoApus = ref(false)
 const eliminandoTodo = ref(false)
+const dandoConformidad = ref(false)
 const bajando = ref(false)
 const guardando = ref(false)
 
@@ -114,6 +116,7 @@ function alGuardar(nuevos) {
   const p = proyectos.value.find((x) => x.id === nuevos.proyecto.id)
   if (p) {
     p.tiene_presupuesto = nuevos.partidas.length > 0
+    p.conforme = !!nuevos.presupuesto?.base_fijada_en
     p.total = nuevos.presupuesto?.total ?? null
     p.moneda = nuevos.presupuesto?.moneda ?? 'PEN'
   }
@@ -250,22 +253,20 @@ const partidaEditada = ref(null) // null = nueva
 const viendoHistorial = ref(false)
 const partidaHistorial = ref(null) // null = todo el presupuesto
 
-async function cambiarBase(fijar) {
+async function quitarConformidad() {
   try {
     await ElMessageBox.confirm(
-      fijar
-        ? `El ${tym.value ? 'costo directo' : 'presupuesto base'} quedará en ${simbolo.value} ${numeroS10(cab.value.total)}${tym.value ? ', con sus gastos generales y su utilidad,' : ''} y ya no cambiará. Desde ahora cada cambio se hará partida por partida, con su motivo, y quedará en el historial. Hazlo cuando el presupuesto ${tym.value ? 'ya esté completo' : 'y sus APUs ya estén completos'}.`
-        : 'El presupuesto base volverá a estar abierto, para corregirlo o subirlo otra vez. Solo se puede mientras no haya cambios registrados.',
-      fijar ? 'Fijar presupuesto base' : 'Volver a abrir el presupuesto base',
-      { confirmButtonText: fijar ? 'Fijar' : 'Volver a abrir', cancelButtonText: 'Cancelar', type: 'warning' }
+      'El presupuesto volverá a ser un borrador, para corregirlo o subirlo otra vez, y las áreas no podrán usarlo. Solo se puede mientras no haya cambios registrados ni lo use un requerimiento o un vale.',
+      'Quitar conformidad',
+      { confirmButtonText: 'Quitar conformidad', cancelButtonText: 'Cancelar', type: 'warning' }
     )
   } catch {
     return
   }
   guardando.value = true
   try {
-    alGuardar(await (fijar ? fijarBase : abrirBase)(proyectoId.value))
-    ElMessage.success(fijar ? 'Presupuesto base fijado.' : 'Presupuesto base abierto otra vez.')
+    alGuardar(await abrirBase(proyectoId.value))
+    ElMessage.success('El presupuesto vuelve a ser un borrador.')
   } catch (e) {
     ElMessage.error({ message: errorPresupuesto(e, 'No se pudo hacer.'), duration: 7000 })
   } finally {
@@ -356,7 +357,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
       >
         <el-option v-for="p in proyectos" :key="p.id" :label="nombreProyecto(p)" :value="p.id">
           <span :class="p.es_adicional ? 'pl-4' : 'font-medium'">{{ nombreProyecto(p) }}</span>
-          <span class="float-right text-xs text-gray-400 ml-3">{{ p.tiene_presupuesto ? `${simboloMoneda(p.moneda)} ${numeroS10(p.total)}` : 'sin presupuesto' }}</span>
+          <span class="float-right text-xs text-gray-400 ml-3">{{ p.tiene_presupuesto ? `${simboloMoneda(p.moneda)} ${numeroS10(p.total)}${p.conforme ? '' : ' · borrador'}` : 'sin presupuesto' }}</span>
         </el-option>
       </el-select>
     </div>
@@ -377,12 +378,13 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
             <div v-if="cab && !tym"><span class="inline-block w-32 text-gray-500">Jornada</span> <b data-cab="jornada">{{ Number(cab.jornada) }} horas</b></div>
           </div>
           <div class="text-right">
+            <el-tag v-if="partidas.length" :type="fijada ? 'success' : 'warning'" effect="dark" class="mb-1" data-estado>{{ fijada ? 'Conforme' : 'Borrador' }}</el-tag>
             <div class="text-gray-500">Costo directo</div>
             <div class="text-xl font-bold text-brand-primary dark:text-white" data-total>{{ simbolo }} {{ numeroS10(cab?.total ?? 0) }}</div>
             <div v-if="fijada" class="text-sm" data-base>
               Presupuesto base: <b data-base-total>{{ simbolo }} {{ numeroS10(cab.base_total) }}</b>
               <div>Diferencia: <b :class="diferencia > 0 ? 'text-red-600' : diferencia < 0 ? 'text-green-700 dark:text-green-400' : ''" data-diferencia-total>{{ diferencia > 0 ? '+' : '' }}{{ numeroS10(diferencia) }}</b></div>
-              <div class="text-xs text-gray-400">Base fijada por {{ cab.base_fijada_nombre }} · {{ fechaHora(cab.base_fijada_en) }}</div>
+              <div class="text-xs text-gray-400">Conformidad: {{ cab.base_fijada_nombre }} · {{ fechaHora(cab.base_fijada_en) }}</div>
             </div>
             <div v-if="cab?.actualizado_nombre" class="text-xs text-gray-400">Actualizado por {{ cab.actualizado_nombre }} · {{ fechaHora(cab.actualizado_en) }}</div>
             <el-button v-if="puedeEditar" class="mt-2" size="small" :icon="EditPen" data-boton="datos" @click="abrirCabecera">Editar datos</el-button>
@@ -401,6 +403,9 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
       <InsumosPartida v-if="enInsumos && proyecto" :quien="quien" :proyecto-id="proyectoId" :codigo="proyecto.codigo" />
       <HorasTym v-if="enHoras && proyecto" :quien="quien" :proyecto-id="proyectoId" :puede-editar="puedeEditar" />
 
+      <el-alert v-if="partidas.length && !fijada && enDirecto" type="warning" show-icon :closable="false" class="mb-3" data-aviso-borrador
+        :title="`Borrador: las áreas todavía no pueden usarlo en sus requerimientos y vales. ${puedeEditar ? 'Cuando esté correcto, pulsa «Dar conformidad».' : 'Falta la conformidad de Control de proyecto o del administrador corporativo.'}`" />
+
       <details v-if="datos?.eliminados?.length && enDirecto" class="text-xs text-gray-500 mb-3" data-eliminados>
         <summary class="cursor-pointer">Presupuestos eliminados en este proyecto ({{ datos.eliminados.length }})</summary>
         <div v-for="x in datos.eliminados" :key="x.id" class="mt-1 pl-4">
@@ -414,7 +419,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
           <el-button type="warning" :icon="Edit" :disabled="!elegida" data-boton="modificar-partida" @click="editarPartida(elegida)">Modificar partida</el-button>
           <el-button type="primary" :icon="Plus" data-boton="agregar-partida" @click="editarPartida(null)">Agregar partida</el-button>
           <el-button v-if="!tym" type="success" plain :icon="Upload" data-boton="importar-apus" @click="importandoApus = true">Subir APUs desde Excel</el-button>
-          <el-button v-if="!cab.tiene_cambios" :icon="Unlock" data-boton="abrir-base" @click="cambiarBase(false)">Volver a abrir la base</el-button>
+          <el-button v-if="!cab.tiene_cambios" :icon="Unlock" data-boton="abrir-base" @click="quitarConformidad">Quitar conformidad</el-button>
         </template>
         <template v-else-if="puedeEditar">
           <el-button type="success" :icon="Upload" data-boton="importar" @click="importando = true">Subir presupuesto desde Excel</el-button>
@@ -422,7 +427,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
           <el-button type="primary" :icon="Plus" data-boton="agregar" @click="abrirAgregar">Agregar ítem</el-button>
           <el-button type="warning" :icon="Edit" :disabled="!elegida" data-boton="modificar" @click="abrirModificar">Modificar</el-button>
           <el-button type="danger" plain :icon="Delete" :disabled="!elegida" data-boton="eliminar" @click="eliminar">Eliminar ítem</el-button>
-          <el-button type="primary" plain :icon="Lock" :disabled="!partidas.length" data-boton="fijar-base" @click="cambiarBase(true)">Fijar presupuesto base</el-button>
+          <el-button type="success" :icon="CircleCheck" :disabled="!partidas.length" data-boton="fijar-base" @click="dandoConformidad = true">Dar conformidad</el-button>
           <el-button v-if="partidas.length" type="danger" :icon="Delete" data-boton="eliminar-todo" @click="eliminandoTodo = true">Eliminar todo el presupuesto</el-button>
         </template>
         <el-tooltip v-if="puedeEditar && tym" content="Para la mano de obra, los equipos propios y lo demás que no pasa por requerimientos" placement="top">
@@ -571,6 +576,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
     <EditarPartida v-if="puedeEditar" :tym="tym" v-model="editandoPartida" :proyecto="proyecto" :partida="partidaEditada" :cerca="elegida" :partidas="partidas" :simbolo="simbolo" @guardado="alGuardar" @apu="abrirApu" />
     <HistorialCambios v-model="viendoHistorial" :quien="quien" :proyecto="proyecto" :partida="partidaHistorial" :simbolo="simbolo" />
     <ImportarApus v-if="puedeEditar" v-model="importandoApus" :proyecto="proyecto" :presupuesto="cab" :partidas="partidas" @guardado="alGuardar" />
+    <ConformidadPresupuesto v-if="puedeEditar" v-model="dandoConformidad" :proyecto="proyecto" :presupuesto="cab" :partidas="partidas" :tym="tym" @guardado="alGuardar" />
     <EliminarPresupuesto v-if="puedeEditar" v-model="eliminandoTodo" :proyecto="proyecto" :presupuesto="cab" :partidas="partidas" @guardado="alGuardar" @descargar="bajarExcel" />
     <ImportarPresupuesto v-if="puedeEditar" v-model="importando" :proyecto="proyecto" :presupuesto="cab" @guardado="alGuardar" />
   </div>

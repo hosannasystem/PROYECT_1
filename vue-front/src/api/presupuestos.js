@@ -26,8 +26,9 @@ export function guardarCabecera(proyectoId, cabecera) {
 }
 
 /** Fija (o, si no tiene cambios, vuelve a abrir) el presupuesto base. */
-export function fijarBase(proyectoId) {
-  return request({ url: `/empleado/presupuestos/${proyectoId}/base`, method: 'post', timeout: 60000 })
+/** «Dar conformidad». gastos: también a los gastos generales. */
+export function fijarBase(proyectoId, gastos = false) {
+  return request({ url: `/empleado/presupuestos/${proyectoId}/base`, method: 'post', data: { gastos }, timeout: 60000 })
 }
 export function abrirBase(proyectoId) {
   return request({ url: `/empleado/presupuestos/${proyectoId}/base`, method: 'delete', timeout: 60000 })

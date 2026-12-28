@@ -67,6 +67,7 @@ class PresupuestoController extends Controller
         return response()->json([
             'proyectos' => $proyectos->map(fn (Proyecto $p) => self::proyecto($p, $padres[$p->proyecto_padre_id] ?? null) + [
                 'tiene_presupuesto' => ($con[$p->id]->partidas_count ?? 0) > 0,
+                'conforme' => (bool) ($con[$p->id] ?? null)?->esConforme(),
                 'total' => $con[$p->id]->total ?? null,
                 'moneda' => $con[$p->id]->moneda ?? 'PEN',
                 'contrato_proyecto' => Presupuesto::contratoDe($p),
@@ -125,16 +126,16 @@ class PresupuestoController extends Controller
         return response()->json($this->datos($request, $proyecto, null));
     }
 
-    /** «Fijar presupuesto base»: desde aquí cada cambio lleva motivo y queda en el historial. */
+    /** «Dar conformidad» (con gastos=1, también a los gastos generales): las áreas ya pueden usarlo, y desde aquí cada cambio lleva motivo y queda en el historial. */
     public function fijarBase(Request $request, Proyecto $proyecto)
     {
         $editor = self::editor($request, $proyecto);
-        $presupuesto = Presupuesto::fijarBase($editor, Presupuesto::where('proyecto_id', $proyecto->id)->firstOrFail());
+        $presupuesto = Presupuesto::fijarBase($editor, Presupuesto::where('proyecto_id', $proyecto->id)->firstOrFail(), $request->boolean('gastos'));
 
         return response()->json($this->datos($request, $proyecto, $presupuesto));
     }
 
-    /** Vuelve a abrir la base, si todavía no hay cambios. */
+    /** «Quitar conformidad», si todavía no hay cambios ni lo usó nadie. */
     public function abrirBase(Request $request, Proyecto $proyecto)
     {
         self::editor($request, $proyecto);

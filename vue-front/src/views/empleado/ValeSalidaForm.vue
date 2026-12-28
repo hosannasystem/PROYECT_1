@@ -37,6 +37,7 @@ const staff = ref([]) // staff activo del área en esa obra (vale retornable)
 const filas = ref([]) // ítems del vale
 const disponibles = ref([])
 const partidas = ref([])
+const sinConformidad = ref('') // aviso si el presupuesto sigue en borrador: se puede guardar, no solicitar
 const cargando = ref(true)
 const guardando = ref(false)
 const errores = ref({})
@@ -98,6 +99,7 @@ async function cargarDisponibles() {
     const r = await disponiblesVale(empleadoId.value, almacenId.value, valeId.value)
     disponibles.value = r.filas
     partidas.value = r.partidas
+    sinConformidad.value = r.sin_conformidad || ''
     trabajadores.value = r.trabajadores || []
     staff.value = r.staff || []
   } catch (e) {
@@ -292,6 +294,7 @@ onMounted(cargar)
         <!-- Avisos -->
         <el-alert v-if="editable && esDigitador" type="warning" show-icon :closable="false" data-aviso="digitador"
           :title="lugar?.jefes?.length ? `En este lugar eres DIGITADOR: solo guardas el vale; lo solicita ${lugar.jefes.join(' o ')}.` : 'En este lugar eres DIGITADOR, pero nadie más de tu área puede solicitarlo. Avisa al gerente.'" />
+        <el-alert v-if="editable && sinConformidad" type="warning" show-icon :closable="false" data-aviso="sin-conformidad" :title="sinConformidad" />
         <el-alert v-if="vale?.estado === 'por_autorizar'" type="info" show-icon :closable="false" :title="`Espera la autorización de ${vale.autoriza_area}.`" />
         <el-alert v-if="vale?.estado === 'por_despachar'" type="success" show-icon :closable="false" data-aviso="por-despachar" :title="vale.autorizado_nombre ? `Autorizado por ${vale.autorizado_nombre}: el almacén ya lo ve y lo entregará.` : 'Solicitado: el almacén ya lo ve y lo entregará.'" />
         <el-alert v-if="vale?.estado === 'parcial'" type="warning" show-icon :closable="false" data-aviso="parcial" title="El almacén entregó una parte: lo que falta lo entregará después." />
@@ -384,10 +387,10 @@ onMounted(cargar)
               <span v-else>{{ row.requerimiento }}</span>
             </template>
           </el-table-column>
-          <el-table-column :label="conPresupuesto || !editable ? 'Partida' : 'Partida (sin presupuesto)'" min-width="230">
+          <el-table-column :label="conPresupuesto || !editable ? 'Partida' : sinConformidad ? 'Partida (presupuesto en borrador)' : 'Partida (sin presupuesto)'" min-width="230">
             <template #default="{ row, $index }">
               <template v-if="editable">
-                <el-select v-model="row.presupuesto_partida_id" filterable clearable :disabled="!conPresupuesto" :placeholder="conPresupuesto ? 'Busca por partida, nombre o centro de costo' : 'La obra no tiene presupuesto'" class="w-full" :class="{ 'con-error': err($index, 'presupuesto_partida_id') }" :data-partida="$index">
+                <el-select v-model="row.presupuesto_partida_id" filterable clearable :disabled="!conPresupuesto" :placeholder="conPresupuesto ? 'Busca por partida, nombre o centro de costo' : sinConformidad ? 'Falta la conformidad del presupuesto' : 'La obra no tiene presupuesto'" class="w-full" :class="{ 'con-error': err($index, 'presupuesto_partida_id') }" :data-partida="$index">
                   <el-option v-for="p in partidas" :key="p.id" :value="p.id" :label="etiquetaPartida(p)">
                     <span>{{ etiquetaPartida(p) }}</span>
                     <span class="text-xs text-gray-400 ml-2">{{ p.unidad }} {{ cantidadTexto(p.metrado) }}</span>
@@ -454,7 +457,7 @@ onMounted(cargar)
             <div class="flex-1" />
             <el-button v-if="vale" type="danger" plain :icon="Delete" data-boton="borrar" @click="borrar">Borrar</el-button>
             <el-button :icon="Document" :loading="guardando" :disabled="!almacenId" data-boton="guardar" @click="enviar(false)">Guardar</el-button>
-            <el-button v-if="!esDigitador" type="success" :icon="Check" :loading="guardando" :disabled="!almacenId" data-boton="solicitar" @click="enviar(true)">Solicitar vale</el-button>
+            <el-button v-if="!esDigitador" type="success" :icon="Check" :loading="guardando" :disabled="!almacenId || !!sinConformidad" data-boton="solicitar" @click="enviar(true)">Solicitar vale</el-button>
           </template>
           <template v-else-if="vale?.puede?.anular">
             <div class="flex-1" />

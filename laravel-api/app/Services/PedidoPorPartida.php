@@ -34,10 +34,16 @@ class PedidoPorPartida
     /** Otras formas de escribir la unidad en un APU => abreviatura del sistema. */
     private const UNIDADES = ['BOL' => 'BLS', 'GAL' => 'GLN', 'KGS' => 'KG', 'LT' => 'L', 'LTS' => 'L', 'PZ' => 'PZA', 'TON' => 'TN'];
 
-    /** ¿Desde ese lugar se carga a una partida? (su obra o un adicional suyo tiene presupuesto). */
+    /** ¿Desde ese lugar se carga a una partida? (su obra o un adicional suyo tiene presupuesto conforme). */
     public static function usa(Empleado $lugar): bool
     {
         return self::consulta($lugar)?->exists() ?? false;
+    }
+
+    /** Presupuestos en borrador con partidas que usaría ese lugar. @return Collection<int, int> ids */
+    public static function enBorrador(Empleado $lugar): Collection
+    {
+        return self::consulta($lugar, false)?->reorder()->distinct()->pluck('presupuesto_id') ?? collect();
     }
 
     /** ¿Tiene partidas con APU, de las que se eligen los insumos? */
@@ -194,8 +200,8 @@ class PedidoPorPartida
         return $lugar->proyecto_id !== null && $lugar->area?->tipo === Area::TIPO_PROYECTO && in_array($lugar->area->nombre, self::AREAS, true);
     }
 
-    /** Las que se pueden elegir; en TYM, además, que se compren y no se hayan quitado (cantidad en 0). Null si desde ese lugar no se carga a partidas. */
-    private static function consulta(Empleado $lugar): ?Builder
+    /** Las que se pueden elegir (solo de presupuestos conformes; con $conformes = false, solo las de borradores); en TYM, además, que se compren y no se hayan quitado (cantidad en 0). Null si desde ese lugar no se carga a partidas. */
+    private static function consulta(Empleado $lugar, bool $conformes = true): ?Builder
     {
         $corporativo = PedidoPorGasto::esAdministradorCorporativo($lugar);
         $soloTym = ! self::esDeEsasAreas($lugar);
@@ -204,7 +210,7 @@ class PedidoPorPartida
         }
 
         return PresupuestoPartida::where('es_titulo', false)->where('valoriza', true)
-            ->whereHas('presupuesto', fn ($q) => $q->where('empresa_id', $lugar->empresa_id)
+            ->whereHas('presupuesto', fn ($q) => $q->where('empresa_id', $lugar->empresa_id)->whereNull('base_fijada_en', 'and', $conformes)
                 ->when($soloTym, fn ($q) => $q->where('tipo_contrato', Presupuesto::TYM))
                 ->when(! $corporativo, fn ($q) => $q->where(fn ($w) => $w->where('proyecto_id', $lugar->proyecto_id)
                     ->orWhereIn('proyecto_id', Proyecto::where('proyecto_padre_id', $lugar->proyecto_id)->select('id')))))
