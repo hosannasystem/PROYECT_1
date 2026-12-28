@@ -14,6 +14,7 @@ use App\Models\Proyecto;
 use App\Models\User;
 use App\Services\ApusExcel;
 use App\Services\ApusHoja;
+use App\Services\ComprasInsumos;
 use App\Services\HorasTym;
 use App\Services\InsumosHoja;
 use App\Services\InsumosPartida;
@@ -460,7 +461,17 @@ class PresupuestoController extends Controller
         return response()->json(InsumosPartida::de($presupuesto));
     }
 
-    /** Los insumos en Excel: por partida (el modelo de su hoja) y el resumen. */
+    /** Cada material: lo previsto contra lo pedido y lo comprado (solo cantidades). */
+    public function comprasInsumos(Request $request, Proyecto $proyecto)
+    {
+        self::revisarAcceso($request, $proyecto);
+        $presupuesto = Presupuesto::where('proyecto_id', $proyecto->id)->firstOrFail();
+        $presupuesto->exigirSinTym('Un presupuesto TYM no lleva APUs.');
+
+        return response()->json(ComprasInsumos::de($presupuesto));
+    }
+
+    /** Los insumos en Excel: por partida (el modelo de su hoja), el resumen y lo previsto contra lo comprado. */
     public function excelInsumos(Request $request, Proyecto $proyecto)
     {
         self::revisarAcceso($request, $proyecto);

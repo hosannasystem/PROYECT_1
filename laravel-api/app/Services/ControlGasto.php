@@ -235,10 +235,16 @@ class ControlGasto
         return bcmul($l->cantidad, $l->equivale, 4);
     }
 
+    /** 0001-05-2026, de una fila con correlativo, codigo_area y anio. */
+    public static function numeroRequerimiento(object $l): string
+    {
+        return str_pad((string) $l->correlativo, 4, '0', STR_PAD_LEFT).'-'.Area::formatoCodigo((int) $l->codigo_area).'-'.$l->anio;
+    }
+
     private function lineaVista(object $l): array
     {
         return [
-            'requerimiento' => str_pad((string) $l->correlativo, 4, '0', STR_PAD_LEFT).'-'.Area::formatoCodigo((int) $l->codigo_area).'-'.$l->anio,
+            'requerimiento' => self::numeroRequerimiento($l),
             'fecha' => $l->fecha, 'area' => $l->area_nombre, 'solicitante' => $l->solicitante_nombre,
             'descripcion' => $l->descripcion, 'unidad' => $l->unidad, 'cantidad' => $l->orden_cantidad ?? $l->cantidad,
             'orden' => $l->orden_id === null ? null : [

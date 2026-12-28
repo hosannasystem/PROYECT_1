@@ -13,8 +13,8 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 /**
  * Excel de «Insumos»: la hoja «INSUMOS POR PARTIDA» con el modelo de Control de
- * proyecto (el cuadro de arriba cambia con los filtros) y «RESUMEN DE INSUMOS»,
- * con cada insumo una sola vez. Es un reporte: no se vuelve a subir.
+ * proyecto (el cuadro de arriba cambia con los filtros), «RESUMEN DE INSUMOS»,
+ * con cada insumo una sola vez, y «PREVISTO Y COMPRADO». Es un reporte: no se vuelve a subir.
  */
 class InsumosHoja
 {
@@ -29,6 +29,7 @@ class InsumosHoja
         $libro = new Spreadsheet;
         self::porPartida($libro->getActiveSheet(), $datos);
         self::resumen($libro->createSheet(), $datos);
+        self::compras($libro->createSheet(), ComprasInsumos::de($presupuesto));
         $libro->setActiveSheetIndex(0);
 
         return $libro;
@@ -166,6 +167,34 @@ class InsumosHoja
         self::anchos($hoja, ['A' => 26, 'B' => 42, 'C' => 13, 'D' => 15, 'E' => 14, 'F' => 12, 'G' => 12, 'H' => 16, 'I' => 50, 'J' => 38]);
         $hoja->setAutoFilter("A4:J$u");
         $hoja->freezePane('A5');
+    }
+
+    private static function compras(Worksheet $hoja, array $datos): void
+    {
+        $hoja->setTitle('PREVISTO Y COMPRADO');
+        $hoja->setCellValue('A1', 'MATERIALES: lo previsto en los APUs contra lo pedido y lo comprado, en la unidad del APU')
+            ->setCellValue('A2', 'Cuenta lo pedido con «Elegir por partida». Comprado = con orden aprobada o enviada al proveedor.');
+        $hoja->getStyle('A1')->getFont()->setBold(true)->setSize(13);
+        $hoja->fromArray(['MATERIAL', 'UNIDAD DE MEDIDA', 'PREVISTO', 'PEDIDO', 'COMPRADO', 'FALTA PEDIR', 'PEDIDO SIN COMPRAR', 'ESTADO'], null, 'A4');
+        $f = 4;
+        foreach ($datos['filas'] as $x) {
+            $f++;
+            foreach (['A' => $x['insumo'], 'B' => $x['unidad'], 'H' => ComprasInsumos::ESTADOS[$x['estado']]] as $c => $v) {
+                self::texto($hoja, $c.$f, $v);
+            }
+            foreach (['C' => 'previsto', 'D' => 'pedido', 'E' => 'comprado', 'F' => 'falta_pedir', 'G' => 'falta_comprar'] as $c => $campo) {
+                self::numero($hoja, $c.$f, $x[$campo]);
+            }
+            if ($x['estado'] === 'pasa') {
+                $hoja->getStyle("H$f")->getFont()->setBold(true)->getColor()->setRGB('C00000');
+            }
+        }
+        self::titulo($hoja, 'A4:H4');
+        self::bordes($hoja, "A4:H$f");
+        $hoja->getStyle('C5:G'.max($f, 5))->getNumberFormat()->setFormatCode('#,##0.00##');
+        $hoja->setAutoFilter('A4:H'.max($f, 5));
+        $hoja->freezePane('A5');
+        self::anchos($hoja, ['A' => 46, 'B' => 14, 'C' => 14, 'D' => 14, 'E' => 14, 'F' => 14, 'G' => 16, 'H' => 20]);
     }
 
     /** Unidades que Excel no distingue (HH y hh): una sola, para no sumar dos veces. */

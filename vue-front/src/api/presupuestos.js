@@ -151,6 +151,10 @@ export function excelGastos(quien, proyectoId) {
 export function verInsumos(quien, proyectoId) {
   return request({ url: `${base(quien)}/${proyectoId}/insumos`, method: 'get', timeout: 60000 })
 }
+/** Cada material, previsto contra pedido y comprado (solo cantidades): { filas, fuera } */
+export function verComprasInsumos(quien, proyectoId) {
+  return request({ url: `${base(quien)}/${proyectoId}/insumos/compras`, method: 'get', timeout: 60000 })
+}
 export function excelInsumos(quien, proyectoId) {
   return request({ url: `${base(quien)}/${proyectoId}/insumos/excel`, method: 'get', responseType: 'blob', timeout: 120000 })
 }

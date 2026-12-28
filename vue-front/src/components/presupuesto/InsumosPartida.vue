@@ -8,17 +8,19 @@ import { numeroS10, simboloMoneda, TIPOS_RECURSO } from '@/utils/presupuesto'
 import { useFiltrosColumna } from '@/composables/useFiltrosColumna'
 import FiltroColumna from '@/components/presupuesto/FiltroColumna.vue'
 import ResumenInsumos from '@/components/presupuesto/ResumenInsumos.vue'
+import ComprasInsumos from '@/components/presupuesto/ComprasInsumos.vue'
 
 /**
  * «Insumos por partida»: los recursos de todos los APUs por el metrado de su
  * partida, con filtro en cada columna. Los totales de arriba son los de lo
  * filtrado. Las partidas que no valorizan se ven en gris y no suman.
- * «Resumen» es la otra lista (ResumenInsumos.vue): cada insumo una sola vez.
+ * Las otras listas: «Resumen», cada insumo una sola vez (ResumenInsumos.vue), y
+ * «Previsto y comprado» (ComprasInsumos.vue).
  */
 const props = defineProps({ quien: { type: String, default: 'empleado' }, proyectoId: { type: Number, required: true }, codigo: { type: String, default: '' } })
 const datos = ref(null)
 const cargando = ref(false)
-const lista = ref('partidas') // partidas | resumen
+const lista = ref('partidas') // partidas | resumen | compras
 
 const COLUMNAS = [
   { clave: 'grupo', titulo: 'Grupo de partida', minimo: 118 },
@@ -111,10 +113,12 @@ const redondeo = computed(() => {
         <el-radio-group v-model="lista" size="small" data-lista-insumos>
           <el-radio-button value="partidas">Por partida</el-radio-button>
           <el-radio-button value="resumen">Resumen: cada insumo una vez</el-radio-button>
+          <el-radio-button value="compras">Previsto y comprado</el-radio-button>
         </el-radio-group>
         <el-button size="small" :icon="Download" :loading="bajando" data-boton="excel-insumos" @click="bajarExcel">Descargar insumos en Excel</el-button>
       </div>
       <ResumenInsumos v-if="lista === 'resumen'" :filas="datos.resumen" :partidas="partidas" :moneda="datos.moneda" />
+      <ComprasInsumos v-else-if="lista === 'compras'" :quien="quien" :proyecto-id="proyectoId" />
       <template v-else>
         <div class="mb-3 grid gap-3 lg:grid-cols-3">
           <section class="rounded-xl bg-white p-3 text-sm shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70" data-datos-partida>
