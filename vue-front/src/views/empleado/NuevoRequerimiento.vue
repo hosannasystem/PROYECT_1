@@ -8,7 +8,7 @@ import { opcionesRequerimiento, buscarMateriales, crearRequerimiento, verGuardad
 import ElegirInsumos from '@/components/presupuesto/ElegirInsumos.vue'
 import { fechaCorta } from '@/utils/requerimiento'
 import { numeroS10 } from '@/utils/presupuesto'
-import { pedidoEnFilas, pasaPrevisto } from '@/utils/pedidoPartida'
+import { pedidoEnFilas, pasaPrevisto, partesDe, sumaPartes, totalizar, ponerPartes, juntarIguales } from '@/utils/pedidoPartida'
 
 /**
  * Nuevo requerimiento (modelo de la empresa):
@@ -21,6 +21,8 @@ import { pedidoEnFilas, pasaPrevisto } from '@/utils/pedidoPartida'
  * PRODUCCIÓN y RESIDENTE, si su obra tiene presupuesto, eligen los materiales
  * por partida: cada fila recuerda su insumo y avisa si pasa lo previsto. Lo
  * que no está en un APU se puede pedir y queda «fuera de presupuesto».
+ * El mismo material para varias partidas va en un solo ítem, con lo que
+ * necesita cada una y el total, que se puede redondear a la unidad siguiente.
  * «Cargar a»: cada ítem va a una partida o a un gasto general (residente,
  * administrador de obra y administrador corporativo), para el control del gasto.
  * Un presupuesto TYM no tiene APUs: solo se elige la fila, que se controla por monto.
@@ -52,14 +54,26 @@ const textoLugar = (l) => (l.proyecto ? `${l.area} — ${l.proyecto.codigo} (${l
 const formato = (n) => String(n ?? '').padStart(4, '0')
 
 function filaNueva() {
-  return { _key: clave++, modo: 'catalogo', material_id: null, _material: null, _opciones: [], _buscando: false, descripcion: '', unidad_medida_id: null, cantidad: '', centro_costo: '', observaciones: '', fase_proyecto_id: null, presupuesto_partida_id: null, presupuesto_gasto_id: null, insumo_clave: null, compra_clave: null, _partida: null, _insumo: null }
+  return { _key: clave++, modo: 'catalogo', material_id: null, _material: null, _opciones: [], _buscando: false, descripcion: '', unidad_medida_id: null, cantidad: '', centro_costo: '', observaciones: '', fase_proyecto_id: null, presupuesto_partida_id: null, presupuesto_gasto_id: null, insumo_clave: null, compra_clave: null, _partida: null, _insumo: null, partes: [], redondeado: false }
 }
 
 // ───── Por partida ─────
 const eligiendo = ref(false)
 const porPartida = computed(() => esMaterial.value && !!lugar.value?.elige_insumos && !soloVer.value)
+/** De una fila o de una de sus partidas. */
 const pasa = (f) => (f._insumo ? pasaPrevisto(filas.value, f._insumo) : 0)
 const fueraDePresupuesto = (f) => !!f.presupuesto_partida_id && !f.insumo_clave && !f._partida?.tym
+/** El insumo del que sale la unidad del ítem. */
+const insumoDe = (f) => partesDe(f).find((p) => p._insumo)?._insumo || null
+const redondeo = (f) => Math.ceil(sumaPartes(f.partes))
+const sePuedeRedondear = (f) => f.partes.length && !Number.isInteger(sumaPartes(f.partes))
+function redondear(f, si) {
+  f.redondeado = si
+  totalizar(f)
+}
+function quitarParte(f, parte) {
+  ponerPartes(f, f.partes.filter((p) => p !== parte))
+}
 
 // ───── Cargar a una partida o a un gasto general ─────
 const partidas = ref([])
@@ -115,30 +129,35 @@ function enlazar(f, partida, insumo, compra) {
 }
 function desenlazar(f) {
   if (f.centro_costo === centroDeTym(f)) f.centro_costo = ''
-  Object.assign(f, { presupuesto_partida_id: null, presupuesto_gasto_id: null, insumo_clave: null, compra_clave: null, _partida: null, _insumo: null })
+  Object.assign(f, { presupuesto_partida_id: null, presupuesto_gasto_id: null, insumo_clave: null, compra_clave: null, _partida: null, _insumo: null, partes: [], redondeado: false })
 }
+/** Agrega filas y junta las que piden un material que ya estaba. */
 const ponerNuevas = (nuevas) => {
-  filas.value = [...filas.value.filter((f) => !filaVacia(f)), ...nuevas]
+  const r = juntarIguales([...filas.value.filter((f) => !filaVacia(f)), ...nuevas])
+  filas.value = r.filas
+  return r.juntados
 }
 function agregarInsumos(lista) {
   if (filas.value.filter((f) => !filaVacia(f)).length + lista.length > op.value.maximo_items) return ElMessage.warning(`Máximo ${op.value.maximo_items} ítems.`)
-  ponerNuevas(lista.map(({ partida, insumo, fila, cantidad }) => {
+  const juntados = ponerNuevas(lista.map(({ partida, insumo, fila, cantidad }) => {
     const f = { ...filaNueva(), cantidad, centro_costo: partida.centro_costo || '', unidad_medida_id: fila.unidad_medida_id }
     if (fila.material) Object.assign(f, { material_id: fila.material.id, _material: fila.material, _opciones: [fila.material] })
     else Object.assign(f, { modo: 'mano', descripcion: fila.descripcion.toUpperCase() })
     enlazar(f, partida, insumo, fila)
     return f
   }))
+  if (juntados) ElMessage.success(juntados === 1 ? 'Un material ya estaba en la lista: se sumó a su ítem.' : `${juntados} materiales ya estaban en la lista: se sumaron a sus ítems.`)
 }
 function agregarOtro(partida) {
   ponerNuevas([{ ...filaNueva(), presupuesto_partida_id: partida.id, _partida: partida, centro_costo: partida.centro_costo || '' }])
 }
 /** Vuelve a leer lo previsto y lo pedido de las filas enlazadas (al abrir lo guardado por un digitador). */
 async function leerInsumos() {
-  const ids = [...new Set(filas.value.map((f) => f.presupuesto_partida_id).filter(Boolean))]
+  const cargas = filas.value.flatMap(partesDe)
+  const ids = [...new Set(cargas.map((f) => f.presupuesto_partida_id))]
   await Promise.all(ids.map(async (id) => {
     const r = await insumosParaPedir(empleadoId.value, id).catch(() => null) // si ya no se puede pedir, lo dice el servidor al enviar
-    for (const f of filas.value.filter((x) => r && x.presupuesto_partida_id === id)) {
+    for (const f of cargas.filter((x) => r && x.presupuesto_partida_id === id)) {
       f._partida = r.partida
       const insumo = r.insumos.find((x) => x.clave === f.insumo_clave)
       const compra = insumo?.filas.find((x) => x.compra_clave === f.compra_clave)
@@ -188,6 +207,8 @@ async function abrirGuardado(id) {
     presupuesto_gasto_id: i.presupuesto_gasto_id || null,
     insumo_clave: i.insumo_clave || null,
     compra_clave: i.compra_clave || null,
+    partes: (i.partes || []).map((p) => ({ ...p, cantidad: p.cantidad ?? '', centro_costo: p.centro_costo || '', _partida: null, _insumo: null })),
+    redondeado: !!i.partes?.length && Number(i.cantidad) > sumaPartes(i.partes),
   }))
   filas.value = deItems.length ? deItems : [filaNueva()]
   await leerInsumos()
@@ -257,8 +278,9 @@ function cambiarModo(fila, modo) {
   fila.material_id = null
   fila._material = null
   // Un insumo del presupuesto se pide siempre en su unidad.
-  fila.unidad_medida_id = modo === 'mano' ? (fila._insumo?.unidad_medida_id ?? null) : null
-  if (modo === 'mano' && fila._insumo) fila.descripcion = fila.compra_clave ? fila.compra_clave.split('|')[0] : fila._insumo.insumo.toUpperCase()
+  fila.unidad_medida_id = modo === 'mano' ? (insumoDe(fila)?.unidad_medida_id ?? null) : null
+  const p = partesDe(fila).find((x) => x._insumo)
+  if (modo === 'mano' && p) fila.descripcion = p.compra_clave ? p.compra_clave.split('|')[0] : p._insumo.insumo.toUpperCase()
 }
 
 async function buscar(fila, texto) {
@@ -280,15 +302,15 @@ function elegirMaterial(fila, id) {
 
 const unidadTexto = (id) => op.value.unidades.find((u) => u.id === id)?.nombre || ''
 /** La del material del catálogo; lo elegido por partida va siempre con la de su APU. */
-const unidadDe = (f) => f._material?.unidad || unidadTexto(f._insumo ? f._insumo.unidad_medida_id : f.unidad_medida_id) || f._insumo?.compra_unidad || '—'
+const unidadDe = (f) => f._material?.unidad || unidadTexto(insumoDe(f) ? insumoDe(f).unidad_medida_id : f.unidad_medida_id) || insumoDe(f)?.compra_unidad || '—'
 
 function alCambiarTipo() {
   // En servicios todo se escribe a mano.
-  if (!esMaterial.value) filas.value.forEach((f) => (f.insumo_clave && desenlazar(f), f.modo === 'catalogo' && cambiarModo(f, 'mano')))
+  if (!esMaterial.value) filas.value.forEach((f) => ((f.insumo_clave || f.partes.length) && desenlazar(f), f.modo === 'catalogo' && cambiarModo(f, 'mano')))
   else filas.value.forEach((f) => !f.descripcion && !f.material_id && (f.modo = 'catalogo'))
 }
 
-const filaVacia = (f) => !f.material_id && !f.descripcion.trim() && !String(f.cantidad).trim() && (!f.centro_costo.trim() || f.centro_costo === centroDeTym(f)) && !f.observaciones.trim()
+const filaVacia = (f) => !f.partes.length && !f.material_id && !f.descripcion.trim() && !String(f.cantidad).trim() && (!f.centro_costo.trim() || f.centro_costo === centroDeTym(f)) && !f.observaciones.trim()
 const firmaAbierta = ref(null) // cómo llegó lo guardado: si no se tocó, salir no pregunta
 const hayCambios = computed(() => {
   if (guardado.value) return false
@@ -309,25 +331,31 @@ function paraApi(f) {
     presupuesto_gasto_id: f.presupuesto_gasto_id,
     insumo_clave: f.insumo_clave,
     compra_clave: f.compra_clave,
+    ...(f.partes.length ? { partes: f.partes.map((p) => ({ presupuesto_partida_id: p.presupuesto_partida_id, insumo_clave: p.insumo_clave, compra_clave: p.compra_clave, centro_costo: p.centro_costo || null, cantidad: String(p.cantidad).replace(',', '.') })) } : {}),
   }
 }
 
 async function guardar() {
   errores.value = {}
+  const { filas: juntas, juntados } = juntarIguales(filas.value.filter((f) => !filaVacia(f)))
+  if (juntados) {
+    filas.value = juntas
+    return ElMessageBox.alert('Había ítems con el mismo material para distintas partidas. Los juntamos en un solo ítem, con lo que necesita cada partida: revisa el total y vuelve a enviar.', 'Materiales iguales', { confirmButtonText: 'Revisar' }).catch(() => {})
+  }
   const enviar = filas.value.filter((f) => !filaVacia(f))
   if (!enviar.length) {
     errores.value = { items: 'Agrega al menos un ítem.' }
     return
   }
   if (obligaCargo.value) {
-    const sinCargo = enviar.filter((f) => !cargoDe(f))
+    const sinCargo = enviar.filter((f) => !cargoDe(f) && !f.partes.length)
     if (sinCargo.length) {
       errores.value = Object.fromEntries(sinCargo.map((f) => [`${f._key}.cargo`, 'Elige a qué se carga.']))
       return ElMessage.warning('En «Cargar a», elige la partida o el gasto general de cada ítem: sirve para el control del gasto.')
     }
   }
   const aprobador = lugar.value?.aprobadores?.join(' → ') || ''
-  const [pasan, fuera] = [enviar.filter((f) => pasa(f) > 0).length, enviar.filter(fueraDePresupuesto).length]
+  const [pasan, fuera] = [enviar.filter((f) => partesDe(f).some((p) => pasa(p) > 0)).length, enviar.filter((f) => partesDe(f).some(fueraDePresupuesto)).length]
   const avisos = [pasan && `${pasan} ${pasan === 1 ? 'ítem pasa' : 'ítems pasan'} lo previsto en el presupuesto`, fuera && `${fuera} ${fuera === 1 ? 'está' : 'están'} fuera de presupuesto`].filter(Boolean).join(' y ')
   try {
     await ElMessageBox.confirm(
@@ -349,7 +377,7 @@ async function guardar() {
       const lista = e.response.data.errors || {}
       const mapa = {}
       for (const [k, v] of Object.entries(lista)) {
-        const m = k.match(/^items\.(\d+)\.(\w+)$/)
+        const m = k.match(/^items\.(\d+)\.(\w+)/)
         if (m) {
           const fila = enviar[Number(m[1])]
           if (fila) mapa[`${fila._key}.${m[2]}`] = v[0]
@@ -440,7 +468,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
           <span v-else class="text-red-500">El gerente aún no configuró quién aprueba: no se podrá enviar.</span>
         </div>
         <div v-if="tipo" class="mt-1 text-xs text-gray-500">
-          {{ porPartida ? 'Materiales: usa «Elegir por partida» para pedir lo que está en el presupuesto. Lo que agregues aparte, dinos en «Cargar a» a qué va.' : esMaterial ? 'Materiales: elige cada ítem del catálogo o escríbelo a mano si no está.' : esRestringido ? 'Escribe cada ítem a mano y elige en «Cargar a» la obra y su gasto general (o, si es TYM, su fila del costo directo).' : 'Servicios: escribe cada ítem a mano.' }}
+          {{ porPartida ? 'Materiales: usa «Elegir por partida» para pedir lo que está en el presupuesto. Si el mismo material es para varias partidas, sale en un solo ítem. Lo que agregues aparte, dinos en «Cargar a» a qué va.' : esMaterial ? 'Materiales: elige cada ítem del catálogo o escríbelo a mano si no está.' : esRestringido ? 'Escribe cada ítem a mano y elige en «Cargar a» la obra y su gasto general (o, si es TYM, su fila del costo directo).' : 'Servicios: escribe cada ítem a mano.' }}
         </div>
       </section>
 
@@ -489,12 +517,31 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
               </div>
               <div v-if="pasa(row) > 0" class="text-xs text-red-600 leading-4" data-aviso-pasa>Pasa lo previsto en {{ numeroS10(pasa(row), 4) }} {{ row._insumo.unidad }}. Se puede pedir igual.</div>
               <el-tag v-if="fueraDePresupuesto(row)" size="small" type="warning" data-fuera>Fuera de presupuesto</el-tag>
+              <div v-if="row.partes.length" class="mt-1 space-y-1" data-partes>
+                <div v-for="p in row.partes" :key="`${p.presupuesto_partida_id}|${p.insumo_clave}|${p.compra_clave}`" class="rounded border border-gray-200 dark:border-gray-700 px-2 py-1" :data-parte="p._partida?.item">
+                  <div class="flex items-start gap-2">
+                    <div class="flex-1 text-xs text-gray-500 leading-4">
+                      <b>{{ p._partida?.item }}</b> {{ p._partida?.descripcion }}<template v-if="p._insumo"> · <b>{{ p._insumo.insumo }}</b>: <template v-if="p._insumo.detalle">detalle del APU</template><template v-else>previsto {{ numeroS10(p._insumo.previsto, 4) }} {{ p._insumo.unidad }}</template>, ya pedido {{ numeroS10(p._insumo.pedido, 4) }}</template>
+                    </div>
+                    <el-button :icon="Delete" link size="small" type="danger" title="Quitar esta partida" @click="quitarParte(row, p)" />
+                  </div>
+                  <div class="mt-1 flex items-center gap-2">
+                    <el-input v-model="p.cantidad" size="small" inputmode="decimal" placeholder="0" class="!w-24" aria-label="Cantidad para esta partida" @input="(v) => { p.cantidad = v.replace(',', '.').replace(/[^0-9.]/g, ''); totalizar(row) }" />
+                    <span class="text-xs text-gray-500">{{ unidadDe(row) }}</span>
+                    <el-input v-model="p.centro_costo" size="small" maxlength="50" placeholder="Centro de costo" class="!w-36" @input="(v) => (p.centro_costo = v.toUpperCase())" />
+                  </div>
+                  <div v-if="pasa(p) > 0" class="text-xs text-red-600 leading-4" data-aviso-pasa>Pasa lo previsto en {{ numeroS10(pasa(p), 4) }} {{ p._insumo.unidad }}. Se puede pedir igual.</div>
+                  <el-tag v-if="fueraDePresupuesto(p)" size="small" type="warning" data-fuera>Fuera de presupuesto</el-tag>
+                </div>
+              </div>
+              <div v-if="err(row, 'partes')" class="msg-error">{{ err(row, 'partes') }}</div>
               <div v-if="err(row, 'presupuesto_partida_id')" class="msg-error">{{ err(row, 'presupuesto_partida_id') }}</div>
             </template>
           </el-table-column>
           <el-table-column v-if="conCargo" :label="obligaCargo ? 'Cargar a *' : 'Cargar a (opcional)'" min-width="230">
             <template #default="{ row }">
-              <span v-if="row.insumo_clave" class="text-xs text-gray-500">Partida {{ row._partida?.item }}</span>
+              <span v-if="row.partes.length" class="text-xs text-gray-500">{{ row.partes.length }} partidas</span>
+              <span v-else-if="row.insumo_clave" class="text-xs text-gray-500">Partida {{ row._partida?.item }}</span>
               <template v-else>
                 <el-select :model-value="cargoDe(row)" filterable clearable :placeholder="lugar.usa_gastos ? (lugar.usa_partidas ? 'Partida o gasto general' : 'Gasto general') : 'Partida'" :class="{ 'con-error': err(row, 'cargo') }" data-cargo @change="(v) => cargarA(row, v)">
                   <el-option-group v-for="g in opcionesCargo" :key="g.grupo" :label="g.grupo">
@@ -509,7 +556,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
           </el-table-column>
           <el-table-column label="Unidad de medida" width="160">
             <template #default="{ row }">
-              <span v-if="row._insumo || (row.modo === 'catalogo' && esMaterial)" class="text-gray-500" data-unidad>{{ unidadDe(row) }}</span>
+              <span v-if="insumoDe(row) || (row.modo === 'catalogo' && esMaterial)" class="text-gray-500" data-unidad>{{ unidadDe(row) }}</span>
               <template v-else>
                 <el-select v-model="row.unidad_medida_id" filterable placeholder="Elige" :class="{ 'con-error': err(row, 'unidad_medida_id') }">
                   <el-option v-for="u in op.unidades" :key="u.id" :label="u.nombre" :value="u.id" />
@@ -520,7 +567,13 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
           </el-table-column>
           <el-table-column label="Cantidad" width="110">
             <template #default="{ row }">
+              <div v-if="row.partes.length" class="text-right" data-total>
+                <b>{{ row.cantidad || '0' }}</b>
+                <div class="text-xs text-gray-500 leading-4">total de {{ row.partes.length }} partidas</div>
+                <el-button v-if="sePuedeRedondear(row)" link type="primary" size="small" data-boton="redondear" @click="redondear(row, !row.redondeado)">{{ row.redondeado ? `Volver a ${sumaPartes(row.partes)}` : `Redondear a ${redondeo(row)}` }}</el-button>
+              </div>
               <el-input
+                v-else
                 v-model="row.cantidad"
                 inputmode="decimal"
                 placeholder="0"
@@ -532,7 +585,8 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
           </el-table-column>
           <el-table-column label="Centro de costo" width="140">
             <template #default="{ row }">
-              <el-input v-model="row.centro_costo" maxlength="50" placeholder="Ej.: M1" :class="{ 'con-error': err(row, 'centro_costo') }" @input="row.centro_costo = row.centro_costo.toUpperCase()" />
+              <span v-if="row.partes.length" class="text-xs text-gray-500">En cada partida</span>
+              <el-input v-else v-model="row.centro_costo" maxlength="50" placeholder="Ej.: M1" :class="{ 'con-error': err(row, 'centro_costo') }" @input="row.centro_costo = row.centro_costo.toUpperCase()" />
               <div v-if="err(row, 'centro_costo')" class="msg-error">{{ err(row, 'centro_costo') }}</div>
             </template>
           </el-table-column>

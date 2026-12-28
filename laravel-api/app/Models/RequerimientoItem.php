@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Collection;
 
 /**
  * Fila del detalle de un requerimiento. Si viene del catálogo guarda el
@@ -70,10 +71,24 @@ class RequerimientoItem extends Model
         return $this->belongsTo(PresupuestoPartida::class, 'presupuesto_partida_id');
     }
 
+    /** Cuánto va a cada partida, si se pide para varias (entonces el ítem no tiene partida propia). */
+    public function repartos(): HasMany
+    {
+        return $this->hasMany(RequerimientoItemReparto::class)->orderBy('id');
+    }
+
+    /** Las de esa lista que ya tienen requerimientos (también los anulados). @return Collection<int, int> ids */
+    public static function partidasUsadas(iterable $partidas): Collection
+    {
+        return self::whereIn('presupuesto_partida_id', $partidas)->distinct()->pluck('presupuesto_partida_id')
+            ->merge(RequerimientoItemReparto::whereIn('presupuesto_partida_id', $partidas)->distinct()->pluck('presupuesto_partida_id'))->unique()->values();
+    }
+
     /**
      * Lo que va en CENTRO DE COSTO, una línea por dato: lo escrito a mano y la
      * partida o el gasto general. El código del proyecto se agrega en la
-     * partida solo si el requerimiento no es de un proyecto.
+     * partida solo si el requerimiento no es de un proyecto. Si se reparte entre
+     * varias, solo sus números: también lo lee el proveedor, sin las cantidades.
      *
      * @return list<string>
      */
@@ -83,6 +98,14 @@ class RequerimientoItem extends Model
         if ($p = $this->partida) {
             $insumo = $this->insumo && mb_strtoupper($this->insumo) !== $this->descripcion ? $this->insumo : null;
             $lineas[] = implode(' · ', array_filter(["Partida {$p->item} {$p->descripcion}", $insumo, $deProyecto ? null : $p->presupuesto?->proyecto?->codigo]));
+        }
+        if ($this->repartos->isNotEmpty()) {
+            if ($centros = $this->repartos->pluck('centro_costo')->filter()->unique()->implode(', ')) {
+                $lineas[] = $centros;
+            }
+            foreach ($this->repartos->pluck('partida')->groupBy(fn ($p) => $deProyecto ? '' : (string) $p->presupuesto?->proyecto?->codigo) as $codigo => $partidas) {
+                $lineas[] = implode(' · ', array_filter(['Partidas '.$partidas->pluck('item')->unique()->sort(SORT_NATURAL)->implode(', '), $codigo]));
+            }
         }
         if ($g = $this->gasto) {
             $lineas[] = implode(' · ', array_filter(["Gasto general {$g->item} {$g->descripcion}", $g->presupuesto?->proyecto?->codigo]));

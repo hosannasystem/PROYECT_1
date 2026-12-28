@@ -311,7 +311,7 @@ class RecepcionAlmacenController extends Controller
         $e->loadMissing(['almacen.proyecto:id,codigo,nombre', 'almacen.responsable:id,nombre_completo', 'proveedor:id,ruc,razon_social',
             'requerimiento.proyecto:id,codigo', 'orden.tipoOrden:id,abreviatura', 'logistico:id,nombre_completo',
             'items.unidadMedida:id,abreviatura', 'items.recibidoPor:id,nombre_completo', 'items.requerimientoItem:id,descripcion,centro_costo,observaciones,presupuesto_partida_id,presupuesto_gasto_id,insumo',
-            'items.requerimientoItem.partida.presupuesto.proyecto', 'items.requerimientoItem.gasto.presupuesto.proyecto', 'items.reingresos']);
+            'items.requerimientoItem.partida.presupuesto.proyecto', 'items.requerimientoItem.repartos.partida.presupuesto.proyecto', 'items.requerimientoItem.gasto.presupuesto.proyecto', 'items.reingresos']);
 
         return $this->fila($e) + [
             'almacen' => EnvioAlmacenController::almacen($e->almacen),

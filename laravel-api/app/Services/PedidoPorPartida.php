@@ -10,6 +10,7 @@ use App\Models\Presupuesto;
 use App\Models\PresupuestoPartida;
 use App\Models\Proyecto;
 use App\Models\Requerimiento;
+use App\Models\RequerimientoItemReparto;
 use App\Models\UnidadMedida;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -146,17 +147,17 @@ class PedidoPorPartida
     }
 
     /**
-     * Lo pedido de esas partidas en todos los requerimientos, menos los rechazados y anulados.
+     * Lo pedido de esas partidas en todos los requerimientos, menos los rechazados y anulados (sin el redondeo de lo repartido).
      *
      * @param  iterable<int, int>  $partidas
      * @return Collection<int, object> presupuesto_partida_id, insumo_clave, compra_clave, cantidad, en_apu
      */
     public static function pedidos(iterable $partidas): Collection
     {
-        return DB::table('requerimiento_items as i')->join('requerimientos as r', 'r.id', '=', 'i.requerimiento_id')
-            ->whereIn('i.presupuesto_partida_id', $partidas)->whereNotNull('i.insumo_clave')->whereNotIn('r.estado', self::NO_CUENTAN)
-            ->groupBy('i.presupuesto_partida_id', 'i.insumo_clave', 'i.compra_clave')
-            ->selectRaw('i.presupuesto_partida_id, i.insumo_clave, i.compra_clave, SUM(i.cantidad) AS cantidad, ROUND(SUM(i.cantidad * i.equivale), 4) AS en_apu')->get();
+        return DB::query()->fromSub(RequerimientoItemReparto::cargas(), 'c')->join('requerimiento_items as i', 'i.id', '=', 'c.requerimiento_item_id')->join('requerimientos as r', 'r.id', '=', 'i.requerimiento_id')
+            ->whereIn('c.presupuesto_partida_id', $partidas)->whereNotNull('c.insumo_clave')->whereNotIn('r.estado', self::NO_CUENTAN)
+            ->groupBy('c.presupuesto_partida_id', 'c.insumo_clave', 'c.compra_clave')
+            ->selectRaw('c.presupuesto_partida_id, c.insumo_clave, c.compra_clave, SUM(c.necesita) AS cantidad, ROUND(SUM(c.necesita * c.equivale), 4) AS en_apu')->get();
     }
 
     /** @param  Collection<int, object>  $pedidos */
@@ -193,14 +194,14 @@ class PedidoPorPartida
     }
 
     /**
-     * Anota en cada ítem cuánto pasa lo previsto, contando lo ya pedido y los
+     * Anota en cada ítem (y en cada partida de los repartidos) cuánto pasa lo previsto, contando lo ya pedido y los
      * ítems anteriores del mismo requerimiento. Llamarlo dentro de la
      * transacción que lo crea: bloquea las partidas para que dos pedidos a la
      * vez se cuenten entre sí.
      */
     public static function anotarExcesos(array $items): array
     {
-        $ids = collect($items)->whereNotNull('insumo_clave')->pluck('presupuesto_partida_id')->unique()->sort()->values();
+        $ids = collect($items)->flatMap(fn (array $i) => $i['repartos'] ?? [$i])->whereNotNull('insumo_clave')->pluck('presupuesto_partida_id')->unique()->sort()->values();
         if ($ids->isEmpty()) {
             return $items;
         }
@@ -211,22 +212,59 @@ class PedidoPorPartida
             $k = $p->presupuesto_partida_id.'|'.$p->insumo_clave;
             $van[$k] = bcadd($van[$k] ?? '0', $p->en_apu, 4);
         }
-        foreach ($items as &$i) {
+        $anotar = function (array &$i) use (&$van, $partidas) {
             if (($i['insumo_clave'] ?? null) === null) {
-                continue;
+                return;
             }
             $k = $i['presupuesto_partida_id'].'|'.$i['insumo_clave'];
             $insumo = $partidas[$i['presupuesto_partida_id']][$i['insumo_clave']] ?? null;
-            $este = bcmul(sprintf('%.3F', $i['cantidad']), $i['equivale'], 4);
+            $este = bcmul(sprintf('%.3F', $i['necesita'] ?? $i['cantidad']), $i['equivale'], 4);
             $van[$k] = bcadd($van[$k] ?? '0', $este, 4);
             $pasa = bcsub($van[$k], $insumo ? self::previsto($insumo) : '0', 4);
             // Las cantidades se piden con 3 decimales: menos de una milésima es solo redondeo. Lo que es solo detalle no tiene tope.
             if (! ($insumo['detalle'] ?? false) && bccomp($pasa, '0.001', 4) >= 0) {
                 $i['excede'] = bccomp($pasa, $este, 4) > 0 ? $este : $pasa;
             }
+        };
+        foreach ($items as &$i) {
+            if (! isset($i['repartos'])) {
+                $anotar($i);
+
+                continue;
+            }
+            foreach ($i['repartos'] as &$parte) {
+                $anotar($parte);
+            }
+            unset($parte);
         }
+        unset($i);
 
         return $items;
+    }
+
+    /**
+     * Cuánto le toca a cada partida de lo que se compra: lo que pidió más su
+     * parte, en proporción, de lo que se redondeó. Null si el total no es la
+     * suma de lo pedido ni un redondeo a la unidad siguiente.
+     *
+     * @param  list<int>  $pedido  en milésimas
+     * @return list<int>|null en milésimas
+     */
+    public static function repartir(array $pedido, int $total): ?array
+    {
+        $suma = array_sum($pedido);
+        $sobra = $total - $suma;
+        if ($suma <= 0 || $sobra < 0 || ($sobra > 0 && $total > intdiv($suma + 999, 1000) * 1000)) {
+            return null;
+        }
+        $va = $dado = 0;
+
+        return array_map(function (int $p) use (&$va, &$dado, $sobra, $suma) {
+            $hasta = (int) round($sobra * (($va += $p) / $suma));
+            [$suya, $dado] = [$hasta - $dado, $hasta];
+
+            return $p + $suya;
+        }, $pedido);
     }
 
     private static function esDeEsasAreas(Empleado $lugar): bool

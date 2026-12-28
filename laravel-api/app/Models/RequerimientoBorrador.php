@@ -36,6 +36,11 @@ class RequerimientoBorrador extends Model
     /** Lo que se guarda de cada ítem (tal como lo dejó el digitador). */
     public const CAMPOS_ITEM = ['material_id', 'descripcion', 'unidad_medida_id', 'cantidad', 'centro_costo', 'observaciones', 'fase_proyecto_id', 'presupuesto_partida_id', 'presupuesto_gasto_id', 'insumo_clave', 'compra_clave'];
 
+    /** Lo que se guarda de cada partida de un ítem que se pide para varias («partes»). */
+    public const CAMPOS_PARTE = ['cantidad', 'centro_costo', 'presupuesto_partida_id', 'insumo_clave', 'compra_clave'];
+
+    private const ENTEROS = ['material_id', 'unidad_medida_id', 'fase_proyecto_id', 'presupuesto_partida_id', 'presupuesto_gasto_id'];
+
     protected $table = 'requerimiento_borradores';
 
     /** Todo lo fija el sistema. */
@@ -128,13 +133,9 @@ class RequerimientoBorrador extends Model
             if (! is_array($item)) {
                 continue;
             }
-            $f = [];
-            foreach (self::CAMPOS_ITEM as $c) {
-                $v = $item[$c] ?? null;
-                $f[$c] = is_scalar($v) ? (in_array($c, ['material_id', 'unidad_medida_id', 'fase_proyecto_id', 'presupuesto_partida_id', 'presupuesto_gasto_id'], true) ? ((int) $v ?: null) : mb_substr(trim((string) $v), 0, str_ends_with($c, '_clave') ? 330 : 300)) : null;
-                if ($f[$c] === '') {
-                    $f[$c] = null;
-                }
+            $f = self::limpiar($item, self::CAMPOS_ITEM);
+            if (is_array($item['partes'] ?? null)) {
+                $f['partes'] = array_map(fn (array $p) => self::limpiar($p, self::CAMPOS_PARTE), array_slice(array_values(array_filter($item['partes'], 'is_array')), 0, 100)) ?: null;
             }
             if (array_filter($f, fn ($v) => $v !== null)) {
                 $limpios[] = $f;
@@ -156,6 +157,18 @@ class RequerimientoBorrador extends Model
         $b->save();
 
         return $b;
+    }
+
+    private static function limpiar(array $de, array $campos): array
+    {
+        $f = [];
+        foreach ($campos as $c) {
+            $v = $de[$c] ?? null;
+            $v = is_scalar($v) ? (in_array($c, self::ENTEROS, true) ? (int) $v ?: null : mb_substr(trim((string) $v), 0, str_ends_with($c, '_clave') ? 330 : 300)) : null;
+            $f[$c] = $v === '' ? null : $v;
+        }
+
+        return $f;
     }
 
     public function descartar(Empleado $jefe, ?string $motivo): void

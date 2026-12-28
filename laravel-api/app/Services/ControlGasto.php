@@ -8,6 +8,7 @@ use App\Models\Area;
 use App\Models\EnvioAlmacenItem;
 use App\Models\Orden;
 use App\Models\Requerimiento;
+use App\Models\RequerimientoItemReparto;
 use App\Models\Presupuesto;
 use App\Models\PresupuestoGasto;
 use App\Models\PresupuestoPartida;
@@ -23,6 +24,8 @@ use Illuminate\Support\Facades\DB;
  *   todavía están en borrador, por aprobar o rechazadas, y lo que el almacén
  *   ya recibió y todavía no tiene orden (al precio acordado).
  * - El presupuesto no lleva IGV: a las órdenes con IGV incluido se les quita.
+ * - Lo que se pide junto para varias partidas se divide entre ellas según lo
+ *   que le toca a cada una.
  * - TYM no tiene APUs: su costo directo se compara por monto, fila por fila,
  *   como los gastos generales, con lo reembolsable aparte.
  * - Órdenes en la otra moneda (soles o dólares): con el tipo de cambio de su
@@ -50,7 +53,7 @@ class ControlGasto
     /** Totales, una fila por partida con materiales, y lo comprado para la obra sin partida. */
     public function resumen(): array
     {
-        $sinPartida = $this->lineas(fn ($q) => $q->whereNull('i.presupuesto_partida_id')->whereNull('i.presupuesto_gasto_id')->where('r.proyecto_id', $this->proyecto->id))
+        $sinPartida = $this->lineas(fn ($q) => $q->whereNull('c.presupuesto_partida_id')->whereNull('c.presupuesto_gasto_id')->where('r.proyecto_id', $this->proyecto->id))
             ->filter(fn ($l) => $l->orden_id !== null || $l->recibido !== null)->values();
         $comun = [
             'moneda' => $this->presupuesto->moneda,
@@ -64,7 +67,7 @@ class ControlGasto
 
         $partidas = $this->presupuesto->partidas()->where('es_titulo', false)->with('apu.recursos')->get();
         $complementos = ApuComplemento::whereIn('presupuesto_partida_id', $partidas->pluck('id'))->orderBy('orden')->get()->groupBy('presupuesto_partida_id');
-        $lineas = $this->lineas(fn ($q) => $q->whereIn('i.presupuesto_partida_id', $partidas->pluck('id')))->groupBy('presupuesto_partida_id');
+        $lineas = $this->lineas(fn ($q) => $q->whereIn('c.presupuesto_partida_id', $partidas->pluck('id')))->groupBy('presupuesto_partida_id');
 
         $filas = $partidas->map(function (PresupuestoPartida $p) use ($complementos, $lineas) {
             $suyas = $lineas[$p->id] ?? collect();
@@ -103,7 +106,7 @@ class ControlGasto
     {
         $titulos = $todas->where('nivel', 1)->pluck('descripcion', 'item');
         $todas = $todas->where('es_titulo', false)->values();
-        $lineas = $this->lineas(fn ($q) => $q->whereIn("i.$columna", $todas->pluck('id')))->groupBy($columna);
+        $lineas = $this->lineas(fn ($q) => $q->whereIn("c.$columna", $todas->pluck('id')))->groupBy($columna);
         // Lo que ya no se valoriza solo se ve si tiene pedidos, sin nada presupuestado.
         $todas = $todas->filter(fn ($g) => ($g->valoriza ?? true) || isset($lineas[$g->id]));
         $vista = fn ($g) => $g->only(['id', 'item', 'descripcion', 'unidad']) + ['grupo' => $g->nivel > 1 ? $titulos->get(strtok($g->item, '.')) : null, 'valoriza' => (bool) ($g->valoriza ?? true)];
@@ -138,7 +141,7 @@ class ControlGasto
         if (! $p) {
             return null;
         }
-        $lineas = $this->lineas(fn ($q) => $q->where('i.presupuesto_partida_id', $p->id));
+        $lineas = $this->lineas(fn ($q) => $q->where('c.presupuesto_partida_id', $p->id));
         $insumos = $this->insumosDe($p, ApuComplemento::where('presupuesto_partida_id', $p->id)->orderBy('orden')->get(), $lineas);
 
         return [
@@ -204,14 +207,14 @@ class ControlGasto
     /** Lo pedido (menos lo rechazado y anulado) con su orden vigente o lo recibido que la espera, si ya tiene. */
     private function lineas(callable $filtro): Collection
     {
-        $filas = DB::table('requerimiento_items as i')->join('requerimientos as r', 'r.id', '=', 'i.requerimiento_id')
+        $filas = DB::query()->fromSub(RequerimientoItemReparto::cargas(), 'c')->join('requerimiento_items as i', 'i.id', '=', 'c.requerimiento_item_id')->join('requerimientos as r', 'r.id', '=', 'i.requerimiento_id')
             ->leftJoin('unidades_medida as u', 'u.id', '=', 'i.unidad_medida_id')
             ->leftJoin('orden_items as oi', fn ($j) => $j->on('oi.requerimiento_item_id', '=', 'i.id')->where('oi.vigente', true))
             ->leftJoin('ordenes as o', 'o.id', '=', 'oi.orden_id')->leftJoin('tipos_orden as t', 't.id', '=', 'o.tipo_orden_id')
             ->leftJoin('monedas as m', 'm.id', '=', 'o.moneda_id')->leftJoin('proveedores as pr', 'pr.id', '=', 'o.proveedor_id')
             ->where('r.empresa_id', $this->proyecto->empresa_id)->whereNotIn('r.estado', PedidoPorPartida::NO_CUENTAN)->where($filtro)
-            ->orderBy('r.fecha')->orderBy('i.id')->orderBy('oi.id')
-            ->get(['i.id', 'i.presupuesto_partida_id', 'i.presupuesto_gasto_id', 'i.insumo_clave', 'i.insumo', 'i.insumo_unidad', 'i.equivale', 'i.descripcion', 'i.cantidad', 'u.abreviatura as unidad',
+            ->orderBy('r.fecha')->orderBy('i.id')->orderBy('c.reparto_id')->orderBy('oi.id')
+            ->get(['i.id', 'c.reparto_id', 'c.presupuesto_partida_id', 'c.presupuesto_gasto_id', 'c.insumo_clave', 'c.insumo', 'c.insumo_unidad', 'c.equivale', 'i.descripcion', 'c.cantidad', 'c.necesita', 'c.antes', 'i.cantidad as item_cantidad', 'u.abreviatura as unidad',
                 'r.correlativo', 'r.codigo_area', 'r.anio', 'r.fecha', 'r.area_nombre', 'r.solicitante_nombre',
                 'oi.cantidad as orden_cantidad', 'oi.precio', 'oi.total', 'o.id as orden_id', 'o.correlativo as orden_correlativo', 'o.anio as orden_anio', 'o.fecha as orden_fecha',
                 'o.estado as orden_estado', 'o.incluye_igv', 't.abreviatura as orden_tipo', 'm.codigo as moneda', 'pr.razon_social as proveedor'])
@@ -219,12 +222,18 @@ class ControlGasto
         $recibidos = $this->recibidos ??= OrdenDesdeRecepcion::sinOrden($this->proyecto->empresa_id);
 
         // Lo que llegó en varias guías puede tener varias órdenes: sale una línea por orden y por guía sin orden, y lo pedido se cuenta en la primera.
-        return $filas->groupBy('id')->flatMap(function (Collection $suyas, int $id) use ($recibidos) {
-            $deGuias = ($recibidos[$id] ?? collect())->map(fn (EnvioAlmacenItem $i) => self::lineaRecibida($suyas[0], $i));
+        return $filas->groupBy(fn ($l) => $l->id.'|'.$l->reparto_id)->flatMap(function (Collection $suyas) use ($recibidos) {
+            $deGuias = ($recibidos[$suyas[0]->id] ?? collect())->map(fn (EnvioAlmacenItem $i) => self::lineaRecibida($suyas[0], $i));
 
             return $suyas->when($deGuias->isNotEmpty(), fn ($c) => $c->whereNotNull('orden_id'))->concat($deGuias)->values()->each(function ($l, $k) {
-                $l->monto = $l->orden_id === null && $l->recibido === null ? null : $this->monto($l);
-                $l->pedida = $k === 0 ? $l->cantidad : '0';
+                $l->monto = null;
+                if ($l->orden_id !== null || $l->recibido !== null) {
+                    $monto = $this->monto($l); // del ítem completo
+                    $l->monto = $monto === null ? null : RequerimientoItemReparto::parte($l, $monto, 2);
+                    $l->total = RequerimientoItemReparto::parte($l, $l->total, 2);
+                    $l->orden_cantidad = RequerimientoItemReparto::parte($l, $l->orden_cantidad, 3);
+                }
+                $l->pedida = $k === 0 ? $l->necesita : '0';
             });
         })->values();
     }

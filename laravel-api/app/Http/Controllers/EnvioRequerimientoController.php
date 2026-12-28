@@ -276,7 +276,7 @@ class EnvioRequerimientoController extends Controller
     private function detalle(Requerimiento $req): array
     {
         $req->load([
-            'items.partida.presupuesto.proyecto', 'items.gasto.presupuesto.proyecto',
+            'items.partida.presupuesto.proyecto', 'items.repartos.partida.presupuesto.proyecto', 'items.gasto.presupuesto.proyecto',
             'items.asignaciones' => fn ($q) => $q->orderBy('id'),
             'items.asignaciones.envio.proveedor:id,codigo,ruc,razon_social',
             'envios.proveedor:id,codigo,ruc,razon_social,celular,correo,estado',
