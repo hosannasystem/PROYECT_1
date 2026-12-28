@@ -40,13 +40,23 @@ class TipoRequerimiento extends Model
         self::RESTRINGIDO => 'Restringido (solo administrador corporativo)',
     ];
 
+    public const ORDEN_ANTES = 'antes';
+
+    public const ORDEN_DESPUES = 'despues';
+
+    /** Cuándo se genera la orden (los que no son de materiales: siempre antes). */
+    public const ORDEN_MOMENTOS = [
+        self::ORDEN_ANTES => 'Antes de recibir en almacén',
+        self::ORDEN_DESPUES => 'Después de recibir en almacén',
+    ];
+
     /** Código más alto que se puede escribir. */
     public const CODIGO_MAXIMO = 99999;
 
     /** empresa_id no va aquí: lo fija el sistema. */
-    protected $fillable = ['nombre', 'codigo', 'tipo_orden_id', 'clase', 'activo'];
+    protected $fillable = ['nombre', 'codigo', 'tipo_orden_id', 'clase', 'orden_momento', 'activo'];
 
-    protected $attributes = ['activo' => true, 'clase' => 'servicio'];
+    protected $attributes = ['activo' => true, 'clase' => 'servicio', 'orden_momento' => self::ORDEN_ANTES];
 
     protected function casts(): array
     {

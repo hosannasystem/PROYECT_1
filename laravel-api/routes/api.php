@@ -614,6 +614,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::get('/proveedores', [EnvioRequerimientoController::class, 'proveedores']);
     Route::get('/{requerimiento}/envio', [EnvioRequerimientoController::class, 'show'])->whereNumber('requerimiento');
     Route::post('/{requerimiento}/enviar', [EnvioRequerimientoController::class, 'enviar'])->whereNumber('requerimiento');
+    Route::put('/{requerimiento}/orden-momento', [EnvioRequerimientoController::class, 'ordenMomento'])->whereNumber('requerimiento');
     Route::post('/{requerimiento}/envios/{envio}/whatsapp', [EnvioRequerimientoController::class, 'whatsapp'])->whereNumber(['requerimiento', 'envio']);
     Route::post('/{requerimiento}/envios/{envio}/correo', [EnvioRequerimientoController::class, 'correo'])->whereNumber(['requerimiento', 'envio']);
 });

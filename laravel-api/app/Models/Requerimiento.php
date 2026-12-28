@@ -147,6 +147,27 @@ class Requerimiento extends Model
         return $this->hasMany(RequerimientoEnvio::class)->orderBy('enviado_en')->orderBy('id');
     }
 
+    /** Cambios de «cuándo se genera la orden», el último primero. */
+    public function ordenCambios(): HasMany
+    {
+        return $this->hasMany(RequerimientoOrdenCambio::class)->orderByDesc('id');
+    }
+
+    /**
+     * Por qué ya no se puede cambiar cuándo se genera la orden (null = sí se
+     * puede): solo materiales aprobados, sin orden ni envío a almacén.
+     */
+    public function bloqueoOrdenMomento(): ?string
+    {
+        return match (true) {
+            $this->clase !== self::CLASE_MATERIAL => 'Los servicios siempre generan la orden antes: no pasan por almacén.',
+            ! in_array($this->estado, self::ESTADOS_LOGISTICA, true) => 'Solo se cambia en un requerimiento aprobado.',
+            Orden::where('requerimiento_id', $this->id)->where('estado', '<>', Orden::ANULADA)->exists() => 'Ya no se puede cambiar: el requerimiento tiene una orden.',
+            EnvioAlmacen::where('requerimiento_id', $this->id)->where('estado', '<>', EnvioAlmacen::ANULADO)->exists() => 'Ya no se puede cambiar: el requerimiento tiene un envío a almacén.',
+            default => null,
+        };
+    }
+
     public function comentarios(): HasMany
     {
         return $this->hasMany(RequerimientoComentario::class)->orderBy('created_at')->orderBy('id');

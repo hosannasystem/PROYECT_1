@@ -4,6 +4,7 @@ import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Back, Document, Promotion, Search, Close, ChatDotRound, Message, User, Box } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
+import OrdenMomento from '@/components/OrdenMomento.vue'
 import { verEnvioRequerimiento, proveedoresParaEnviar, enviarRequerimiento, whatsappEnvio, correoEnvio, pdfRequerimiento } from '@/api/requerimientos'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { fechaCorta, fechaHora, cantidad, ESTADO_TIPO, ESTADO_CLASE, estadoVer, RESPUESTA_TIPO } from '@/utils/requerimiento'
@@ -234,6 +235,8 @@ onMounted(cargar)
           <div><span class="text-gray-400">Solicitante:</span> {{ d.solicitante_nombre }}</div>
           <div><span class="text-gray-400">Fecha:</span> {{ fechaCorta(d.fecha) }} · {{ d.tipo_requerimiento?.nombre }}</div>
         </div>
+
+        <OrdenMomento :req="d" @cambiado="(x) => (d = x)" />
 
         <!-- Comentarios del gerente y del administrador corporativo -->
         <div v-if="d.comentarios.length" class="mb-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 ring-1 ring-amber-200 dark:ring-amber-800 p-3" data-comentarios>

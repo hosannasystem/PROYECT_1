@@ -10,10 +10,13 @@ use App\Models\TrasladoAlmacenItem;
 use App\Models\RequerimientoEnvio;
 use App\Models\RequerimientoItem;
 use App\Models\RequerimientoItemAsignacion as Asignacion;
+use App\Models\RequerimientoOrdenCambio;
+use App\Models\TipoRequerimiento;
 use App\Services\CorreoEmpresa;
 use App\Services\SeguimientoRequerimiento;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -153,6 +156,39 @@ class EnvioRequerimientoController extends Controller
                 .($resultado['cambiados'] ? ' ('.$resultado['cambiados'].' con cambio de proveedor)' : ''),
             'correo' => $avisoCorreo,
             'envios' => $resultado['envios'],
+            'data' => $this->detalle($requerimiento->fresh()),
+        ]);
+    }
+
+    /** Cambia cuándo se genera la orden de este requerimiento (antes o después de recibir en almacén), con motivo. */
+    public function ordenMomento(Request $request, Requerimiento $requerimiento)
+    {
+        $this->verificarEmpresa($request, $requerimiento);
+        $request->merge(['motivo' => mb_strtoupper(trim(preg_replace('/\s+/u', ' ', (string) $request->input('motivo'))))]);
+        $data = $request->validate([
+            'orden_momento' => ['required', Rule::in(array_keys(TipoRequerimiento::ORDEN_MOMENTOS))],
+            'motivo' => ['required', 'string', 'max:300'],
+        ], [
+            'orden_momento.*' => 'Elige cuándo se genera la orden.',
+            'motivo.required' => 'Escribe por qué lo cambias.',
+            'motivo.max' => 'El motivo puede tener como máximo 300 letras.',
+        ]);
+        $logistico = $this->empleadoLogistica($request->user());
+
+        DB::transaction(function () use ($requerimiento, $data, $logistico) {
+            $req = Requerimiento::whereKey($requerimiento->id)->lockForUpdate()->first();
+            $bloqueo = $req->bloqueoOrdenMomento();
+            abort_if($bloqueo !== null, 409, (string) $bloqueo);
+            abort_if($req->orden_momento === $data['orden_momento'], 409, 'El requerimiento ya está así. Actualiza la página.');
+            (new RequerimientoOrdenCambio)->forceFill([
+                'requerimiento_id' => $req->id, 'de' => $req->orden_momento, 'a' => $data['orden_momento'],
+                'motivo' => $data['motivo'], 'empleado_id' => $logistico->id, 'nombre' => mb_strtoupper($logistico->nombre_completo),
+            ])->save();
+            $req->forceFill(['orden_momento' => $data['orden_momento']])->save();
+        });
+
+        return response()->json([
+            'message' => 'Listo: la orden se generará '.mb_strtolower(TipoRequerimiento::ORDEN_MOMENTOS[$data['orden_momento']]).'.',
             'data' => $this->detalle($requerimiento->fresh()),
         ]);
     }
@@ -308,6 +344,12 @@ class EnvioRequerimientoController extends Controller
 
         $formato['comentarios'] = $req->comentarios->map->only(['id', 'nombre', 'cargo', 'texto', 'created_at'])->values()->all();
         $formato['se_puede_enviar'] = in_array($req->estado, self::ENVIABLES, true);
+        $formato['orden_momentos'] = collect(TipoRequerimiento::ORDEN_MOMENTOS)->map(fn ($texto, $valor) => ['valor' => $valor, 'texto' => $texto])->values();
+        $formato['orden_momento_texto'] = TipoRequerimiento::ORDEN_MOMENTOS[$req->orden_momento];
+        $formato['orden_momento_bloqueo'] = $req->bloqueoOrdenMomento(); // null = se puede cambiar
+        $formato['orden_cambios'] = $req->ordenCambios()->get()->map(fn ($c) => [
+            'id' => $c->id, 'a_texto' => TipoRequerimiento::ORDEN_MOMENTOS[$c->a], 'motivo' => $c->motivo, 'nombre' => $c->nombre, 'created_at' => $c->created_at,
+        ])->all();
         $formato['correo_configurado'] = $req->empresa()->first()?->tieneCorreoEnvio() ?? false;
 
         return $formato;

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\TipoOrden;
 use App\Models\TipoRequerimiento;
+use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -20,6 +21,8 @@ use Illuminate\Validation\ValidationException;
  * juntas con `guardarLote` (todo o nada). No hay borrar: se desactivan.
  * La lista va ordenada por código. Junto con la lista se mandan los
  * tipos de orden de la empresa, para el desplegable.
+ * «Generar orden» (antes o después de recibir en almacén) solo lo cambia
+ * el gerente; los empleados lo ven.
  */
 class TipoRequerimientoController extends Controller
 {
@@ -46,6 +49,7 @@ class TipoRequerimientoController extends Controller
             'filas.*.tipo_orden_id' => ['required', 'integer'],
             'filas.*.activo' => ['nullable', 'boolean'],
             'filas.*.clase' => ['nullable', Rule::in(array_keys(TipoRequerimiento::CLASES))],
+            'filas.*.orden_momento' => ['nullable', Rule::in(array_keys(TipoRequerimiento::ORDEN_MOMENTOS))],
         ], [
             'filas.required' => 'Agrega al menos un ítem antes de guardar.',
             'filas.*.nombre.distinct' => 'Este nombre está repetido en la lista.',
@@ -56,16 +60,18 @@ class TipoRequerimientoController extends Controller
             'filas.*.tipo_orden_id.required' => 'Elige el tipo de orden.',
             'filas.*.tipo_orden_id.integer' => 'Elige el tipo de orden.',
             'filas.*.clase.in' => 'Elige cómo se llena el requerimiento.',
+            'filas.*.orden_momento.in' => 'Elige cuándo se genera la orden.',
         ], [
             'filas.*.nombre' => 'tipo de requerimiento',
             'filas.*.codigo' => 'código',
             'filas.*.tipo_orden_id' => 'tipo de orden',
             'filas.*.activo' => 'estado',
             'filas.*.clase' => 'llenado',
+            'filas.*.orden_momento' => 'generar orden',
         ]);
 
         $filas = collect($data['filas'])->map(fn ($f) => $this->normalizar($f));
-        $existentes = $this->verificarFilas($empresaId, $filas);
+        $existentes = $this->verificarFilas($empresaId, $filas, $request->user() instanceof User);
 
         try {
             DB::transaction(function () use ($filas, $existentes, $empresaId) {
@@ -108,6 +114,7 @@ class TipoRequerimientoController extends Controller
                 ->orderBy('codigo')->orderBy('id')->get(),
             'tipos_orden' => TipoOrden::where('empresa_id', $empresaId)
                 ->orderBy('nombre')->get(['id', 'nombre', 'abreviatura', 'activo']),
+            'orden_momentos' => collect(TipoRequerimiento::ORDEN_MOMENTOS)->map(fn ($texto, $valor) => ['valor' => $valor, 'texto' => $texto])->values(),
             'clases' => collect(TipoRequerimiento::CLASES)->map(fn ($texto, $valor) => ['valor' => $valor, 'texto' => $texto])->values(),
         ];
     }
@@ -120,6 +127,9 @@ class TipoRequerimientoController extends Controller
         $fila['tipo_orden_id'] = (int) $fila['tipo_orden_id'];
         if (($fila['clase'] ?? null) === null) {
             unset($fila['clase']);
+        }
+        if (($fila['orden_momento'] ?? null) === null) {
+            unset($fila['orden_momento']);
         }
         if (! array_key_exists('activo', $fila) || $fila['activo'] === null) {
             unset($fila['activo']);
@@ -134,9 +144,10 @@ class TipoRequerimientoController extends Controller
      * Reglas que miran la base de datos: las filas corregidas deben ser de
      * la empresa; nombre y código no pueden usarlos otros tipos de la
      * empresa que no estén en el lote; el tipo de orden debe ser de la
-     * empresa y estar activo (salvo que la fila ya lo tuviera).
+     * empresa y estar activo (salvo que la fila ya lo tuviera). «Generar
+     * orden» lo cambia solo el gerente y «después» es solo para materiales.
      */
-    private function verificarFilas(int $empresaId, Collection $filas): Collection
+    private function verificarFilas(int $empresaId, Collection $filas, bool $esGerente): Collection
     {
         $ids = $filas->pluck('id')->filter()->all();
         $existentes = TipoRequerimiento::where('empresa_id', $empresaId)->whereIn('id', $ids)->get()->keyBy('id');
@@ -161,6 +172,15 @@ class TipoRequerimientoController extends Controller
                 $errores["filas.$i.tipo_orden_id"] = ['Ese tipo de orden no existe en tu empresa.'];
             } elseif (! $tipoOrden->activo && ! $loTeniaYa) {
                 $errores["filas.$i.tipo_orden_id"] = ["El tipo de orden {$tipoOrden->nombre} está inactivo: elige otro o actívalo en «Tipos de orden»."];
+            }
+
+            $actual = isset($fila['id']) ? $existentes->get($fila['id']) : null;
+            $momentoActual = $actual?->orden_momento ?? TipoRequerimiento::ORDEN_ANTES;
+            $momento = $fila['orden_momento'] ?? $momentoActual;
+            if ($momento !== $momentoActual && ! $esGerente) {
+                $errores["filas.$i.orden_momento"] = ['Solo el gerente cambia cuándo se genera la orden.'];
+            } elseif ($momento === TipoRequerimiento::ORDEN_DESPUES && ($fila['clase'] ?? $actual?->clase) !== 'material') {
+                $errores["filas.$i.orden_momento"] = ['Solo los requerimientos de materiales pueden generar la orden después de recibir.'];
             }
         }
 
