@@ -335,6 +335,7 @@ class MisRequerimientosController extends Controller
 
         $errores = [];
         $limpios = [];
+        $porCrear = [];
         foreach (array_values($items) as $i => $item) {
             $fila = [
                 'material_id' => null,
@@ -398,8 +399,10 @@ class MisRequerimientosController extends Controller
                 if ($fila['descripcion'] === null) {
                     $errores["items.$i.descripcion"] = [$clase === Requerimiento::CLASE_MATERIAL ? 'Elige un material del catálogo o escribe la descripción.' : 'Escribe la descripción del servicio.'];
                 }
-                $unidad = $unidades->get((int) ($compra['unidad_medida_id'] ?? $item['unidad_medida_id'] ?? 0));
-                if (! $unidad || ! $unidad->activo) {
+                $unidad = $unidades->get((int) ($compra ? $compra['unidad_medida_id'] : $item['unidad_medida_id'] ?? 0));
+                if ($compra && ! $unidad) {
+                    $porCrear[$i] = $compra['unidad']; // la del APU; se busca o crea si todo lo demás está bien
+                } elseif (! $unidad || ! $unidad->activo) {
                     $errores["items.$i.unidad_medida_id"] = ['Elige la unidad de medida.'];
                 } else {
                     $fila['unidad_medida_id'] = $unidad->id;
@@ -418,6 +421,9 @@ class MisRequerimientosController extends Controller
         }
         if ($errores) {
             throw ValidationException::withMessages($errores);
+        }
+        foreach ($porCrear as $i => $escrita) {
+            $limpios[$i]['unidad_medida_id'] = PedidoPorPartida::unidadDelApu($empresaId, $escrita)->id;
         }
 
         return $limpios;

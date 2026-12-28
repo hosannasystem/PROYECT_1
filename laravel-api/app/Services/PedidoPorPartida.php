@@ -14,6 +14,7 @@ use App\Models\UnidadMedida;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Producción y Residente piden los materiales de una partida: los insumos de
@@ -171,6 +172,24 @@ class PedidoPorPartida
         $u = self::UNIDADES[$u] ?? $u;
 
         return $unidades->first(fn (UnidadMedida $x) => ApusExcel::unidad($x->abreviatura) === $u) ?? $unidades->first(fn (UnidadMedida $x) => ApusExcel::unidad($x->nombre) === $u);
+    }
+
+    /** La unidad con que está en el APU: la del sistema (aunque esté inactiva) o, si no existe, la agrega a las de la empresa. */
+    public static function unidadDelApu(int $empresaId, string $escrita): UnidadMedida
+    {
+        $todas = fn () => UnidadMedida::where('empresa_id', $empresaId)->orderByDesc('activo')->orderBy('id')->get();
+        if ($unidad = self::unidad($unidades = $todas(), $escrita)) {
+            return $unidad;
+        }
+        $nombre = mb_strtoupper(trim($escrita));
+        $base = substr(preg_replace('/[^A-Z0-9]/', '', strtoupper(Str::ascii($nombre))), 0, 7) ?: 'UM';
+        for ($abreviatura = $base, $n = 2; $unidades->contains('abreviatura', $abreviatura); $n++) {
+            $abreviatura = $base.$n;
+        }
+        // Si otro la creó a la vez, queda la suya.
+        UnidadMedida::query()->insertOrIgnore(['empresa_id' => $empresaId, 'nombre' => $nombre, 'abreviatura' => $abreviatura, 'activo' => true, 'created_at' => now(), 'updated_at' => now()]);
+
+        return self::unidad($todas(), $escrita) ?? UnidadMedida::where('empresa_id', $empresaId)->where('nombre', $nombre)->firstOrFail();
     }
 
     /**

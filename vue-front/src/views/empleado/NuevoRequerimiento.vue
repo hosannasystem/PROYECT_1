@@ -279,6 +279,8 @@ function elegirMaterial(fila, id) {
 }
 
 const unidadTexto = (id) => op.value.unidades.find((u) => u.id === id)?.nombre || ''
+/** La del material del catálogo; lo elegido por partida va siempre con la de su APU. */
+const unidadDe = (f) => f._material?.unidad || unidadTexto(f._insumo ? f._insumo.unidad_medida_id : f.unidad_medida_id) || f._insumo?.compra_unidad || '—'
 
 function alCambiarTipo() {
   // En servicios todo se escribe a mano.
@@ -507,12 +509,11 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
           </el-table-column>
           <el-table-column label="Unidad de medida" width="160">
             <template #default="{ row }">
-              <span v-if="row._insumo?.unidad_medida_id || (row.modo === 'catalogo' && esMaterial)" class="text-gray-500">{{ unidadTexto(row.unidad_medida_id) || row._material?.unidad || '—' }}</span>
+              <span v-if="row._insumo || (row.modo === 'catalogo' && esMaterial)" class="text-gray-500" data-unidad>{{ unidadDe(row) }}</span>
               <template v-else>
                 <el-select v-model="row.unidad_medida_id" filterable placeholder="Elige" :class="{ 'con-error': err(row, 'unidad_medida_id') }">
                   <el-option v-for="u in op.unidades" :key="u.id" :label="u.nombre" :value="u.id" />
                 </el-select>
-                <div v-if="row._insumo" class="text-xs text-gray-500 leading-4">En el presupuesto: {{ row._insumo.compra_unidad }}</div>
                 <div v-if="err(row, 'unidad_medida_id')" class="msg-error">{{ err(row, 'unidad_medida_id') }}</div>
               </template>
             </template>
