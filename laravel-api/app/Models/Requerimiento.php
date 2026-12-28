@@ -221,8 +221,8 @@ class Requerimiento extends Model
         return "(requerimientos.estado = '".self::ATENDIDO."'
             AND EXISTS (SELECT 1 FROM requerimiento_items ri WHERE ri.requerimiento_id = requerimientos.id)
             AND NOT EXISTS (SELECT 1 FROM requerimiento_items ri WHERE ri.requerimiento_id = requerimientos.id AND (
-                COALESCE((SELECT SUM(ea.cantidad) FROM envio_almacen_items ea WHERE ea.requerimiento_item_id = ri.id AND ea.estado = 'conforme'), 0) < ri.cantidad
-                OR EXISTS (SELECT 1 FROM envio_almacen_items eb WHERE eb.requerimiento_item_id = ri.id AND eb.estado NOT IN ('conforme', 'anulado')))))";
+                COALESCE((SELECT SUM(ea.cantidad) FROM envio_almacen_items ea WHERE ea.requerimiento_item_id = ri.id AND ea.estado IN ('conforme', 'cerrado')), 0) < ri.cantidad
+                OR EXISTS (SELECT 1 FROM envio_almacen_items eb WHERE eb.requerimiento_item_id = ri.id AND eb.estado NOT IN ('conforme', 'cerrado', 'anulado')))))";
     }
 
     public function getSeguimientoTextoAttribute(): string

@@ -25,7 +25,7 @@ class ConformidadAlmacenController extends Controller
     private const VER = [
         'observados' => [EnvioAlmacenItem::OBSERVADO, EnvioAlmacenItem::REINGRESO_EN_RUTA],
         'en_ruta' => [EnvioAlmacenItem::EN_RUTA],
-        'conformes' => [EnvioAlmacenItem::CONFORME],
+        'conformes' => [EnvioAlmacenItem::CONFORME, EnvioAlmacenItem::CERRADO],
     ];
 
     public function index(Request $request)
@@ -122,9 +122,12 @@ class ConformidadAlmacenController extends Controller
             'estado' => $i->estado,
             'conformidad' => match ($i->estado) {
                 EnvioAlmacenItem::CONFORME => 'CONFORME',
+                EnvioAlmacenItem::CERRADO => 'FALTANTE CERRADO',
                 EnvioAlmacenItem::EN_RUTA => null,
                 default => 'OBSERVADO',
             },
+            'cierre_cantidad' => $i->cierre_cantidad === null ? null : (float) $i->cierre_cantidad,
+            'cierre_motivo' => $i->cierre_motivo,
             'fecha_ingreso' => $i->fecha_ingreso?->format('Y-m-d'),
             // Lo último que registró el almacén (el ingreso o el último reingreso).
             'estado_material' => EnvioAlmacenItem::ESTADOS_MATERIAL[$ultimo?->estado_material ?? $i->estado_material] ?? null,

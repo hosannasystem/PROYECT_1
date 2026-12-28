@@ -5,7 +5,9 @@ namespace App\Services;
 use App\Models\Apu;
 use App\Models\ApuComplemento;
 use App\Models\Area;
+use App\Models\EnvioAlmacenItem;
 use App\Models\Orden;
+use App\Models\Requerimiento;
 use App\Models\Presupuesto;
 use App\Models\PresupuestoGasto;
 use App\Models\PresupuestoPartida;
@@ -18,7 +20,8 @@ use Illuminate\Support\Facades\DB;
  * «Control del gasto» de los materiales y los gastos generales de una obra: lo presupuestado en los
  * APUs contra lo que dicen las órdenes, por partida y por insumo.
  * - Gastado: órdenes aprobadas o enviadas al proveedor. En trámite: las que
- *   todavía están en borrador, por aprobar o rechazadas.
+ *   todavía están en borrador, por aprobar o rechazadas, y lo que el almacén
+ *   ya recibió y todavía no tiene orden (al precio acordado).
  * - El presupuesto no lleva IGV: a las órdenes con IGV incluido se les quita.
  * - TYM no tiene APUs: su costo directo se compara por monto, fila por fila,
  *   como los gastos generales, con lo reembolsable aparte.
@@ -32,6 +35,9 @@ class ControlGasto
     /** @var array<string, ?string> tipo de cambio por fecha */
     private array $cambios = [];
 
+    /** Lo recibido sin orden, por producto del requerimiento (se lee una sola vez). */
+    private ?Collection $recibidos = null;
+
     private function __construct(private readonly Presupuesto $presupuesto, private readonly Proyecto $proyecto) {}
 
     public static function de(Proyecto $proyecto): ?self
@@ -44,7 +50,8 @@ class ControlGasto
     /** Totales, una fila por partida con materiales, y lo comprado para la obra sin partida. */
     public function resumen(): array
     {
-        $sinPartida = $this->lineas(fn ($q) => $q->whereNull('i.presupuesto_partida_id')->whereNull('i.presupuesto_gasto_id')->where('r.proyecto_id', $this->proyecto->id)->whereNotNull('oi.id'));
+        $sinPartida = $this->lineas(fn ($q) => $q->whereNull('i.presupuesto_partida_id')->whereNull('i.presupuesto_gasto_id')->where('r.proyecto_id', $this->proyecto->id))
+            ->filter(fn ($l) => $l->orden_id !== null || $l->recibido !== null)->values();
         $comun = [
             'moneda' => $this->presupuesto->moneda,
             'tym' => $this->presupuesto->esTym(),
@@ -191,16 +198,13 @@ class ControlGasto
         return ['presupuestado' => $presupuestado, 'gastado' => $gastado, 'en_tramite' => $tramite,
             'saldo' => bcsub($presupuestado, bcadd($gastado, $tramite, 2), 2),
             // Órdenes que no se pudieron pasar a la moneda del presupuesto.
-            'sin_cambio' => $lineas->filter(fn ($l) => $l->orden_id !== null && $l->monto === null)->count()];
+            'sin_cambio' => $lineas->filter(fn ($l) => ($l->orden_id !== null || $l->recibido !== null) && $l->monto === null)->count()];
     }
 
-    /** Lo pedido (menos lo rechazado y anulado) con su orden vigente, si ya tiene. */
+    /** Lo pedido (menos lo rechazado y anulado) con su orden vigente o lo recibido que la espera, si ya tiene. */
     private function lineas(callable $filtro): Collection
     {
-        // Lo que llegó en varias guías puede tener varias órdenes: sale una línea por orden y lo pedido se cuenta en la primera.
-        $vistos = [];
-
-        return DB::table('requerimiento_items as i')->join('requerimientos as r', 'r.id', '=', 'i.requerimiento_id')
+        $filas = DB::table('requerimiento_items as i')->join('requerimientos as r', 'r.id', '=', 'i.requerimiento_id')
             ->leftJoin('unidades_medida as u', 'u.id', '=', 'i.unidad_medida_id')
             ->leftJoin('orden_items as oi', fn ($j) => $j->on('oi.requerimiento_item_id', '=', 'i.id')->where('oi.vigente', true))
             ->leftJoin('ordenes as o', 'o.id', '=', 'oi.orden_id')->leftJoin('tipos_orden as t', 't.id', '=', 'o.tipo_orden_id')
@@ -211,11 +215,37 @@ class ControlGasto
                 'r.correlativo', 'r.codigo_area', 'r.anio', 'r.fecha', 'r.area_nombre', 'r.solicitante_nombre',
                 'oi.cantidad as orden_cantidad', 'oi.precio', 'oi.total', 'o.id as orden_id', 'o.correlativo as orden_correlativo', 'o.anio as orden_anio', 'o.fecha as orden_fecha',
                 'o.estado as orden_estado', 'o.incluye_igv', 't.abreviatura as orden_tipo', 'm.codigo as moneda', 'pr.razon_social as proveedor'])
-            ->each(function ($l) use (&$vistos) {
-                $l->monto = $l->orden_id === null ? null : $this->monto($l);
-                $l->pedida = isset($vistos[$l->id]) ? '0' : $l->cantidad;
-                $vistos[$l->id] = true;
+            ->each(fn ($l) => $l->recibido = null);
+        $recibidos = $this->recibidos ??= OrdenDesdeRecepcion::sinOrden($this->proyecto->empresa_id);
+
+        // Lo que llegó en varias guías puede tener varias órdenes: sale una línea por orden y por guía sin orden, y lo pedido se cuenta en la primera.
+        return $filas->groupBy('id')->flatMap(function (Collection $suyas, int $id) use ($recibidos) {
+            $deGuias = ($recibidos[$id] ?? collect())->map(fn (EnvioAlmacenItem $i) => self::lineaRecibida($suyas[0], $i));
+
+            return $suyas->when($deGuias->isNotEmpty(), fn ($c) => $c->whereNotNull('orden_id'))->concat($deGuias)->values()->each(function ($l, $k) {
+                $l->monto = $l->orden_id === null && $l->recibido === null ? null : $this->monto($l);
+                $l->pedida = $k === 0 ? $l->cantidad : '0';
             });
+        })->values();
+    }
+
+    /** Un producto recibido que todavía no tiene orden, como si fuera una línea de orden. */
+    private static function lineaRecibida(object $pedido, EnvioAlmacenItem $i): object
+    {
+        $l = clone $pedido;
+        foreach (['orden_id', 'orden_correlativo', 'orden_anio', 'orden_estado', 'orden_tipo'] as $campo) {
+            $l->$campo = null;
+        }
+        $l->recibido = $i->envio->guia;
+        $l->orden_cantidad = $i->cantidadParaOrden();
+        $l->orden_fecha = $i->listoDesde()->copy()->setTimezone(Requerimiento::ZONA)->toDateString();
+        $l->precio = $i->precio;
+        $l->total = Apu::redondear(bcmul($l->orden_cantidad, $i->precio, 8), 2);
+        $l->incluye_igv = $i->envio->incluye_igv;
+        $l->moneda = $i->envio->moneda->codigo;
+        $l->proveedor = $i->envio->proveedor?->razon_social;
+
+        return $l;
     }
 
     /** Lo de la orden sin IGV y en la moneda del presupuesto; null si no hay cómo convertirlo. */
@@ -261,6 +291,8 @@ class ControlGasto
                 'estado' => $l->orden_estado, 'estado_texto' => Orden::ESTADOS[$l->orden_estado], 'proveedor' => $l->proveedor,
                 'moneda' => trim($l->moneda), 'incluye_igv' => (bool) $l->incluye_igv, 'precio' => $l->precio, 'total' => $l->total,
             ],
+            // Llegó al almacén y todavía no tiene orden: cuenta con el precio acordado.
+            'recibido' => $l->recibido === null ? null : ['guia' => $l->recibido, 'proveedor' => $l->proveedor, 'moneda' => trim($l->moneda), 'incluye_igv' => (bool) $l->incluye_igv, 'precio' => $l->precio],
             'monto' => $l->monto, // sin IGV, en la moneda del presupuesto
         ];
     }

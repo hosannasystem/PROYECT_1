@@ -14,16 +14,19 @@ defineProps({ compras: { type: Array, required: true }, moneda: { type: String, 
     <el-table-column label="Orden" min-width="170">
       <template #default="{ row }">
         <template v-if="row.orden">{{ row.orden.numero }} · {{ row.orden.estado_texto }}<div class="text-gray-500">{{ row.orden.proveedor }}</div></template>
+        <template v-else-if="row.recibido"><span class="text-amber-600" data-recibido-sin-orden>Recibido sin orden</span> · guía {{ row.recibido.guia }}<div class="text-gray-500">{{ row.recibido.proveedor }}</div></template>
         <span v-else class="text-gray-400">Todavía sin orden</span>
       </template>
     </el-table-column>
     <el-table-column label="Precio de la orden" width="150" align="right">
-      <template #default="{ row }"><template v-if="row.orden">{{ row.orden.moneda }} {{ numeroS10(row.orden.precio, 4) }}<div class="text-gray-500">{{ row.orden.incluye_igv ? 'con IGV' : 'sin IGV' }}</div></template></template>
+      <template #default="{ row }">
+        <template v-if="row.orden || row.recibido">{{ (row.orden || row.recibido).moneda }} {{ numeroS10((row.orden || row.recibido).precio, 4) }}<div class="text-gray-500">{{ (row.orden || row.recibido).incluye_igv ? 'con IGV' : 'sin IGV' }}{{ row.recibido ? ', acordado' : '' }}</div></template>
+      </template>
     </el-table-column>
     <el-table-column label="Monto sin IGV" width="130" align="right">
       <template #default="{ row }">
         <b v-if="row.monto !== null">{{ simboloMoneda(moneda) }} {{ numeroS10(row.monto) }}</b>
-        <span v-else-if="row.orden" class="text-red-600">Falta tipo de cambio</span>
+        <span v-else-if="row.orden || row.recibido" class="text-red-600">Falta tipo de cambio</span>
       </template>
     </el-table-column>
   </el-table>

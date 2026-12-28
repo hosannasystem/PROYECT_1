@@ -356,6 +356,47 @@ class EnvioAlmacenController extends Controller
         return response()->json(['message' => 'Envío anulado. Sus productos se pueden volver a mandar.', 'data' => $this->detalle($envio->fresh())]);
     }
 
+    /**
+     * «Cerrar faltante»: el proveedor no mandará lo que falta de un producto
+     * observado de una guía sin orden. La orden saldrá por lo aceptado.
+     */
+    public function cerrarFaltante(Request $request, EnvioAlmacen $envio, EnvioAlmacenItem $item)
+    {
+        $this->verificarEnvio($request, $envio);
+        abort_unless($item->envio_almacen_id === $envio->id, 404);
+        $logistico = $this->empleadoLogistica($this->cuenta($request));
+        $data = $request->validate([
+            'cantidad' => ['required', 'numeric', 'min:0', 'decimal:0,3'],
+            'motivo' => ['required', 'string', 'max:300'],
+        ], [
+            'cantidad.required' => 'Escribe la cantidad que se acepta.',
+            'cantidad.min' => 'La cantidad no puede ser negativa.',
+            'cantidad.decimal' => 'La cantidad puede tener hasta 3 decimales.',
+            'motivo.required' => 'Escribe por qué cierras el faltante.',
+        ]);
+        $motivo = mb_strtoupper(preg_replace('/\s+/u', ' ', trim($data['motivo'])));
+        if ($motivo === '') {
+            throw ValidationException::withMessages(['motivo' => ['Escribe por qué cierras el faltante.']]);
+        }
+        $cantidad = round((float) $data['cantidad'], 3);
+        DB::transaction(function () use ($envio, $item, $cantidad, $motivo, $logistico) {
+            EnvioAlmacen::whereKey($envio->id)->lockForUpdate()->first();
+            $i = EnvioAlmacenItem::whereKey($item->id)->lockForUpdate()->first();
+            abort_unless($envio->sinOrden(), 409, 'Esta guía es de una orden ya hecha: el faltante se arregla con el reingreso del proveedor.');
+            abort_if($i->estado === EnvioAlmacenItem::REINGRESO_EN_RUTA, 409, 'El proveedor ya mandó un reingreso: espera a que el almacén lo reciba.');
+            abort_unless($i->estado === EnvioAlmacenItem::OBSERVADO, 409, 'Solo se cierra el faltante de un producto observado.');
+            if ($cantidad > $i->maximoCierre() + 0.0005) {
+                throw ValidationException::withMessages(['cantidad' => ['No puede ser más de lo que recibió el almacén ('.(float) $i->maximoCierre().').']]);
+            }
+            $i->cerrarFaltante($cantidad, $motivo, $logistico);
+        });
+
+        return response()->json([
+            'message' => $cantidad > 0 ? 'Faltante cerrado. Ya puedes hacer su orden en «Órdenes → Por generar».' : 'Faltante cerrado sin nada por pagar.',
+            'data' => $this->detalle($envio->fresh()),
+        ]);
+    }
+
     // ---------- Formatos ----------
 
     public static function almacen(Almacen $a): array
@@ -447,7 +488,7 @@ class EnvioAlmacenController extends Controller
     private function detalle(EnvioAlmacen $e): array
     {
         $e->loadMissing(['almacen.proyecto:id,codigo,nombre', 'almacen.responsable:id,nombre_completo', 'logistico:id,nombre_completo',
-            'items.unidadMedida:id,abreviatura', 'items.recibidoPor:id,nombre_completo', 'items.reingresos']);
+            'items.unidadMedida:id,abreviatura', 'items.recibidoPor:id,nombre_completo', 'items.cerradoPor:id,nombre_completo', 'items.reingresos']);
         $orden = $e->orden;
 
         return [
@@ -497,6 +538,11 @@ class EnvioAlmacenController extends Controller
                 'recibido_por' => $i->recibidoPor?->nombre_completo,
                 'recibido_en' => $i->recibido_en?->toIso8601String(),
                 'reingresos' => $i->reingresos->count(),
+                'puede_cerrar' => $e->sinOrden() && $i->estado === EnvioAlmacenItem::OBSERVADO,
+                'cierre_cantidad' => $i->cierre_cantidad === null ? null : (float) $i->cierre_cantidad,
+                'cierre_motivo' => $i->cierre_motivo,
+                'cerrado_por' => $i->cerradoPor?->nombre_completo,
+                'maximo_cierre' => $e->sinOrden() && $i->estado === EnvioAlmacenItem::OBSERVADO ? $i->maximoCierre() : null,
             ])->values()->all(),
             // Para corregir un borrador: productos de la orden con lo que falta mandar (sin contar este envío).
             'productos' => ! $e->editable() ? null : ($e->sinOrden() ? EnvioSinOrden::productos($e->requerimientoEnvio, $e->id) : $this->productos($orden, $e->id)),

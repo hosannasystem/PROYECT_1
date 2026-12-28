@@ -204,7 +204,12 @@ class ConformidadProveedorController extends Controller
             'recibido' => $recibido,
             'faltante' => max(0.0, round((float) $i->cantidad - $recibido, 3)),
             'estado' => $i->estado,
-            'conformidad' => $i->estado === EnvioAlmacenItem::CONFORME ? 'CONFORME' : 'OBSERVADO',
+            'conformidad' => match ($i->estado) {
+                EnvioAlmacenItem::CONFORME => 'CONFORME',
+                EnvioAlmacenItem::CERRADO => 'FALTANTE CERRADO',
+                default => 'OBSERVADO',
+            },
+            'cierre_cantidad' => $i->cierre_cantidad === null ? null : (float) $i->cierre_cantidad,
             'comentario' => $i->comentario,
             'estado_material' => EnvioAlmacenItem::ESTADOS_MATERIAL[$i->estado_material] ?? null,
             'fecha_ingreso' => $i->fecha_ingreso?->format('Y-m-d'),

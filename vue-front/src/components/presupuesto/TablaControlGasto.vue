@@ -61,7 +61,7 @@ const tarjetas = computed(() => {
   return [
     { clave: 'presupuestado', texto: 'Materiales presupuestados', valor: t.presupuestado },
     { clave: 'gastado', texto: 'Gastado (órdenes aprobadas)', valor: t.gastado },
-    { clave: 'en_tramite', texto: 'En trámite (por aprobar)', valor: t.en_tramite },
+    { clave: 'en_tramite', texto: 'En trámite (por aprobar o recibido sin orden)', valor: t.en_tramite },
     { clave: 'saldo', texto: 'Saldo', valor: t.saldo, rojo: Number(t.saldo) < 0 },
   ]
 })

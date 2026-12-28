@@ -698,6 +698,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::delete('/{envio}', [EnvioAlmacenController::class, 'destroy'])->whereNumber('envio');
     Route::post('/{envio}/enviar', [EnvioAlmacenController::class, 'enviar'])->whereNumber('envio');
     Route::post('/{envio}/anular', [EnvioAlmacenController::class, 'anular'])->whereNumber('envio');
+    Route::post('/{envio}/items/{item}/cerrar-faltante', [EnvioAlmacenController::class, 'cerrarFaltante'])->whereNumber(['envio', 'item']);
 });
 
 // «Movimiento entre almacenes», parte del logístico: pide llevar material del

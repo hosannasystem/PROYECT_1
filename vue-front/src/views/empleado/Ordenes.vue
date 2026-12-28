@@ -103,6 +103,11 @@ async function mandarAprobar(fila) {
 }
 
 const ambito = (f) => (f.ambito === 'proyecto' ? `PROYECTO ${f.proyecto || ''}`.trim() : 'CORPORATIVO')
+// Lo recibido no se puede facturar hasta tener orden: que no se quede esperando.
+const DIAS_ALERTA = 3
+const esperaTexto = (d) => (d === 0 ? 'Listo desde hoy' : `Espera hace ${d} ${d === 1 ? 'día' : 'días'}`)
+const recibidas = computed(() => pendientes.value.filter((f) => f.recepcion))
+const atrasadas = computed(() => recibidas.value.filter((f) => f.recepcion.dias >= DIAS_ALERTA).length)
 const vacio = computed(() => !cargando.value && (pestana.value === 'por_generar' ? !pendientes.value.length : !ordenes.value.length))
 
 onMounted(cargar)
@@ -136,6 +141,9 @@ onMounted(cargar)
       />
     </div>
 
+    <el-alert v-if="pestana === 'por_generar' && recibidas.length" class="!mb-3" :type="atrasadas ? 'error' : 'warning'" show-icon :closable="false" data-recibido-sin-orden
+      :title="`Recibido sin orden: ${recibidas.length} ${recibidas.length === 1 ? 'guía' : 'guías'}${atrasadas ? `, ${atrasadas} con ${DIAS_ALERTA} días o más de espera` : ''}. El proveedor no puede facturar hasta que la orden esté aprobada y enviada.`" />
+
     <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 overflow-hidden">
       <!-- Por generar -->
       <el-table v-if="pestana === 'por_generar'" v-loading="cargando" :data="pendientes" class="tabla-excel" size="small" empty-text=" " data-tabla-por-generar>
@@ -163,6 +171,7 @@ onMounted(cargar)
             <template v-if="row.recepcion">
               <el-tag size="small" type="warning" :data-recibido="row.recepcion.guia">Recibido en almacén</el-tag>
               <div class="text-xs">Guía <span class="font-mono">{{ row.recepcion.guia }}</span></div>
+              <div class="text-xs" :class="row.recepcion.dias >= DIAS_ALERTA ? 'font-semibold text-red-600' : 'text-gray-500'" :data-espera="row.recepcion.guia">{{ esperaTexto(row.recepcion.dias) }}</div>
               <div v-if="row.recepcion.por_regularizar.length" class="text-xs text-amber-600">Falta quedar conforme: {{ row.recepcion.por_regularizar.length }}</div>
             </template>
             <span v-else class="text-xs text-gray-500">Lo que atendió el proveedor</span>

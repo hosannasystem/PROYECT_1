@@ -6,7 +6,7 @@ import { ArrowLeft, Upload, Delete, WarningFilled } from '@element-plus/icons-vu
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
 import {
   opcionesEnviosAlmacen, prepararEnvioAlmacen, prepararEnvioSinOrden, verEnvioAlmacen, crearEnvioAlmacen, corregirEnvioAlmacen,
-  borrarEnvioAlmacen, enviarGuiaAlmacen, anularEnvioAlmacen,
+  borrarEnvioAlmacen, enviarGuiaAlmacen, anularEnvioAlmacen, cerrarFaltanteEnvio,
 } from '@/api/enviosAlmacen'
 import { fechaCorta, fechaHora } from '@/utils/requerimiento'
 import { calcularTotales, dinero, precio as fmtPrecio } from '@/utils/orden'
@@ -50,6 +50,30 @@ const almacen = computed(() => almacenes.value.find((a) => a.id === almacenId.va
 const porTipo = computed(() => tipos.value.map((t) => ({ ...t, lista: almacenes.value.filter((a) => a.tipo === t.valor) })).filter((g) => g.lista.length))
 const marcados = computed(() => productos.value.filter((p) => p.marcado))
 const err = (k) => errores.value[k]?.[0]
+
+// ---------- Sin orden: cerrar un faltante ----------
+const cierre = ref(null) // { item, cantidad, motivo }
+const cerrando = ref(false)
+const erroresCierre = ref({})
+function abrirCierre(item) {
+  erroresCierre.value = {}
+  cierre.value = { item, cantidad: item.maximo_cierre, motivo: '' }
+}
+async function cerrarFaltante() {
+  cerrando.value = true
+  erroresCierre.value = {}
+  try {
+    const r = await cerrarFaltanteEnvio(envio.value.id, cierre.value.item.id, { cantidad: cierre.value.cantidad, motivo: cierre.value.motivo })
+    envio.value = r.data
+    cierre.value = null
+    ElMessage.success(r.message)
+  } catch (e) {
+    erroresCierre.value = e?.response?.data?.errors || {}
+    ElMessage.error(Object.values(erroresCierre.value)[0]?.[0] || e?.response?.data?.message || 'No se pudo cerrar el faltante.')
+  } finally {
+    cerrando.value = false
+  }
+}
 
 // ---------- Sin orden: precio acordado ----------
 const sinOrden = computed(() => !!orden.value?.sin_orden)
@@ -479,6 +503,8 @@ onMounted(cargar)
             <template #default="{ row }">
               <el-tag size="small" :type="ITEM_TIPO[row.estado]" :data-estado-item="row.item">{{ row.estado_texto }}</el-tag>
               <div v-if="row.recibido_por" class="text-xs text-gray-500 leading-tight mt-0.5">{{ row.recibido_por }}</div>
+              <el-button v-if="row.puede_cerrar" link type="primary" size="small" :data-cerrar-faltante="row.item" @click="abrirCierre(row)">Cerrar faltante</el-button>
+              <div v-if="row.estado === 'cerrado'" class="text-xs text-gray-500 leading-tight mt-0.5" :data-cierre="row.item">Se aceptó {{ cantidad(row.cierre_cantidad) }}: {{ row.cierre_motivo }} ({{ row.cerrado_por }})</div>
             </template>
           </el-table-column>
         </el-table>
@@ -489,6 +515,25 @@ onMounted(cargar)
         </div>
       </section>
     </template>
+
+    <el-dialog :model-value="!!cierre" title="Cerrar faltante" width="min(480px, 95vw)" data-dialogo-cierre @close="cierre = null">
+      <template v-if="cierre">
+        <p class="text-sm mb-3">
+          <b>{{ cierre.item.descripcion }}</b>: se enviaron {{ cantidad(cierre.item.cantidad) }} {{ cierre.item.unidad }} y el almacén recibió {{ cantidad(cierre.item.total_recibido) }}.
+          Úsalo si el proveedor ya no mandará lo que falta. La orden saldrá solo por la cantidad que aceptes. No se puede deshacer.
+        </p>
+        <div class="text-xs text-gray-500 mb-1">Cantidad que se acepta y se paga (0 = nada)</div>
+        <el-input-number v-model="cierre.cantidad" :min="0" :max="cierre.item.maximo_cierre" :controls="false" class="!w-40" data-cierre-cantidad />
+        <div v-if="erroresCierre.cantidad" class="msg-error">{{ erroresCierre.cantidad[0] }}</div>
+        <div class="text-xs text-gray-500 mb-1 mt-3">Motivo</div>
+        <el-input v-model="cierre.motivo" type="textarea" :rows="2" maxlength="300" placeholder="Ej.: el proveedor ya no tiene stock" data-cierre-motivo />
+        <div v-if="erroresCierre.motivo" class="msg-error">{{ erroresCierre.motivo[0] }}</div>
+      </template>
+      <template #footer>
+        <el-button @click="cierre = null">Cancelar</el-button>
+        <el-button type="primary" :loading="cerrando" :disabled="!cierre?.motivo.trim() || cierre?.cantidad === null || cierre?.cantidad === undefined" data-confirmar-cierre @click="cerrarFaltante">Cerrar faltante</el-button>
+      </template>
+    </el-dialog>
   </EmpleadoLayout>
 </template>
 

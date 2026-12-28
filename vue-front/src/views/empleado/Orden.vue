@@ -457,7 +457,7 @@ onMounted(cargar)
           Material recibido conforme con la guía <b class="font-mono">{{ recepcion.guia }}</b> en {{ recepcion.almacen }}.
           <el-alert v-if="recepcion.por_regularizar.length" type="warning" :closable="false" show-icon class="mt-2" data-por-regularizar
             :title="`No entra todavía: ${recepcion.por_regularizar.map((p) => `${p.descripcion} (${p.estado_texto.toLowerCase()})`).join(', ')}.`"
-            description="Cuando el almacén lo reciba conforme, saldrá otra vez en «Por generar» para hacerle su orden." />
+            description="Cuando el almacén lo reciba conforme, saldrá otra vez en «Por generar». Si el proveedor ya no lo mandará, usa «Cerrar faltante» en el envío a almacén." />
         </div>
         <div class="grid gap-4 md:grid-cols-3 mb-4">
           <el-form-item label="Moneda" class="!mb-0" :error="errores.moneda_id?.[0]">

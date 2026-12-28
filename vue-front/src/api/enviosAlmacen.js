@@ -15,6 +15,11 @@ export function listarOrdenesEnvio(params) {
   return request({ url: `${E}/ordenes`, method: 'get', params })
 }
 
+/** Cierra el faltante de un producto observado (guía sin orden). datos: { cantidad (la que se acepta), motivo } */
+export function cerrarFaltanteEnvio(envioId, itemId, datos) {
+  return request({ url: `${E}/${envioId}/items/${itemId}/cerrar-faltante`, method: 'post', data: datos })
+}
+
 /** { orden, productos, almacen_sugerido_id } */
 export function prepararEnvioAlmacen(ordenId) {
   return request({ url: `${E}/preparar/${ordenId}`, method: 'get' })

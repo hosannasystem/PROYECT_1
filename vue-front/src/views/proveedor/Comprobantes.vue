@@ -94,7 +94,8 @@ function nuevoForm(orden) {
     tipo_comprobante_id: opciones.value.tipos_comprobante.find((t) => t.nombre === 'FACTURA')?.id ?? opciones.value.tipos_comprobante[0]?.id ?? null,
     serie: '', numero: '', fecha_emision: hoy(), monto: orden.pendiente,
     detraccion_tasa: null, detraccion: null, corriente: null, detraccion_cuenta: '',
-    guia_serie: '', guia_numero: '', guia_fecha: null,
+    // Si la orden se hizo con lo recibido, la guía ya se conoce (se usa solo si marca «Lleva guía»).
+    guia_serie: orden.guia_recibida?.serie || '', guia_numero: orden.guia_recibida?.numero || '', guia_fecha: orden.guia_recibida?.fecha || null,
   }
 }
 
@@ -315,6 +316,7 @@ onMounted(async () => {
             <el-link type="primary" class="font-mono !whitespace-nowrap" title="Descargar la orden en PDF" :data-pdf-orden="row.numero"
               @click="descargarOrden(row.id, row.numero, row.tipo_orden_abreviatura)">{{ row.tipo_orden_abreviatura }} {{ row.numero }}</el-link>
             <div class="text-xs text-gray-500">{{ fechaCorta(row.fecha) }}</div>
+            <div v-if="row.guia_recibida" class="text-xs text-green-600" data-guia-recibida>Recibida, guía {{ row.guia_recibida.guia }}</div>
           </template>
         </el-table-column>
         <el-table-column label="PROYECTO" min-width="140">

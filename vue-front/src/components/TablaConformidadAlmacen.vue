@@ -46,7 +46,7 @@ const buscarLuego = useDebounceFn(desdeInicio, 400)
 watch([ver, almacenId], desdeInicio)
 onMounted(cargar)
 
-const CONFORMIDAD_TIPO = { CONFORME: 'success', OBSERVADO: 'danger' }
+const CONFORMIDAD_TIPO = { CONFORME: 'success', OBSERVADO: 'danger', 'FALTANTE CERRADO': 'info' }
 const REINGRESO_TIPO = { en_ruta: 'primary', borrador: 'warning', pendiente: 'danger', recibido: 'success' }
 </script>
 
@@ -103,6 +103,7 @@ const REINGRESO_TIPO = { en_ruta: 'primary', borrador: 'warning', pendiente: 'da
           <template #default="{ row }">
             <b v-if="row.detalle" :class="row.detalle === 'FALTANTE' ? 'text-red-500' : 'text-green-600'" :data-detalle="row.descripcion">{{ row.detalle }}</b>
             <span v-if="row.faltante" class="text-xs text-gray-500"> (faltan {{ cantidad(row.faltante) }})</span>
+            <div v-if="row.cierre_motivo" class="text-xs text-gray-500">Se aceptó {{ cantidad(row.cierre_cantidad) }}: {{ row.cierre_motivo }}</div>
             <div v-if="row.comentario" class="text-xs"><span class="bg-yellow-100 dark:bg-yellow-900/40 rounded px-1">{{ row.comentario }}</span></div>
           </template>
         </el-table-column>
