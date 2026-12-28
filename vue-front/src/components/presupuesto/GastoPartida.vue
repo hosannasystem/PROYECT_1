@@ -35,8 +35,8 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
             <template #default="{ row }">
               <div class="space-y-2 px-4 py-2">
                 <div v-if="row.complemento.length" data-complemento-gasto>
-                  <b>Cómo se previó comprar</b> ({{ dinero(row.complemento_costo) }}):
-                  <span v-for="(c, i) in row.complemento" :key="i">{{ i ? '; ' : '' }}{{ numeroS10(c.cantidad, 4) }} {{ c.unidad_compra }} de {{ c.descripcion }} a {{ numeroS10(c.precio, 4) }}</span>
+                  <b>Cómo se previó comprar</b><template v-if="Number(row.complemento_costo)"> ({{ dinero(row.complemento_costo) }})</template>:
+                  <span v-for="(c, i) in row.complemento" :key="i">{{ i ? '; ' : '' }}{{ numeroS10(c.cantidad, 4) }} {{ c.unidad_compra }} de {{ c.descripcion }}{{ Number(c.precio) ? ` a ${numeroS10(c.precio, 4)}` : '' }}</span>
                 </div>
                 <ComprasGasto v-if="row.compras.length" :compras="row.compras" :moneda="datos.moneda" />
                 <div v-else class="text-gray-500">Todavía nadie lo pidió.</div>

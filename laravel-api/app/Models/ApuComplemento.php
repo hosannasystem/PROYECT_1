@@ -11,7 +11,9 @@ use Illuminate\Validation\ValidationException;
 /**
  * Cómo se compra un insumo del APU que está en otra unidad: «3 BALDE de 5
  * GALON». Es para toda la partida, no por unidad, y no cambia el APU ni el
- * presupuesto: si pasa lo previsto, solo se avisa.
+ * presupuesto: si pasa lo previsto, solo se avisa. El precio es opcional
+ * (0 = sin precio) y la equivalencia también: vacía, se entiende que esa
+ * cantidad cubre lo que falta.
  */
 class ApuComplemento extends Model
 {
@@ -104,6 +106,8 @@ class ApuComplemento extends Model
             if (! $actual || ($actual['necesita'] === null && $limpias)) {
                 throw ValidationException::withMessages(['insumo' => "«{$insumo}» ya no está en los insumos materiales de este APU. Cierra y vuelve a abrir la partida."]);
             }
+            $escritas = array_filter($limpias, fn ($f) => $f['equivale'] !== null); // las deducidas no se recuerdan: solo valen para esta partida
+            $limpias = self::deducirEquivalencias($limpias, $actual['necesita'] ?? '0');
             self::where('presupuesto_partida_id', $partida->id)->where('clave', $clave)->delete();
             if (! $limpias) {
                 return;
@@ -115,7 +119,7 @@ class ApuComplemento extends Model
             ], $limpias, array_keys($limpias)));
 
             $recordar = [];
-            foreach ($limpias as $f) {
+            foreach ($escritas as $f) {
                 $suya = self::clave($f['descripcion'], $f['unidad_compra']);
                 $recordar[$suya] = [
                     'empresa_id' => $quien->empresa_id, 'unidad_clave' => ApusExcel::unidad($unidad), 'insumo_clave' => mb_substr(ApusExcel::comparable($insumo), 0, 300), 'clave' => $suya,
@@ -124,8 +128,37 @@ class ApuComplemento extends Model
                 ];
             }
             DB::table('equivalencias_compra')->upsert(array_values($recordar), ['empresa_id', 'unidad_clave', 'clave'],
-                ['insumo_clave', 'descripcion', 'unidad_compra', 'equivale', 'precio', 'updated_at']);
+                ['insumo_clave', 'descripcion', 'unidad_compra', 'equivale', 'updated_at',
+                    // Guardar sin precio no borra el último que se usó.
+                    'precio' => DB::raw('CASE WHEN excluded.precio > 0 THEN excluded.precio ELSE equivalencias_compra.precio END')]);
         });
+    }
+
+    /** A las filas sin equivalencia les reparte lo que falta cubrir de la partida, según su cantidad. */
+    private static function deducirEquivalencias(array $filas, string $necesita): array
+    {
+        $falta = $necesita;
+        $cantidad = '0';
+        foreach ($filas as $f) {
+            if ($f['equivale'] === null) {
+                $cantidad = bcadd($cantidad, $f['cantidad'], 4);
+            } else {
+                $falta = bcsub($falta, bcmul($f['cantidad'], $f['equivale'], 10), 10);
+            }
+        }
+        foreach ($filas as $i => &$f) {
+            if ($f['equivale'] !== null) {
+                continue;
+            }
+            if (bccomp($falta, '0', 10) <= 0) {
+                throw ValidationException::withMessages(["items.$i.equivale" => 'Fila '.($i + 1).': las otras filas ya cubren lo que necesita la partida. Escribe la equivalencia o quita la fila.']);
+            }
+            // Hacia arriba, para que el redondeo no deje la partida sin cubrir.
+            $e = bcdiv($falta, $cantidad, 6);
+            $f['equivale'] = bccomp(bcmul($e, $cantidad, 10), $falta, 10) < 0 ? bcadd($e, '0.000001', 6) : $e;
+        }
+
+        return $filas;
     }
 
     /** Lo ya usado en la empresa para esa unidad: primero lo de ese mismo insumo, luego lo más reciente. */
@@ -136,7 +169,7 @@ class ApuComplemento extends Model
             ->limit(200)->get(['descripcion', 'unidad_compra', 'equivale', 'precio']);
     }
 
-    /** @return array<int, array<string, string>> */
+    /** Sin equivalencia, null; sin precio, 0. @return array<int, array<string, string|null>> */
     private static function limpiar(array $filas): array
     {
         $errores = [];
@@ -163,8 +196,8 @@ class ApuComplemento extends Model
             if ($compra === '' || mb_strlen($compra) > 20) {
                 $errores["items.$i.unidad_compra"] = "Fila $n: ".($compra === '' ? 'falta la unidad de compra.' : 'la unidad de compra tiene más de 20 caracteres.');
             }
-            $x = ['descripcion' => $descripcion, 'unidad_compra' => $compra, 'equivale' => $numero('equivale', 6, 'la equivalencia', false),
-                'cantidad' => $numero('cantidad', 4, 'la cantidad', false), 'precio' => $numero('precio', 4, 'el precio', true)];
+            $x = ['descripcion' => $descripcion, 'unidad_compra' => $compra, 'equivale' => $texto('equivale') === '' ? null : $numero('equivale', 6, 'la equivalencia', false),
+                'cantidad' => $numero('cantidad', 4, 'la cantidad', false), 'precio' => $texto('precio') === '' ? '0.0000' : $numero('precio', 4, 'el precio', true)];
             $x['parcial'] = Apu::redondear(bcmul($x['cantidad'], $x['precio'], 8), 2);
             if (bccomp($x['parcial'], '999999999999', 2) > 0) {
                 $errores["items.$i.precio"] = "Fila $n: el parcial sale demasiado grande.";

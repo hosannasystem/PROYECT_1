@@ -87,6 +87,9 @@ export const enPies = (u) => ['P2', 'PT', 'PIE2', 'PIES2', 'PIE', 'PIES', 'FT2']
 /** Pies cuadrados (tablares) de una pieza: espesor y ancho en pulgadas, largo en pies. */
 export const piesDeMadera = (espesor, ancho, largo) => redondeo((num(espesor) * num(ancho) * num(largo)) / 12, 4)
 export const kilosDeVarilla = (kgPorMetro, metros) => redondeo(num(kgPorMetro) * num(metros), 4)
+export const enGalones = (u) => ['GALON', 'GALÓN', 'GALONES', 'GAL', 'GLN'].includes(unidadSimple(u))
+export const LITROS_GALON = 3.785412
+export const galonesDeEnvase = (contenido, medida) => redondeo(medida === 'LITROS' ? num(contenido) / LITROS_GALON : num(contenido), 4)
 /** Cuántas unidades enteras hay que comprar para cubrir esa cantidad. */
 export const unidadesParaCubrir = (cantidad, equivale) => (num(equivale) > 0 && num(cantidad) > 0 ? Math.ceil(redondeo(num(cantidad) / num(equivale), 6)) : 0)
 

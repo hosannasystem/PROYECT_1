@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Edit, Check, Download, Plus, Delete } from '@element-plus/icons-vue'
+import { Edit, Check, Download, Plus, Delete, ShoppingCart } from '@element-plus/icons-vue'
 import { verApu, guardarApu, excelApus, guardarComplemento } from '@/api/presupuestos'
 import ComplementarMaterial from '@/components/presupuesto/ComplementarMaterial.vue'
 import MotivoCambio from '@/components/presupuesto/MotivoCambio.vue'
@@ -278,7 +278,10 @@ async function bajar() {
                 <template v-for="{ r, c } in s.filas" :key="r.clave">
                 <tr data-recurso>
                   <template v-if="editando">
-                    <td><el-input v-model="r.descripcion" size="small" maxlength="300" placeholder="Descripción" data-r="descripcion" /></td>
+                    <td>
+                      <el-input v-model="r.descripcion" size="small" maxlength="300" placeholder="Descripción" data-r="descripcion" />
+                      <el-button v-if="complementoDe(r)" size="small" type="success" link :icon="ShoppingCart" class="mt-1" :data-como-se-compra="r.descripcion" @click="complementar(complementoDe(r))">¿Cómo se compra?</el-button>
+                    </td>
                     <td><el-input v-model="r.unidad" size="small" maxlength="20" data-r="unidad" /></td>
                     <td><el-input v-if="s.cuadrilla" v-model="r.cuadrilla" size="small" inputmode="decimal" data-r="cuadrilla" /></td>
                     <td class="num">
@@ -294,6 +297,7 @@ async function bajar() {
                     <td>
                       <button v-if="puedeEditar && complementoDe(r)" type="button" class="insumo" title="Complementar datos de material" :data-complementar="r.descripcion" @click="complementar(complementoDe(r))">{{ r.descripcion }}</button>
                       <template v-else>{{ r.descripcion }}</template>
+                      <el-button v-if="puedeEditar && complementoDe(r)" size="small" type="success" plain :icon="ShoppingCart" class="ml-2" :data-como-se-compra="r.descripcion" @click="complementar(complementoDe(r))">¿Cómo se compra?</el-button>
                     </td>
                     <td class="text-center">{{ r.unidad }}</td><td class="num">{{ numeroS10(r.cuadrilla, 4) }}</td><td class="num">{{ verCantidad(c) }}</td><td class="num">{{ numeroS10(c.precio, 4) }}</td>
                   </template>
@@ -301,13 +305,14 @@ async function bajar() {
                   <td class="num total">{{ numeroS10(c.cantidad * metrado, 4) }}</td><td class="num total">{{ numeroS10(c.precio, 4) }}</td><td class="num total" data-r="total">{{ numeroS10(c.cantidad * metrado * c.precio) }}</td>
                   <td v-if="editando" class="text-center"><el-button size="small" type="danger" text :icon="Delete" aria-label="Quitar recurso" data-r="quitar" @click="quitar(r)" /></td>
                 </tr>
-                <tr v-if="!editando && complementoDe(r)?.items.length" class="compra" :data-compra="r.descripcion">
+                <tr v-if="complementoDe(r)?.items.length" class="compra" :data-compra="r.descripcion">
                   <td colspan="6">
                     <div v-for="(i, n) in complementoDe(r).items" :key="n" class="pl-4">↳ Se compra: <b>{{ numeroS10(i.cantidad) }} {{ i.unidad_compra }}</b> de {{ i.descripcion }} <span class="text-gray-500">(1 {{ i.unidad_compra }} = {{ numeroS10(i.equivale, 4) }} {{ r.unidad }})</span></div>
                   </td>
                   <td class="num">{{ numeroS10(complementoDe(r).cubre, 4) }}<div v-if="complementoDe(r).falta" class="text-red-600" data-falta>No alcanza</div></td>
                   <td />
-                  <td class="num">{{ numeroS10(complementoDe(r).costo) }}<div v-if="complementoDe(r).pasa_costo" class="text-amber-700 dark:text-amber-400" data-pasa>Pasa lo previsto</div></td>
+                  <td class="num">{{ Number(complementoDe(r).costo) ? numeroS10(complementoDe(r).costo) : '' }}<div v-if="complementoDe(r).pasa_costo" class="text-amber-700 dark:text-amber-400" data-pasa>Pasa lo previsto</div></td>
+                  <td v-if="editando" />
                 </tr>
                 </template>
                 <tr v-if="!s.filas.length"><td colspan="9" class="text-gray-400">Sin recursos</td><td v-if="editando" /></tr>
@@ -317,9 +322,9 @@ async function bajar() {
           <el-alert v-if="!editando && sueltos.length" type="warning" show-icon :closable="false" class="mt-2" title="Datos de compra de insumos que ya no están en este APU:" data-sueltos>
             <div v-for="x in sueltos" :key="x.insumo + x.unidad">{{ x.insumo }} ({{ x.unidad }}) <el-button v-if="puedeEditar" link type="danger" size="small" @click="quitarSuelto(x)">Quitar</el-button></div>
           </el-alert>
-          <p v-if="!editando && puedeEditar && complementos.length" class="text-xs text-gray-500 mt-2">Haz clic en un <b>insumo material</b> para indicar cómo se compra (balde, varilla, pieza…). El APU no cambia.</p>
+          <p v-if="!editando && puedeEditar && complementos.length" class="text-xs text-gray-500 mt-2">Con <b>¿Cómo se compra?</b> indicas en qué se compra cada material (balde, varilla, pieza…). El APU y el presupuesto no cambian.</p>
           <p v-if="editando" class="text-xs text-gray-500 mt-2">
-            Los números van con punto decimal. En unidades <b>HH</b> y <b>HM</b> con cuadrilla, la cantidad la calcula el sistema. En <b>%MO</b> escribe el porcentaje (3) y el sistema lo aplica a la mano de obra.
+            Los números van con punto decimal. En unidades <b>HH</b> y <b>HM</b> con cuadrilla, la cantidad la calcula el sistema. En <b>%MO</b> escribe el porcentaje (3) y el sistema lo aplica a la mano de obra. Si un material solo se compra en otra unidad, no lo agregues como nuevo: usa <b>¿Cómo se compra?</b>
           </p>
           <p v-else-if="datos.apu?.actualizado_nombre" class="text-xs text-gray-400 mt-2">Actualizado por {{ datos.apu.actualizado_nombre }}</p>
           <MotivoCambio v-if="editando && conMotivo" v-model:motivo="motivo" v-model:documento="documento" class="mt-3" />
