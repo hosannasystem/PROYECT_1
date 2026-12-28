@@ -183,7 +183,7 @@ onMounted(() => {
             <el-table-column label="DESCRIPCIÓN" prop="descripcion" min-width="170" />
             <el-table-column label="UNIDAD DE MEDIDA" width="100"><template #default="{ row }">{{ row.unidad_medida?.nombre }}</template></el-table-column>
             <el-table-column label="CANTIDAD" width="100" align="right"><template #default="{ row }">{{ cantidad(row.cantidad) }}</template></el-table-column>
-            <el-table-column label="C.C." prop="centro_costo" width="62" />
+            <el-table-column label="CENTRO DE COSTO" min-width="170"><template #default="{ row }"><span class="whitespace-pre-line" data-centro-costo>{{ row.centro_costo }}</span></template></el-table-column>
             <el-table-column label="OBSERVACIONES" prop="observaciones" min-width="140" />
             <el-table-column label="FASE" width="62" align="center"><template #default="{ row }">{{ row.fase?.codigo }}</template></el-table-column>
             <el-table-column label="ATENDER" width="100" align="center" class-name="col-atender">

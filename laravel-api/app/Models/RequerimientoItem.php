@@ -70,6 +70,27 @@ class RequerimientoItem extends Model
         return $this->belongsTo(PresupuestoPartida::class, 'presupuesto_partida_id');
     }
 
+    /**
+     * Lo que va en CENTRO DE COSTO, una línea por dato: lo escrito a mano y la
+     * partida o el gasto general. El código del proyecto se agrega en la
+     * partida solo si el requerimiento no es de un proyecto.
+     *
+     * @return list<string>
+     */
+    public function lineasCentroCosto(bool $deProyecto): array
+    {
+        $lineas = $this->centro_costo ? [$this->centro_costo] : [];
+        if ($p = $this->partida) {
+            $insumo = $this->insumo && mb_strtoupper($this->insumo) !== $this->descripcion ? $this->insumo : null;
+            $lineas[] = implode(' · ', array_filter(["Partida {$p->item} {$p->descripcion}", $insumo, $deProyecto ? null : $p->presupuesto?->proyecto?->codigo]));
+        }
+        if ($g = $this->gasto) {
+            $lineas[] = implode(' · ', array_filter(["Gasto general {$g->item} {$g->descripcion}", $g->presupuesto?->proyecto?->codigo]));
+        }
+
+        return $lineas;
+    }
+
     /** Todas las asignaciones a proveedores, también las retiradas. */
     public function asignaciones(): HasMany
     {

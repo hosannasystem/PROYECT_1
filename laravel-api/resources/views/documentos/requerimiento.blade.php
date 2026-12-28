@@ -101,11 +101,11 @@
         <thead>
             <tr>
                 <th style="width: 6%;" class="cen">ÍTEM</th>
-                <th style="width: {{ $atender === null ? 28 : 26 }}%;">DESCRIPCIÓN</th>
+                <th style="width: {{ $atender === null ? 28 : 24 }}%;">DESCRIPCIÓN</th>
                 <th style="width: 12%;">UNIDAD DE MEDIDA</th>
                 <th style="width: 10%;" class="der">CANTIDAD</th>
-                <th style="width: {{ $atender === null ? 21 : 11 }}%;">CENTRO DE COSTO</th>
-                <th style="width: {{ $atender === null ? 16 : 21 }}%;">OBSERVACIONES</th>
+                <th style="width: {{ $atender === null ? 21 : 20 }}%;">CENTRO DE COSTO</th>
+                <th style="width: {{ $atender === null ? 16 : 14 }}%;">OBSERVACIONES</th>
                 <th style="width: 7%;" class="cen">FASE</th>
                 @if ($atender !== null)
                     <th style="width: 7%; background: #00b0f0; color: #000;" class="cen">ATENDER</th>
@@ -120,14 +120,9 @@
                     <td>{{ $item->unidadMedida?->nombre }}</td>
                     <td class="der">{{ rtrim(rtrim($item->cantidad, '0'), '.') }}</td>
                     <td>
-                        @if ($item->centro_costo)<div>{{ $item->centro_costo }}</div>@endif
-                        @if (! $proveedor && $item->partida)
-                            <div>Partida {{ $item->partida->item }} {{ $item->partida->descripcion }}@if ($item->insumo && mb_strtoupper($item->insumo) !== $item->descripcion) · {{ $item->insumo }}@endif
-@if (! $req->proyecto_id && $item->partida->presupuesto?->proyecto) · {{ $item->partida->presupuesto->proyecto->codigo }}@endif</div>
-                        @endif
-                        @if (! $proveedor && $item->gasto)
-                            <div>Gasto general {{ $item->gasto->item }} {{ $item->gasto->descripcion }}@if ($item->gasto->presupuesto?->proyecto) · {{ $item->gasto->presupuesto->proyecto->codigo }}@endif</div>
-                        @endif
+                        @foreach ($item->lineasCentroCosto((bool) $req->proyecto_id) as $linea)
+                            <div>{{ $linea }}</div>
+                        @endforeach
                     </td>
                     <td>{{ $item->observaciones }}</td>
                     <td class="cen">{{ $item->fase?->codigo }}</td>
