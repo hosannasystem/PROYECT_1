@@ -46,7 +46,7 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
           <el-table-column label="Insumo" min-width="170">
             <template #default="{ row }">{{ row.insumo }} <span class="text-gray-500">({{ row.unidad }})</span><div v-if="row.quitado" class="text-xs text-gray-500">Ya no está en el APU</div></template>
           </el-table-column>
-          <el-table-column label="Previsto" width="95" align="right"><template #default="{ row }">{{ numeroS10(row.necesita, 4) }}</template></el-table-column>
+          <el-table-column label="Previsto" width="95" align="right"><template #default="{ row }">{{ row.detalle ? 'Detalle' : numeroS10(row.necesita, 4) }}</template></el-table-column>
           <el-table-column label="Pedido" width="95" align="right"><template #default="{ row }"><span :class="{ 'text-red-600 font-semibold': row.pasa_cantidad }">{{ numeroS10(row.pedido, 4) }}</span></template></el-table-column>
           <el-table-column label="Precio APU" width="95" align="right"><template #default="{ row }">{{ numeroS10(row.precio_apu, 4) }}</template></el-table-column>
           <el-table-column label="Precio de compra" width="105" align="right">

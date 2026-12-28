@@ -483,7 +483,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
               </template>
               <div v-if="err(row, 'material_id') || err(row, 'descripcion')" class="msg-error">{{ err(row, 'material_id') || err(row, 'descripcion') }}</div>
               <div v-if="row._partida" class="text-xs text-gray-500 leading-4 mt-0.5" data-de-partida>
-                {{ row._partida.item }} {{ row._partida.descripcion }}<template v-if="row._insumo"> · <b>{{ row._insumo.insumo }}</b>: previsto {{ numeroS10(row._insumo.previsto, 4) }} {{ row._insumo.unidad }}, ya pedido {{ numeroS10(row._insumo.pedido, 4) }}</template>
+                {{ row._partida.item }} {{ row._partida.descripcion }}<template v-if="row._insumo"> · <b>{{ row._insumo.insumo }}</b>: <template v-if="row._insumo.detalle">detalle del APU</template><template v-else>previsto {{ numeroS10(row._insumo.previsto, 4) }} {{ row._insumo.unidad }}</template>, ya pedido {{ numeroS10(row._insumo.pedido, 4) }}</template>
               </div>
               <div v-if="pasa(row) > 0" class="text-xs text-red-600 leading-4" data-aviso-pasa>Pasa lo previsto en {{ numeroS10(pasa(row), 4) }} {{ row._insumo.unidad }}. Se puede pedir igual.</div>
               <el-tag v-if="fueraDePresupuesto(row)" size="small" type="warning" data-fuera>Fuera de presupuesto</el-tag>

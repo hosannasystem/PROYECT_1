@@ -40,6 +40,9 @@ export function porCuadrilla(r, rendimiento) {
   )
 }
 
+/** Material sin precio: solo detalle. No suma y su cantidad no se multiplica por el metrado. */
+export const esDetalle = (r) => r.tipo === 'material' && !esPorcentaje(r.unidad) && String(r.precio ?? '').trim() === ''
+
 /** { recursos: [{ …, cantidad, precio, parcial }], precio } */
 export function calcularApu(recursos, rendimientoMo, rendimientoEq, jornada) {
   const r = recursos.map((x) => {

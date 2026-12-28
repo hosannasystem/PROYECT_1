@@ -236,9 +236,9 @@ class ApusHoja
                 }
                 $calculada = Apu::porCuadrilla($x->only(['tipo', 'unidad', 'cuadrilla']), $tipo === 'mano_obra' ? $apu->rendimiento_mo : $apu->rendimiento_eq);
                 $hoja->setCellValue($cCantidad.$f, $calculada ? "=ROUND(D$f*".self::JORNADA."/$celdaRendimiento,8)" : (float) $x->cantidad);
-                $hoja->setCellValue($cPrecio.$f, $porciento ? $manoObra : (float) $x->precio);
+                $hoja->setCellValue($cPrecio.$f, $porciento ? $manoObra : ($x->detalle ? null : (float) $x->precio)); // sin precio = solo detalle
                 $hoja->setCellValue($cParcial.$f, "=ROUND($cCantidad$f*$cPrecio$f,6)");
-                $hoja->setCellValue("H$f", "=$cCantidad$f*$metrado")->setCellValue("I$f", "=$cPrecio$f")->setCellValue("J$f", "=H$f*I$f");
+                $hoja->setCellValue("H$f", $x->detalle ? 0 : "=$cCantidad$f*$metrado")->setCellValue("I$f", "=$cPrecio$f")->setCellValue("J$f", "=H$f*I$f");
                 $this->formato($cCantidad.$f, $porciento ? '0.00%' : '#,##0.0000');
                 $this->formato("$cPrecio$f:$cParcial$f", '#,##0.00##');
                 $this->formato("H$f", '#,##0.00##');

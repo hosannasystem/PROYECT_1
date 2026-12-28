@@ -14,6 +14,6 @@ class ApuRecurso extends Model
 
     protected function casts(): array
     {
-        return ['orden' => 'integer', 'cuadrilla' => 'decimal:4', 'cantidad' => 'decimal:8', 'precio' => 'decimal:6', 'parcial' => 'decimal:6'];
+        return ['orden' => 'integer', 'cuadrilla' => 'decimal:4', 'cantidad' => 'decimal:8', 'precio' => 'decimal:6', 'parcial' => 'decimal:6', 'detalle' => 'boolean'];
     }
 }

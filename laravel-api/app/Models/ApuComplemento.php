@@ -53,13 +53,16 @@ class ApuComplemento extends Model
 
         $lista = $materiales->map(function (Collection $rs, string $clave) use ($guardados, $metrado) {
             $necesita = $costo = '0';
-            foreach ($rs as $r) {
+            $detalle = $rs->every('detalle', true);
+            foreach ($rs->where('detalle', false) as $r) {
                 $cantidad = bcmul($r->cantidad, $metrado, 12);
                 $necesita = bcadd($necesita, $cantidad, 12);
                 $costo = bcadd($costo, bcmul($cantidad, $r->precio, 12), 12);
             }
 
-            return self::resumen($rs[0]->descripcion, $rs[0]->unidad, Apu::redondear($necesita, 4), Apu::redondear($costo, 2), $guardados[$clave] ?? collect());
+            return self::resumen($rs[0]->descripcion, $rs[0]->unidad, Apu::redondear($necesita, 4), Apu::redondear($costo, 2), $guardados[$clave] ?? collect())
+                // Solo detalle: no hay nada previsto; la cantidad escrita es una referencia.
+                + ['detalle' => $detalle, 'referencia' => $detalle ? $rs->reduce(fn (string $s, ApuRecurso $r) => bcadd($s, $r->cantidad, 4), '0.0000') : null];
         });
         $sueltos = $guardados->diffKeys($materiales)->map(fn (Collection $items) => self::resumen($items[0]->insumo, $items[0]->unidad, null, null, $items));
 

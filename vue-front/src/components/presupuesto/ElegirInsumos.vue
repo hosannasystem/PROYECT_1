@@ -104,9 +104,9 @@ function otro() {
         <el-table v-if="filas.length" :data="filas" :span-method="unir" border size="small" max-height="52vh" data-tabla-insumos>
           <el-table-column width="44" align="center"><template #default="{ row }"><el-checkbox v-model="row.elegida" :data-elegir="row.f.descripcion" /></template></el-table-column>
           <el-table-column label="Insumo del APU" min-width="170"><template #default="{ row }">{{ row.insumo.insumo }}</template></el-table-column>
-          <el-table-column label="Previsto" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.insumo.necesita, 4) }} {{ row.insumo.unidad }}</template></el-table-column>
+          <el-table-column label="Previsto" width="120" align="right"><template #default="{ row }"><span v-if="row.insumo.detalle" class="text-gray-500" data-detalle-insumo>Detalle<template v-if="Number(row.insumo.referencia)">: {{ numeroS10(row.insumo.referencia, 4) }} {{ row.insumo.unidad }}</template></span><template v-else>{{ numeroS10(row.insumo.necesita, 4) }} {{ row.insumo.unidad }}</template></template></el-table-column>
           <el-table-column label="Ya pedido" width="120" align="right">
-            <template #default="{ row }"><span :data-pedido="row.insumo.insumo" :class="{ 'text-red-600 font-semibold': pedidoTotal(row.insumo) > Number(row.insumo.previsto) }">{{ numeroS10(pedidoTotal(row.insumo), 4) }} {{ row.insumo.unidad }}</span></template>
+            <template #default="{ row }"><span :data-pedido="row.insumo.insumo" :class="{ 'text-red-600 font-semibold': !row.insumo.detalle && pedidoTotal(row.insumo) > Number(row.insumo.previsto) }">{{ numeroS10(pedidoTotal(row.insumo), 4) }} {{ row.insumo.unidad }}</span></template>
           </el-table-column>
           <el-table-column label="Se pide como" min-width="200">
             <template #default="{ row }">
@@ -114,7 +114,7 @@ function otro() {
               <div v-if="row.f.compra_clave" class="text-xs text-gray-500">1 {{ row.f.unidad }} = {{ numeroS10(row.f.equivale, 4) }} {{ row.insumo.unidad }}</div>
             </template>
           </el-table-column>
-          <el-table-column label="Queda" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.queda, 4) }} {{ row.f.unidad }}</template></el-table-column>
+          <el-table-column label="Queda" width="120" align="right"><template #default="{ row }">{{ row.insumo.detalle ? '—' : `${numeroS10(row.queda, 4)} ${row.f.unidad}` }}</template></el-table-column>
           <el-table-column label="Cantidad a pedir" width="130">
             <template #default="{ row }">
               <el-input v-model="row.cantidad" inputmode="decimal" placeholder="0" :data-cantidad="row.f.descripcion" @input="(v) => { row.cantidad = v.replace(',', '.').replace(/[^0-9.]/g, ''); row.elegida = !!row.cantidad }" />

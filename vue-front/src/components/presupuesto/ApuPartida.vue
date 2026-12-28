@@ -6,7 +6,7 @@ import { verApu, guardarApu, excelApus, guardarComplemento } from '@/api/presupu
 import ComplementarMaterial from '@/components/presupuesto/ComplementarMaterial.vue'
 import MotivoCambio from '@/components/presupuesto/MotivoCambio.vue'
 import { descargarArchivo } from '@/utils/descargarArchivo'
-import { numeroS10, simboloMoneda, errorPresupuesto, TIPOS_RECURSO, calcularApu, esPorcentaje, porCuadrilla } from '@/utils/presupuesto'
+import { numeroS10, simboloMoneda, errorPresupuesto, TIPOS_RECURSO, calcularApu, esPorcentaje, esDetalle, porCuadrilla } from '@/utils/presupuesto'
 
 /**
  * El APU de una partida, con la forma de la hoja APU: a la izquierda por
@@ -74,7 +74,7 @@ const verCantidad = (c) => (esPorcentaje(c.unidad) ? `${numeroS10(c.cantidad * 1
 const complementando = ref(false)
 const insumo = ref(null)
 const complementos = computed(() => datos.value?.complementos || [])
-const complementoDe = (r) => (r.tipo === 'material' ? complementos.value.find((x) => x.necesita !== null && x.insumo === r.descripcion && x.unidad === r.unidad) : null)
+const complementoDe = (r) => (r.tipo === 'material' && !esDetalle(r) ? complementos.value.find((x) => x.necesita !== null && x.insumo === r.descripcion && x.unidad === r.unidad) : null)
 const sueltos = computed(() => complementos.value.filter((x) => x.necesita === null))
 function complementar(x) {
   insumo.value = x
@@ -102,7 +102,7 @@ function llenar() {
           unidad: r.unidad,
           cuadrilla: limpio(r.cuadrilla),
           cantidad: esPorcentaje(r.unidad) ? limpio((Number(r.cantidad) * 100).toFixed(6)) : limpio(r.cantidad),
-          precio: limpio(r.precio),
+          precio: r.detalle ? '' : limpio(r.precio),
         })),
       }
     : vacio()
@@ -280,6 +280,7 @@ async function bajar() {
                   <template v-if="editando">
                     <td>
                       <el-input v-model="r.descripcion" size="small" maxlength="300" placeholder="Descripción" data-r="descripcion" />
+                      <div v-if="esDetalle(r)" class="text-xs text-gray-500 mt-1" data-detalle>Sin precio: solo detalle, no suma ni se multiplica por el metrado.</div>
                       <el-button v-if="complementoDe(r)" size="small" type="success" link :icon="ShoppingCart" class="mt-1" :data-como-se-compra="r.descripcion" @click="complementar(complementoDe(r))">¿Cómo se compra?</el-button>
                     </td>
                     <td><el-input v-model="r.unidad" size="small" maxlength="20" data-r="unidad" /></td>
@@ -297,12 +298,13 @@ async function bajar() {
                     <td>
                       <button v-if="puedeEditar && complementoDe(r)" type="button" class="insumo" title="Complementar datos de material" :data-complementar="r.descripcion" @click="complementar(complementoDe(r))">{{ r.descripcion }}</button>
                       <template v-else>{{ r.descripcion }}</template>
+                      <el-tag v-if="esDetalle(r)" size="small" type="info" class="ml-2" data-detalle>Solo detalle</el-tag>
                       <el-button v-if="puedeEditar && complementoDe(r)" size="small" type="success" plain :icon="ShoppingCart" class="ml-2" :data-como-se-compra="r.descripcion" @click="complementar(complementoDe(r))">¿Cómo se compra?</el-button>
                     </td>
-                    <td class="text-center">{{ r.unidad }}</td><td class="num">{{ numeroS10(r.cuadrilla, 4) }}</td><td class="num">{{ verCantidad(c) }}</td><td class="num">{{ numeroS10(c.precio, 4) }}</td>
+                    <td class="text-center">{{ r.unidad }}</td><td class="num">{{ numeroS10(r.cuadrilla, 4) }}</td><td class="num">{{ verCantidad(c) }}</td><td class="num">{{ esDetalle(r) ? '' : numeroS10(c.precio, 4) }}</td>
                   </template>
                   <td class="num" data-r="parcial">{{ numeroS10(c.parcial, 4) }}</td>
-                  <td class="num total">{{ numeroS10(c.cantidad * metrado, 4) }}</td><td class="num total">{{ numeroS10(c.precio, 4) }}</td><td class="num total" data-r="total">{{ numeroS10(c.cantidad * metrado * c.precio) }}</td>
+                  <td class="num total" data-r="cantidad-total">{{ numeroS10(esDetalle(r) ? 0 : c.cantidad * metrado, 4) }}</td><td class="num total">{{ numeroS10(c.precio, 4) }}</td><td class="num total" data-r="total">{{ numeroS10(c.cantidad * metrado * c.precio) }}</td>
                   <td v-if="editando" class="text-center"><el-button size="small" type="danger" text :icon="Delete" aria-label="Quitar recurso" data-r="quitar" @click="quitar(r)" /></td>
                 </tr>
                 <tr v-if="complementoDe(r)?.items.length" class="compra" :data-compra="r.descripcion">
@@ -324,7 +326,7 @@ async function bajar() {
           </el-alert>
           <p v-if="!editando && puedeEditar && complementos.length" class="text-xs text-gray-500 mt-2">Con <b>¿Cómo se compra?</b> indicas en qué se compra cada material (balde, varilla, pieza…). El APU y el presupuesto no cambian.</p>
           <p v-if="editando" class="text-xs text-gray-500 mt-2">
-            Los números van con punto decimal. En unidades <b>HH</b> y <b>HM</b> con cuadrilla, la cantidad la calcula el sistema. En <b>%MO</b> escribe el porcentaje (3) y el sistema lo aplica a la mano de obra. Si un material solo se compra en otra unidad, no lo agregues como nuevo: usa <b>¿Cómo se compra?</b>
+            Los números van con punto decimal. En unidades <b>HH</b> y <b>HM</b> con cuadrilla, la cantidad la calcula el sistema. En <b>%MO</b> escribe el porcentaje (3) y el sistema lo aplica a la mano de obra. Un material <b>sin precio</b> queda solo como detalle: no cambia el precio ni se multiplica por el metrado.
           </p>
           <p v-else-if="datos.apu?.actualizado_nombre" class="text-xs text-gray-400 mt-2">Actualizado por {{ datos.apu.actualizado_nombre }}</p>
           <MotivoCambio v-if="editando && conMotivo" v-model:motivo="motivo" v-model:documento="documento" class="mt-3" />

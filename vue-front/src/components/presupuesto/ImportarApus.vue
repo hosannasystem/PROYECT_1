@@ -203,7 +203,7 @@ function otroArchivo() {
                   <tr><td colspan="6" class="font-semibold pt-2">{{ s.texto }}</td></tr>
                   <tr v-for="(r, i) in s.recursos" :key="i" class="border-t border-gray-100 dark:border-gray-700">
                     <td class="py-1 pr-2">{{ r.descripcion }}</td><td>{{ r.unidad }}</td><td class="text-right">{{ numeroS10(r.cuadrilla, 4) }}</td><td class="text-right">{{ cantidad(r) }}</td>
-                    <td class="text-right">{{ numeroS10(r.precio, 4) }}</td><td class="text-right">{{ numeroS10(r.parcial, 4) }}</td>
+                    <td class="text-right">{{ r.detalle ? 'Solo detalle' : numeroS10(r.precio, 4) }}</td><td class="text-right">{{ numeroS10(r.parcial, 4) }}</td>
                   </tr>
                 </tbody>
               </table>

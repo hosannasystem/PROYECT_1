@@ -48,7 +48,11 @@ class ComprasInsumos
                 $x = $previstos[$clave] ?? null;
                 $suyos = $pedidos[$clave] ?? collect();
                 $pedido = self::sumar($suyos, 'en_apu');
-                $tope = $x ? PedidoPorPartida::previsto($x) : '0.0000';
+                $tope = match (true) {
+                    ! $x => '0.0000',
+                    $x['detalle'] => $pedido, // solo detalle: no tiene tope
+                    default => PedidoPorPartida::previsto($x),
+                };
 
                 return [
                     'clave' => $clave, 'insumo' => $x['insumo'] ?? $suyos[0]->insumo, 'unidad' => $x['unidad'] ?? $suyos[0]->insumo_unidad,

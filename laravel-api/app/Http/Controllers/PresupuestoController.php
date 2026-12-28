@@ -554,7 +554,7 @@ class PresupuestoController extends Controller
             'complementos' => ApuComplemento::dePartida($partida),
             'apu' => $apu ? $apu->only(['rendimiento_unidad', 'rendimiento_mo', 'rendimiento_eq', 'precio', 'actualizado_nombre']) + [
                 'actualizado_en' => $apu->updated_at?->toIso8601String(),
-                'recursos' => $apu->recursos->map->only(['tipo', 'descripcion', 'unidad', 'cuadrilla', 'cantidad', 'precio', 'parcial'])->values(),
+                'recursos' => $apu->recursos->map->only(['tipo', 'descripcion', 'unidad', 'cuadrilla', 'cantidad', 'precio', 'parcial', 'detalle'])->values(),
             ] : null,
         ];
     }

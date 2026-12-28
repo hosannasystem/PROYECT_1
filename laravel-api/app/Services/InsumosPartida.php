@@ -37,7 +37,7 @@ class InsumosPartida
                 'rendimiento_eq' => $p->apu->rendimiento_eq,
             ])->values()->all(),
             'insumos' => $insumos->all(),
-            'resumen' => self::resumen($insumos->whereIn('partida_id', $conApu->where('valoriza', true)->pluck('id'))),
+            'resumen' => self::resumen($insumos->where('detalle', false)->whereIn('partida_id', $conApu->where('valoriza', true)->pluck('id'))),
         ];
     }
 
@@ -88,7 +88,7 @@ class InsumosPartida
     private static function fila(PresupuestoPartida $p, ApuRecurso $r): array
     {
         $metrado = (string) ($p->metrado ?? '0');
-        $cantidad = Apu::redondear(bcmul($r->cantidad, $metrado, 14), 6);
+        $cantidad = $r->detalle ? '0.000000' : Apu::redondear(bcmul($r->cantidad, $metrado, 14), 6); // solo detalle: no se multiplica
         $porHora = Apu::enHoras($r->unidad);
         $cuadrilla = in_array($r->tipo, ['mano_obra', 'equipo'], true) && $r->cuadrilla !== null && bccomp($r->cuadrilla, '0', 4) > 0 ? $r->cuadrilla : null;
 
@@ -97,6 +97,7 @@ class InsumosPartida
             'partida_id' => $p->id,
             'tipo' => $r->tipo,
             'recurso' => $r->descripcion,
+            'detalle' => $r->detalle,
             // En «%MO» es el porcentaje por el metrado, y el precio, la mano de obra de la partida.
             'cantidad' => $cantidad,
             'unidad' => $r->unidad,

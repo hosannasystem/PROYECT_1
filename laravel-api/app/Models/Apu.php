@@ -15,6 +15,8 @@ use Illuminate\Validation\ValidationException;
  *   rendimiento (el de MO o el de EQ);
  * - recursos en «%MO»: precio = suma de la mano de obra de la partida;
  * - parcial = cantidad × precio; precio de la partida = suma de parciales.
+ * Un material sin precio es «solo detalle»: no suma y su cantidad es la
+ * escrita, sin multiplicarla por el metrado.
  * El precio de la partida en el presupuesto es el de su APU.
  */
 class Apu extends Model
@@ -77,6 +79,9 @@ class Apu extends Model
     {
         $manoObra = '0';
         foreach ($recursos as &$r) {
+            if ($r['detalle'] ?? false) {
+                $r['precio'] = '0.000000';
+            }
             $rendimiento = $r['tipo'] === 'mano_obra' ? $rendimientoMo : $rendimientoEq;
             if (self::porCuadrilla($r, $rendimiento)) {
                 $r['cantidad'] = self::redondear(bcdiv(bcmul((string) $r['cuadrilla'], $jornada, 12), $rendimiento, 12), 8);
@@ -163,6 +168,11 @@ class Apu extends Model
                 'cantidad' => $numero($x['cantidad'] ?? null, 8, "$clave.cantidad", "$donde: la cantidad"),
                 'precio' => $numero($x['precio'] ?? null, 6, "$clave.precio", "$donde: el precio"),
             ];
+            $recurso['detalle'] = $tipo === 'material' && ! self::esPorcentaje($unidad) && $texto($x['precio'] ?? null) === '';
+            if ($recurso['detalle']) {
+                $recurso['precio'] = '0.000000';
+                $recurso['cantidad'] ??= '0.00000000';
+            }
             if ($recurso['cantidad'] === null && ! self::porCuadrilla($recurso, $tipo === 'mano_obra' ? $r['rendimiento_mo'] : $r['rendimiento_eq'])) {
                 $errores["$clave.cantidad"] ??= "$donde: falta la cantidad".($recurso['cuadrilla'] !== null ? ' (o el rendimiento, para calcularla con la cuadrilla).' : '.');
             }
@@ -175,8 +185,8 @@ class Apu extends Model
             }
             $r['recursos'][] = $recurso;
         }
-        if (! $r['recursos'] && ! $errores) {
-            $errores['recursos'] = 'Agrega al menos un recurso al APU.';
+        if (! array_filter($r['recursos'], fn ($x) => ! $x['detalle']) && ! $errores) {
+            $errores['recursos'] = $r['recursos'] ? 'Agrega al menos un recurso con precio al APU.' : 'Agrega al menos un recurso al APU.';
         }
         if ($errores) {
             throw ValidationException::withMessages($errores);
@@ -229,7 +239,7 @@ class Apu extends Model
             $venian = array_column($apus, 'partida_id');
             $otros = $otraJornada ? self::whereIn('presupuesto_partida_id', $partidas->keys()->diff($venian))->with('recursos')->get() : [];
             foreach ($otros as $apu) {
-                $recursos = $apu->recursos->map(fn (ApuRecurso $r) => $r->only(['tipo', 'descripcion', 'unidad', 'cuadrilla', 'cantidad', 'precio']))->all();
+                $recursos = $apu->recursos->map(fn (ApuRecurso $r) => $r->only(['tipo', 'descripcion', 'unidad', 'cuadrilla', 'cantidad', 'precio', 'detalle']))->all();
                 $apu->recursos()->delete();
                 $apu->ponerRecursos($recursos, $jornada);
             }
@@ -245,7 +255,7 @@ class Apu extends Model
         $ahora = now();
         ApuRecurso::insert(array_map(fn ($x, $i) => [
             'apu_id' => $this->id, 'orden' => $i + 1, 'tipo' => $x['tipo'], 'descripcion' => $x['descripcion'], 'unidad' => $x['unidad'],
-            'cuadrilla' => $x['cuadrilla'], 'cantidad' => $x['cantidad'], 'precio' => $x['precio'], 'parcial' => $x['parcial'],
+            'cuadrilla' => $x['cuadrilla'], 'cantidad' => $x['cantidad'], 'precio' => $x['precio'], 'parcial' => $x['parcial'], 'detalle' => $x['detalle'] ?? false,
             'created_at' => $ahora, 'updated_at' => $ahora,
         ], array_values($r['recursos']), array_keys(array_values($r['recursos']))));
         $this->precio = $r['precio'];

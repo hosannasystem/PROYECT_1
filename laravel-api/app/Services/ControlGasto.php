@@ -172,9 +172,11 @@ class ControlGasto
                 'precio_apu' => bccomp($necesita, '0', 4) > 0 ? bcdiv($costo, $necesita, 4) : null,
                 'complemento' => $x['items'], 'complemento_costo' => $x['items'] ? $x['costo'] : null,
                 'pedido' => $pedido,
-                'pasa_cantidad' => bccomp(bcsub($pedido, $p->valoriza ? PedidoPorPartida::previsto($x) : '0', 4), '0.001', 4) >= 0,
+                'detalle' => $x['detalle'] ?? false,
+                // Lo que es solo detalle no tiene tope propio: se compara en el total de la partida.
+                'pasa_cantidad' => ! ($x['detalle'] ?? false) && bccomp(bcsub($pedido, $p->valoriza ? PedidoPorPartida::previsto($x) : '0', 4), '0.001', 4) >= 0,
                 'precio_compra' => bccomp($cantidad, '0', 6) > 0 ? bcdiv($con->reduce(fn ($s, $l) => bcadd($s, $l->monto, 2), '0'), $cantidad, 4) : null,
-                'pasa_costo' => bccomp($saldo['saldo'], '0', 2) < 0,
+                'pasa_costo' => ! ($x['detalle'] ?? false) && bccomp($saldo['saldo'], '0', 2) < 0,
                 'compras' => $compras,
             ] + $saldo;
         })->values()->all();

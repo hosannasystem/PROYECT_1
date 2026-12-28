@@ -74,6 +74,8 @@ class ApusExcel
                         if ($suyo['precio'] !== null && self::difieren($suyo['precio'], $r['precio'], 0.006)) {
                             $avisos[] = "{$r['descripcion']}: tu Excel usa ".self::corto($suyo['precio']).' y la mano de obra de la partida suma '.self::corto($r['precio']).'.';
                         }
+                    } elseif ($r['detalle']) {
+                        $avisos[] = "{$r['descripcion']}: no tiene precio, queda solo como detalle (no suma ni se multiplica por el metrado).";
                     } else {
                         $clave = self::comparable($r['descripcion']).'|'.self::unidad($r['unidad']);
                         $precios[$clave]['descripcion'] ??= $r['descripcion'];
@@ -283,6 +285,11 @@ class ApusExcel
             }
             if ($unidad === '' || mb_strlen($unidad) > 20) {
                 $error("$donde: ".($unidad === '' ? 'falta la unidad de medida.' : 'la unidad tiene más de 20 caracteres.'));
+            }
+            $r['detalle'] = $tipo === 'material' && isset($col['precio']) && $r['precio'] === null && ! Apu::esPorcentaje($unidad);
+            if ($r['detalle']) {
+                $r['precio'] = '0';
+                $r['cantidad'] ??= '0';
             }
             if ($r['cantidad'] === null && ! Apu::porCuadrilla($r, $rendimiento)) {
                 $error("$donde: falta la cantidad.");

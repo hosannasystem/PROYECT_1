@@ -16,6 +16,7 @@ export const pedidoEnFilas = (filas, insumo, compra) =>
 
 /** Cuánto pasa lo previsto, en la unidad del APU (0 = no pasa). */
 export function pasaPrevisto(filas, insumo) {
+  if (insumo.detalle) return 0 // solo detalle: no tiene tope
   const pasa = Number(insumo.pedido) + pedidoEnFilas(filas, insumo) - Number(insumo.previsto)
   return pasa >= 0.00099 ? pasa : 0
 }

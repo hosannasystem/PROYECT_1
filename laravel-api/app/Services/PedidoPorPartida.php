@@ -117,6 +117,8 @@ class PedidoPorPartida
                 'unidad' => $x['unidad'],
                 'necesita' => $x['necesita'],
                 'previsto' => self::previsto($x),
+                'detalle' => $x['detalle'],
+                'referencia' => $x['referencia'],
                 'pedido' => self::sumar($suyos, 'en_apu'),
                 'filas' => $filas->map(function (array $f) use ($suyos, $unidades, $materiales) {
                     $unidad = self::unidad($unidades, $f['unidad']);
@@ -197,8 +199,8 @@ class PedidoPorPartida
             $este = bcmul(sprintf('%.3F', $i['cantidad']), $i['equivale'], 4);
             $van[$k] = bcadd($van[$k] ?? '0', $este, 4);
             $pasa = bcsub($van[$k], $insumo ? self::previsto($insumo) : '0', 4);
-            // Las cantidades se piden con 3 decimales: menos de una milésima es solo redondeo.
-            if (bccomp($pasa, '0.001', 4) >= 0) {
+            // Las cantidades se piden con 3 decimales: menos de una milésima es solo redondeo. Lo que es solo detalle no tiene tope.
+            if (! ($insumo['detalle'] ?? false) && bccomp($pasa, '0.001', 4) >= 0) {
                 $i['excede'] = bccomp($pasa, $este, 4) > 0 ? $este : $pasa;
             }
         }
