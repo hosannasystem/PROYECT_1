@@ -21,7 +21,7 @@ class RequerimientoItem extends Model
         'item', 'material_id', 'descripcion', 'unidad_medida_id', 'cantidad',
         'centro_costo', 'observaciones', 'fase_proyecto_id',
         // De qué partida e insumo del presupuesto es (App\Services\PedidoPorPartida).
-        'presupuesto_partida_id', 'presupuesto_gasto_id', 'insumo_clave', 'insumo', 'insumo_unidad', 'compra_clave', 'equivale', 'excede', 'fuera_presupuesto',
+        'presupuesto_partida_id', 'presupuesto_gasto_id', 'insumo_clave', 'insumo', 'insumo_unidad', 'compra_clave', 'equivale', 'excede', 'fuera_presupuesto', 'recurso_clave', 'recurso',
     ];
 
     protected function casts(): array
@@ -97,7 +97,8 @@ class RequerimientoItem extends Model
     {
         $lineas = $this->centro_costo ? [$this->centro_costo] : [];
         if ($p = $this->partida) {
-            $insumo = $this->insumo && mb_strtoupper($this->insumo) !== $this->descripcion ? $this->insumo : null;
+            $insumo = $this->insumo ?? $this->recurso;
+            $insumo = $insumo && mb_strtoupper($insumo) !== $this->descripcion ? $insumo : null;
             $lineas[] = implode(' · ', array_filter(["Partida {$p->item} {$p->descripcion}", $insumo, $deProyecto ? null : $p->presupuesto?->proyecto?->codigo]));
         }
         if ($this->repartos->isNotEmpty()) {

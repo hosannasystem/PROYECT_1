@@ -39,12 +39,21 @@ class HorasTym
         $partidas = $p->partidas()->where('es_titulo', false)->get()->groupBy(fn (PresupuestoPartida $x) => self::tipoDe($x->unidad) ?? '');
         $enlaces = PresupuestoEnlace::where('presupuesto_id', $p->id)->get()->groupBy('tipo');
         $principal = $proyecto->proyecto_padre_id === null;
-        $partes = EquipoParte::where('proyecto_id', $proyecto->id);
 
         return [
             'moneda' => $p->moneda,
             'hh' => self::comparar($partidas['hh'] ?? collect(), $enlaces['hh'] ?? collect(), $principal ? self::delTareo($proyecto) : collect()),
             'hm' => self::comparar($partidas['hm'] ?? collect(), $enlaces['hm'] ?? collect(), self::deLosPartes($proyecto)),
+        ] + self::avisos($proyecto);
+    }
+
+    /** Lo que falta o no se cuenta en las horas reales de esa obra. */
+    public static function avisos(Proyecto $proyecto): array
+    {
+        $principal = $proyecto->proyecto_padre_id === null;
+        $partes = EquipoParte::where('proyecto_id', $proyecto->id);
+
+        return [
             'es_adicional' => ! $principal,
             // Meses que todavía pueden cambiar.
             'tareos_abiertos' => $principal ? Tareo::where('proyecto_id', $proyecto->id)->where('estado', '<>', 'cerrado')->orderBy('anio')->orderBy('mes')->get()
@@ -102,7 +111,7 @@ class HorasTym
     }
 
     /** Horas por cargo, mes y trabajador. @return Collection<int, array{clave: string, mes: string, quien: string, horas: string, otras: string}> */
-    private static function delTareo(Proyecto $p): Collection
+    public static function delTareo(Proyecto $p): Collection
     {
         $asiste = HistorialTrabajador::letras($p->empresa_id)[0] ?: [0];
         $marcas = implode(',', array_fill(0, count($asiste), '?'));
@@ -129,6 +138,7 @@ class HorasTym
     {
         $deClave = $enlaces->whereIn('presupuesto_partida_id', $partidas->pluck('id'))->pluck('presupuesto_partida_id', 'clave');
         [$enlazadas, $sueltas] = $horas->partition(fn ($h) => $deClave->has($h['clave']));
+        $nombres = $partidas->pluck('descripcion', 'id');
         $porPartida = $enlazadas->groupBy(fn ($h) => $deClave[$h['clave']]);
 
         $filas = $partidas->filter(fn (PresupuestoPartida $x) => $x->valoriza || isset($porPartida[$x->id]))->values()->map(function (PresupuestoPartida $x) use ($porPartida, $deClave) {
@@ -159,30 +169,34 @@ class HorasTym
             'total' => $total,
             'sin_enlazar' => $sueltas->groupBy('clave')->sortKeys()->map(fn (Collection $g, string $clave) => [
                 'clave' => $clave, 'horas' => self::sumar($g, 'horas'), 'otras' => self::sumar($g, 'otras'), 'cuantos' => $g->unique('quien')->count(),
-                'sugerida' => self::sugerida($clave, $partidas),
+                'sugerida' => self::sugerida($clave, $nombres),
             ])->values(),
         ];
     }
 
-    private static function porMes(Collection $horas): Collection
+    public static function porMes(Collection $horas): Collection
     {
         return $horas->groupBy('mes')->sortKeys()->map(fn (Collection $g, string $mes) => [
             'mes' => $mes, 'horas' => self::sumar($g, 'horas'), 'otras' => self::sumar($g, 'otras'), 'cuantos' => $g->unique('quien')->count(),
         ])->values();
     }
 
-    /** La fila que más se parece por nombre; null si ninguna o si hay empate. Solo se propone: la confirma una persona. */
-    private static function sugerida(string $clave, Collection $partidas): ?int
+    /**
+     * La fila que más se parece por nombre; null si ninguna o si hay empate. Solo se propone: la confirma una persona.
+     *
+     * @param  Collection<int|string, string>  $nombres
+     */
+    public static function sugerida(string $clave, Collection $nombres): int|string|null
     {
         $suyas = self::palabras($clave);
         if (! $suyas) {
             return null;
         }
-        $puntos = $partidas->mapWithKeys(function (PresupuestoPartida $p) use ($suyas) {
-            $de = self::palabras($p->descripcion);
+        $puntos = $nombres->map(function (string $nombre) use ($suyas) {
+            $de = self::palabras($nombre);
             $comunes = count(array_filter($suyas, fn ($a) => (bool) array_filter($de, fn ($b) => str_starts_with($a, $b) || str_starts_with($b, $a))));
 
-            return [$p->id => $comunes / count($suyas) >= 0.5 ? round($comunes / max(1, count($suyas) + count($de) - $comunes), 4) : 0];
+            return $comunes / count($suyas) >= 0.5 ? round($comunes / max(1, count($suyas) + count($de) - $comunes), 4) : 0;
         })->sortDesc();
         $mejor = $puntos->first();
 
@@ -197,7 +211,7 @@ class HorasTym
         return array_values(array_unique(array_map(fn ($x) => self::IGUALES[$x] ?? $x, $p)));
     }
 
-    private static function sumar(iterable $filas, string $campo): string
+    public static function sumar(iterable $filas, string $campo): string
     {
         return collect($filas)->reduce(fn ($s, $f) => bcadd($s, $f[$campo], 2), '0.00');
     }

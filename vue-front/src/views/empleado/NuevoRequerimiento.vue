@@ -7,8 +7,8 @@ import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
 import { opcionesRequerimiento, buscarMateriales, crearRequerimiento, verGuardado, crearGuardado, corregirGuardado, descartarGuardado, insumosParaPedir, partidasParaPedir, gastosParaPedir } from '@/api/misRequerimientos'
 import ElegirInsumos from '@/components/presupuesto/ElegirInsumos.vue'
 import { fechaCorta } from '@/utils/requerimiento'
-import { numeroS10 } from '@/utils/presupuesto'
-import { pedidoEnFilas, pasaPrevisto, partesDe, sumaPartes, totalizar, ponerPartes, juntarIguales } from '@/utils/pedidoPartida'
+import { numeroS10, grupoDeRecurso } from '@/utils/presupuesto'
+import { quedaPorPedir, pedidoEnFilas, pasaPrevisto, partesDe, sumaPartes, totalizar, ponerPartes, juntarIguales } from '@/utils/pedidoPartida'
 
 /**
  * Nuevo requerimiento (modelo de la empresa):
@@ -21,6 +21,8 @@ import { pedidoEnFilas, pasaPrevisto, partesDe, sumaPartes, totalizar, ponerPart
  * PRODUCCIÓN y RESIDENTE, si su obra tiene presupuesto, eligen los materiales
  * por partida: cada fila recuerda su insumo y avisa si pasa lo previsto. Lo
  * que no está en un APU se puede pedir y queda «fuera de presupuesto».
+ * También los subcontratos, los equipos alquilados y las herramientas de su APU,
+ * en materiales o en servicios: se controlan por monto.
  * El mismo material para varias partidas va en un solo ítem, con lo que
  * necesita cada una y el total, que se puede redondear a la unidad siguiente.
  * «Cargar a»: cada ítem va a una partida o a un gasto general (residente,
@@ -54,15 +56,17 @@ const textoLugar = (l) => (l.proyecto ? `${l.area} — ${l.proyecto.codigo} (${l
 const formato = (n) => String(n ?? '').padStart(4, '0')
 
 function filaNueva() {
-  return { _key: clave++, modo: 'catalogo', material_id: null, _material: null, _opciones: [], _buscando: false, descripcion: '', unidad_medida_id: null, cantidad: '', centro_costo: '', observaciones: '', fase_proyecto_id: null, presupuesto_partida_id: null, presupuesto_gasto_id: null, insumo_clave: null, compra_clave: null, _partida: null, _insumo: null, partes: [], redondeado: false }
+  return { _key: clave++, modo: 'catalogo', material_id: null, _material: null, _opciones: [], _buscando: false, descripcion: '', unidad_medida_id: null, cantidad: '', centro_costo: '', observaciones: '', fase_proyecto_id: null, presupuesto_partida_id: null, presupuesto_gasto_id: null, insumo_clave: null, compra_clave: null, recurso_clave: null, _partida: null, _insumo: null, partes: [], redondeado: false }
 }
 
 // ───── Por partida ─────
 const eligiendo = ref(false)
-const porPartida = computed(() => esMaterial.value && !!lugar.value?.elige_insumos && !soloVer.value)
+const porPartida = computed(() => (esMaterial.value || tipo.value?.clase === 'servicio') && !!lugar.value?.elige_insumos && !soloVer.value)
 /** De una fila o de una de sus partidas. */
 const pasa = (f) => (f._insumo ? pasaPrevisto(filas.value, f._insumo) : 0)
-const fueraDePresupuesto = (f) => !!f.presupuesto_partida_id && !f.insumo_clave && !f._partida?.tym
+const fueraDePresupuesto = (f) => !!f.presupuesto_partida_id && !f.insumo_clave && !f.recurso_clave && !f._partida?.tym
+/** El subcontrato, equipo o herramienta del APU al que va. */
+const recursoDe = (f) => f._partida?.recursos?.find((r) => r.clave === f.recurso_clave)
 /** El insumo del que sale la unidad del ítem. */
 const insumoDe = (f) => partesDe(f).find((p) => p._insumo)?._insumo || null
 const redondeo = (f) => Math.ceil(sumaPartes(f.partes))
@@ -129,7 +133,7 @@ function enlazar(f, partida, insumo, compra) {
 }
 function desenlazar(f) {
   if (f.centro_costo === centroDeTym(f)) f.centro_costo = ''
-  Object.assign(f, { presupuesto_partida_id: null, presupuesto_gasto_id: null, insumo_clave: null, compra_clave: null, _partida: null, _insumo: null, partes: [], redondeado: false })
+  Object.assign(f, { presupuesto_partida_id: null, presupuesto_gasto_id: null, insumo_clave: null, compra_clave: null, recurso_clave: null, _partida: null, _insumo: null, partes: [], redondeado: false })
 }
 /** Agrega filas y junta las que piden un material que ya estaba. */
 const ponerNuevas = (nuevas) => {
@@ -137,19 +141,24 @@ const ponerNuevas = (nuevas) => {
   filas.value = r.filas
   return r.juntados
 }
-function agregarInsumos(lista) {
-  if (filas.value.filter((f) => !filaVacia(f)).length + lista.length > op.value.maximo_items) return ElMessage.warning(`Máximo ${op.value.maximo_items} ítems.`)
-  const juntados = ponerNuevas(lista.map(({ partida, insumo, fila, cantidad }) => {
+function agregarInsumos(lista, recursos) {
+  if (filas.value.filter((f) => !filaVacia(f)).length + lista.length + recursos.length > op.value.maximo_items) return ElMessage.warning(`Máximo ${op.value.maximo_items} ítems.`)
+  // En servicios se propone el nombre del recurso; en materiales se elige qué se compra.
+  const deRecursos = recursos.map(({ partida, recurso }) => ({
+    ...filaNueva(), presupuesto_partida_id: partida.id, _partida: partida, recurso_clave: recurso.clave, centro_costo: partida.centro_costo || '',
+    ...(esMaterial.value ? {} : { modo: 'mano', descripcion: recurso.recurso.toUpperCase(), unidad_medida_id: recurso.unidad_medida_id, cantidad: recurso.previsto && !recurso.pedidos.length ? String(quedaPorPedir(null, { cantidad: recurso.previsto, pedido: 0, equivale: 1 })) : '' }),
+  }))
+  const juntados = ponerNuevas([...lista.map(({ partida, insumo, fila, cantidad }) => {
     const f = { ...filaNueva(), cantidad, centro_costo: partida.centro_costo || '', unidad_medida_id: fila.unidad_medida_id }
     if (fila.material) Object.assign(f, { material_id: fila.material.id, _material: fila.material, _opciones: [fila.material] })
     else Object.assign(f, { modo: 'mano', descripcion: fila.descripcion.toUpperCase() })
     enlazar(f, partida, insumo, fila)
     return f
-  }))
+  }), ...deRecursos])
   if (juntados) ElMessage.success(juntados === 1 ? 'Un material ya estaba en la lista: se sumó a su ítem.' : `${juntados} materiales ya estaban en la lista: se sumaron a sus ítems.`)
 }
 function agregarOtro(partida) {
-  ponerNuevas([{ ...filaNueva(), presupuesto_partida_id: partida.id, _partida: partida, centro_costo: partida.centro_costo || '' }])
+  ponerNuevas([{ ...filaNueva(), modo: esMaterial.value ? 'catalogo' : 'mano', presupuesto_partida_id: partida.id, _partida: partida, centro_costo: partida.centro_costo || '' }])
 }
 /** Vuelve a leer lo previsto y lo pedido de las filas enlazadas (al abrir lo guardado por un digitador). */
 async function leerInsumos() {
@@ -207,6 +216,7 @@ async function abrirGuardado(id) {
     presupuesto_gasto_id: i.presupuesto_gasto_id || null,
     insumo_clave: i.insumo_clave || null,
     compra_clave: i.compra_clave || null,
+    recurso_clave: i.recurso_clave || null,
     partes: (i.partes || []).map((p) => ({ ...p, cantidad: p.cantidad ?? '', centro_costo: p.centro_costo || '', _partida: null, _insumo: null })),
     redondeado: !!i.partes?.length && Number(i.cantidad) > sumaPartes(i.partes),
   }))
@@ -310,7 +320,7 @@ function alCambiarTipo() {
   else filas.value.forEach((f) => !f.descripcion && !f.material_id && (f.modo = 'catalogo'))
 }
 
-const filaVacia = (f) => !f.partes.length && !f.material_id && !f.descripcion.trim() && !String(f.cantidad).trim() && (!f.centro_costo.trim() || f.centro_costo === centroDeTym(f)) && !f.observaciones.trim()
+const filaVacia = (f) => !f.partes.length && !f.recurso_clave && !f.material_id && !f.descripcion.trim() && !String(f.cantidad).trim() && (!f.centro_costo.trim() || f.centro_costo === centroDeTym(f)) && !f.observaciones.trim()
 const firmaAbierta = ref(null) // cómo llegó lo guardado: si no se tocó, salir no pregunta
 const hayCambios = computed(() => {
   if (guardado.value) return false
@@ -331,7 +341,8 @@ function paraApi(f) {
     presupuesto_gasto_id: f.presupuesto_gasto_id,
     insumo_clave: f.insumo_clave,
     compra_clave: f.compra_clave,
-    ...(f.partes.length ? { partes: f.partes.map((p) => ({ presupuesto_partida_id: p.presupuesto_partida_id, insumo_clave: p.insumo_clave, compra_clave: p.compra_clave, centro_costo: p.centro_costo || null, cantidad: String(p.cantidad).replace(',', '.') })) } : {}),
+    recurso_clave: f.recurso_clave,
+    ...(f.partes.length ? { partes: f.partes.map((p) => ({ presupuesto_partida_id: p.presupuesto_partida_id, insumo_clave: p.insumo_clave, compra_clave: p.compra_clave, recurso_clave: p.recurso_clave, centro_costo: p.centro_costo || null, cantidad: String(p.cantidad).replace(',', '.') })) } : {}),
   }
 }
 
@@ -468,7 +479,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
           <span v-else class="text-red-500">El gerente aún no configuró quién aprueba: no se podrá enviar.</span>
         </div>
         <div v-if="tipo" class="mt-1 text-xs text-gray-500">
-          {{ porPartida ? 'Materiales: usa «Elegir por partida» para pedir lo que está en el presupuesto. Si el mismo material es para varias partidas, sale en un solo ítem. Lo que agregues aparte, dinos en «Cargar a» a qué va.' : esMaterial ? 'Materiales: elige cada ítem del catálogo o escríbelo a mano si no está.' : esRestringido ? 'Escribe cada ítem a mano y elige en «Cargar a» la obra y su gasto general (o, si es TYM, su fila del costo directo).' : 'Servicios: escribe cada ítem a mano.' }}
+          {{ porPartida && !esMaterial ? 'Servicios: usa «Elegir por partida» para los subcontratos y los equipos alquilados que están en el presupuesto. Lo que agregues aparte, dinos en «Cargar a» a qué va.' : porPartida ? 'Materiales: usa «Elegir por partida» para pedir lo que está en el presupuesto. Si el mismo material es para varias partidas, sale en un solo ítem. Lo que agregues aparte, dinos en «Cargar a» a qué va.' : esMaterial ? 'Materiales: elige cada ítem del catálogo o escríbelo a mano si no está.' : esRestringido ? 'Escribe cada ítem a mano y elige en «Cargar a» la obra y su gasto general (o, si es TYM, su fila del costo directo).' : 'Servicios: escribe cada ítem a mano.' }}
         </div>
       </section>
 
@@ -521,7 +532,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
                 <div v-for="p in row.partes" :key="`${p.presupuesto_partida_id}|${p.insumo_clave}|${p.compra_clave}`" class="rounded border border-gray-200 dark:border-gray-700 px-2 py-1" :data-parte="p._partida?.item">
                   <div class="flex items-start gap-2">
                     <div class="flex-1 text-xs text-gray-500 leading-4">
-                      <b>{{ p._partida?.item }}</b> {{ p._partida?.descripcion }}<template v-if="p._insumo"> · <b>{{ p._insumo.insumo }}</b>: <template v-if="p._insumo.detalle">detalle del APU</template><template v-else>previsto {{ numeroS10(p._insumo.previsto, 4) }} {{ p._insumo.unidad }}</template>, ya pedido {{ numeroS10(p._insumo.pedido, 4) }}</template>
+                      <b>{{ p._partida?.item }}</b> {{ p._partida?.descripcion }}<template v-if="p._insumo"> · <b>{{ p._insumo.insumo }}</b>: <template v-if="p._insumo.detalle">detalle del APU</template><template v-else>previsto {{ numeroS10(p._insumo.previsto, 4) }} {{ p._insumo.unidad }}</template>, ya pedido {{ numeroS10(p._insumo.pedido, 4) }}</template><template v-if="p.recurso_clave"> · {{ grupoDeRecurso(p.recurso_clave) }}: <b>{{ recursoDe(p)?.recurso }}</b></template>
                     </div>
                     <el-button :icon="Delete" link size="small" type="danger" title="Quitar esta partida" @click="quitarParte(row, p)" />
                   </div>
@@ -548,6 +559,9 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
                     <el-option v-for="o in g.lista" :key="o.valor" :value="o.valor" :label="o.texto" :title="o.grupo || ''" />
                   </el-option-group>
                 </el-select>
+                <el-select v-if="row._partida?.recursos?.length" :model-value="row.recurso_clave" clearable placeholder="No está en su APU" class="mt-1" aria-label="A qué recurso del APU va" data-recurso @change="(v) => (row.recurso_clave = v || null)">
+                  <el-option v-for="r in row._partida.recursos" :key="r.clave" :value="r.clave" :label="`${grupoDeRecurso(r.clave)}: ${r.recurso}`" />
+                </el-select>
                 <div v-if="obraDelGasto(row)" class="text-xs text-gray-500 leading-4" data-obra-gasto>Obra {{ obraDelGasto(row).proyecto }} {{ obraDelGasto(row).proyecto_nombre }}</div>
                 <div v-if="row._partida?.reembolsable || gastoDe(row)?.reembolsable" class="text-xs text-amber-700 dark:text-amber-400 leading-4" data-reembolsable>Reembolsable: el cliente paga el gasto real, con factura.</div>
                 <div v-if="err(row, 'cargo')" class="msg-error" data-error-cargo>{{ err(row, 'cargo') }}</div>
@@ -558,7 +572,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
             <template #default="{ row }">
               <span v-if="insumoDe(row) || (row.modo === 'catalogo' && esMaterial)" class="text-gray-500" data-unidad>{{ unidadDe(row) }}</span>
               <template v-else>
-                <el-select v-model="row.unidad_medida_id" filterable placeholder="Elige" :class="{ 'con-error': err(row, 'unidad_medida_id') }">
+                <el-select v-model="row.unidad_medida_id" filterable :placeholder="recursoDe(row)?.unidad || 'Elige'" :class="{ 'con-error': err(row, 'unidad_medida_id') }">
                   <el-option v-for="u in op.unidades" :key="u.id" :label="u.nombre" :value="u.id" />
                 </el-select>
                 <div v-if="err(row, 'unidad_medida_id')" class="msg-error">{{ err(row, 'unidad_medida_id') }}</div>
@@ -635,7 +649,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
         <el-button v-else :icon="Back" @click="router.push({ name: 'empleado-requerimientos-guardados' })">Volver a los guardados</el-button>
       </div>
     </div>
-    <ElegirInsumos v-model="eligiendo" :empleado-id="empleadoId" :en-formulario="enFormulario" @agregar="agregarInsumos" @otro="agregarOtro" />
+    <ElegirInsumos v-model="eligiendo" :empleado-id="empleadoId" :en-formulario="enFormulario" :servicio="!esMaterial" @agregar="agregarInsumos" @otro="agregarOtro" />
   </EmpleadoLayout>
 </template>
 

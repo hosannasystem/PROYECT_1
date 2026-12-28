@@ -1,0 +1,140 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Apu;
+use App\Models\Empleado;
+use App\Models\EquipoParte;
+use App\Models\Presupuesto;
+use App\Models\PresupuestoHora;
+use App\Models\Proyecto;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Horas reales y su costo en un presupuesto con APUs, por toda la obra: el
+ * tareo y los partes de equipos no dicen para qué partida se trabajó.
+ * - HH: cada cargo del tareo contra la mano de obra de los APUs.
+ * - HM: cada equipo de los partes diarios contra los equipos de los APUs. El
+ *   costo se cuenta solo si es propio: el alquilado ya cuesta por su orden.
+ * - Cada uno va solo al recurso de su mismo nombre y cuesta lo del APU,
+ *   mientras nadie lo cambie. Lo que no tiene recurso se muestra aparte.
+ */
+class HorasApu
+{
+    public const TIPOS = ['hh' => 'mano_obra', 'hm' => 'equipo'];
+
+    /** @param  Collection<int, array<string, mixed>>  $recursos  los de todas las partidas (ControlGasto::otrosRecursos) */
+    public static function ver(Proyecto $proyecto, Presupuesto $p, Collection $recursos): array
+    {
+        $guardado = PresupuestoHora::where('presupuesto_id', $p->id)->get()->groupBy('tipo')->map->keyBy('clave');
+        $horas = ['hh' => $proyecto->proyecto_padre_id === null ? HorasTym::delTareo($proyecto) : collect(), 'hm' => self::deLosPartes($proyecto)];
+
+        return collect(self::TIPOS)->map(fn (string $grupo, string $tipo) => self::comparar(self::enHoras($recursos, $tipo), $guardado[$tipo] ?? collect(), $horas[$tipo]))->all();
+    }
+
+    /**
+     * Guarda a qué recurso va cada cargo o equipo y cuánto cuesta su hora.
+     * Sin recurso, sin costo y contando, vuelve a lo automático.
+     *
+     * @param  array<int, array{tipo: string, clave: string, recurso_clave?: ?string, no_cuenta?: bool, costo?: mixed}>  $filas
+     */
+    public static function guardar(Empleado $quien, Presupuesto $presupuesto, Collection $recursos, array $filas): void
+    {
+        $validos = array_map(fn (string $grupo) => self::enHoras($recursos, array_search($grupo, self::TIPOS, true)), self::TIPOS);
+        DB::transaction(function () use ($quien, $presupuesto, $validos, $filas) {
+            Presupuesto::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
+            foreach ($filas as $i => $f) {
+                $clave = trim(mb_substr(HorasTym::clave($f['clave']), 0, 220));
+                $noCuenta = (bool) ($f['no_cuenta'] ?? false);
+                $recurso = $noCuenta ? null : ($f['recurso_clave'] ?? null);
+                $costo = $noCuenta || ($f['costo'] ?? null) === null ? null : Apu::redondear((string) $f['costo'], 4);
+                if ($recurso !== null && ! $validos[$f['tipo']]->has($recurso)) {
+                    throw ValidationException::withMessages(["filas.$i.recurso_clave" => "{$clave}: ese recurso ya no está en los APUs. Vuelve a elegirlo."]);
+                }
+                $fila = PresupuestoHora::where('presupuesto_id', $presupuesto->id)->where('tipo', $f['tipo'])->where('clave', $clave)->first();
+                if ($recurso === null && ! $noCuenta && $costo === null) {
+                    $fila?->delete();
+
+                    continue;
+                }
+                ($fila ?? new PresupuestoHora)->forceFill(['presupuesto_id' => $presupuesto->id, 'tipo' => $f['tipo'], 'clave' => $clave,
+                    'recurso_clave' => $recurso, 'no_cuenta' => $noCuenta, 'costo' => $costo, 'actualizado_nombre' => $quien->nombre_completo])->save();
+            }
+        });
+    }
+
+    /** Los recursos de ese tipo que se miden en horas, sumados en toda la obra. @return Collection<string, array<string, mixed>> por clave */
+    private static function enHoras(Collection $recursos, string $tipo): Collection
+    {
+        return $recursos->where('tipo', self::TIPOS[$tipo])->whereNotNull('precio')->filter(fn ($r) => Apu::enHoras($r['unidad']))->groupBy('clave')->map(function (Collection $rs, string $clave) {
+            $horas = $rs->reduce(fn ($s, $r) => bcadd($s, $r['cantidad'], 4), '0');
+            $costo = $rs->reduce(fn ($s, $r) => bcadd($s, bcmul($r['cantidad'], $r['precio'], 10), 10), '0');
+
+            return ['clave' => $clave, 'recurso' => $rs[0]['descripcion'], 'unidad' => $rs[0]['unidad'], 'presupuestadas' => Apu::redondear($horas, 2),
+                // Promedio según las horas de cada partida, a céntimos: 26.5392 es el mismo precio que 26.54.
+                'precio' => Apu::redondear(bccomp($horas, '0', 4) > 0 ? bcdiv($costo, $horas, 10) : $rs[0]['precio'], 2),
+                'monto' => HorasTym::sumar($rs, 'presupuestado')];
+        });
+    }
+
+    /** Horas de horómetro por equipo y mes; el alquilado va aparte del propio aunque se llamen igual. */
+    private static function deLosPartes(Proyecto $p): Collection
+    {
+        return EquipoParte::where('equipo_partes.proyecto_id', $p->id)->where('equipo_partes.tipo', 'pesado')->whereNotNull('realizado_en')->toBase()
+            ->join('equipos as e', 'e.id', '=', 'equipo_partes.equipo_id')->join('equipo_datos as d', 'd.id', '=', 'e.equipo_dato_id')
+            ->groupByRaw("equipo_nombre, equipo_id, d.condicion, to_char(fecha, 'YYYY-MM')")
+            ->selectRaw("equipo_nombre, equipo_id, d.condicion, to_char(fecha, 'YYYY-MM') AS mes, SUM(lectura_final - lectura_inicial) AS horas")->get()
+            ->map(function ($f) {
+                $nombre = HorasTym::clave($f->equipo_nombre) ?: 'SIN NOMBRE';
+                $alquilado = $f->condicion === 'alquilado';
+
+                return ['clave' => $nombre.($alquilado ? ' (ALQUILADO)' : ''), 'nombre' => $nombre, 'alquilado' => $alquilado, 'mes' => $f->mes, 'quien' => (string) $f->equipo_id, 'horas' => $f->horas, 'otras' => '0'];
+            });
+    }
+
+    private static function comparar(Collection $recursos, Collection $guardado, Collection $horas): array
+    {
+        $porNombre = $recursos->reverse()->mapWithKeys(fn ($r) => [HorasTym::clave($r['recurso']) => $r['clave']]);
+        $nombres = $recursos->map(fn ($r) => $r['recurso']);
+        $quienes = $horas->groupBy('clave')->sortKeys()->map(function (Collection $g, string $clave) use ($guardado, $recursos, $porNombre) {
+            $suyo = $guardado->get($clave);
+            $nombre = $g[0]['nombre'] ?? $clave;
+            // Lo elegido o, si ya no está en los APUs, el del mismo nombre.
+            $recurso = $suyo?->no_cuenta ? null : ($recursos->has($suyo?->recurso_clave ?? '') ? $suyo->recurso_clave : $porNombre->get($nombre));
+            $alquilado = $g[0]['alquilado'] ?? false;
+            $total = HorasTym::sumar($g, 'horas');
+            $costo = $recurso === null || $alquilado ? null : ($suyo?->costo ?? $recursos[$recurso]['precio']);
+
+            return ['clave' => $clave, 'nombre' => $nombre, 'recurso_clave' => $recurso, 'no_cuenta' => (bool) $suyo?->no_cuenta, 'alquilado' => $alquilado,
+                'cuantos' => $g->unique('quien')->count(), 'horas' => $total, 'otras' => HorasTym::sumar($g, 'otras'),
+                'costo' => $costo, 'costo_cambiado' => $costo !== null && $suyo?->costo !== null ? $suyo->actualizado_nombre : null,
+                'gasto' => $costo === null ? '0.00' : Apu::redondear(bcmul($total, $costo, 8), 2)];
+        });
+        [$sueltos, $con] = $quienes->partition(fn ($x) => $x['recurso_clave'] === null);
+        $con = $con->groupBy('recurso_clave');
+
+        $filas = $recursos->map(function (array $r, string $clave) use ($con, $horas) {
+            $suyos = $con[$clave] ?? collect();
+            $reales = HorasTym::sumar($suyos, 'horas');
+            $gasto = HorasTym::sumar($suyos, 'gasto');
+
+            return $r + [
+                'reales' => $reales, 'otras' => HorasTym::sumar($suyos, 'otras'), 'saldo' => bcsub($r['presupuestadas'], $reales, 2),
+                'pasa' => bccomp($reales, $r['presupuestadas'], 2) > 0,
+                'avance' => bccomp($r['presupuestadas'], '0', 2) > 0 ? round((float) $reales * 100 / (float) $r['presupuestadas'], 1) : null,
+                'gasto' => $gasto, 'saldo_monto' => bcsub($r['monto'], $gasto, 2),
+                'quienes' => $suyos->values(), 'meses' => HorasTym::porMes($horas->whereIn('clave', $suyos->pluck('clave'))),
+            ];
+        })->values();
+        [$noCuentan, $sinEnlazar] = $sueltos->partition(fn ($x) => $x['no_cuenta']);
+
+        return [
+            'filas' => $filas,
+            'total' => array_map(fn ($c) => HorasTym::sumar($filas, $c), array_combine($c = ['presupuestadas', 'reales', 'otras', 'saldo', 'monto', 'gasto', 'saldo_monto'], $c)),
+            'sin_enlazar' => $sinEnlazar->map(fn ($x) => $x + ['sugerida' => HorasTym::sugerida($x['nombre'], $nombres)])->values(),
+            'no_cuentan' => $noCuentan->values(),
+        ];
+    }
+}

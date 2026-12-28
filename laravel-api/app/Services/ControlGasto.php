@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Models\Apu;
 use App\Models\ApuComplemento;
+use App\Models\ApuRecurso;
 use App\Models\Area;
+use App\Models\Empleado;
 use App\Models\EnvioAlmacenItem;
 use App\Models\Orden;
 use App\Models\Requerimiento;
@@ -18,8 +20,11 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * «Control del gasto» de los materiales y los gastos generales de una obra: lo presupuestado en los
+ * «Control del gasto» del costo directo y los gastos generales de una obra: lo presupuestado en los
  * APUs contra lo que dicen las órdenes, por partida y por insumo.
+ * - Los materiales se comparan por insumo; los subcontratos, los equipos alquilados y las
+ *   herramientas, por monto. La mano de obra y los equipos propios, por sus horas en toda la
+ *   obra (HorasApu): no se sabe de qué partida son.
  * - Gastado: órdenes aprobadas o enviadas al proveedor. En trámite: las que
  *   todavía están en borrador, por aprobar o rechazadas, y lo que el almacén
  *   ya recibió y todavía no tiene orden (al precio acordado).
@@ -50,7 +55,7 @@ class ControlGasto
         return $p ? new self($p, $proyecto) : null;
     }
 
-    /** Totales, una fila por partida con materiales, y lo comprado para la obra sin partida. */
+    /** Totales de los materiales, una fila por partida con APU (`grupos`: lo de cada sección), y lo comprado para la obra sin partida. */
     public function resumen(): array
     {
         $sinPartida = $this->lineas(fn ($q) => $q->whereNull('c.presupuesto_partida_id')->whereNull('c.presupuesto_gasto_id')->where('r.proyecto_id', $this->proyecto->id))
@@ -69,29 +74,36 @@ class ControlGasto
         $complementos = ApuComplemento::whereIn('presupuesto_partida_id', $partidas->pluck('id'))->orderBy('orden')->get()->groupBy('presupuesto_partida_id');
         $lineas = $this->lineas(fn ($q) => $q->whereIn('c.presupuesto_partida_id', $partidas->pluck('id')))->groupBy('presupuesto_partida_id');
 
-        $filas = $partidas->map(function (PresupuestoPartida $p) use ($complementos, $lineas) {
+        $todos = collect();
+        $filas = $partidas->map(function (PresupuestoPartida $p) use ($complementos, $lineas, $todos) {
             $suyas = $lineas[$p->id] ?? collect();
             $insumos = $this->insumosDe($p, $complementos[$p->id] ?? collect(), $suyas);
-            if (! $insumos && $suyas->isEmpty()) {
-                return null;
-            }
             $presupuestado = $this->sumar($insumos, 'costo_apu');
+            $deGrupo = $suyas->groupBy(fn ($l) => self::grupoDe($l));
+            $recursos = $this->recursosDe($p, $presupuestado, $suyas);
+            $todos->push(...$recursos);
+            $recursos = collect($recursos)->groupBy('tipo');
+            $grupos = $recursos->keys()->concat($deGrupo->keys())->when($insumos, fn ($g) => $g->push('material'))->unique()->mapWithKeys(function (string $g) use ($p, $presupuestado, $insumos, $recursos, $deGrupo) {
+                $filas = $g === 'material' ? collect($insumos) : $recursos[$g] ?? collect();
+                $lineas = $deGrupo[$g] ?? collect();
 
-            return $this->filaPartida($p) + $this->saldo($presupuestado, $suyas) + [
-                'pasa_insumo' => collect($insumos)->contains(fn ($x) => $x['pasa_costo']),
-                'pasa_cantidad' => collect($insumos)->contains(fn ($x) => $x['pasa_cantidad']),
-                'fuera' => $suyas->whereNull('insumo_clave')->count(),
-            ];
+                return [$g => $this->saldo($g === 'material' ? $presupuestado : $this->sumar($filas, 'presupuestado'), $lineas) + [
+                    'pasa_costo' => $filas->contains('pasa_costo', true),
+                    'pasa_cantidad' => $filas->contains('pasa_cantidad', true),
+                    'fuera' => $lineas->filter(fn ($l) => self::esFuera($l))->count(),
+                ]];
+            });
+
+            // Sueltos van los de los materiales, como en `total`.
+            $material = $grupos['material'] ?? $this->saldo('0.00', collect()) + ['pasa_costo' => false, 'pasa_cantidad' => false, 'fuera' => 0];
+
+            return $grupos->isEmpty() ? null : $this->filaPartida($p) + ['grupos' => $grupos] + $material + ['pasa_insumo' => $material['pasa_costo']];
         })->filter()->values();
 
-        $total = $this->saldo($this->sumar($filas, 'presupuestado'), collect());
-        foreach (['gastado', 'en_tramite'] as $c) {
-            $total[$c] = $this->sumar($filas, $c);
-        }
-        $total['saldo'] = bcsub($total['presupuestado'], bcadd($total['gastado'], $total['en_tramite'], 2), 2);
-        $total['sin_cambio'] = $filas->sum('sin_cambio');
+        $horas = HorasApu::ver($this->proyecto, $this->presupuesto, $todos);
 
-        return $comun + ['partidas' => $filas, 'total' => $total];
+        return $comun + ['horas' => collect(HorasApu::TIPOS)->mapWithKeys(fn (string $grupo, string $tipo) => [$grupo => ['gasto' => $horas[$tipo]['total']['gasto'], 'sin_enlazar' => $horas[$tipo]['sin_enlazar']->count()]]),
+            'partidas' => $filas, 'total' => $this->conTotal($filas)['total']];
     }
 
     /**
@@ -134,6 +146,28 @@ class ControlGasto
         return ['filas' => $filas, 'total' => $total + ['sin_cambio' => $filas->sum('sin_cambio')]];
     }
 
+    /** Las horas de la mano de obra y de los equipos en toda la obra, con su costo. */
+    public function horas(): array
+    {
+        return ['moneda' => $this->presupuesto->moneda] + HorasApu::ver($this->proyecto, $this->presupuesto, $this->recursosDeLaObra()) + HorasTym::avisos($this->proyecto);
+    }
+
+    public function guardarHoras(Empleado $quien, array $filas): void
+    {
+        HorasApu::guardar($quien, $this->presupuesto, $this->recursosDeLaObra(), $filas);
+    }
+
+    public function esTym(): bool
+    {
+        return $this->presupuesto->esTym();
+    }
+
+    private function recursosDeLaObra(): Collection
+    {
+        return $this->presupuesto->partidas()->where('es_titulo', false)->with('apu.recursos')->get()
+            ->flatMap(fn (PresupuestoPartida $p) => $this->otrosRecursos($p, $this->sumar($this->insumosDe($p, collect(), collect()), 'costo_apu')));
+    }
+
     /** Una partida: cada insumo con lo presupuestado, su complemento y sus pedidos y órdenes. */
     public function partida(int $id): ?array
     {
@@ -147,9 +181,82 @@ class ControlGasto
         return [
             'moneda' => $this->presupuesto->moneda,
             'partida' => $this->filaPartida($p),
-            'insumos' => array_map(fn ($x) => array_merge($x, ['compras' => $x['compras']->map(fn ($l) => $this->lineaVista($l))->values()]), $insumos),
-            'fuera' => $lineas->whereNull('insumo_clave')->map(fn ($l) => $this->lineaVista($l))->values(),
+            'recursos' => array_map(fn ($x) => $this->conCompras($x), $this->recursosDe($p, $this->sumar($insumos, 'costo_apu'), $lineas)),
+            'insumos' => array_map(fn ($x) => $this->conCompras($x), $insumos),
+            'fuera' => $lineas->filter(fn ($l) => self::esFuera($l))->map(fn ($l) => $this->lineaVista($l) + ['grupo' => self::grupoDe($l)])->values(),
         ];
+    }
+
+    private function conCompras(array $x): array
+    {
+        return array_merge($x, ['compras' => $x['compras']->map(fn ($l) => $this->lineaVista($l))->values()]);
+    }
+
+    private static function esFuera(object $l): bool
+    {
+        return $l->insumo_clave === null && $l->recurso_clave === null;
+    }
+
+    /** En qué grupo del costo directo se cuenta. Lo que no está en el APU: un servicio, en subcontratos; lo demás, en materiales. */
+    private static function grupoDe(object $l): string
+    {
+        return $l->recurso_clave !== null ? strtok($l->recurso_clave, '|') : (self::esFuera($l) && $l->clase === Requerimiento::CLASE_SERVICIO ? 'subcontrato' : 'material');
+    }
+
+    /**
+     * Los demás recursos del APU con sus pedidos y órdenes y, al final, los
+     * pedidos cuyo recurso ya no está en él.
+     */
+    private function recursosDe(PresupuestoPartida $p, string $materiales, Collection $lineas): array
+    {
+        $porClave = $lineas->whereNotNull('recurso_clave')->groupBy('recurso_clave');
+        $enApu = ($p->apu?->recursos ?? collect())->keyBy(fn (ApuRecurso $r) => PedidoPorPartida::claveRecurso($r));
+        $filas = collect($this->otrosRecursos($p, $materiales))->keyBy('clave');
+        $filas = $filas->union($porClave->diffKeys($filas)->map(fn ($ls, string $clave) => ['clave' => $clave, 'tipo' => strtok($clave, '|'), 'descripcion' => $ls[0]->recurso, 'unidad' => $enApu->get($clave)?->unidad,
+            'porcentaje' => null, 'cantidad' => '0.0000', 'precio' => null, 'presupuestado' => '0.00']));
+
+        return $filas->map(function (array $x, string $clave) use ($porClave, $enApu) {
+            $compras = $porClave[$clave] ?? collect();
+            $saldo = $this->saldo($x['presupuestado'], $compras);
+
+            return $x + $saldo + ['quitado' => ! $enApu->has($clave), 'pasa_costo' => bccomp($saldo['saldo'], '0', 2) < 0, 'compras' => $compras];
+        })->values()->all();
+    }
+
+    /**
+     * La mano de obra, las herramientas, los equipos y los subcontratos del APU,
+     * para toda la partida. El precio de la partida se redondea: los céntimos de
+     * diferencia van al recurso mayor, para que todo sume lo del presupuesto.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function otrosRecursos(PresupuestoPartida $p, string $materiales): array
+    {
+        if (! $p->valoriza || ! $p->apu) {
+            return [];
+        }
+        $metrado = $p->metrado ?? '0';
+        $filas = $p->apu->recursos->where('tipo', '<>', 'material')->groupBy(fn (ApuRecurso $r) => PedidoPorPartida::claveRecurso($r))->map(function (Collection $rs, string $clave) use ($metrado) {
+            $suma = fn (string $c) => $rs->reduce(fn (string $s, ApuRecurso $r) => bcadd($s, $r->$c, 8), '0');
+
+            return [
+                'clave' => $clave, 'tipo' => $rs[0]->tipo, 'descripcion' => $rs[0]->descripcion, 'unidad' => $rs[0]->unidad,
+                'porcentaje' => Apu::esPorcentaje($rs[0]->unidad) ? bcmul($suma('cantidad'), '100', 4) : null,
+                'cantidad' => Apu::redondear(bcmul($suma('cantidad'), $metrado, 12), 4), 'precio' => $rs[0]->precio,
+                'presupuestado' => Apu::redondear(bcmul($suma('parcial'), $metrado, 12), 2),
+            ];
+        })->values()->all();
+        if ($filas) {
+            $falta = bcsub($p->parcial ?? '0', bcadd($materiales, $this->sumar($filas, 'presupuestado'), 2), 2);
+            // Hasta lo que puede causar el redondeo (4 decimales en el precio y 2 en cada recurso); más que eso no es redondeo.
+            $tope = bcadd(bcmul($metrado, '0.0001', 6), bcmul('0.01', (string) ($p->apu->recursos->count() + 1), 2), 6);
+            if (bccomp(ltrim($falta, '-'), $tope, 6) <= 0) {
+                $mayor = array_search(max($montos = array_map('floatval', array_column($filas, 'presupuestado'))), $montos, true);
+                $filas[$mayor]['presupuestado'] = bcadd($filas[$mayor]['presupuestado'], $falta, 2);
+            }
+        }
+
+        return $filas;
     }
 
     /**
@@ -214,7 +321,7 @@ class ControlGasto
             ->leftJoin('monedas as m', 'm.id', '=', 'o.moneda_id')->leftJoin('proveedores as pr', 'pr.id', '=', 'o.proveedor_id')
             ->where('r.empresa_id', $this->proyecto->empresa_id)->whereNotIn('r.estado', PedidoPorPartida::NO_CUENTAN)->where($filtro)
             ->orderBy('r.fecha')->orderBy('i.id')->orderBy('c.reparto_id')->orderBy('oi.id')
-            ->get(['i.id', 'c.reparto_id', 'c.presupuesto_partida_id', 'c.presupuesto_gasto_id', 'c.insumo_clave', 'c.insumo', 'c.insumo_unidad', 'c.equivale', 'i.descripcion', 'c.cantidad', 'c.necesita', 'c.antes', 'i.cantidad as item_cantidad', 'u.abreviatura as unidad',
+            ->get(['i.id', 'c.reparto_id', 'c.presupuesto_partida_id', 'c.presupuesto_gasto_id', 'c.insumo_clave', 'c.insumo', 'c.insumo_unidad', 'c.equivale', 'c.recurso_clave', 'c.recurso', 'r.clase', 'i.descripcion', 'c.cantidad', 'c.necesita', 'c.antes', 'i.cantidad as item_cantidad', 'u.abreviatura as unidad',
                 'r.correlativo', 'r.codigo_area', 'r.anio', 'r.fecha', 'r.area_nombre', 'r.solicitante_nombre',
                 'oi.cantidad as orden_cantidad', 'oi.precio', 'oi.total', 'o.id as orden_id', 'o.correlativo as orden_correlativo', 'o.anio as orden_anio', 'o.fecha as orden_fecha',
                 'o.estado as orden_estado', 'o.incluye_igv', 't.abreviatura as orden_tipo', 'm.codigo as moneda', 'pr.razon_social as proveedor'])

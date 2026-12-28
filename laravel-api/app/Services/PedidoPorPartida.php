@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\Apu;
 use App\Models\ApuComplemento;
+use App\Models\ApuRecurso;
 use App\Models\Area;
 use App\Models\Empleado;
 use App\Models\Material;
@@ -22,6 +24,8 @@ use Illuminate\Support\Str;
  * su APU o, si lo tiene, su complemento (cómo se compra). Aquí solo hay
  * cantidades, nunca precios. Pasar lo previsto o pedir algo que no está en el
  * APU se permite: se avisa y queda marcado.
+ * También los subcontratos, los equipos alquilados y las herramientas de su
+ * APU (`recursos`): se piden como haga falta y se controlan por monto.
  * En un presupuesto TYM no hay APUs: el pedido se carga a la fila y se
  * controla por monto. A esas filas también cargan el administrador de obra y
  * el administrador corporativo (alimentación y alojamiento).
@@ -29,6 +33,9 @@ use Illuminate\Support\Str;
 class PedidoPorPartida
 {
     public const AREAS = [AccesoTareo::AREA_RESIDENTE, AccesoTareo::AREA_PRODUCCION];
+
+    /** Secciones del APU que se piden y se controlan por monto. */
+    public const POR_MONTO = ['subcontrato', 'equipo', 'herramienta'];
 
     /** Requerimientos que no cuentan como pedidos. */
     public const NO_CUENTAN = [Requerimiento::RECHAZADO, Requerimiento::ANULADO];
@@ -61,12 +68,13 @@ class PedidoPorPartida
      */
     public static function partidas(Empleado $lugar): Collection
     {
-        $partidas = self::consulta($lugar)?->withExists('apu')->with('presupuesto.proyecto:id,codigo,nombre,proyecto_padre_id')->get() ?? collect();
+        $partidas = self::consulta($lugar)?->with(['apu.recursos', 'presupuesto.proyecto:id,codigo,nombre,proyecto_padre_id'])->get() ?? collect();
         $grupos = self::grupos($partidas->pluck('presupuesto_id')->unique()->values());
+        $unidades = self::unidades($lugar->empresa_id);
 
         return $partidas
             ->sortBy(fn (PresupuestoPartida $p) => [$p->presupuesto->proyecto->proyecto_padre_id ?? $p->presupuesto->proyecto->id, $p->presupuesto->proyecto->proyecto_padre_id !== null, $p->presupuesto_id, $p->orden])->values()
-            ->map(fn (PresupuestoPartida $p) => self::partidaVista($p) + ['tiene_apu' => (bool) $p->apu_exists,
+            ->map(fn (PresupuestoPartida $p) => self::partidaVista($p) + ['tiene_apu' => $p->apu !== null, 'recursos' => self::recursos($p, $unidades)->values(),
                 'grupo' => $grupos->get($p->presupuesto_id.'|'.explode('.', (string) $p->item, 2)[0])]);
     }
 
@@ -99,7 +107,7 @@ class PedidoPorPartida
     public static function insumos(PresupuestoPartida $partida, int $empresaId): Collection
     {
         $pedidos = self::pedidos([$partida->id]);
-        $unidades = UnidadMedida::where('empresa_id', $empresaId)->where('activo', true)->orderBy('id')->get();
+        $unidades = self::unidades($empresaId);
         $insumos = ApuComplemento::dePartida($partida)->whereNotNull('necesita')->keyBy(fn ($x) => ApuComplemento::clave($x['insumo'], $x['unidad']));
         $materiales = self::materiales($empresaId, $insumos->flatMap(fn ($x) => [$x['insumo'], ...array_column($x['items'], 'descripcion')]));
 
@@ -138,6 +146,47 @@ class PedidoPorPartida
                 })->all(),
             ];
         });
+    }
+
+    /** Las que se pueden elegir en un requerimiento. */
+    public static function unidades(int $empresaId): Collection
+    {
+        return UnidadMedida::where('empresa_id', $empresaId)->where('activo', true)->orderBy('id')->get();
+    }
+
+    public static function claveRecurso(ApuRecurso $r): string
+    {
+        return $r->tipo.'|'.ApuComplemento::clave($r->descripcion, $r->unidad);
+    }
+
+    /**
+     * Los subcontratos, equipos y herramientas del APU, sin precios. Lo que está
+     * en % de la mano de obra no tiene cantidad prevista ni unidad.
+     *
+     * @return Collection<string, array<string, mixed>> por clave
+     */
+    public static function recursos(PresupuestoPartida $partida, Collection $unidades): Collection
+    {
+        return ($partida->apu?->recursos ?? collect())->whereIn('tipo', self::POR_MONTO)->sortBy(fn (ApuRecurso $r) => array_search($r->tipo, self::POR_MONTO, true))->groupBy(fn (ApuRecurso $r) => self::claveRecurso($r))
+            ->map(function (Collection $rs, string $clave) use ($partida, $unidades) {
+                $porcentaje = Apu::esPorcentaje($rs[0]->unidad);
+
+                return ['clave' => $clave, 'tipo' => $rs[0]->tipo, 'recurso' => $rs[0]->descripcion, 'unidad' => $porcentaje ? null : $rs[0]->unidad,
+                    'previsto' => $porcentaje ? null : Apu::redondear(bcmul($rs->reduce(fn (string $s, ApuRecurso $r) => bcadd($s, $r->cantidad, 8), '0'), $partida->metrado ?? '0', 12), 4),
+                    'unidad_medida_id' => $porcentaje ? null : self::unidad($unidades, $rs[0]->unidad)?->id];
+            });
+    }
+
+    /** Los recursos de la partida con lo que ya se pidió para cada uno, para no pedirlo dos veces. */
+    public static function recursosConPedidos(PresupuestoPartida $partida, int $empresaId): Collection
+    {
+        $pedidos = DB::query()->fromSub(RequerimientoItemReparto::cargas(), 'c')->join('requerimiento_items as i', 'i.id', '=', 'c.requerimiento_item_id')->join('requerimientos as r', 'r.id', '=', 'i.requerimiento_id')
+            ->leftJoin('unidades_medida as u', 'u.id', '=', 'i.unidad_medida_id')
+            ->where('c.presupuesto_partida_id', $partida->id)->whereNotNull('c.recurso_clave')->whereNotIn('r.estado', self::NO_CUENTAN)->orderBy('i.id')
+            ->get(['c.recurso_clave', 'c.cantidad', 'i.descripcion', 'u.abreviatura as unidad', 'r.correlativo', 'r.codigo_area', 'r.anio'])->groupBy('recurso_clave');
+
+        return self::recursos($partida, self::unidades($empresaId))->map(fn (array $x, string $clave) => $x + ['pedidos' => ($pedidos[$clave] ?? collect())
+            ->map(fn (object $l) => ['requerimiento' => ControlGasto::numeroRequerimiento($l), 'descripcion' => $l->descripcion, 'cantidad' => $l->cantidad, 'unidad' => $l->unidad])->values()]);
     }
 
     /** Hasta cuánto se puede pedir sin aviso: lo del APU, o lo que cubre su complemento si es más (se compra por unidades enteras). */

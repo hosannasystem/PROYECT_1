@@ -8,9 +8,19 @@ export function opcionesControlGasto(quien) {
   return request({ url: `${base(quien)}/opciones`, method: 'get' })
 }
 
-/** { moneda, total, partidas: [{ id, item, …, presupuestado, gastado, en_tramite, saldo, sin_cambio, pasa_insumo, pasa_cantidad, fuera }], sin_partida: { gastado, en_tramite, compras } } */
+/** { moneda, horas: { mano_obra, equipo: { gasto, sin_enlazar } }, partidas: [{ id, item, …, grupos: { material: { presupuestado, gastado, en_tramite, saldo, sin_cambio, pasa_costo, pasa_cantidad, fuera }, … } }], sin_partida: { gastado, en_tramite, compras } } */
 export function verControlGasto(quien, proyectoId) {
   return request({ url: `${base(quien)}/${proyectoId}`, method: 'get', timeout: 60000 })
+}
+
+/** Horas de un presupuesto con APUs: { moneda, hh, hm: { filas: [{ clave, recurso, presupuestadas, reales, precio, gasto, quienes, meses… }], total, sin_enlazar, no_cuentan }, tareos_abiertos… } */
+export function verHorasApu(quien, proyectoId) {
+  return request({ url: `${base(quien)}/${proyectoId}/horas`, method: 'get' })
+}
+
+/** filas: [{ tipo, clave, recurso_clave, no_cuenta, costo }]. Solo el administrador corporativo. Devuelve lo mismo que verHorasApu. */
+export function guardarHorasApu(proyectoId, filas) {
+  return request({ url: `${base('empleado')}/${proyectoId}/horas`, method: 'put', data: { filas } })
 }
 
 /** { moneda, partida, insumos: [{ insumo, necesita, costo_apu, complemento, pedido, gastado, saldo, compras… }], fuera: [compras] } */

@@ -953,11 +953,14 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administ
     Route::get('/opciones', [ControlGastoController::class, 'opciones']);
     Route::get('/{proyecto}', [ControlGastoController::class, 'show'])->whereNumber('proyecto');
     Route::get('/{proyecto}/partidas/{partida}', [ControlGastoController::class, 'partida'])->whereNumber(['proyecto', 'partida']);
+    Route::get('/{proyecto}/horas', [ControlGastoController::class, 'horas'])->whereNumber('proyecto');
 });
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/control-gasto')->group(function () {
+    Route::put('/{proyecto}/horas', [ControlGastoController::class, 'guardarHoras'])->whereNumber('proyecto');
     Route::get('/opciones', [ControlGastoController::class, 'opciones']);
     Route::get('/{proyecto}', [ControlGastoController::class, 'show'])->whereNumber('proyecto');
     Route::get('/{proyecto}/partidas/{partida}', [ControlGastoController::class, 'partida'])->whereNumber(['proyecto', 'partida']);
+    Route::get('/{proyecto}/horas', [ControlGastoController::class, 'horas'])->whereNumber('proyecto');
 });
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->prefix('staff/presupuestos')->group(function () {
     Route::get('/opciones', [PresupuestoController::class, 'opciones']);

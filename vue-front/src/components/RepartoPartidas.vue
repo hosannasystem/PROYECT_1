@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { cantidad } from '@/utils/requerimiento'
-import { numeroS10 } from '@/utils/presupuesto'
+import { numeroS10, grupoDeRecurso } from '@/utils/presupuesto'
 
 /**
  * Un ítem que se pide para varias partidas: cuántas son y, al abrirlo, cuánto
@@ -26,7 +26,7 @@ const obra = (p) => (props.conObra ? p.partida.presupuesto?.proyecto?.codigo : '
     <template v-if="abierto">
       <div v-for="p in repartos" :key="p.id" class="flex gap-2 border-t border-gray-200 dark:border-gray-700 py-1" data-de-reparto>
         <b class="w-12 shrink-0 text-right">{{ cantidad(p.cantidad) }}</b>
-        <span class="min-w-0 break-words"><b>{{ p.partida.item }}</b> {{ p.partida.descripcion }}<template v-if="p.centro_costo"> · {{ p.centro_costo }}</template><template v-if="obra(p)"> · {{ obra(p) }}</template></span>
+        <span class="min-w-0 break-words"><b>{{ p.partida.item }}</b> {{ p.partida.descripcion }}<template v-if="p.recurso_clave"> · {{ grupoDeRecurso(p.recurso_clave) }}: {{ p.recurso }}</template><template v-if="p.centro_costo"> · {{ p.centro_costo }}</template><template v-if="obra(p)"> · {{ obra(p) }}</template></span>
       </div>
       <div v-if="redondeado" class="border-t border-gray-200 dark:border-gray-700 py-1 text-gray-500" data-redondeo>Las partidas piden {{ cantidad(pedido) }}; se redondeó a {{ cantidad(total) }}.</div>
     </template>

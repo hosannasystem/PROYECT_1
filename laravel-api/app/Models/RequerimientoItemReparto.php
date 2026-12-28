@@ -18,7 +18,7 @@ class RequerimientoItemReparto extends Model
 
     protected $table = 'requerimiento_item_repartos';
 
-    protected $fillable = ['presupuesto_partida_id', 'insumo_clave', 'insumo', 'insumo_unidad', 'compra_clave', 'equivale', 'excede', 'fuera_presupuesto', 'centro_costo', 'necesita', 'cantidad'];
+    protected $fillable = ['presupuesto_partida_id', 'insumo_clave', 'insumo', 'insumo_unidad', 'compra_clave', 'equivale', 'excede', 'fuera_presupuesto', 'recurso_clave', 'recurso', 'centro_costo', 'necesita', 'cantidad'];
 
     protected function casts(): array
     {
@@ -36,7 +36,7 @@ class RequerimientoItemReparto extends Model
      */
     public static function cargas(): Builder
     {
-        $columnas = ['presupuesto_partida_id', 'insumo_clave', 'insumo', 'insumo_unidad', 'compra_clave', 'equivale', 'cantidad'];
+        $columnas = ['presupuesto_partida_id', 'insumo_clave', 'insumo', 'insumo_unidad', 'compra_clave', 'equivale', 'recurso_clave', 'recurso', 'cantidad'];
 
         return DB::table('requerimiento_items as x')
             ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('requerimiento_item_repartos as y')->whereColumn('y.requerimiento_item_id', 'x.id'))

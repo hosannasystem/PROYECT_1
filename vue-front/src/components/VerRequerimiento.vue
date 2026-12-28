@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { fechaCorta, fechaHora, ESTADO_TIPO, ESTADO_TEXTO, ESTADO_CLASE, estadoVer, cantidad } from '@/utils/requerimiento'
-import { numeroS10 } from '@/utils/presupuesto'
+import { numeroS10, grupoDeRecurso } from '@/utils/presupuesto'
 import RepartoPartidas from '@/components/RepartoPartidas.vue'
 import SeguimientoProveedores from '@/components/SeguimientoProveedores.vue'
 
@@ -71,6 +71,7 @@ const formato = (n) => String(n ?? '').padStart(4, '0')
           {{ row.descripcion }}
           <el-tag v-if="row.material_id" size="small" type="info" class="ml-1">catálogo</el-tag>
           <div v-if="row.excede" class="text-xs text-red-600" data-excede>Pasa lo previsto en {{ numeroS10(row.excede, 4) }} {{ row.insumo_unidad }}</div>
+          <div v-if="row.recurso_clave" class="text-xs text-gray-500" data-de-recurso>{{ grupoDeRecurso(row.recurso_clave) }}: {{ row.recurso }}</div>
           <el-tag v-if="row.fuera_presupuesto" size="small" type="warning" data-fuera>Fuera de presupuesto</el-tag>
         </template>
       </el-table-column>
