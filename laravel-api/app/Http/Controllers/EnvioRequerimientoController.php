@@ -240,6 +240,7 @@ class EnvioRequerimientoController extends Controller
     private function detalle(Requerimiento $req): array
     {
         $req->load([
+            'items.partida.presupuesto.proyecto', 'items.gasto.presupuesto.proyecto',
             'items.asignaciones' => fn ($q) => $q->orderBy('id'),
             'items.asignaciones.envio.proveedor:id,codigo,ruc,razon_social',
             'envios.proveedor:id,codigo,ruc,razon_social,celular,correo,estado',
@@ -253,7 +254,8 @@ class EnvioRequerimientoController extends Controller
         $traslados = TrasladoAlmacenItem::where('requerimiento_id', $req->id)->where('estado', '<>', TrasladoAlmacenItem::ANULADO)
             ->with(['traslado.origen:id,codigo', 'traslado.destino:id,codigo'])->orderBy('id')->get()->groupBy('requerimiento_item_id');
 
-        $formato['items'] = collect($formato['items'])->map(function ($it) use ($porItem, $traslados) {
+        $formato['items'] = collect($formato['items'])->map(function ($it) use ($porItem, $traslados, $req) {
+            $it['centro_costo'] = implode("\n", $porItem[$it['id']]->lineasCentroCosto((bool) $req->proyecto_id));
             $asigs = $porItem[$it['id']]->asignaciones;
             $vig = $asigs->first(fn ($a) => $a->estado !== Asignacion::RETIRADO);
             $resumen = fn ($a) => [
