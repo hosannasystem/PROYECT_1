@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { fechaCorta, fechaHora, ESTADO_TIPO, ESTADO_TEXTO, ESTADO_CLASE, estadoVer, cantidad } from '@/utils/requerimiento'
 import { numeroS10 } from '@/utils/presupuesto'
+import RepartoPartidas from '@/components/RepartoPartidas.vue'
 import SeguimientoProveedores from '@/components/SeguimientoProveedores.vue'
 
 /**
@@ -71,10 +72,6 @@ const formato = (n) => String(n ?? '').padStart(4, '0')
           <el-tag v-if="row.material_id" size="small" type="info" class="ml-1">catálogo</el-tag>
           <div v-if="row.excede" class="text-xs text-red-600" data-excede>Pasa lo previsto en {{ numeroS10(row.excede, 4) }} {{ row.insumo_unidad }}</div>
           <el-tag v-if="row.fuera_presupuesto" size="small" type="warning" data-fuera>Fuera de presupuesto</el-tag>
-          <template v-for="p in row.repartos || []" :key="p.id">
-            <div v-if="p.excede" class="text-xs text-red-600" data-excede>Partida {{ p.partida.item }}: pasa lo previsto en {{ numeroS10(p.excede, 4) }} {{ p.insumo_unidad }}</div>
-            <div v-if="p.fuera_presupuesto" class="text-xs text-amber-700 dark:text-amber-400" data-fuera>Partida {{ p.partida.item }}: fuera de presupuesto</div>
-          </template>
         </template>
       </el-table-column>
       <el-table-column label="UNIDAD DE MEDIDA" width="120">
@@ -87,7 +84,7 @@ const formato = (n) => String(n ?? '').padStart(4, '0')
         <template #default="{ row }">
           <div v-if="row.centro_costo">{{ row.centro_costo }}</div>
           <div v-if="row.partida" data-de-partida>Partida {{ row.partida.item }} {{ row.partida.descripcion }}<template v-if="row.insumo && row.insumo.toUpperCase() !== row.descripcion"> · {{ row.insumo }}</template><template v-if="!req.proyecto_id && row.partida.presupuesto?.proyecto"> · {{ row.partida.presupuesto.proyecto.codigo }}</template></div>
-          <div v-for="p in row.repartos || []" :key="p.id" data-de-reparto>{{ cantidad(p.cantidad) }} para partida {{ p.partida.item }} {{ p.partida.descripcion }}<template v-if="p.centro_costo"> · {{ p.centro_costo }}</template></div>
+          <RepartoPartidas v-if="row.repartos?.length" :repartos="row.repartos" :total="row.cantidad" :con-obra="!req.proyecto_id" />
           <div v-if="row.gasto" data-de-gasto>Gasto general {{ row.gasto.item }} {{ row.gasto.descripcion }}<template v-if="row.gasto.presupuesto?.proyecto"> · {{ row.gasto.presupuesto.proyecto.codigo }}</template></div>
         </template>
       </el-table-column>

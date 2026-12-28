@@ -88,11 +88,12 @@ class RequerimientoItem extends Model
      * Lo que va en CENTRO DE COSTO, una línea por dato: lo escrito a mano y la
      * partida o el gasto general. El código del proyecto se agrega en la
      * partida solo si el requerimiento no es de un proyecto. Si se reparte entre
-     * varias, solo sus números: también lo lee el proveedor, sin las cantidades.
+     * varias, solo sus números: también lo lee el proveedor. Con $cantidades
+     * (nunca para él), cuánto va a cada una.
      *
      * @return list<string>
      */
-    public function lineasCentroCosto(bool $deProyecto): array
+    public function lineasCentroCosto(bool $deProyecto, bool $cantidades = false): array
     {
         $lineas = $this->centro_costo ? [$this->centro_costo] : [];
         if ($p = $this->partida) {
@@ -100,6 +101,13 @@ class RequerimientoItem extends Model
             $lineas[] = implode(' · ', array_filter(["Partida {$p->item} {$p->descripcion}", $insumo, $deProyecto ? null : $p->presupuesto?->proyecto?->codigo]));
         }
         if ($this->repartos->isNotEmpty()) {
+            if ($cantidades) {
+                foreach ($this->repartos as $r) {
+                    $lineas[] = implode(' · ', array_filter(["Partida {$r->partida->item}: ".rtrim(rtrim($r->cantidad, '0'), '.'), $r->centro_costo, $deProyecto ? null : $r->partida->presupuesto?->proyecto?->codigo]));
+                }
+
+                return $lineas;
+            }
             if ($centros = $this->repartos->pluck('centro_costo')->filter()->unique()->implode(', ')) {
                 $lineas[] = $centros;
             }
