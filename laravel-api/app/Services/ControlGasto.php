@@ -290,6 +290,7 @@ class ControlGasto
                 'complemento' => $x['items'], 'complemento_costo' => $x['items'] ? $x['costo'] : null,
                 'pedido' => $pedido,
                 'detalle' => $x['detalle'] ?? false,
+                'detalle_de' => $x['detalle_de'] ?? null,
                 // Lo que es solo detalle no tiene tope propio: se compara en el total de la partida.
                 'pasa_cantidad' => ! ($x['detalle'] ?? false) && bccomp(bcsub($pedido, $p->valoriza ? PedidoPorPartida::previsto($x) : '0', 4), '0.001', 4) >= 0,
                 'precio_compra' => bccomp($cantidad, '0', 6) > 0 ? bcdiv($con->reduce(fn ($s, $l) => bcadd($s, $l->monto, 2), '0'), $cantidad, 4) : null,
