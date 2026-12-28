@@ -1,14 +1,15 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { UploadFilled, Check, RefreshLeft } from '@element-plus/icons-vue'
-import { importarApus } from '@/api/presupuestos'
+import { UploadFilled, Check, RefreshLeft, Download } from '@element-plus/icons-vue'
+import { importarApus, modeloApus } from '@/api/presupuestos'
+import { descargarArchivo } from '@/utils/descargarArchivo'
 import MotivoCambio from '@/components/presupuesto/MotivoCambio.vue'
 import { numeroS10, nombreProyecto, simboloMoneda, errorPresupuesto, TIPOS_RECURSO } from '@/utils/presupuesto'
 
 /**
  * «Subir APUs desde Excel» (hoja APU, el mismo Excel del presupuesto):
- * 1. Se escribe la jornada y se elige el Excel. El sistema lo revisa sin guardar.
+ * 1. Se escribe la jornada, se baja el modelo si hace falta y se elige el Excel. El sistema lo revisa sin guardar.
  * 2. Muestra cada APU ya calculado, con sus avisos y errores.
  * 3. «Guardar» deja los APUs y pone sus precios en el presupuesto.
  * Emite `guardado` con los datos nuevos del presupuesto.
@@ -16,6 +17,7 @@ import { numeroS10, nombreProyecto, simboloMoneda, errorPresupuesto, TIPOS_RECUR
 const props = defineProps({
   proyecto: { type: Object, default: null },
   presupuesto: { type: Object, default: null },
+  partidas: { type: Array, default: () => [] },
 })
 const visible = defineModel({ type: Boolean, default: false })
 const emit = defineEmits(['guardado'])
@@ -37,8 +39,30 @@ watch(visible, (abierta) => {
   jornada.value = Number(props.presupuesto?.jornada ?? 8)
   motivo.value = ''
   documento.value = ''
+  soloFaltan.value = hayConApu.value && sinApu.value > 0
 })
 
+// Modelo para llenar, con las partidas ya puestas.
+const sueltas = computed(() => props.partidas.filter((p) => !p.es_titulo))
+const sinApu = computed(() => sueltas.value.filter((p) => !p.tiene_apu).length)
+const hayConApu = computed(() => sinApu.value < sueltas.value.length)
+const soloFaltan = ref(false)
+const bajandoModelo = ref(false)
+async function bajarModelo() {
+  bajandoModelo.value = true
+  try {
+    descargarArchivo(await modeloApus(props.proyecto.id, soloFaltan.value), `modelo-apus-${props.proyecto.codigo}.xlsx`)
+  } catch {
+    ElMessage.error('No se pudo descargar el modelo.')
+  } finally {
+    bajandoModelo.value = false
+  }
+}
+
+// Los cuadros del modelo que quedaron sin llenar se avisan aparte: no son un error.
+const VACIO = 'no tiene recursos'
+const vacios = computed(() => (revision.value?.sin_partida || []).filter((x) => x.motivo === VACIO))
+const noVan = computed(() => (revision.value?.sin_partida || []).filter((x) => x.motivo !== VACIO))
 const conAvisos = computed(() => (revision.value?.apus || []).filter((a) => a.avisos.length).length)
 const filas = computed(() => {
   const apus = (revision.value?.apus || []).map((a) => ({ ...a, clave: a.fila }))
@@ -105,9 +129,23 @@ function otroArchivo() {
         <el-input-number v-model="jornada" :min="0.5" :max="24" :step="0.5" :precision="2" data-jornada />
         <p class="text-xs text-gray-500 mt-1">Con ella se calculan las horas hombre y horas máquina: cuadrilla × jornada ÷ rendimiento.</p>
       </div>
-      <div class="text-sm font-semibold">2. Archivo de Excel</div>
+      <div>
+        <div class="text-sm font-semibold mb-1">2. Modelo de Excel, si todavía no tienes tus APUs</div>
+        <p class="text-sm text-gray-600 dark:text-gray-300 mb-2">
+          Trae un cuadro por partida, con su número, nombre, unidad y metrado ya puestos. Llena las celdas amarillas (mira la hoja <b>Ejemplo</b>), guárdalo y súbelo abajo.
+        </p>
+        <div class="flex flex-wrap items-center gap-3">
+          <el-radio-group v-if="hayConApu && sinApu" v-model="soloFaltan" size="small" data-modelo-partidas>
+            <el-radio-button :value="true">Solo las que faltan ({{ sinApu }})</el-radio-button>
+            <el-radio-button :value="false">Todas ({{ sueltas.length }})</el-radio-button>
+          </el-radio-group>
+          <el-button type="primary" plain :icon="Download" :loading="bajandoModelo" :disabled="!sueltas.length" data-boton="modelo-apus" @click="bajarModelo">Descargar modelo de APUs</el-button>
+        </div>
+        <p v-if="(soloFaltan ? sinApu : sueltas.length) > 500" class="text-xs text-amber-700 dark:text-amber-400 mt-1">El archivo trae las primeras 500 partidas. Cuando las subas, descarga otra vez «Solo las que faltan».</p>
+      </div>
+      <div class="text-sm font-semibold">3. Archivo de Excel</div>
       <p class="text-sm text-gray-600 dark:text-gray-300">
-        Usa el mismo Excel del presupuesto: el sistema lee la hoja <b>APU</b> y une cada una a su partida por el <b>número de partida</b>. Calcula cantidades, herramienta manual (% de
+        Sube el modelo ya lleno, o el mismo Excel del presupuesto: el sistema lee la hoja <b>APU</b> y une cada una a su partida por el <b>número de partida</b>. Calcula cantidades, herramienta manual (% de
         la mano de obra) y precio unitario, y te lo muestra antes de guardar.
       </p>
       <el-upload ref="subida" drag :auto-upload="false" :show-file-list="false" :limit="1" accept=".xlsx,.xls" :disabled="revisando || !jornada" :on-change="revisar" data-subida-apus>
@@ -123,16 +161,17 @@ function otroArchivo() {
     <!-- Paso 2 -->
     <div v-else class="space-y-2" data-revision-apus>
       <el-alert v-if="revision.con_errores" type="error" show-icon :closable="false" data-alerta="errores" :title="`Hay ${revision.con_errores} APU(s) con errores (en rojo). Corrígelos en tu Excel y vuelve a subirlo. No se guardó nada.`" />
-      <el-alert v-else-if="!revision.apus.length" type="error" show-icon :closable="false" title="Ningún APU de este Excel corresponde a una partida del presupuesto." />
+      <el-alert v-else-if="!revision.apus.length" type="error" show-icon :closable="false" :title="noVan.length || !vacios.length ? 'Ningún APU de este Excel corresponde a una partida del presupuesto.' : 'Todos los APUs de este Excel están vacíos: llena por lo menos uno.'" />
       <el-alert v-else type="success" show-icon :closable="false" data-alerta="ok" :title="`${revision.apus.length} APUs listos para guardar. El presupuesto pasará de ${simbolo} ${numeroS10(revision.total_actual)} a ${simbolo} ${numeroS10(revision.total)}.`" />
       <el-alert
-        v-if="revision.sin_partida.length"
+        v-if="noVan.length"
         type="warning"
         show-icon
         :closable="false"
         data-alerta="sin-partida"
-        :title="`${revision.sin_partida.length} APU(s) no se guardarán: ${lista(revision.sin_partida.map((x) => `${x.item} ${x.nombre} (fila ${x.fila}: ${x.motivo})`), 5)}`"
+        :title="`${noVan.length} APU(s) no se guardarán: ${lista(noVan.map((x) => `${x.item} ${x.nombre} (fila ${x.fila}: ${x.motivo})`), 5)}`"
       />
+      <el-alert v-if="vacios.length && revision.apus.length" type="info" show-icon :closable="false" data-alerta="vacios" :title="`${vacios.length} APU(s) de este Excel están sin llenar: no se guardan. Puedes subirlos después.`" />
       <el-alert v-if="revision.sin_apu.length" type="warning" show-icon :closable="false" data-alerta="sin-apu" :title="`${revision.sin_apu.length} partida(s) del presupuesto no tienen APU y conservan su precio: ${lista(revision.sin_apu.map((x) => `${x.item} ${x.descripcion}`))}`" />
       <el-alert v-if="revision.se_conservan" type="info" show-icon :closable="false" :title="`${revision.se_conservan} APU(s) ya guardados que no vienen en este Excel se conservan.`" />
       <el-alert v-if="revision.precios_distintos.length" type="warning" show-icon :closable="false" data-alerta="precios" title="Recursos con precios distintos según la partida (se guardan así):">

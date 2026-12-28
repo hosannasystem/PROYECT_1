@@ -11,7 +11,6 @@ use App\Models\PresupuestoCambio;
 use App\Models\PresupuestoGasto;
 use App\Models\PresupuestoPartida;
 use App\Models\Proyecto;
-use App\Models\User;
 use App\Services\ApusExcel;
 use App\Services\ApusHoja;
 use App\Services\ComprasInsumos;
@@ -51,6 +50,9 @@ class PresupuestoController extends Controller
 {
     public const FILAS_MAXIMO = 5000;
 
+    /** Partidas que lleva un modelo de APUs: más no entran en la memoria del servidor. */
+    public const PARTIDAS_MODELO = 500;
+
     /** Colores del S10 por nivel: 1 rojo, 2 azul, 3 fucsia; los demás, negro. */
     public const COLORES_NIVEL = [1 => 'FF0000', 2 => '0000FF', 3 => 'FF00FF'];
 
@@ -68,7 +70,6 @@ class PresupuestoController extends Controller
                 'moneda' => $con[$p->id]->moneda ?? 'PEN',
                 'contrato_proyecto' => Presupuesto::contratoDe($p),
             ])->values(),
-            'puede_editar' => ! $request->user() instanceof User,
             'filas_maximo' => self::FILAS_MAXIMO,
         ]);
     }
@@ -497,6 +498,26 @@ class PresupuestoController extends Controller
             ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
     }
 
+    /**
+     * El modelo de APUs para llenar: las partidas ya puestas y los renglones en
+     * blanco. Con faltan=1, solo las partidas que todavía no tienen APU. Un
+     * archivo lleva hasta PARTIDAS_MODELO: las demás salen en el siguiente.
+     */
+    public function modeloApus(Request $request, Proyecto $proyecto)
+    {
+        self::editor($request, $proyecto);
+        $presupuesto = Presupuesto::where('proyecto_id', $proyecto->id)->firstOrFail();
+        $presupuesto->exigirSinTym('Un presupuesto TYM no lleva APUs.');
+        $partidas = $presupuesto->partidas()->where('es_titulo', false)->with('apu.recursos')
+            ->when($request->boolean('faltan'), fn ($q) => $q->whereDoesntHave('apu'))->limit(self::PARTIDAS_MODELO)->get();
+        abort_if($partidas->isEmpty(), 404, 'No hay partidas para llenar.');
+        $libro = ApusHoja::modelo($presupuesto, $partidas);
+
+        // Con muchas partidas, calcular aquí las fórmulas agota la memoria: las calcula Excel al abrirlo.
+        return response()->streamDownload(fn () => (new Xlsx($libro))->setPreCalculateFormulas($partidas->count() <= 200)->save('php://output'), 'modelo-apus-'.Str::slug($proyecto->codigo).'.xlsx',
+            ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
+    }
+
     /** El presupuesto de esa partida; 404 si es de otro proyecto y 422 si es un título. */
     private function presupuestoDe(Proyecto $proyecto, PresupuestoPartida $partida): Presupuesto
     {
@@ -840,19 +861,19 @@ class PresupuestoController extends Controller
     {
         $actor = $request->user();
         if ($actor instanceof CuentaEmpleado) {
-            return Presupuesto::proyectosEditables($actor);
+            return Presupuesto::proyectosVisibles($actor);
         }
 
         return Proyecto::visiblesPara($actor)
             ->orderByRaw('COALESCE(proyecto_padre_id, id)')->orderByRaw('proyecto_padre_id IS NOT NULL')->orderBy('codigo')->get();
     }
 
-    /** Gerente: los de su empresa; empleado: solo si puede modificarlo. */
+    /** Gerente: los de su empresa; empleado: si puede modificarlo o es su residente de obra. */
     public static function revisarAcceso(Request $request, Proyecto $proyecto): void
     {
         $actor = $request->user();
         if ($actor instanceof CuentaEmpleado) {
-            abort_unless(Presupuesto::editor($actor, $proyecto), 403, 'Solo el residente de obra y Control de proyecto de ese proyecto, o el administrador corporativo, ven su presupuesto.');
+            abort_unless(Presupuesto::puedeVer($actor, $proyecto), 403, 'Solo el residente de obra y Control de proyecto de ese proyecto, o el administrador corporativo, ven su presupuesto.');
         } else {
             abort_unless($proyecto->esVisiblePara($actor), 404);
         }
@@ -863,7 +884,7 @@ class PresupuestoController extends Controller
         $actor = $request->user();
         abort_unless($actor instanceof CuentaEmpleado, 403, 'El gerente solo puede ver el presupuesto.');
         $editor = Presupuesto::editor($actor, $proyecto);
-        abort_unless($editor, 403, 'Solo el residente de obra y Control de proyecto de ese proyecto, o el administrador corporativo, pueden modificar su presupuesto.');
+        abort_unless($editor, 403, 'Solo Control de proyecto de ese proyecto o el administrador corporativo pueden modificar su presupuesto.');
 
         return $editor;
     }
@@ -902,7 +923,7 @@ class PresupuestoController extends Controller
                 'motivo' => $ultimos[$pt->id]->motivo ?? null,
                 'documento' => $ultimos[$pt->id]->documento ?? null,
             ] + self::filaVista($pt->toArray()))->all()) : [],
-            'puede_editar' => $request->user() instanceof CuentaEmpleado,
+            'puede_editar' => $request->user() instanceof CuentaEmpleado && Presupuesto::editor($request->user(), $proyecto) !== null,
         ];
     }
 

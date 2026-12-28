@@ -157,8 +157,8 @@ const NAV = computed(() => {
   // «Revisar rooster»: las áreas de proyecto (menos RRHH) lo aceptan o lo modifican.
   if (authStore.empleado?.ve_rooster) opciones.push({ to: '/empleado/revisar-rooster', label: 'Revisar rooster', icon: Timer })
   if (authStore.empleado?.ve_vales) opciones.push({ to: '/empleado/vales-consulta', label: 'Consulta de vales', icon: Tickets })
-  // «Presupuesto base»: residente de obra, Control de proyecto y administrador corporativo.
-  if (authStore.empleado?.edita_presupuesto) opciones.push({ to: '/empleado/presupuesto', label: 'Presupuesto base', icon: Wallet })
+  // «Presupuesto base»: Control de proyecto y administrador corporativo; el residente de obra, solo para ver.
+  if (authStore.empleado?.ve_presupuesto) opciones.push({ to: '/empleado/presupuesto', label: 'Presupuesto base', icon: Wallet })
   // «Control del gasto» y «Flujo de vales»: solo el administrador corporativo.
   if (authStore.empleado?.ve_control_gasto) opciones.push({ to: '/empleado/control-gasto', label: 'Control del gasto', icon: DataAnalysis })
   if (authStore.empleado?.configura_vales) opciones.push({ to: '/empleado/flujo-vales', label: 'Flujo de vales', icon: Share })

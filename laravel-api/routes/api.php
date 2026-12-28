@@ -901,9 +901,9 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,contabili
     });
 
 // «Presupuesto base» (formato S10) de cada proyecto y adicional. Empleados:
-// el residente de obra y Control de proyecto (su proyecto y sus adicionales),
-// el Control de proyecto corporativo y el administrador corporativo (todos) lo importan desde Excel, lo modifican y lo descargan;
-// el controlador revisa quién puede. El gerente solo ve y descarga.
+// Control de proyecto (su proyecto y sus adicionales), el Control de proyecto
+// corporativo y el administrador corporativo (todos) lo importan desde Excel, lo modifican y lo descargan;
+// el controlador revisa quién puede. El residente de obra y el gerente solo ven y descargan.
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/presupuestos')->group(function () {
     Route::get('/opciones', [PresupuestoController::class, 'opciones']);
     Route::get('/modelo', [PresupuestoController::class, 'modelo']);
@@ -911,6 +911,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/presupue
     Route::put('/{proyecto}', [PresupuestoController::class, 'update'])->whereNumber('proyecto');
     Route::get('/{proyecto}/excel', [PresupuestoController::class, 'excel'])->whereNumber('proyecto');
     Route::get('/{proyecto}/apus/excel', [PresupuestoController::class, 'excelApus'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/apus/modelo', [PresupuestoController::class, 'modeloApus'])->whereNumber('proyecto');
     Route::get('/{proyecto}/partidas/{partida}/apu', [PresupuestoController::class, 'apu'])->whereNumber(['proyecto', 'partida']);
     Route::get('/{proyecto}/cambios', [PresupuestoController::class, 'cambios'])->whereNumber('proyecto');
     Route::get('/{proyecto}/horas', [PresupuestoController::class, 'horas'])->whereNumber('proyecto');

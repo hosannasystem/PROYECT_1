@@ -87,6 +87,11 @@ export function equivalenciasCompra(proyectoId, insumo, unidad) {
   return request({ url: `/empleado/presupuestos/${proyectoId}/equivalencias`, method: 'get', params: { insumo, unidad } })
 }
 
+/** El modelo de APUs para llenar, con las partidas ya puestas. faltan: solo las que no tienen APU. */
+export function modeloApus(proyectoId, faltan) {
+  return request({ url: `/empleado/presupuestos/${proyectoId}/apus/modelo`, method: 'get', params: faltan ? { faltan: 1 } : {}, responseType: 'blob', timeout: 120000 })
+}
+
 /** Los APUs con el modelo de la hoja APU: todos o, con partidaId, solo el de esa partida. */
 export function excelApus(quien, proyectoId, partidaId = null) {
   return request({ url: `${base(quien)}/${proyectoId}/apus/excel`, method: 'get', params: partidaId ? { partida: partidaId } : {}, responseType: 'blob', timeout: 120000 })

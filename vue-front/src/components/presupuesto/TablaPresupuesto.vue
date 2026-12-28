@@ -560,7 +560,7 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { dateSt
     <ApuPartida v-model="viendoApu" :quien="quien" :proyecto="proyecto" :partida="partidaApu" :puede-editar="puedeEditar" :con-motivo="fijada" @guardado="alGuardar" />
     <EditarPartida v-if="puedeEditar" :tym="tym" v-model="editandoPartida" :proyecto="proyecto" :partida="partidaEditada" :cerca="elegida" :partidas="partidas" :simbolo="simbolo" @guardado="alGuardar" @apu="abrirApu" />
     <HistorialCambios v-model="viendoHistorial" :quien="quien" :proyecto="proyecto" :partida="partidaHistorial" :simbolo="simbolo" />
-    <ImportarApus v-if="puedeEditar" v-model="importandoApus" :proyecto="proyecto" :presupuesto="cab" @guardado="alGuardar" />
+    <ImportarApus v-if="puedeEditar" v-model="importandoApus" :proyecto="proyecto" :presupuesto="cab" :partidas="partidas" @guardado="alGuardar" />
     <ImportarPresupuesto v-if="puedeEditar" v-model="importando" :proyecto="proyecto" :presupuesto="cab" @guardado="alGuardar" />
   </div>
 </template>

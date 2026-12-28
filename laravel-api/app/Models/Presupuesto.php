@@ -162,8 +162,8 @@ class Presupuesto extends Model
     /**
      * Con qué registro de empleado esa cuenta puede modificar el presupuesto
      * de ese proyecto/adicional, o null si no puede: administrador o Control
-     * de proyecto corporativo de la empresa, o residente de obra o Control de
-     * proyecto del proyecto (o del proyecto principal, si es un adicional).
+     * de proyecto corporativo de la empresa, o Control de proyecto del proyecto
+     * (o del proyecto principal, si es un adicional). El residente solo lo ve.
      */
     public static function editor(CuentaEmpleado $cuenta, Proyecto $proyecto): ?Empleado
     {
@@ -178,17 +178,24 @@ class Presupuesto extends Model
 
         $ids = array_filter([$proyecto->id, $proyecto->proyecto_padre_id]);
 
-        return self::residentes($cuenta)->whereIn('proyecto_id', $ids)->first()
-            ?? self::controladores($cuenta)->first(fn (Empleado $e) => $e->proyecto_id === null || in_array($e->proyecto_id, $ids, true));
+        return self::controladores($cuenta)->first(fn (Empleado $e) => $e->proyecto_id === null || in_array($e->proyecto_id, $ids, true));
+    }
+
+    /** ¿Puede ver ese presupuesto? Quien lo modifica y el residente de obra del proyecto (o del principal). */
+    public static function puedeVer(CuentaEmpleado $cuenta, Proyecto $proyecto): bool
+    {
+        return $cuenta->empresa_id === $proyecto->empresa_id
+            && (self::residentes($cuenta)->whereIn('proyecto_id', array_filter([$proyecto->id, $proyecto->proyecto_padre_id]))->exists()
+                || self::editor($cuenta, $proyecto) !== null);
     }
 
     /**
-     * Los proyectos y adicionales cuyo presupuesto puede modificar esa cuenta
+     * Los proyectos y adicionales cuyo presupuesto puede ver esa cuenta
      * (todos los de la empresa si es administrador o Control de proyecto corporativo).
      *
      * @return Collection<int, Proyecto>
      */
-    public static function proyectosEditables(CuentaEmpleado $cuenta): Collection
+    public static function proyectosVisibles(CuentaEmpleado $cuenta): Collection
     {
         $query = Proyecto::where('empresa_id', $cuenta->empresa_id);
         $corporativo = AprobacionPrecios::administradoresCorporativos($cuenta->empresa_id)
@@ -205,8 +212,8 @@ class Presupuesto extends Model
         return $query->orderByRaw('COALESCE(proyecto_padre_id, id)')->orderByRaw('proyecto_padre_id IS NOT NULL')->orderBy('codigo')->get();
     }
 
-    /** ¿Puede modificar algún presupuesto? (para el menú). */
-    public static function editaAlguno(CuentaEmpleado $cuenta): bool
+    /** ¿Puede ver algún presupuesto? (para el menú). */
+    public static function veAlguno(CuentaEmpleado $cuenta): bool
     {
         return AprobacionPrecios::administradoresCorporativos($cuenta->empresa_id)->where('cuenta_empleado_id', $cuenta->id)->exists()
             || self::residentes($cuenta)->exists() || self::controladores($cuenta)->isNotEmpty();

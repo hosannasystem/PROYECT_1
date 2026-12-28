@@ -203,7 +203,7 @@ class CuentaEmpleado extends Authenticatable
             // «Stock de mi área»: solo si lo que pidió su área tiene stock en algún almacén.
             'stock_mi_area' => AlcanceStock::de($this, 'area')?->tieneStock() ?? false,
             // «Presupuesto base»: residente de obra, Control de proyecto y administrador corporativo.
-            'edita_presupuesto' => Presupuesto::editaAlguno($this),
+            've_presupuesto' => Presupuesto::veAlguno($this),
             // «Flujo de vales» y «Control del gasto»: solo el administrador corporativo.
             'configura_vales' => $corporativo = AprobacionPrecios::administradoresCorporativos($this->empresa_id)->where('cuenta_empleado_id', $this->id)->exists(),
             've_control_gasto' => $corporativo,

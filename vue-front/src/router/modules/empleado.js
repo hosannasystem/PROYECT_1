@@ -379,7 +379,7 @@ export default [
     path: '/empleado/presupuesto',
     name: 'empleado-presupuesto',
     component: () => import('@/views/empleado/Presupuesto.vue'),
-    meta: { actor: 'empleado', perfil: 'edita_presupuesto' },
+    meta: { actor: 'empleado', perfil: 've_presupuesto' },
   },
   {
     // «Control del gasto»: solo el administrador corporativo (muestra precios).
