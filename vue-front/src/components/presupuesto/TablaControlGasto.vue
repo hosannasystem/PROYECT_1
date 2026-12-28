@@ -6,11 +6,12 @@ import ComprasGasto from './ComprasGasto.vue'
 import ControlGastosGenerales from './ControlGastosGenerales.vue'
 import HorasTym from './HorasTym.vue'
 import { opcionesControlGasto, verControlGasto } from '@/api/controlGasto'
-import { numeroS10, simboloMoneda, nombreProyecto } from '@/utils/presupuesto'
+import { numeroS10, simboloMoneda, nombreProyecto, GRUPOS_COSTO } from '@/utils/presupuesto'
 
 /**
- * «Control del gasto» (gerente y administrador corporativo): los materiales de los APUs
- * contra las órdenes de compra, por partida. Al tocar una partida se ve cada
+ * «Control del gasto» (gerente y administrador corporativo): el costo directo de los APUs
+ * contra las órdenes de compra, por partida y para los grupos marcados. Por ahora solo
+ * los materiales tienen gasto registrado. Al tocar una partida se ve cada
  * insumo con sus pedidos y órdenes. En otra pestaña, los gastos generales. Un
  * presupuesto TYM no tiene APUs: su costo directo se ve por monto.
  */
@@ -21,6 +22,7 @@ const datos = ref(null)
 const cargando = ref(false)
 const soloMovidas = ref(false)
 const vista = ref('materiales') // materiales | gastos | horas (solo TYM)
+const grupos = ref(GRUPOS_COSTO.map((g) => g.valor)) // los marcados
 const abierta = ref(null)
 const viendo = ref(false)
 
@@ -54,12 +56,22 @@ async function cargar() {
   }
 }
 const conMovimiento = (p) => Number(p.gastado) || Number(p.en_tramite) || p.pasa_cantidad || p.fuera || p.sin_cambio
-const filas = computed(() => (datos.value?.partidas || []).filter((p) => !soloMovidas.value || conMovimiento(p)))
+const marcado = (g) => grupos.value.includes(g)
+const sumar = (montos) => montos.reduce((s, m) => s + Math.round(Number(m || 0) * 100), 0) / 100
+const presupuestoDe = (g) => sumar((datos.value?.partidas || []).map((p) => p.grupos[g]))
+/** Cada partida con solo los grupos marcados. El gasto es de los materiales. */
+const porGrupos = computed(() => (datos.value?.partidas || []).filter((p) => grupos.value.some((g) => g in p.grupos)).map((p) => {
+  const presupuestado = sumar(grupos.value.map((g) => p.grupos[g]))
+  if (!marcado('material')) return { ...p, presupuestado, gastado: 0, en_tramite: 0, saldo: presupuestado, pasa_insumo: false, pasa_cantidad: false, fuera: 0, sin_cambio: 0 }
+  return { ...p, presupuestado, saldo: sumar([presupuestado, -p.gastado, -p.en_tramite]) }
+}))
+const sinGasto = computed(() => GRUPOS_COSTO.filter((g) => g.valor !== 'material' && marcado(g.valor) && presupuestoDe(g.valor)).map((g) => g.texto))
+const filas = computed(() => porGrupos.value.filter((p) => !soloMovidas.value || conMovimiento(p)))
 const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
 const tarjetas = computed(() => {
-  const t = datos.value.total
+  const t = Object.fromEntries(['presupuestado', 'gastado', 'en_tramite', 'saldo'].map((c) => [c, sumar(porGrupos.value.map((p) => p[c]))]))
   return [
-    { clave: 'presupuestado', texto: 'Materiales presupuestados', valor: t.presupuestado },
+    { clave: 'presupuestado', texto: 'Presupuestado', valor: t.presupuestado },
     { clave: 'gastado', texto: 'Gastado (órdenes aprobadas)', valor: t.gastado },
     { clave: 'en_tramite', texto: 'En trámite (por aprobar o recibido sin orden)', valor: t.en_tramite },
     { clave: 'saldo', texto: 'Saldo', valor: t.saldo, rojo: Number(t.saldo) < 0 },
@@ -86,7 +98,7 @@ function abrir(p) {
     <div v-loading="cargando" class="min-h-40">
       <template v-if="datos">
         <el-radio-group v-model="vista" class="mb-3" data-vista-control>
-          <el-radio-button value="materiales">{{ datos.tym ? 'Costo directo' : 'Materiales por partida' }}</el-radio-button>
+          <el-radio-button value="materiales">Costo directo</el-radio-button>
           <el-radio-button value="gastos">Gastos generales</el-radio-button>
           <el-radio-button v-if="datos.tym" value="horas">Horas (HH y HM)</el-radio-button>
         </el-radio-group>
@@ -94,16 +106,21 @@ function abrir(p) {
         <HorasTym v-else-if="vista === 'horas'" :quien="quien" :proyecto-id="proyectoId" :puede-editar="quien === 'empleado'" />
         <ControlGastosGenerales v-else-if="datos.tym" directo :datos="datos.costo_directo" :moneda="datos.moneda" />
         <template v-else>
+          <el-checkbox-group v-model="grupos" class="mb-3 flex flex-wrap gap-x-6 gap-y-1" aria-label="Grupos del costo directo" data-grupos-costo>
+            <el-checkbox v-for="g in GRUPOS_COSTO" :key="g.valor" :value="g.valor" class="!mr-0" :data-grupo="g.valor">{{ g.texto }} <span class="text-gray-500">{{ dinero(presupuestoDe(g.valor)) }}</span></el-checkbox>
+          </el-checkbox-group>
           <div class="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
             <div v-for="t in tarjetas" :key="t.clave" class="rounded-xl bg-white p-3 shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
               <div class="text-xs text-gray-500">{{ t.texto }}</div>
               <div class="text-lg font-semibold" :class="{ 'text-red-600': t.rojo }" :data-total="t.clave">{{ dinero(t.valor) }}</div>
             </div>
           </div>
-          <el-alert v-if="datos.total.sin_cambio" class="!mb-3" type="warning" show-icon :closable="false" data-aviso="sin-cambio"
+          <el-alert v-if="sinGasto.length" class="!mb-3" type="info" show-icon :closable="false" data-aviso="sin-gasto"
+            :title="`${sinGasto.join(', ')}: todavía sin gasto registrado. Su saldo es todo lo presupuestado.`" />
+          <el-alert v-if="marcado('material') && datos.total.sin_cambio" class="!mb-3" type="warning" show-icon :closable="false" data-aviso="sin-cambio"
             title="Hay compras en otra moneda que no se sumaron porque falta el tipo de cambio de su fecha. Pide a Contabilidad o Logística que lo registre." />
           <el-checkbox v-model="soloMovidas" class="mb-1" data-solo-movidas>Ver solo las partidas con pedidos o gasto</el-checkbox>
-          <el-table :data="filas" border size="small" max-height="62vh" row-class-name="cursor-pointer" empty-text="No hay partidas para mostrar" data-tabla-gasto @row-click="abrir">
+          <el-table :data="filas" border size="small" max-height="62vh" row-class-name="cursor-pointer" :empty-text="grupos.length ? 'No hay partidas para mostrar' : 'Marca al menos un grupo'" data-tabla-gasto @row-click="abrir">
             <el-table-column label="Ítem" prop="item" width="100" />
             <el-table-column label="Partida" min-width="240">
               <template #default="{ row }">
@@ -134,6 +151,6 @@ function abrir(p) {
       </template>
       <el-empty v-else-if="!cargando" :description="proyectos.length ? 'Elige un proyecto' : 'Todavía no hay proyectos con presupuesto'" />
     </div>
-    <GastoPartida v-model="viendo" :quien="quien" :proyecto-id="proyectoId" :partida="abierta" />
+    <GastoPartida v-model="viendo" :quien="quien" :proyecto-id="proyectoId" :partida="abierta" :grupos="grupos" />
   </div>
 </template>

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Apu;
 use App\Models\ApuComplemento;
+use App\Models\ApuRecurso;
 use App\Models\Area;
 use App\Models\EnvioAlmacenItem;
 use App\Models\Orden;
@@ -18,8 +19,10 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * «Control del gasto» de los materiales y los gastos generales de una obra: lo presupuestado en los
+ * «Control del gasto» del costo directo y los gastos generales de una obra: lo presupuestado en los
  * APUs contra lo que dicen las órdenes, por partida y por insumo.
+ * - De los APUs, solo los materiales tienen gasto registrado. De la mano de obra,
+ *   los equipos, las herramientas y los subcontratos se da lo presupuestado.
  * - Gastado: órdenes aprobadas o enviadas al proveedor. En trámite: las que
  *   todavía están en borrador, por aprobar o rechazadas, y lo que el almacén
  *   ya recibió y todavía no tiene orden (al precio acordado).
@@ -50,7 +53,7 @@ class ControlGasto
         return $p ? new self($p, $proyecto) : null;
     }
 
-    /** Totales, una fila por partida con materiales, y lo comprado para la obra sin partida. */
+    /** Totales de los materiales, una fila por partida con APU (`grupos`: lo presupuestado de cada sección), y lo comprado para la obra sin partida. */
     public function resumen(): array
     {
         $sinPartida = $this->lineas(fn ($q) => $q->whereNull('c.presupuesto_partida_id')->whereNull('c.presupuesto_gasto_id')->where('r.proyecto_id', $this->proyecto->id))
@@ -72,12 +75,17 @@ class ControlGasto
         $filas = $partidas->map(function (PresupuestoPartida $p) use ($complementos, $lineas) {
             $suyas = $lineas[$p->id] ?? collect();
             $insumos = $this->insumosDe($p, $complementos[$p->id] ?? collect(), $suyas);
-            if (! $insumos && $suyas->isEmpty()) {
+            $presupuestado = $this->sumar($insumos, 'costo_apu');
+            $grupos = collect($this->otrosRecursos($p, $presupuestado))->groupBy('tipo')->map(fn ($rs) => $this->sumar($rs, 'presupuestado'))->all();
+            if ($insumos || $suyas->isNotEmpty()) {
+                $grupos['material'] = $presupuestado;
+            }
+            if (! $grupos) {
                 return null;
             }
-            $presupuestado = $this->sumar($insumos, 'costo_apu');
 
             return $this->filaPartida($p) + $this->saldo($presupuestado, $suyas) + [
+                'grupos' => $grupos,
                 'pasa_insumo' => collect($insumos)->contains(fn ($x) => $x['pasa_costo']),
                 'pasa_cantidad' => collect($insumos)->contains(fn ($x) => $x['pasa_cantidad']),
                 'fuera' => $suyas->whereNull('insumo_clave')->count(),
@@ -147,9 +155,42 @@ class ControlGasto
         return [
             'moneda' => $this->presupuesto->moneda,
             'partida' => $this->filaPartida($p),
+            'recursos' => $this->otrosRecursos($p, $this->sumar($insumos, 'costo_apu')),
             'insumos' => array_map(fn ($x) => array_merge($x, ['compras' => $x['compras']->map(fn ($l) => $this->lineaVista($l))->values()]), $insumos),
             'fuera' => $lineas->whereNull('insumo_clave')->map(fn ($l) => $this->lineaVista($l))->values(),
         ];
+    }
+
+    /**
+     * La mano de obra, las herramientas, los equipos y los subcontratos del APU,
+     * para toda la partida. El precio de la partida se redondea: los céntimos de
+     * diferencia van al recurso mayor, para que todo sume lo del presupuesto.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function otrosRecursos(PresupuestoPartida $p, string $materiales): array
+    {
+        if (! $p->valoriza || ! $p->apu) {
+            return [];
+        }
+        $metrado = $p->metrado ?? '0';
+        $filas = $p->apu->recursos->where('tipo', '<>', 'material')->values()->map(fn (ApuRecurso $r) => [
+            'tipo' => $r->tipo, 'descripcion' => $r->descripcion, 'unidad' => $r->unidad,
+            'porcentaje' => Apu::esPorcentaje($r->unidad) ? bcmul($r->cantidad, '100', 4) : null,
+            'cantidad' => Apu::redondear(bcmul($r->cantidad, $metrado, 12), 4), 'precio' => $r->precio,
+            'presupuestado' => Apu::redondear(bcmul($r->parcial, $metrado, 12), 2),
+        ])->all();
+        if ($filas) {
+            $falta = bcsub($p->parcial ?? '0', bcadd($materiales, $this->sumar($filas, 'presupuestado'), 2), 2);
+            // Hasta lo que puede causar el redondeo (4 decimales en el precio y 2 en cada recurso); más que eso no es redondeo.
+            $tope = bcadd(bcmul($metrado, '0.0001', 6), bcmul('0.01', (string) ($p->apu->recursos->count() + 1), 2), 6);
+            if (bccomp(ltrim($falta, '-'), $tope, 6) <= 0) {
+                $mayor = array_search(max($montos = array_map('floatval', array_column($filas, 'presupuestado'))), $montos, true);
+                $filas[$mayor]['presupuestado'] = bcadd($filas[$mayor]['presupuestado'], $falta, 2);
+            }
+        }
+
+        return $filas;
     }
 
     /**

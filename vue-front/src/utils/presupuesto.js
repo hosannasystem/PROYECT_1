@@ -25,6 +25,15 @@ export const TIPOS_RECURSO = [
   { valor: 'subcontrato', texto: '5. Subcontratos' },
 ]
 
+/** Las mismas secciones, como grupos del control del gasto. */
+export const GRUPOS_COSTO = [
+  { valor: 'subcontrato', texto: 'Subcontratos' },
+  { valor: 'equipo', texto: 'Equipos' },
+  { valor: 'mano_obra', texto: 'Mano de obra' },
+  { valor: 'material', texto: 'Insumos materiales' },
+  { valor: 'herramienta', texto: 'Herramientas manuales' },
+]
+
 // ───── Cálculo del APU (las mismas reglas del servidor, Apu::calcular; aquí solo para mostrar mientras se escribe) ─────
 export const esPorcentaje = (unidad) => (unidad || '').trim().startsWith('%')
 const UNIDADES_HORA = ['HH', 'HM', 'HE', 'H', 'HR', 'HORA', 'HORAS']

@@ -1,12 +1,12 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { verGastoPartida } from '@/api/controlGasto'
-import { numeroS10, simboloMoneda } from '@/utils/presupuesto'
+import { numeroS10, simboloMoneda, GRUPOS_COSTO } from '@/utils/presupuesto'
 import ComprasGasto from './ComprasGasto.vue'
 
-/** Una partida del control del gasto: cada insumo, su complemento, lo pedido y sus órdenes. */
-const props = defineProps({ quien: { type: String, default: 'empleado' }, proyectoId: { type: Number, default: null }, partida: { type: Object, default: null } })
+/** Una partida del control del gasto, con los grupos marcados: cada insumo, su complemento, lo pedido y sus órdenes; de los demás recursos del APU, lo presupuestado. */
+const props = defineProps({ quien: { type: String, default: 'empleado' }, proyectoId: { type: Number, default: null }, partida: { type: Object, default: null }, grupos: { type: Array, required: true } })
 const visible = defineModel({ type: Boolean, default: false })
 const datos = ref(null)
 const cargando = ref(false)
@@ -23,6 +23,8 @@ watch(visible, async (v) => {
     cargando.value = false
   }
 })
+const conMateriales = computed(() => props.grupos.includes('material') && !!(datos.value?.insumos.length || datos.value?.fuera.length))
+const secciones = computed(() => GRUPOS_COSTO.filter((g) => props.grupos.includes(g.valor)).map((g) => ({ ...g, filas: (datos.value?.recursos || []).filter((r) => r.tipo === g.valor) })).filter((s) => s.filas.length))
 const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
 </script>
 
@@ -30,6 +32,8 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
   <el-dialog v-model="visible" :title="partida ? `${partida.item} ${partida.descripcion}` : ''" width="min(1200px, 97vw)" top="4vh" data-gasto-partida>
     <div v-loading="cargando" class="min-h-24">
       <template v-if="datos">
+        <template v-if="conMateriales">
+        <h4 class="mb-1 font-semibold">Insumos materiales</h4>
         <el-table :data="datos.insumos" border size="small" row-key="insumo" empty-text="Sin insumos materiales" data-tabla-gasto-insumos>
           <el-table-column type="expand">
             <template #default="{ row }">
@@ -64,6 +68,17 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
           <ComprasGasto :compras="datos.fuera" :moneda="datos.moneda" />
         </template>
         <p class="mt-2 text-xs text-gray-500">Los precios de compra están sin IGV y por cada unidad del APU, para compararlos con el precio del APU.</p>
+        </template>
+        <section v-for="s in secciones" :key="s.valor" class="mt-4" :data-seccion-gasto="s.valor">
+          <h4 class="font-semibold">{{ s.texto }}</h4>
+          <p class="mb-1 text-xs text-gray-500">Todavía sin gasto registrado.</p>
+          <el-table :data="s.filas" border size="small">
+            <el-table-column label="Recurso" min-width="220"><template #default="{ row }">{{ row.descripcion }} <span v-if="row.porcentaje === null" class="text-gray-500">({{ row.unidad }})</span></template></el-table-column>
+            <el-table-column label="Previsto" width="190" align="right"><template #default="{ row }">{{ row.porcentaje === null ? numeroS10(row.cantidad, 4) : `${numeroS10(row.porcentaje, 2)} % de la mano de obra` }}</template></el-table-column>
+            <el-table-column label="Precio APU" width="120" align="right"><template #default="{ row }">{{ row.porcentaje === null ? numeroS10(row.precio, 4) : '' }}</template></el-table-column>
+            <el-table-column label="Presupuestado" width="130" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestado) }}</template></el-table-column>
+          </el-table>
+        </section>
       </template>
     </div>
   </el-dialog>
