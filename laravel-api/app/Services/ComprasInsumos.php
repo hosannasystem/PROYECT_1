@@ -135,6 +135,7 @@ class ComprasInsumos
         return [
             'requerimiento' => ControlGasto::numeroRequerimiento($l), 'fecha' => $l->fecha, 'area' => $l->area_nombre, 'item' => $p->item,
             'descripcion' => $l->descripcion, 'cantidad' => $l->necesita, 'unidad' => $l->unidad,
+            'de' => $l->reparto_id === null ? null : $l->item_cantidad, // el ítem completo, si es para varias partidas
             'orden' => $l->orden_estado === null ? null : ['numero' => $l->orden_tipo.' '.Orden::formatoNumero($l->orden_correlativo, $l->orden_anio),
                 'estado_texto' => Orden::ESTADOS[$l->orden_estado], 'aprobada' => $l->aprobada, 'cantidad' => $l->orden_cantidad],
         ];

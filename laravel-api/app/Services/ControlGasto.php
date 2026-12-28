@@ -226,10 +226,12 @@ class ControlGasto
             $deGuias = ($recibidos[$suyas[0]->id] ?? collect())->map(fn (EnvioAlmacenItem $i) => self::lineaRecibida($suyas[0], $i));
 
             return $suyas->when($deGuias->isNotEmpty(), fn ($c) => $c->whereNotNull('orden_id'))->concat($deGuias)->values()->each(function ($l, $k) {
+                $l->de = $l->reparto_id === null ? null : $l->item_cantidad; // el ítem completo, si se repartió
                 $l->monto = null;
                 if ($l->orden_id !== null || $l->recibido !== null) {
                     $monto = $this->monto($l); // del ítem completo
                     $l->monto = $monto === null ? null : RequerimientoItemReparto::parte($l, $monto, 2);
+                    $l->de = $l->reparto_id === null ? null : $l->orden_cantidad;
                     $l->total = RequerimientoItemReparto::parte($l, $l->total, 2);
                     $l->orden_cantidad = RequerimientoItemReparto::parte($l, $l->orden_cantidad, 3);
                 }
@@ -295,6 +297,8 @@ class ControlGasto
             'requerimiento' => self::numeroRequerimiento($l),
             'fecha' => $l->fecha, 'area' => $l->area_nombre, 'solicitante' => $l->solicitante_nombre,
             'descripcion' => $l->descripcion, 'unidad' => $l->unidad, 'cantidad' => $l->orden_cantidad ?? $l->cantidad,
+            // Si es para varias partidas, `cantidad` y `monto` son solo lo de esta, de tantos.
+            'de' => $l->de,
             'orden' => $l->orden_id === null ? null : [
                 'numero' => $l->orden_tipo.' '.Orden::formatoNumero($l->orden_correlativo, $l->orden_anio), 'fecha' => $l->orden_fecha,
                 'estado' => $l->orden_estado, 'estado_texto' => Orden::ESTADOS[$l->orden_estado], 'proveedor' => $l->proveedor,

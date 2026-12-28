@@ -10,7 +10,7 @@ defineProps({ compras: { type: Array, required: true }, moneda: { type: String, 
   <el-table :data="compras" border size="small" data-compras>
     <el-table-column label="Requerimiento" width="150"><template #default="{ row }">{{ row.requerimiento }}<div class="text-gray-500">{{ fechaCorta(row.fecha) }} · {{ row.area }}</div></template></el-table-column>
     <el-table-column label="Descripción" prop="descripcion" min-width="160" />
-    <el-table-column label="Cantidad" width="110" align="right"><template #default="{ row }">{{ numeroS10(row.cantidad, 4) }} {{ row.unidad }}</template></el-table-column>
+    <el-table-column label="Cantidad" width="140" align="right"><template #default="{ row }">{{ numeroS10(row.cantidad, 4) }}<template v-if="row.de"> de {{ numeroS10(row.de, 4) }}</template> {{ row.unidad }}<div v-if="row.de" class="text-gray-500" data-parte-gasto>lo de esta partida</div></template></el-table-column>
     <el-table-column label="Orden" min-width="170">
       <template #default="{ row }">
         <template v-if="row.orden">{{ row.orden.numero }} · {{ row.orden.estado_texto }}<div class="text-gray-500">{{ row.orden.proveedor }}</div></template>

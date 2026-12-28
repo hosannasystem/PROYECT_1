@@ -83,7 +83,7 @@ const fecha = (f) => f.split('-').reverse().join('/')
                 <el-table-column label="Requerimiento" prop="requerimiento" width="130" />
                 <el-table-column label="Fecha" width="95"><template #default="{ row: p }">{{ fecha(p.fecha) }}</template></el-table-column>
                 <el-table-column label="Partida" prop="item" width="100" />
-                <el-table-column label="Lo que se pidió" min-width="190"><template #default="{ row: p }">{{ numeroS10(p.cantidad, 4) }} {{ p.unidad }} de {{ p.descripcion }}</template></el-table-column>
+                <el-table-column label="Lo que se pidió" min-width="190"><template #default="{ row: p }">{{ numeroS10(p.cantidad, 4) }} {{ p.unidad }} de {{ p.descripcion }}<div v-if="p.de" class="text-gray-500" data-parte-pedido>De un ítem de {{ numeroS10(p.de, 4) }} {{ p.unidad }} para varias partidas</div></template></el-table-column>
                 <el-table-column label="Orden" min-width="180"><template #default="{ row: p }"><template v-if="p.orden">{{ p.orden.numero }} <el-tag size="small" :type="p.orden.aprobada ? 'success' : 'warning'">{{ p.orden.estado_texto }}</el-tag></template><span v-else class="text-gray-500">Todavía sin orden</span></template></el-table-column>
               </el-table>
               <p v-else class="text-gray-500">Todavía nadie lo pidió.</p>
@@ -111,7 +111,7 @@ const fecha = (f) => f.split('-').reverse().join('/')
           <el-table-column label="Partida" prop="item" width="100" />
           <el-table-column label="Requerimiento" prop="requerimiento" width="130" />
           <el-table-column label="Fecha" width="95"><template #default="{ row }">{{ fecha(row.fecha) }}</template></el-table-column>
-          <el-table-column label="Lo que se pidió" min-width="200"><template #default="{ row }">{{ numeroS10(row.cantidad, 4) }} {{ row.unidad }} de {{ row.descripcion }}</template></el-table-column>
+          <el-table-column label="Lo que se pidió" min-width="200"><template #default="{ row }">{{ numeroS10(row.cantidad, 4) }} {{ row.unidad }} de {{ row.descripcion }}<div v-if="row.de" class="text-gray-500">De un ítem de {{ numeroS10(row.de, 4) }} {{ row.unidad }} para varias partidas</div></template></el-table-column>
           <el-table-column label="Orden" min-width="180"><template #default="{ row }">{{ row.orden ? `${row.orden.numero} · ${row.orden.estado_texto}` : 'Todavía sin orden' }}</template></el-table-column>
         </el-table>
       </section>
