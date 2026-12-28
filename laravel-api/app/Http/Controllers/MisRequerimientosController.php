@@ -18,6 +18,7 @@ use App\Services\PedidoPorPartida;
 use App\Services\RequerimientoPdf;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -175,6 +176,13 @@ class MisRequerimientosController extends Controller
             'items.*.presupuesto_gasto_id' => ['nullable', 'integer'],
             'items.*.insumo_clave' => ['nullable', 'string', 'max:330'],
             'items.*.compra_clave' => ['nullable', 'string', 'max:330'],
+            // El mismo material para varias partidas: cuánto necesita cada una.
+            'items.*.partes' => ['nullable', 'array', 'min:2', 'max:100'],
+            'items.*.partes.*.presupuesto_partida_id' => ['required', 'integer'],
+            'items.*.partes.*.insumo_clave' => ['nullable', 'string', 'max:330'],
+            'items.*.partes.*.compra_clave' => ['nullable', 'string', 'max:330'],
+            'items.*.partes.*.centro_costo' => ['nullable', 'string', 'max:50'],
+            'items.*.partes.*.cantidad' => ['required', 'numeric', 'gt:0', 'max:99999999999'],
             // El jefe envía lo que guardó un digitador de su área.
             'borrador_id' => ['nullable', 'integer'],
         ], [
@@ -187,6 +195,9 @@ class MisRequerimientosController extends Controller
             'items.*.cantidad.numeric' => 'La cantidad debe ser un número.',
             'items.*.cantidad.gt' => 'La cantidad debe ser mayor que 0.',
             'items.*.cantidad.max' => 'La cantidad es demasiado grande.',
+            'items.*.partes.*.cantidad.*' => 'Escribe cuánto necesita cada partida (un número mayor que 0).',
+            'items.*.partes.*.centro_costo.max' => 'El centro de costo puede tener como máximo 50 letras.',
+            'items.*.partes.*' => 'Revisa las partidas de este ítem.',
             'items.*.descripcion.max' => 'La descripción puede tener como máximo 300 letras.',
             'items.*.centro_costo.max' => 'El centro de costo puede tener como máximo 50 letras.',
             'items.*.observaciones.max' => 'Las observaciones pueden tener como máximo 300 letras.',
@@ -266,7 +277,8 @@ class MisRequerimientosController extends Controller
                 }
 
                 foreach (PedidoPorPartida::anotarExcesos($items) as $i => $item) {
-                    $req->items()->create(['item' => $i + 1] + $item);
+                    $repartos = Arr::pull($item, 'repartos', []);
+                    $req->items()->create(['item' => $i + 1] + $item)->repartos()->createMany($repartos);
                 }
                 foreach ($niveles as $nivel) {
                     $ap = new RequerimientoAprobacion;
@@ -314,6 +326,7 @@ class MisRequerimientosController extends Controller
      * - a mano: descripción y unidad obligatorias;
      * - de un insumo del presupuesto: la partida es de su obra y la unidad es
      *   la de ese insumo (o la de su complemento), para poder sumar lo pedido;
+     * - para varias partidas (`partes`): cada una se revisa igual y queda en `repartos`;
      * - con $obligaCargo, cada uno se carga a una partida o a un gasto general.
      */
     public function validarItems(int $empresaId, string $clase, array $items, Empleado $lugar, bool $obligaCargo): array
@@ -327,12 +340,32 @@ class MisRequerimientosController extends Controller
 
         $usaPartidas = PedidoPorPartida::usa($lugar);
         $gastos = PedidoPorGasto::validos($lugar, collect($items)->pluck('presupuesto_gasto_id')->filter()->unique()->values());
-        $partidas = $tym = [];
-        foreach (collect($items)->pluck('presupuesto_partida_id')->filter()->unique() as $id) {
+        $partidas = $tym = $numeros = [];
+        foreach (collect($items)->flatMap(fn ($x) => [$x, ...($x['partes'] ?? [])])->pluck('presupuesto_partida_id')->filter()->unique() as $id) {
             $p = $usaPartidas ? PedidoPorPartida::partida($lugar, (int) $id) : null;
+            $numeros[(int) $id] = $p?->item;
             $tym[(int) $id] = (bool) $p?->presupuesto->esTym(); // sin APU: se controla por monto
             $partidas[(int) $id] = $p ? ($tym[(int) $id] ? collect() : PedidoPorPartida::insumos($p, $empresaId)) : null;
         }
+
+        // La partida y el insumo de un ítem o de una de sus partes, con la fila del APU (o de su complemento) con que se pide; o el mensaje de error.
+        $cargar = function (array $x) use ($partidas, $tym, $usaPartidas, $clase): array|string {
+            $id = (int) $x['presupuesto_partida_id'];
+            $insumos = $partidas[$id];
+            $insumo = $insumos?->get($x['insumo_clave'] ?? '');
+            $compra = collect($insumo['filas'] ?? [])->firstWhere('compra_clave', $x['compra_clave'] ?? null);
+
+            return match (true) {
+                $insumos === null => $usaPartidas ? 'Esa partida no es de tu obra o ya no se valoriza (o no se compra): vuelve a elegirla.' : 'Desde este lugar no se pide por partida.',
+                ! empty($x['insumo_clave']) && $clase !== Requerimiento::CLASE_MATERIAL => 'Los insumos del APU se piden con un requerimiento de materiales.',
+                ! empty($x['insumo_clave']) && ! $compra => 'El APU de esa partida cambió: quita el ítem y vuelve a elegirlo.',
+                $compra && $insumo['reemplazado'] => "«{$insumo['insumo']}» ahora se pide por su detalle: quita el ítem y elígelo en «Elegir por partida».",
+                // Lo de una partida que no sale de su APU se permite, pero queda marcado.
+                default => [['presupuesto_partida_id' => $id, 'fuera_presupuesto' => ! $compra && ! $tym[$id]]
+                    + ($compra ? ['insumo_clave' => $insumo['clave'], 'insumo' => $insumo['insumo'], 'insumo_unidad' => $insumo['unidad'],
+                        'compra_clave' => $compra['compra_clave'], 'equivale' => $compra['equivale']] : []), $compra],
+            };
+        };
 
         $errores = [];
         $limpios = [];
@@ -344,40 +377,34 @@ class MisRequerimientosController extends Controller
                 'centro_costo' => $this->texto($item['centro_costo'] ?? null),
                 'observaciones' => $this->texto($item['observaciones'] ?? null),
                 'fase_proyecto_id' => null,
+                'fuera_presupuesto' => false,
             ];
+            $partes = $item['partes'] ?? [];
             $gasto = (int) ($item['presupuesto_gasto_id'] ?? 0);
-            if ($gasto && ! empty($item['presupuesto_partida_id'])) {
+            if (($gasto && ! empty($item['presupuesto_partida_id'])) || ($partes && ($gasto || ! empty($item['presupuesto_partida_id'])))) {
                 $errores["items.$i.cargo"] = ['Elige una partida o un gasto general, no los dos.'];
             } elseif ($gasto && ! $gastos->contains($gasto)) {
                 $errores["items.$i.cargo"] = ['Ese gasto general ya no se puede elegir desde este lugar: elige otro.'];
             } elseif ($gasto) {
                 $fila['presupuesto_gasto_id'] = $gasto;
-            } elseif ($obligaCargo && empty($item['presupuesto_partida_id'])) {
+            } elseif ($obligaCargo && ! $partes && empty($item['presupuesto_partida_id'])) {
                 $errores["items.$i.cargo"] = ['Elige a qué se carga: '.($usaPartidas ? 'una partida'.(PedidoPorGasto::usa($lugar) ? ' o un gasto general.' : '.') : 'un gasto general.')];
             }
             $compra = null; // la fila del APU o de su complemento con que se pide
             if (! empty($item['presupuesto_partida_id'])) {
-                $insumos = $partidas[(int) $item['presupuesto_partida_id']];
-                $insumo = $insumos?->get($item['insumo_clave'] ?? '');
-                $compra = collect($insumo['filas'] ?? [])->firstWhere('compra_clave', $item['compra_clave'] ?? null);
-                if ($insumos === null) {
-                    $errores["items.$i.presupuesto_partida_id"] = [$usaPartidas ? 'Esa partida no es de tu obra o ya no se valoriza (o no se compra): vuelve a elegirla.' : 'Desde este lugar no se pide por partida.'];
-                } elseif (! empty($item['insumo_clave']) && $clase !== Requerimiento::CLASE_MATERIAL) {
-                    $errores["items.$i.presupuesto_partida_id"] = ['Los insumos del APU se piden con un requerimiento de materiales.'];
-                } elseif (! empty($item['insumo_clave']) && ! $compra) {
-                    $errores["items.$i.presupuesto_partida_id"] = ['El APU de esa partida cambió: quita el ítem y vuelve a elegirlo.'];
-                } elseif ($compra && $insumo['reemplazado']) {
-                    $errores["items.$i.presupuesto_partida_id"] = ["«{$insumo['insumo']}» ahora se pide por su detalle: quita el ítem y elígelo en «Elegir por partida»."];
+                $carga = $cargar($item);
+                if (is_string($carga)) {
+                    $errores["items.$i.presupuesto_partida_id"] = [$carga];
                 } else {
-                    $fila['presupuesto_partida_id'] = (int) $item['presupuesto_partida_id'];
-                    if ($compra) {
-                        $fila += ['insumo_clave' => $insumo['clave'], 'insumo' => $insumo['insumo'], 'insumo_unidad' => $insumo['unidad'],
-                            'compra_clave' => $compra['compra_clave'], 'equivale' => $compra['equivale']];
-                    }
+                    $fila = $carga[0] + $fila;
+                    $compra = $carga[1];
+                }
+            } elseif ($partes) {
+                [$fila['repartos'], $compra, $error, $campo] = $this->validarPartes($partes, $fila['cantidad'], $cargar, $tym, $numeros);
+                if ($error) {
+                    $errores["items.$i.$campo"] = [$error];
                 }
             }
-            // Lo de una partida que no sale de su APU se permite, pero queda marcado.
-            $fila['fuera_presupuesto'] = isset($fila['presupuesto_partida_id']) && ! $compra && ! $tym[$fila['presupuesto_partida_id']];
             if ($fila['cantidad'] <= 0) {
                 $errores["items.$i.cantidad"] = ['La cantidad debe ser mayor que 0 (hasta 3 decimales).'];
             }
@@ -428,6 +455,51 @@ class MisRequerimientosController extends Controller
         }
 
         return $limpios;
+    }
+
+    /**
+     * Las partidas de un ítem que se pide para varias, y cuánto le toca a cada una.
+     *
+     * @return array{0: list<array<string, mixed>>, 1: ?array<string, mixed>, 2: ?string, 3: string} repartos, compra, error y su campo
+     */
+    private function validarPartes(array $partes, float $total, callable $cargar, array $tym, array $numeros): array
+    {
+        $repartos = $compras = [];
+        foreach (array_values($partes) as $p) {
+            $carga = $cargar($p);
+            $numero = $numeros[(int) $p['presupuesto_partida_id']] ?? null;
+            if (is_string($carga)) {
+                return [[], null, ($numero ? "Partida $numero: " : '').$carga, 'partes'];
+            }
+            if ($tym[(int) $p['presupuesto_partida_id']]) {
+                return [[], null, "$numero se controla por monto: ponla en un ítem aparte.", 'partes'];
+            }
+            [$fila, $compra] = $carga;
+            $clave = $fila['presupuesto_partida_id'].'|'.($fila['insumo_clave'] ?? '').'|'.($fila['compra_clave'] ?? '');
+            if (isset($repartos[$clave])) {
+                return [[], null, "La partida $numero está dos veces en este ítem.", 'partes'];
+            }
+            $repartos[$clave] = $fila + ['centro_costo' => $this->texto($p['centro_costo'] ?? null), 'necesita' => (int) round((float) $p['cantidad'] * 1000)];
+            if ($repartos[$clave]['necesita'] <= 0) {
+                return [[], null, 'La cantidad de cada partida debe ser mayor que 0 (hasta 3 decimales).', 'partes'];
+            }
+            if ($compra) {
+                $compras[$compra['unidad_medida_id'] ?? mb_strtoupper(trim($compra['unidad']))] = $compra;
+            }
+        }
+        if (count($compras) > 1) {
+            return [[], null, 'Estas partidas piden el material en unidades distintas ('.implode(', ', array_column($compras, 'unidad')).'): van en ítems separados.', 'partes'];
+        }
+        $repartos = array_values($repartos);
+        $tocan = PedidoPorPartida::repartir(array_column($repartos, 'necesita'), (int) round($total * 1000));
+        if ($tocan === null) {
+            return [[], null, 'El total debe ser lo que suman las partidas o su redondeo a la unidad siguiente. Para pedir más o menos, cambia la cantidad de una partida.', 'cantidad'];
+        }
+        foreach ($repartos as $k => &$r) {
+            $r = ['necesita' => $r['necesita'] / 1000, 'cantidad' => $tocan[$k] / 1000] + $r;
+        }
+
+        return [$repartos, $compras ? reset($compras) : null, null, ''];
     }
 
     public static function descripcionDe(Material $m): string

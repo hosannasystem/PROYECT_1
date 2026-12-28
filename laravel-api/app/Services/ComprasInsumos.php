@@ -6,6 +6,7 @@ use App\Models\ApuComplemento;
 use App\Models\Orden;
 use App\Models\Presupuesto;
 use App\Models\PresupuestoPartida;
+use App\Models\RequerimientoItemReparto;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -108,19 +109,23 @@ class ComprasInsumos
         // Lo que llegó en varias guías puede tener varias órdenes: sale una línea por orden y lo pedido se cuenta en la primera.
         $vistos = [];
 
-        return DB::table('requerimiento_items as i')->join('requerimientos as r', 'r.id', '=', 'i.requerimiento_id')
+        return DB::query()->fromSub(RequerimientoItemReparto::cargas(), 'c')->join('requerimiento_items as i', 'i.id', '=', 'c.requerimiento_item_id')->join('requerimientos as r', 'r.id', '=', 'i.requerimiento_id')
             ->leftJoin('unidades_medida as u', 'u.id', '=', 'i.unidad_medida_id')
             ->leftJoin('orden_items as oi', fn ($j) => $j->on('oi.requerimiento_item_id', '=', 'i.id')->where('oi.vigente', true))
             ->leftJoin('ordenes as o', 'o.id', '=', 'oi.orden_id')->leftJoin('tipos_orden as t', 't.id', '=', 'o.tipo_orden_id')
-            ->whereIn('i.presupuesto_partida_id', $partidas)->whereNotIn('r.estado', PedidoPorPartida::NO_CUENTAN)
-            ->orderBy('r.fecha')->orderBy('i.id')->orderBy('oi.id')
-            ->get(['i.id', 'i.presupuesto_partida_id', 'i.insumo_clave', 'i.insumo', 'i.insumo_unidad', 'i.equivale', 'i.descripcion', 'i.cantidad', 'u.abreviatura as unidad',
+            ->whereIn('c.presupuesto_partida_id', $partidas)->whereNotIn('r.estado', PedidoPorPartida::NO_CUENTAN)
+            ->orderBy('r.fecha')->orderBy('i.id')->orderBy('c.reparto_id')->orderBy('oi.id')
+            ->get(['i.id', 'c.reparto_id', 'c.presupuesto_partida_id', 'c.insumo_clave', 'c.insumo', 'c.insumo_unidad', 'c.equivale', 'i.descripcion', 'c.cantidad', 'c.necesita', 'c.antes', 'i.cantidad as item_cantidad', 'u.abreviatura as unidad',
                 'r.correlativo', 'r.codigo_area', 'r.anio', 'r.fecha', 'r.area_nombre', 'oi.cantidad as orden_cantidad',
                 'o.correlativo as orden_correlativo', 'o.anio as orden_anio', 'o.estado as orden_estado', 't.abreviatura as orden_tipo'])
             ->each(function (object $l) use (&$vistos) {
                 $l->aprobada = in_array($l->orden_estado, ControlGasto::GASTADO, true);
-                $l->en_apu = isset($vistos[$l->id]) ? '0.0000' : bcmul($l->cantidad, $l->equivale ?? '1', 4);
-                $vistos[$l->id] = true;
+                $carga = $l->id.'|'.$l->reparto_id;
+                $l->en_apu = isset($vistos[$carga]) ? '0.0000' : bcmul($l->necesita, $l->equivale ?? '1', 4);
+                $vistos[$carga] = true;
+                if ($l->orden_cantidad !== null) {
+                    $l->orden_cantidad = RequerimientoItemReparto::parte($l, $l->orden_cantidad, 3);
+                }
                 $l->comprado = $l->aprobada ? bcmul($l->orden_cantidad, $l->equivale ?? '1', 4) : '0.0000';
             });
     }
@@ -129,7 +134,8 @@ class ComprasInsumos
     {
         return [
             'requerimiento' => ControlGasto::numeroRequerimiento($l), 'fecha' => $l->fecha, 'area' => $l->area_nombre, 'item' => $p->item,
-            'descripcion' => $l->descripcion, 'cantidad' => $l->cantidad, 'unidad' => $l->unidad,
+            'descripcion' => $l->descripcion, 'cantidad' => $l->necesita, 'unidad' => $l->unidad,
+            'de' => $l->reparto_id === null ? null : $l->item_cantidad, // el ítem completo, si es para varias partidas
             'orden' => $l->orden_estado === null ? null : ['numero' => $l->orden_tipo.' '.Orden::formatoNumero($l->orden_correlativo, $l->orden_anio),
                 'estado_texto' => Orden::ESTADOS[$l->orden_estado], 'aprobada' => $l->aprobada, 'cantidad' => $l->orden_cantidad],
         ];

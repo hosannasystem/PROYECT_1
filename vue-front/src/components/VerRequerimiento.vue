@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { fechaCorta, fechaHora, ESTADO_TIPO, ESTADO_TEXTO, ESTADO_CLASE, estadoVer, cantidad } from '@/utils/requerimiento'
 import { numeroS10 } from '@/utils/presupuesto'
+import RepartoPartidas from '@/components/RepartoPartidas.vue'
 import SeguimientoProveedores from '@/components/SeguimientoProveedores.vue'
 
 /**
@@ -83,6 +84,7 @@ const formato = (n) => String(n ?? '').padStart(4, '0')
         <template #default="{ row }">
           <div v-if="row.centro_costo">{{ row.centro_costo }}</div>
           <div v-if="row.partida" data-de-partida>Partida {{ row.partida.item }} {{ row.partida.descripcion }}<template v-if="row.insumo && row.insumo.toUpperCase() !== row.descripcion"> · {{ row.insumo }}</template><template v-if="!req.proyecto_id && row.partida.presupuesto?.proyecto"> · {{ row.partida.presupuesto.proyecto.codigo }}</template></div>
+          <RepartoPartidas v-if="row.repartos?.length" :repartos="row.repartos" :total="row.cantidad" :con-obra="!req.proyecto_id" />
           <div v-if="row.gasto" data-de-gasto>Gasto general {{ row.gasto.item }} {{ row.gasto.descripcion }}<template v-if="row.gasto.presupuesto?.proyecto"> · {{ row.gasto.presupuesto.proyecto.codigo }}</template></div>
         </template>
       </el-table-column>

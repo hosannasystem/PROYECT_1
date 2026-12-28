@@ -33,7 +33,7 @@ class RequerimientoPdf
             $req = clone $req; // no recortar los productos del objeto de quien llama
         }
         $req->loadMissing(['empresa', 'tipoRequerimiento', 'proyecto', 'items.unidadMedida', 'items.fase', 'aprobaciones.area',
-            'items.partida.presupuesto.proyecto', 'items.gasto.presupuesto.proyecto']); // a qué se carga cada producto (también lo ve el proveedor)
+            'items.partida.presupuesto.proyecto', 'items.repartos.partida.presupuesto.proyecto', 'items.gasto.presupuesto.proyecto']); // a qué se carga cada producto (también lo ve el proveedor)
         $atender = null; // item_id → estado de la respuesta del proveedor
         if ($proveedor) {
             $atender = RequerimientoItemAsignacion::whereIn('requerimiento_item_id', $req->items->pluck('id'))

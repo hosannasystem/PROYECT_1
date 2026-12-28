@@ -120,7 +120,7 @@
                     <td>{{ $item->unidadMedida?->nombre }}</td>
                     <td class="der">{{ rtrim(rtrim($item->cantidad, '0'), '.') }}</td>
                     <td>
-                        @foreach ($item->lineasCentroCosto((bool) $req->proyecto_id) as $linea)
+                        @foreach ($item->lineasCentroCosto((bool) $req->proyecto_id, cantidades: $proveedor === null) as $linea)
                             <div>{{ $linea }}</div>
                         @endforeach
                     </td>

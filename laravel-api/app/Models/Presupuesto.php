@@ -368,7 +368,8 @@ class Presupuesto extends Model
     /** «3 requerimiento(s) y 1 vale(s) de salida» que usan esas filas (también los anulados), o null. */
     private static function quienesUsan(Collection $partidas, Collection $gastos): ?string
     {
-        $pedidos = RequerimientoItem::where(fn ($q) => $q->whereIn('presupuesto_partida_id', $partidas)->orWhereIn('presupuesto_gasto_id', $gastos))->distinct()->count('requerimiento_id');
+        $pedidos = RequerimientoItem::where(fn ($q) => $q->whereIn('presupuesto_partida_id', $partidas)->orWhereIn('presupuesto_gasto_id', $gastos)
+            ->orWhereHas('repartos', fn ($w) => $w->whereIn('presupuesto_partida_id', $partidas)))->distinct()->count('requerimiento_id');
         $vales = ValeSalidaItem::whereIn('presupuesto_partida_id', $partidas)->distinct()->count('vale_salida_id');
 
         return implode(' y ', array_filter([$pedidos ? "$pedidos requerimiento(s)" : null, $vales ? "$vales vale(s) de salida" : null])) ?: null;
@@ -637,7 +638,7 @@ class Presupuesto extends Model
             return;
         }
         $enVales = ValeSalidaItem::whereIn('presupuesto_partida_id', $ids)->distinct()->pluck('presupuesto_partida_id');
-        $enPedidos = RequerimientoItem::whereIn('presupuesto_partida_id', $ids)->distinct()->pluck('presupuesto_partida_id');
+        $enPedidos = RequerimientoItem::partidasUsadas($ids);
         $usadas = $enVales->merge($enPedidos)->unique();
         if ($usadas->isEmpty()) {
             return;
@@ -654,7 +655,7 @@ class Presupuesto extends Model
     /** Las partidas TYM con requerimientos se controlan por monto: no pueden volverse título ni dejar de comprarse. */
     public static function exigirSinPedidos(Collection $partidas, string $que): void
     {
-        $con = RequerimientoItem::whereIn('presupuesto_partida_id', $partidas->pluck('id'))->distinct()->pluck('presupuesto_partida_id');
+        $con = RequerimientoItem::partidasUsadas($partidas->pluck('id'));
         if ($con->isNotEmpty()) {
             $items = $partidas->whereIn('id', $con)->pluck('item')->take(5)->implode(', ');
             throw ValidationException::withMessages(['base' => "{$items} ya tiene requerimientos: {$que}."]);

@@ -4,6 +4,7 @@ import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Back, Document, Promotion, Search, Close, ChatDotRound, Message, User, Box } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
+import RepartoPartidas from '@/components/RepartoPartidas.vue'
 import OrdenMomento from '@/components/OrdenMomento.vue'
 import { verEnvioRequerimiento, proveedoresParaEnviar, enviarRequerimiento, whatsappEnvio, correoEnvio, pdfRequerimiento } from '@/api/requerimientos'
 import { abrirPdf } from '@/utils/abrirPdf'
@@ -266,7 +267,7 @@ onMounted(cargar)
             <el-table-column label="DESCRIPCIÓN" prop="descripcion" min-width="160" />
             <el-table-column label="UNIDAD DE MEDIDA" width="95"><template #default="{ row }">{{ row.unidad_medida?.nombre }}</template></el-table-column>
             <el-table-column label="CANTIDAD" width="102" align="right"><template #default="{ row }">{{ cantidad(row.cantidad) }}</template></el-table-column>
-            <el-table-column label="CENTRO DE COSTO" min-width="160"><template #default="{ row }"><span class="whitespace-pre-line" data-centro-costo>{{ row.centro_costo }}</span></template></el-table-column>
+            <el-table-column label="CENTRO DE COSTO" min-width="230"><template #default="{ row }"><span class="whitespace-pre-line" data-centro-costo>{{ row.centro_costo }}</span><RepartoPartidas v-if="row.repartos?.length" :repartos="row.repartos" :total="row.cantidad" :con-obra="!d.proyecto" /></template></el-table-column>
             <el-table-column label="OBSERVACIONES" prop="observaciones" min-width="145" />
             <el-table-column label="FASE" width="62" align="center"><template #default="{ row }">{{ row.fase?.codigo }}</template></el-table-column>
             <el-table-column label="ATENDER" width="98" align="center" class-name="col-atender">
