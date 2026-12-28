@@ -26,7 +26,10 @@ class OrdenFormato
             'requerimiento:id,correlativo,codigo_area,anio,fecha,area_nombre,solicitante_nombre,proyecto_id',
             'items.unidadMedida:id,nombre,abreviatura',
             'aprobaciones',
+            'envioAlmacen',
+            'items.envioAlmacenItem',
         ]);
+        $e = $o->envioAlmacen;
         $zona = Requerimiento::ZONA;
         $creado = $o->created_at?->copy()->setTimezone($zona);
 
@@ -61,6 +64,8 @@ class OrdenFormato
                 'solicitante' => $o->requerimiento->solicitante_nombre,
             ] : null,
             'requerimiento_envio_id' => $o->requerimiento_envio_id,
+            // La guía recibida con la que se hizo, si la orden es «después de recibir».
+            'recepcion' => $e ? OrdenDesdeRecepcion::guia($e) : null,
             'moneda' => $o->moneda ? ['id' => $o->moneda->id, 'codigo' => $o->moneda->codigo, 'nombre' => $o->moneda->nombre, 'simbolo' => $o->moneda->simbolo] : null,
             'condicion_pago_id' => $o->condicion_pago_id,
             'condicion_pago' => $o->condicion_pago,
@@ -77,6 +82,7 @@ class OrdenFormato
                 'precio' => (float) $i->precio,
                 'total' => (float) $i->total,
                 'cotizacion_precio_envio_id' => $i->cotizacion_precio_envio_id,
+                'acordado' => $e && $i->envioAlmacenItem ? OrdenDesdeRecepcion::acordado($i->envioAlmacenItem, $e) : null,
                 'vigente' => $i->vigente,
             ])->values()->all(),
             'subtotal' => (float) $o->subtotal,

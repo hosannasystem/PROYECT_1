@@ -105,18 +105,22 @@ class ComprasInsumos
 
     private static function lineas(Collection $partidas): Collection
     {
+        // Lo que llegó en varias guías puede tener varias órdenes: sale una línea por orden y lo pedido se cuenta en la primera.
+        $vistos = [];
+
         return DB::table('requerimiento_items as i')->join('requerimientos as r', 'r.id', '=', 'i.requerimiento_id')
             ->leftJoin('unidades_medida as u', 'u.id', '=', 'i.unidad_medida_id')
             ->leftJoin('orden_items as oi', fn ($j) => $j->on('oi.requerimiento_item_id', '=', 'i.id')->where('oi.vigente', true))
             ->leftJoin('ordenes as o', 'o.id', '=', 'oi.orden_id')->leftJoin('tipos_orden as t', 't.id', '=', 'o.tipo_orden_id')
             ->whereIn('i.presupuesto_partida_id', $partidas)->whereNotIn('r.estado', PedidoPorPartida::NO_CUENTAN)
-            ->orderBy('r.fecha')->orderBy('i.id')
-            ->get(['i.presupuesto_partida_id', 'i.insumo_clave', 'i.insumo', 'i.insumo_unidad', 'i.equivale', 'i.descripcion', 'i.cantidad', 'u.abreviatura as unidad',
+            ->orderBy('r.fecha')->orderBy('i.id')->orderBy('oi.id')
+            ->get(['i.id', 'i.presupuesto_partida_id', 'i.insumo_clave', 'i.insumo', 'i.insumo_unidad', 'i.equivale', 'i.descripcion', 'i.cantidad', 'u.abreviatura as unidad',
                 'r.correlativo', 'r.codigo_area', 'r.anio', 'r.fecha', 'r.area_nombre', 'oi.cantidad as orden_cantidad',
                 'o.correlativo as orden_correlativo', 'o.anio as orden_anio', 'o.estado as orden_estado', 't.abreviatura as orden_tipo'])
-            ->each(function (object $l) {
+            ->each(function (object $l) use (&$vistos) {
                 $l->aprobada = in_array($l->orden_estado, ControlGasto::GASTADO, true);
-                $l->en_apu = bcmul($l->cantidad, $l->equivale ?? '1', 4);
+                $l->en_apu = isset($vistos[$l->id]) ? '0.0000' : bcmul($l->cantidad, $l->equivale ?? '1', 4);
+                $vistos[$l->id] = true;
                 $l->comprado = $l->aprobada ? bcmul($l->orden_cantidad, $l->equivale ?? '1', 4) : '0.0000';
             });
     }

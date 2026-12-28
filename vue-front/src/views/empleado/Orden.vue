@@ -6,19 +6,21 @@ import { ArrowLeft, Edit, Promotion, CircleClose, Check, Download, Message } fro
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
 import VerOrden from '@/components/ordenes/VerOrden.vue'
 import {
-  opcionesOrdenes, prepararOrden, generarOrden, verOrden, guardarOrden, enviarOrdenAprobacion, anularOrden,
+  opcionesOrdenes, prepararOrden, prepararOrdenRecibida, generarOrden, verOrden, guardarOrden, enviarOrdenAprobacion, anularOrden,
   pdfOrden, enviarOrdenProveedor, reenviarCorreoOrden, whatsappOrden,
 } from '@/api/ordenes'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { fechaCorta, fechaHora, cantidad } from '@/utils/requerimiento'
-import { calcularTotales, dinero, precio as fmtPrecio } from '@/utils/orden'
+import { calcularTotales, dinero, precio as fmtPrecio, cambioAcordado } from '@/utils/orden'
 
 /**
- * Una orden (Logística). Dos caminos:
+ * Una orden (Logística). Tres caminos:
  * - /empleado/ordenes/nueva/:envio → «Generar orden»: marca los productos
  *   atendidos, revisa precios (sugeridos de la lista de precios aprobada),
  *   moneda, condición de pago e IGV, y genera (el número y la fecha salen
  *   solos).
+ * - /empleado/ordenes/nueva-recibida/:recibido → lo mismo, con lo que el
+ *   almacén recibió conforme en una guía y el precio ya acordado.
  * - /empleado/ordenes/:id → ver la orden con el modelo; si está en borrador
  *   o rechazada, corregirla y enviarla a aprobación; anularla. Aprobada:
  *   «Enviar a proveedor» (la ve en su portal + correo con el PDF) y
@@ -26,9 +28,10 @@ import { calcularTotales, dinero, precio as fmtPrecio } from '@/utils/orden'
  */
 const route = useRoute()
 const router = useRouter()
-const esNueva = computed(() => route.name === 'empleado-orden-nueva')
+const esNueva = computed(() => ['empleado-orden-nueva', 'empleado-orden-recibida'].includes(route.name))
 
 const opciones = ref({ monedas: [], condiciones_pago: [] })
+const recepcion = computed(() => (esNueva.value ? base.value : orden.value)?.recepcion || null) // la guía recibida, si sale de ella
 const orden = ref(null) // detalle guardado (modo ver)
 const base = ref(null) // datos del requerimiento/proveedor (modo nuevo)
 const editando = ref(false)
@@ -42,6 +45,7 @@ const filas = ref([]) // [{ asignacion_id, item, descripcion, unidad, cantidad, 
 const original = ref('')
 
 const sugerencia = (fila) => fila.sugeridos?.find((s) => s.moneda_id === form.value.moneda_id) || null
+const mismaBase = (a) => a.moneda_id === form.value.moneda_id && a.incluye_igv === form.value.incluye_igv
 const valorLista = (s) => (s ? (form.value.incluye_igv ? s.con_igv : s.sin_igv) : null)
 
 function armarFilas(items, enOrden = []) {
@@ -55,14 +59,19 @@ function armarFilas(items, enOrden = []) {
       unidad: i.unidad,
       cantidad: i.cantidad,
       sugeridos: i.sugeridos || [],
+      acordado: i.acordado || null,
       marcado: enOrden.length ? !!ya : true,
       precio: ya ? ya.precio : null,
       origen: ya ? (ya.cotizacion_precio_envio_id ? 'lista' : 'mano') : 'lista',
     }
   })
-  // Sin precio todavía: el de la lista, si hay.
+  // Sin precio todavía: el acordado al mandar la guía o, si no, el de la lista.
   filas.value.forEach((f) => {
-    if (f.precio === null) {
+    if (f.precio === null && f.acordado && mismaBase(f.acordado)) {
+      f.precio = f.acordado.precio
+      const s = sugerencia(f)
+      f.origen = s && s.cotizacion_precio_envio_id === f.acordado.cotizacion_precio_envio_id && valorLista(s) === f.precio ? 'lista' : 'mano'
+    } else if (f.precio === null) {
       const v = valorLista(sugerencia(f))
       f.precio = v
       f.origen = v === null ? 'mano' : 'lista'
@@ -90,6 +99,11 @@ function escribirPrecio(f) {
 function usarLista(f) {
   f.precio = valorLista(sugerencia(f))
   f.origen = 'lista'
+}
+
+function usarAcordado(f) {
+  f.precio = f.acordado.precio
+  escribirPrecio(f)
 }
 
 const marcadas = computed(() => filas.value.filter((f) => f.marcado))
@@ -133,7 +147,8 @@ const vistaPrevia = computed(() => {
     moneda,
     condicion_pago: opciones.value.condiciones_pago.find((c) => c.id === form.value.condicion_pago_id)?.nombre,
     incluye_igv: form.value.incluye_igv,
-    items: marcadas.value.map((f, k) => ({ item: k + 1, descripcion: f.descripcion, unidad: f.unidad, cantidad: f.cantidad, precio: f.precio, total: t.lineas[k] })),
+    items: marcadas.value.map((f, k) => ({ item: k + 1, descripcion: f.descripcion, unidad: f.unidad, cantidad: f.cantidad, precio: f.precio, total: t.lineas[k], acordado: f.acordado })),
+    recepcion: d.recepcion,
     subtotal: t.subtotal,
     igv: t.igv,
     total: t.total,
@@ -150,11 +165,11 @@ async function cargar() {
   try {
     opciones.value = await opcionesOrdenes()
     if (esNueva.value) {
-      base.value = (await prepararOrden(route.params.envio)).data
+      base.value = (await (route.params.recibido ? prepararOrdenRecibida(route.params.recibido) : prepararOrden(route.params.envio))).data
       form.value = {
         moneda_id: base.value.moneda_sugerida || opciones.value.monedas[0]?.id || null,
         condicion_pago_id: opciones.value.condiciones_pago[0]?.id || null,
-        incluye_igv: true,
+        incluye_igv: base.value.incluye_igv,
       }
       armarFilas(base.value.items)
     } else {
@@ -176,7 +191,7 @@ function empezarEdicion() {
   if (!opciones.value.condiciones_pago.some((c) => c.id === o.condicion_pago_id)) opciones.value.condiciones_pago.push({ id: o.condicion_pago_id, nombre: o.condicion_pago })
   const enOrden = o.items.map((i) => ({
     asignacion_id: i.requerimiento_item_asignacion_id, item: i.item, descripcion: i.descripcion, unidad: i.unidad, cantidad: i.cantidad,
-    sugeridos: i.sugeridos || [],
+    sugeridos: i.sugeridos || [], acordado: i.acordado,
   }))
   const todos = [...enOrden, ...(o.disponibles || [])]
   armarFilas(todos, o.items)
@@ -195,7 +210,10 @@ async function generar() {
   guardando.value = true
   errores.value = {}
   try {
-    const r = await generarOrden({ requerimiento_envio_id: base.value.requerimiento_envio_id, ...datosAEnviar() })
+    const r = await generarOrden({
+      ...(recepcion.value ? { envio_almacen_id: recepcion.value.envio_almacen_id } : { requerimiento_envio_id: base.value.requerimiento_envio_id }),
+      ...datosAEnviar(),
+    })
     original.value = JSON.stringify(datosAEnviar())
     ElMessage.success(r.message)
     router.replace({ name: 'empleado-orden', params: { id: r.data.id } })
@@ -435,6 +453,12 @@ onMounted(cargar)
 
       <!-- Formulario: nueva o corrigiendo -->
       <section v-if="(esNueva && base) || editando" class="rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 mb-4" data-form-orden>
+        <div v-if="recepcion" class="mb-4 text-sm" data-recepcion>
+          Material recibido conforme con la guía <b class="font-mono">{{ recepcion.guia }}</b> en {{ recepcion.almacen }}.
+          <el-alert v-if="recepcion.por_regularizar.length" type="warning" :closable="false" show-icon class="mt-2" data-por-regularizar
+            :title="`No entra todavía: ${recepcion.por_regularizar.map((p) => `${p.descripcion} (${p.estado_texto.toLowerCase()})`).join(', ')}.`"
+            description="Cuando el almacén lo reciba conforme, saldrá otra vez en «Por generar» para hacerle su orden." />
+        </div>
         <div class="grid gap-4 md:grid-cols-3 mb-4">
           <el-form-item label="Moneda" class="!mb-0" :error="errores.moneda_id?.[0]">
             <el-select v-model="form.moneda_id" class="w-full" data-moneda>
@@ -451,7 +475,7 @@ onMounted(cargar)
           </el-form-item>
         </div>
 
-        <el-alert v-if="!filas.length" type="info" :closable="false" title="Este proveedor ya no tiene productos atendidos libres para una orden." />
+        <el-alert v-if="!filas.length" type="info" :closable="false" :title="recepcion ? 'Esta guía ya no tiene productos conformes sin orden.' : 'Este proveedor ya no tiene productos atendidos libres para una orden.'" />
         <table v-else class="w-full text-sm" data-productos-form>
           <thead class="bg-[#002060] text-white text-xs">
             <tr>
@@ -491,6 +515,10 @@ onMounted(cargar)
                     Usar precio de lista: {{ fmtPrecio(valorLista(sugerencia(f))) }}
                   </el-link>
                   <span v-else class="text-gray-400">Sin precio de lista en esta moneda</span>
+                </div>
+                <div v-if="cambioAcordado(f, form.moneda_id, form.incluye_igv)" class="text-xs text-amber-600" data-cambio-acordado>
+                  Acordado: {{ fmtPrecio(f.acordado.precio) }}
+                  <el-link type="primary" class="!text-xs" @click="usarAcordado(f)">Usar</el-link>
                 </div>
                 <div v-if="errorFila(k)" class="text-xs text-red-500 mt-0.5">{{ errorFila(k) }}</div>
               </td>

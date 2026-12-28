@@ -470,6 +470,12 @@ export default [
     meta: { actor: 'empleado', modulo: 'logistica', menu: '/empleado/ordenes' },
   },
   {
+    path: '/empleado/ordenes/nueva-recibida/:recibido(\\d+)',
+    name: 'empleado-orden-recibida',
+    component: () => import('@/views/empleado/Orden.vue'),
+    meta: { actor: 'empleado', modulo: 'logistica', menu: '/empleado/ordenes' },
+  },
+  {
     path: '/empleado/ordenes/:id(\\d+)',
     name: 'empleado-orden',
     component: () => import('@/views/empleado/Orden.vue'),

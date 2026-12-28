@@ -670,6 +670,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::get('/opciones', [OrdenController::class, 'opciones']);
     Route::get('/por-generar', [OrdenController::class, 'porGenerar']);
     Route::get('/preparar/{envio}', [OrdenController::class, 'preparar'])->whereNumber('envio');
+    Route::get('/preparar-recibido/{envioAlmacen}', [OrdenController::class, 'prepararRecibido'])->whereNumber('envioAlmacen');
     Route::get('/', [OrdenController::class, 'index']);
     Route::post('/', [OrdenController::class, 'store']);
     Route::get('/{orden}', [OrdenController::class, 'show'])->whereNumber('orden');

@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { fechaCorta, fechaHora, cantidad } from '@/utils/requerimiento'
-import { ESTADO_TIPO, ESTADO_TEXTO, dinero, precio } from '@/utils/orden'
+import { ESTADO_TIPO, ESTADO_TEXTO, dinero, precio, cambioAcordado } from '@/utils/orden'
 
 /**
  * Una orden de compra o servicio con el modelo del usuario: datos de la
@@ -78,6 +78,10 @@ const llevaGerente = computed(() => ['gerente', 'ambos'].includes(modo.value) ||
         <div v-else class="font-semibold text-center">{{ o.requerimiento?.area }}</div>
         <div class="sub">NÚMERO DE REQUERIMIENTO</div>
         <div>{{ o.requerimiento?.numero }}</div>
+        <template v-if="o.recepcion">
+          <div class="sub">GUÍA DE REMISIÓN RECIBIDA</div>
+          <div data-guia-recibida>{{ o.recepcion.guia }}</div>
+        </template>
         <div class="sub">CONDICIÓN DE PAGO</div>
         <div>{{ o.condicion_pago }}</div>
         <template v-if="o.proyecto">
@@ -105,7 +109,10 @@ const llevaGerente = computed(() => ['gerente', 'ambos'].includes(modo.value) ||
           <td class="py-1">{{ i.descripcion }}</td>
           <td class="py-1 text-center">{{ i.unidad }}</td>
           <td class="py-1 text-right">{{ cantidad(i.cantidad) }}</td>
-          <td class="py-1 text-right">{{ precio(i.precio) }}</td>
+          <td class="py-1 text-right">
+            {{ precio(i.precio) }}
+            <div v-if="cambioAcordado(i, o.moneda?.id, o.incluye_igv)" class="text-xs text-amber-600" data-acordado>Acordado: {{ precio(i.acordado.precio) }}</div>
+          </td>
           <td class="py-1 text-right">{{ dinero(i.total) }}</td>
         </tr>
       </tbody>

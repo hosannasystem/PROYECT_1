@@ -287,7 +287,13 @@ onMounted(cargar)
           <el-tag v-if="envio" size="small" class="ml-2 align-middle" :type="ENVIO_TIPO[envio.estado]" data-estado-envio>{{ ENVIO_TEXTO[envio.estado] }}</el-tag>
         </h2>
         <p v-if="orden" class="text-sm text-gray-500 dark:text-gray-400">
-          <template v-if="sinOrden"><b class="text-amber-600" data-sin-orden>Sin orden (se hará con lo recibido)</b></template>
+          <template v-if="sinOrden">
+            <span v-if="envio?.ordenes_generadas?.length" data-ordenes-generadas>
+              Orden con lo recibido:
+              <el-link v-for="o in envio.ordenes_generadas" :key="o.id" type="primary" class="font-mono mr-1" @click="router.push({ name: 'empleado-orden', params: { id: o.id } })">{{ o.numero }}</el-link>
+            </span>
+            <b v-else class="text-amber-600" data-sin-orden>Sin orden (se hará con lo recibido)</b>
+          </template>
           <template v-else>{{ orden.tipo_orden_abreviatura }} <span class="font-mono">{{ orden.numero }}</span></template>
           · Requerimiento
           <span class="font-mono">{{ orden.requerimiento_numero }}</span> ({{ orden.area }} · {{ ambito(orden) }}) ·

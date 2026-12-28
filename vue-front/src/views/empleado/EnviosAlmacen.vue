@@ -135,9 +135,10 @@ onMounted(cargar)
         <el-table-column label="GUÍAS ENVIADAS A ALMACÉN" min-width="200">
           <template #default="{ row }">
             <div v-for="e in row.envios" :key="e.id" class="flex items-center gap-1.5 py-0.5">
-              <el-link type="primary" class="font-mono !text-xs" :data-abrir-envio="e.id" @click="abrir(e)">{{ e.guia || 'Sin guía' }}</el-link>
+              <el-link type="primary" class="font-mono !text-xs !whitespace-nowrap" :data-abrir-envio="e.id" @click="abrir(e)">{{ e.guia || 'Sin guía' }}</el-link>
               <el-tag size="small" :type="ENVIO_TIPO[e.estado]">{{ e.estado_texto }}</el-tag>
               <span class="text-xs text-gray-500 truncate">{{ e.almacen }}</span>
+              <span v-for="o in e.ordenes" :key="o.id" class="text-xs font-mono whitespace-nowrap" data-orden-generada>{{ o.numero }}</span>
             </div>
             <span v-if="!row.envios.length" class="text-xs text-gray-400">Aún no se envía</span>
           </template>

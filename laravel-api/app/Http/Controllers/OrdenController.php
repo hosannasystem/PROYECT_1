@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Comprobante;
 use App\Models\CondicionPago;
 use App\Models\CuentaEmpleado;
 use App\Models\Empleado;
+use App\Models\EnvioAlmacen;
 use App\Models\Moneda;
 use App\Models\Orden;
 use App\Models\OrdenItem;
@@ -16,6 +18,7 @@ use App\Models\TipoRequerimiento;
 use App\Mail\OrdenProveedorMail;
 use App\Services\AprobacionOrdenes;
 use App\Services\CorreoEmpresa;
+use App\Services\OrdenDesdeRecepcion;
 use App\Services\OrdenPdf;
 use App\Services\OrdenFormato;
 use App\Services\PreciosSugeridos;
@@ -34,6 +37,9 @@ use Illuminate\Validation\ValidationException;
  * es la de hoy, 3) ver la orden con el modelo. Luego el logístico la manda
  * a aprobar (gerente y/o administrador, según la configuración). Si se la
  * rechazan, la corrige y la manda otra vez. Se puede anular.
+ *
+ * Si el requerimiento genera la orden «después de recibir», sale una orden
+ * por guía con lo que el almacén recibió conforme (OrdenDesdeRecepcion).
  */
 class OrdenController extends Controller
 {
@@ -54,7 +60,8 @@ class OrdenController extends Controller
 
     /**
      * Pendientes de orden: por requerimiento y proveedor, los productos que
-     * el proveedor ya atendió y aún no están en una orden vigente.
+     * el proveedor ya atendió y aún no están en una orden vigente; y por
+     * guía, lo que el almacén recibió conforme sin orden.
      */
     public function porGenerar(Request $request)
     {
@@ -77,7 +84,7 @@ class OrdenController extends Controller
         $pagina = (clone $base)
             ->when($request->query('estado'), fn ($q, $e) => $q->where('estado', $e))
             ->with(['tipoOrden:id,nombre,abreviatura', 'proveedor:id,codigo,ruc,razon_social', 'moneda:id,codigo,simbolo',
-                'proyecto:id,codigo', 'requerimiento:id,correlativo,codigo_area,anio,fecha', 'aprobaciones'])
+                'proyecto:id,codigo', 'requerimiento:id,correlativo,codigo_area,anio,fecha', 'aprobaciones', 'envioAlmacen:id,guia_serie,guia_numero'])
             ->orderByDesc('id')
             ->paginate((int) ($request->query('por_pagina') ?: 20));
 
@@ -98,17 +105,36 @@ class OrdenController extends Controller
         $req = $envio->requerimiento()->with(['tipoRequerimiento.tipoOrden:id,nombre,abreviatura,activo', 'proyecto:id,codigo,nombre,numero_contrato'])->first();
         abort_unless($req && $req->empresa_id === $empresaId, 404);
         $this->verificarMomento($req);
+
+        return $this->datosParaGenerar($req, $envio);
+    }
+
+    /** Lo mismo que `preparar`, con lo que el almacén recibió conforme en una guía. */
+    public function prepararRecibido(Request $request, EnvioAlmacen $envioAlmacen)
+    {
+        abort_unless($envioAlmacen->empresa_id === $this->cuenta($request)->empresa_id, 404);
+        OrdenDesdeRecepcion::verificar($envioAlmacen);
+        $req = $envioAlmacen->requerimiento()->with(['tipoRequerimiento.tipoOrden:id,nombre,abreviatura,activo', 'proyecto:id,codigo,nombre,numero_contrato'])->first();
+
+        return $this->datosParaGenerar($req, $envioAlmacen->requerimientoEnvio, $envioAlmacen);
+    }
+
+    private function datosParaGenerar(Requerimiento $req, RequerimientoEnvio $envio, ?EnvioAlmacen $recibido = null)
+    {
+        $empresaId = $req->empresa_id;
         $envio->load('proveedor:id,codigo,ruc,razon_social,direccion,celular,correo');
 
-        $libres = $this->asignacionesLibres($envio);
+        $libres = $this->asignacionesLibres($envio, null, $recibido);
         $sugeridos = PreciosSugeridos::para($empresaId, $envio->proveedor_id, $libres->map(fn ($a) => $a->item));
         $tipoOrden = $req->tipoRequerimiento?->tipoOrden;
-        $monedaSugerida = PreciosSugeridos::moneda($empresaId, collect($sugeridos)->flatten(1));
+        $monedaSugerida = $recibido?->moneda_id ?? PreciosSugeridos::moneda($empresaId, collect($sugeridos)->flatten(1));
 
         $empresa = $req->empresa()->first(['id', 'razon_social', 'ruc', 'direccion', 'correo', 'telefono', 'logo_path']);
 
         return response()->json(['data' => [
             'requerimiento_envio_id' => $envio->id,
+            'recepcion' => $recibido ? OrdenDesdeRecepcion::guia($recibido) : null,
+            'incluye_igv' => $recibido?->incluye_igv ?? true,
             'empresa' => ['razon_social' => $empresa->razon_social, 'ruc' => $empresa->ruc, 'direccion' => $empresa->direccion,
                 'correo' => $empresa->correo, 'telefono' => $empresa->telefono, 'logo_url' => $empresa->logo_url],
             'requerimiento' => [
@@ -131,7 +157,8 @@ class OrdenController extends Controller
                 'descripcion' => $a->item->descripcion,
                 'unidad' => $a->item->unidadMedida?->nombre,
                 'unidad_abreviatura' => $a->item->unidadMedida?->abreviatura,
-                'cantidad' => (float) $a->item->cantidad,
+                'cantidad' => (float) ($a->cantidad_orden ?? $a->item->cantidad),
+                'acordado' => $a->acordado,
                 'atendido_en' => $a->atendido_en?->toIso8601String(),
                 'sugeridos' => array_values($sugeridos[$a->item->id] ?? []),
             ])->values(),
@@ -144,7 +171,12 @@ class OrdenController extends Controller
         $cuenta = $this->cuenta($request);
         $empresaId = $cuenta->empresa_id;
         $data = $this->validar($request, $empresaId, true);
-        $envio = RequerimientoEnvio::with('requerimiento.tipoRequerimiento')->find($data['requerimiento_envio_id']);
+        $recibido = isset($data['envio_almacen_id']) ? EnvioAlmacen::where('empresa_id', $empresaId)->find($data['envio_almacen_id']) : null;
+        abort_if(isset($data['envio_almacen_id']) && ! $recibido, 404, 'Esa guía no existe.');
+        if ($recibido) {
+            OrdenDesdeRecepcion::verificar($recibido);
+        }
+        $envio = RequerimientoEnvio::with('requerimiento.tipoRequerimiento')->find($recibido?->requerimiento_envio_id ?? $data['requerimiento_envio_id']);
         abort_unless($envio && $envio->requerimiento?->empresa_id === $empresaId, 404, 'Ese envío no existe.');
         $req = $envio->requerimiento;
         $tipoOrdenId = $req->tipoRequerimiento?->tipo_orden_id;
@@ -154,12 +186,14 @@ class OrdenController extends Controller
         $logistico = $this->empleadoLogistica($cuenta);
 
         try {
-            $orden = DB::transaction(function () use ($data, $envio, $req, $tipoOrdenId, $empresaId, $logistico) {
+            $orden = DB::transaction(function () use ($data, $envio, $recibido, $req, $tipoOrdenId, $empresaId, $logistico) {
                 Requerimiento::whereKey($req->id)->lockForUpdate()->first();
                 $actual = $req->fresh();
                 abort_unless(in_array($actual->estado, self::CON_ATENDIDOS, true), 409, 'Este requerimiento ya no admite órdenes.');
-                $this->verificarMomento($actual);
-                $asignaciones = $this->asignacionesElegidas($envio, $data['items']);
+                if (! $recibido) {
+                    $this->verificarMomento($actual);
+                }
+                $asignaciones = $this->asignacionesElegidas($envio, $data['items'], null, $recibido);
                 $hoy = now()->setTimezone(Requerimiento::ZONA);
                 $cond = CondicionPago::find($data['condicion_pago_id']);
 
@@ -172,6 +206,7 @@ class OrdenController extends Controller
                     'fecha' => $hoy->format('Y-m-d'),
                     'requerimiento_id' => $req->id,
                     'requerimiento_envio_id' => $envio->id,
+                    'envio_almacen_id' => $recibido?->id,
                     'proveedor_id' => $envio->proveedor_id,
                     'proyecto_id' => $req->proyecto_id,
                     'moneda_id' => $data['moneda_id'],
@@ -203,7 +238,7 @@ class OrdenController extends Controller
         if ($orden->editable()) {
             $envio = $orden->envio;
             $enOrden = $orden->items->pluck('requerimiento_item_asignacion_id')->all();
-            $libres = $this->asignacionesLibres($envio)->reject(fn ($a) => in_array($a->id, $enOrden, true))->values();
+            $libres = $this->asignacionesLibres($envio, null, $orden->envioAlmacen)->reject(fn ($a) => in_array($a->id, $enOrden, true))->values();
             $itemsOrden = $orden->items()->with('requerimientoItem')->get()->map(fn ($i) => $i->requerimientoItem);
             $sugeridos = PreciosSugeridos::para($orden->empresa_id, $orden->proveedor_id, $libres->map(fn ($a) => $a->item)->concat($itemsOrden));
             foreach ($detalle['items'] as $k => $it) {
@@ -212,7 +247,8 @@ class OrdenController extends Controller
             $detalle['disponibles'] = $libres->map(fn ($a) => [
                 'asignacion_id' => $a->id, 'requerimiento_item_id' => $a->item->id, 'item' => $a->item->item,
                 'descripcion' => $a->item->descripcion, 'unidad' => $a->item->unidadMedida?->nombre,
-                'unidad_abreviatura' => $a->item->unidadMedida?->abreviatura, 'cantidad' => (float) $a->item->cantidad,
+                'unidad_abreviatura' => $a->item->unidadMedida?->abreviatura, 'cantidad' => (float) ($a->cantidad_orden ?? $a->item->cantidad),
+                'acordado' => $a->acordado,
                 'sugeridos' => array_values($sugeridos[$a->item->id] ?? []),
             ])->values()->all();
         }
@@ -233,7 +269,7 @@ class OrdenController extends Controller
                 $o = Orden::whereKey($orden->id)->lockForUpdate()->first();
                 abort_unless($o->editable(), 409, 'Esta orden ya no se puede cambiar (está '.mb_strtolower(Orden::ESTADOS[$o->estado]).').');
                 Requerimiento::whereKey($o->requerimiento_id)->lockForUpdate()->first();
-                $asignaciones = $this->asignacionesElegidas($o->envio, $data['items'], $o->id);
+                $asignaciones = $this->asignacionesElegidas($o->envio, $data['items'], $o->id, $o->envioAlmacen);
                 $cond = CondicionPago::find($data['condicion_pago_id']);
                 $o->forceFill([
                     'moneda_id' => $data['moneda_id'],
@@ -293,6 +329,9 @@ class OrdenController extends Controller
             // Si ya se mandó material al almacén, primero se anulan esos envíos (Bloque F).
             abort_if($o->enviosAlmacen()->where('estado', '<>', \App\Models\EnvioAlmacen::ANULADO)->exists(), 409,
                 'Esta orden tiene envíos a almacén: anúlalos o bórralos primero en «Envío a almacén».');
+            // Lo ya recibido no la detiene, pero sí lo que el proveedor ya facturó con ella.
+            abort_if($o->envio_almacen_id && $o->comprobantes()->where('estado', '<>', Comprobante::ANULADO)->exists(), 409,
+                'El proveedor ya registró un comprobante de esta orden: primero debe anularlo.');
             $o->anular($motivo);
         });
 
@@ -387,13 +426,14 @@ class OrdenController extends Controller
     private function verificarMomento(Requerimiento $req): void
     {
         abort_if($req->orden_momento === TipoRequerimiento::ORDEN_DESPUES, 409,
-            'Este requerimiento genera la orden después de recibir el material: primero mándalo al almacén en «Envío a almacén».');
+            'Este requerimiento genera la orden después de recibir el material: mándalo al almacén en «Envío a almacén» y, cuando lo reciban conforme, saldrá aquí por cada guía.');
     }
 
     private function validar(Request $request, int $empresaId, bool $nueva): array
     {
         return $request->validate([
-            'requerimiento_envio_id' => [$nueva ? 'required' : 'prohibited', 'integer'],
+            'requerimiento_envio_id' => $nueva ? ['required_without:envio_almacen_id', 'prohibits:envio_almacen_id', 'integer'] : ['prohibited'],
+            'envio_almacen_id' => $nueva ? ['integer'] : ['prohibited'],
             'moneda_id' => ['required', 'integer', Rule::exists('monedas', 'id')->where('empresa_id', $empresaId)->where('activo', true)],
             'condicion_pago_id' => ['required', 'integer', Rule::exists('condiciones_pago', 'id')->where('empresa_id', $empresaId)->where('activo', true)],
             'incluye_igv' => ['required', 'boolean'],
@@ -421,14 +461,16 @@ class OrdenController extends Controller
      *
      * @return Collection<int, Asignacion> por asignacion_id
      */
-    private function asignacionesElegidas(RequerimientoEnvio $envio, array $items, ?int $ordenId = null): Collection
+    private function asignacionesElegidas(RequerimientoEnvio $envio, array $items, ?int $ordenId = null, ?EnvioAlmacen $recibido = null): Collection
     {
         $ids = collect($items)->pluck('asignacion_id')->map(fn ($v) => (int) $v)->all();
-        $libres = $this->asignacionesLibres($envio, $ordenId)->keyBy('id');
+        $libres = $this->asignacionesLibres($envio, $ordenId, $recibido)->keyBy('id');
         $errores = [];
         foreach ($items as $k => $it) {
             if (! $libres->has((int) $it['asignacion_id'])) {
-                $errores["items.$k.asignacion_id"] = ['Este producto no está atendido por el proveedor o ya está en otra orden.'];
+                $errores["items.$k.asignacion_id"] = [$recibido
+                    ? 'Este producto de la guía no está conforme o ya está en otra orden.'
+                    : 'Este producto no está atendido por el proveedor o ya está en otra orden.'];
             }
         }
         $req = $envio->requerimiento;
@@ -458,10 +500,11 @@ class OrdenController extends Controller
                 'item' => ++$n,
                 'requerimiento_item_id' => $a->item->id,
                 'requerimiento_item_asignacion_id' => $a->id,
+                'envio_almacen_item_id' => $a->envio_almacen_item_id,
                 'material_id' => $a->item->material_id,
                 'descripcion' => $a->item->descripcion,
                 'unidad_medida_id' => $a->item->unidad_medida_id,
-                'cantidad' => $a->item->cantidad,
+                'cantidad' => $a->cantidad_orden ?? $a->item->cantidad,
                 'precio' => round((float) $it['precio'], 4),
                 'total' => 0,
                 'cotizacion_precio_envio_id' => $it['cotizacion_precio_envio_id'] ?? null,
@@ -471,10 +514,15 @@ class OrdenController extends Controller
 
     /**
      * Productos atendidos de ese proveedor en ese requerimiento que no están
-     * en una orden vigente (o están en la orden $ordenId).
+     * en una orden vigente (o están en la orden $ordenId). Con $recibido, los
+     * que llegaron conformes en esa guía.
      */
-    private function asignacionesLibres(RequerimientoEnvio $envio, ?int $ordenId = null): Collection
+    private function asignacionesLibres(RequerimientoEnvio $envio, ?int $ordenId = null, ?EnvioAlmacen $recibido = null): Collection
     {
+        if ($recibido) {
+            return OrdenDesdeRecepcion::asignaciones($recibido, $ordenId);
+        }
+
         return Asignacion::where('requerimiento_envio_id', $envio->id)
             ->where('estado', Asignacion::ATENDIDO)
             ->whereNotExists(function ($q) use ($ordenId) {
@@ -489,7 +537,7 @@ class OrdenController extends Controller
             ->values();
     }
 
-    /** Lista «por generar»: un registro por requerimiento y proveedor con productos libres. */
+    /** Lista «por generar»: primero las guías ya recibidas; luego, un registro por requerimiento y proveedor con productos libres. */
     private function pendientes(int $empresaId, string $buscar): array
     {
         $filas = DB::table('requerimiento_item_asignaciones as a')
@@ -517,8 +565,9 @@ class OrdenController extends Controller
                 tor.nombre as tipo_orden, tor.abreviatura as tipo_orden_abreviatura, count(*) as productos, max(a.atendido_en) as atendido_en')
             ->get();
 
-        return $filas->map(fn ($f) => [
+        return array_merge(OrdenDesdeRecepcion::pendientes($empresaId, $buscar), $filas->map(fn ($f) => [
             'envio_id' => $f->envio_id,
+            'recepcion' => null,
             'requerimiento_id' => $f->requerimiento_id,
             'requerimiento_numero' => str_pad((string) $f->correlativo, 4, '0', STR_PAD_LEFT).'-'.str_pad((string) $f->codigo_area, 4, '0', STR_PAD_LEFT).'-'.$f->anio,
             'requerimiento_fecha' => $f->fecha,
@@ -532,7 +581,7 @@ class OrdenController extends Controller
             'tipo_orden_abreviatura' => $f->tipo_orden_abreviatura,
             'productos' => (int) $f->productos,
             'atendido_en' => $f->atendido_en,
-        ])->values()->all();
+        ])->values()->all());
     }
 
     private function fila(Orden $o): array
@@ -555,6 +604,7 @@ class OrdenController extends Controller
             'moneda' => $o->moneda ? ['codigo' => $o->moneda->codigo, 'simbolo' => $o->moneda->simbolo] : null,
             'total' => (float) $o->total,
             'aprobacion' => OrdenFormato::estadoAprobacion($o),
+            'guia_recibida' => $o->envioAlmacen?->guia,
             'motivo_rechazo' => $o->estado === Orden::RECHAZADA ? $o->motivo_rechazo : null,
             'enviada_proveedor_en' => $o->enviada_proveedor_en?->toIso8601String(),
             'vista_proveedor_en' => $o->vista_proveedor_en?->toIso8601String(),

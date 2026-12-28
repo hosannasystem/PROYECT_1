@@ -86,7 +86,7 @@ class RecepcionAlmacenController extends Controller
         $pagina = (clone $base)
             ->when($request->query('ver', 'por_recibir') === 'por_recibir', $enRuta)
             ->with(['almacen:id,nombre,codigo,tipo', 'proveedor:id,ruc,razon_social', 'requerimiento:id,correlativo,codigo_area,anio,fecha,area_nombre,proyecto_id',
-                'requerimiento.proyecto:id,codigo', 'orden:id,correlativo,anio,tipo_orden_id', 'orden.tipoOrden:id,abreviatura', 'items:id,envio_almacen_id,estado'])
+                'requerimiento.proyecto:id,codigo', 'orden:id,correlativo,anio,tipo_orden_id', 'orden.tipoOrden:id,abreviatura', 'ordenesGeneradas.tipoOrden:id,abreviatura', 'items:id,envio_almacen_id,estado'])
             ->orderByDesc('enviado_en')->orderByDesc('id')
             ->paginate((int) ($request->query('por_pagina') ?: 20));
 
@@ -293,7 +293,7 @@ class RecepcionAlmacenController extends Controller
             'area' => $req?->area_nombre,
             'ambito' => $req?->proyecto_id ? 'proyecto' : 'corporativo',
             'proyecto' => $req?->proyecto?->codigo,
-            'orden_numero' => $e->orden ? $e->orden->tipoOrden?->abreviatura.' '.$e->orden->numero : null,
+            'orden_numero' => $e->numeroOrden(),
             'proveedor' => $e->proveedor?->razon_social,
             'guia' => $e->guia,
             'guia_fecha' => $e->guia_fecha?->format('Y-m-d'),

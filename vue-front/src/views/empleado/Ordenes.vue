@@ -12,7 +12,7 @@ import { ESTADO_TIPO, ESTADO_TEXTO, APROBACION_TEXTO, APROBACION_TIPO, dinero } 
 /**
  * «8. ÓRDENES — ELABORAR ORDEN» (Logística), según la hoja del usuario:
  * pestaña «Por generar» (requerimientos con productos que el proveedor ya
- * atendió: «Clic para generar») y las órdenes por estado, con su aprobación
+ * atendió o guías ya recibidas conformes: «Clic para generar») y las órdenes por estado, con su aprobación
  * (administrador y gerente) y el envío al proveedor.
  */
 const router = useRouter()
@@ -78,7 +78,7 @@ watch(pestana, (v) => {
   cargar()
 })
 
-const generar = (fila) => router.push({ name: 'empleado-orden-nueva', params: { envio: fila.envio_id } })
+const generar = (fila) => router.push(fila.recepcion ? { name: 'empleado-orden-recibida', params: { recibido: fila.recepcion.envio_almacen_id } } : { name: 'empleado-orden-nueva', params: { envio: fila.envio_id } })
 const abrir = (fila) => router.push({ name: 'empleado-orden', params: { id: fila.id } })
 
 async function mandarAprobar(fila) {
@@ -113,8 +113,8 @@ onMounted(cargar)
     <div class="mb-4">
       <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Órdenes</h2>
       <p class="text-sm text-gray-500 dark:text-gray-400">
-        Genera la orden de compra o de servicio con los productos que el proveedor ya atendió. El número y la fecha salen
-        solos; luego la envías a aprobación.
+        Genera la orden de compra o de servicio con los productos que el proveedor ya atendió o, si el requerimiento lleva la
+        orden después, con lo que el almacén recibió conforme en cada guía. El número y la fecha salen solos; luego la envías a aprobación.
       </p>
     </div>
 
@@ -128,7 +128,7 @@ onMounted(cargar)
         v-model="buscar"
         :prefix-icon="Search"
         clearable
-        :placeholder="pestana === 'por_generar' ? 'N.º de requerimiento, proveedor o RUC' : 'N.º de orden o requerimiento, proveedor o RUC'"
+        :placeholder="pestana === 'por_generar' ? 'N.º de requerimiento, guía, proveedor o RUC' : 'N.º de orden o requerimiento, proveedor o RUC'"
         class="!w-80"
         data-buscar
         @input="buscarLuego"
@@ -152,16 +152,26 @@ onMounted(cargar)
         <el-table-column label="TIPO DE ORDEN" width="110">
           <template #default="{ row }">{{ row.tipo_orden }}</template>
         </el-table-column>
-        <el-table-column label="PROVEEDOR" min-width="200">
+        <el-table-column label="PROVEEDOR" min-width="180">
           <template #default="{ row }">
             <div class="font-medium">{{ row.proveedor.razon_social }}</div>
             <div class="text-xs text-gray-500">{{ row.proveedor.codigo }} · RUC {{ row.proveedor.ruc }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="PRODUCTOS ATENDIDOS" width="110" align="center" prop="productos" />
+        <el-table-column label="LA ORDEN SALE DE" width="165">
+          <template #default="{ row }">
+            <template v-if="row.recepcion">
+              <el-tag size="small" type="warning" :data-recibido="row.recepcion.guia">Recibido en almacén</el-tag>
+              <div class="text-xs">Guía <span class="font-mono">{{ row.recepcion.guia }}</span></div>
+              <div v-if="row.recepcion.por_regularizar.length" class="text-xs text-amber-600">Falta quedar conforme: {{ row.recepcion.por_regularizar.length }}</div>
+            </template>
+            <span v-else class="text-xs text-gray-500">Lo que atendió el proveedor</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="PRODUCTOS PARA LA ORDEN" width="110" align="center" prop="productos" />
         <el-table-column label="GENERAR ORDEN" width="150" align="center">
           <template #default="{ row }">
-            <el-button type="primary" size="small" :data-generar="row.envio_id" @click="generar(row)">Clic para generar</el-button>
+            <el-button type="primary" size="small" :data-generar="row.recepcion ? `guia-${row.recepcion.guia}` : row.envio_id" @click="generar(row)">Clic para generar</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -182,6 +192,7 @@ onMounted(cargar)
           <template #default="{ row }">
             <el-link type="primary" class="font-mono !whitespace-nowrap" :data-abrir="row.numero" @click="abrir(row)">{{ row.tipo_orden_abreviatura }} {{ row.numero }}</el-link>
             <div class="text-xs text-gray-500">{{ fechaCorta(row.fecha) }}</div>
+            <div v-if="row.guia_recibida" class="text-xs text-amber-600">Guía {{ row.guia_recibida }}</div>
           </template>
         </el-table-column>
         <el-table-column label="PROVEEDOR" min-width="150">
@@ -230,7 +241,7 @@ onMounted(cargar)
 
       <div v-if="vacio" class="p-8 text-center text-sm text-gray-500" data-vacio>
         <template v-if="pestana === 'por_generar'">
-          {{ buscar ? 'Nada con esa búsqueda.' : 'No hay productos atendidos esperando orden. Cuando un proveedor dé OK en «Requerimientos por atender», aparecerán aquí.' }}
+          {{ buscar ? 'Nada con esa búsqueda.' : 'No hay productos atendidos esperando orden. Aparecen cuando un proveedor da OK en «Requerimientos por atender» o cuando el almacén recibe conforme una guía sin orden.' }}
         </template>
         <template v-else>No hay órdenes{{ buscar ? ' con esa búsqueda' : ' en esta pestaña' }}.</template>
       </div>

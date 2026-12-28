@@ -59,10 +59,22 @@ class EnvioAlmacen extends Model
         return $this->belongsTo(Orden::class);
     }
 
-    /** Todavía no tiene orden (se hará con lo recibido conforme). */
+    /** Nació sin orden (se hace con lo recibido conforme: ver ordenesGeneradas). */
     public function sinOrden(): bool
     {
         return $this->orden_id === null;
+    }
+
+    /** Órdenes no anuladas hechas con lo que se recibió de esta guía. */
+    public function ordenesGeneradas(): HasMany
+    {
+        return $this->hasMany(Orden::class)->where('estado', '<>', Orden::ANULADA)->orderBy('id');
+    }
+
+    /** «OC 00001-2026»: la orden con que nació o las que se hicieron con lo recibido. */
+    public function numeroOrden(): ?string
+    {
+        return ($this->orden ? collect([$this->orden]) : $this->ordenesGeneradas)->map(fn (Orden $o) => $o->numeroConTipo())->implode(', ') ?: null;
     }
 
     /** El proveedor y sus productos en el requerimiento (solo si nació sin orden). */

@@ -9,7 +9,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * Producto de una orden: sale de un producto del requerimiento que el
  * proveedor atendió. Un producto está a lo más en una orden vigente
- * (`vigente` = false cuando la orden se anula).
+ * (`vigente` = false cuando la orden se anula). Si la orden se hace con lo
+ * recibido, sale de un producto de la guía y la regla es por ese producto.
  */
 class OrdenItem extends Model
 {
@@ -27,6 +28,7 @@ class OrdenItem extends Model
             'item' => 'integer',
             'requerimiento_item_id' => 'integer',
             'requerimiento_item_asignacion_id' => 'integer',
+            'envio_almacen_item_id' => 'integer',
             'material_id' => 'integer',
             'unidad_medida_id' => 'integer',
             'cotizacion_precio_envio_id' => 'integer',
@@ -66,6 +68,12 @@ class OrdenItem extends Model
     public function precioLista(): BelongsTo
     {
         return $this->belongsTo(CotizacionPrecioEnvio::class, 'cotizacion_precio_envio_id');
+    }
+
+    /** El producto recibido del que salió (órdenes «después de recibir»). */
+    public function envioAlmacenItem(): BelongsTo
+    {
+        return $this->belongsTo(EnvioAlmacenItem::class);
     }
 
     /** Envíos de este producto al almacén (Bloque F). */

@@ -44,7 +44,7 @@ class ConformidadAlmacenController extends Controller
         $pagina = (clone $base)
             ->when($ver !== 'todos', fn ($q) => $q->whereIn('estado', self::VER[$ver]))
             ->with(['envio.requerimiento:id,correlativo,codigo_area,anio,area_nombre,proyecto_id', 'envio.requerimiento.proyecto:id,codigo,nombre',
-                'envio.orden:id,correlativo,anio,tipo_orden_id', 'envio.orden.tipoOrden:id,abreviatura', 'envio.proveedor:id,razon_social',
+                'envio.orden:id,correlativo,anio,tipo_orden_id', 'envio.orden.tipoOrden:id,abreviatura', 'ordenItemGenerado.orden.tipoOrden:id,abreviatura', 'envio.proveedor:id,razon_social',
                 'envio.almacen:id,nombre', 'unidadMedida:id,abreviatura', 'reingresos'])
             ->orderByDesc(EnvioAlmacen::select('enviado_en')->whereColumn('envios_almacen.id', 'envio_almacen_items.envio_almacen_id'))
             ->orderBy('envio_almacen_id')->orderBy('item')
@@ -81,6 +81,7 @@ class ConformidadAlmacenController extends Controller
                         ->whereRaw("LPAD(correlativo::text, 4, '0') || '-' || LPAD(codigo_area::text, 4, '0') || '-' || anio LIKE ?", [$like])
                         ->orWhereRaw('UPPER(area_nombre) LIKE ?', [$like])))
                     ->orWhereHas('envio.orden', fn ($o) => $o->whereRaw("LPAD(correlativo::text, 5, '0') || '-' || anio LIKE ?", [$like]))
+                    ->orWhereHas('ordenItemGenerado.orden', fn ($o) => $o->whereRaw("LPAD(correlativo::text, 5, '0') || '-' || anio LIKE ?", [$like]))
                     ->orWhereHas('envio.proveedor', fn ($p) => $p->whereRaw('UPPER(razon_social) LIKE ?', [$like])));
             });
     }
@@ -109,7 +110,7 @@ class ConformidadAlmacenController extends Controller
             'requerimiento_numero' => $req?->numero,
             'area' => $req?->area_nombre,
             'proyecto' => $req?->proyecto ? $req->proyecto->codigo.' · '.$req->proyecto->nombre : null,
-            'orden_numero' => $e->orden ? trim($e->orden->tipoOrden?->abreviatura.' '.$e->orden->numero) : null,
+            'orden_numero' => $i->numeroOrden(),
             'proveedor' => $e->proveedor?->razon_social,
             'almacen' => $e->almacen?->nombre,
             'guia' => $e->guia,

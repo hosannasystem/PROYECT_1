@@ -82,6 +82,23 @@ class EnvioAlmacenItem extends Model
         return $this->belongsTo(OrdenItem::class);
     }
 
+    /** Su producto en la orden que se hizo con lo recibido (si el envío nació sin orden). */
+    public function ordenItemGenerado(): HasOne
+    {
+        return $this->hasOne(OrdenItem::class)->where('vigente', true);
+    }
+
+    /** La orden de este producto; con $soloEnviada, nada si el proveedor todavía no la recibe. */
+    public function numeroOrden(bool $soloEnviada = false): ?string
+    {
+        if ($this->envio->orden) {
+            return $this->envio->orden->numeroConTipo(); // el envío nació de ella: el proveedor ya la tenía
+        }
+        $o = $this->ordenItemGenerado?->orden;
+
+        return $o && (! $soloEnviada || $o->estado === Orden::ENVIADA) ? $o->numeroConTipo() : null;
+    }
+
     public function requerimientoItem(): BelongsTo
     {
         return $this->belongsTo(RequerimientoItem::class);

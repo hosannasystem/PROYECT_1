@@ -197,18 +197,25 @@ class ControlGasto
     /** Lo pedido (menos lo rechazado y anulado) con su orden vigente, si ya tiene. */
     private function lineas(callable $filtro): Collection
     {
+        // Lo que llegó en varias guías puede tener varias órdenes: sale una línea por orden y lo pedido se cuenta en la primera.
+        $vistos = [];
+
         return DB::table('requerimiento_items as i')->join('requerimientos as r', 'r.id', '=', 'i.requerimiento_id')
             ->leftJoin('unidades_medida as u', 'u.id', '=', 'i.unidad_medida_id')
             ->leftJoin('orden_items as oi', fn ($j) => $j->on('oi.requerimiento_item_id', '=', 'i.id')->where('oi.vigente', true))
             ->leftJoin('ordenes as o', 'o.id', '=', 'oi.orden_id')->leftJoin('tipos_orden as t', 't.id', '=', 'o.tipo_orden_id')
             ->leftJoin('monedas as m', 'm.id', '=', 'o.moneda_id')->leftJoin('proveedores as pr', 'pr.id', '=', 'o.proveedor_id')
             ->where('r.empresa_id', $this->proyecto->empresa_id)->whereNotIn('r.estado', PedidoPorPartida::NO_CUENTAN)->where($filtro)
-            ->orderBy('r.fecha')->orderBy('i.id')
+            ->orderBy('r.fecha')->orderBy('i.id')->orderBy('oi.id')
             ->get(['i.id', 'i.presupuesto_partida_id', 'i.presupuesto_gasto_id', 'i.insumo_clave', 'i.insumo', 'i.insumo_unidad', 'i.equivale', 'i.descripcion', 'i.cantidad', 'u.abreviatura as unidad',
                 'r.correlativo', 'r.codigo_area', 'r.anio', 'r.fecha', 'r.area_nombre', 'r.solicitante_nombre',
                 'oi.cantidad as orden_cantidad', 'oi.precio', 'oi.total', 'o.id as orden_id', 'o.correlativo as orden_correlativo', 'o.anio as orden_anio', 'o.fecha as orden_fecha',
                 'o.estado as orden_estado', 'o.incluye_igv', 't.abreviatura as orden_tipo', 'm.codigo as moneda', 'pr.razon_social as proveedor'])
-            ->each(fn ($l) => $l->monto = $l->orden_id === null ? null : $this->monto($l));
+            ->each(function ($l) use (&$vistos) {
+                $l->monto = $l->orden_id === null ? null : $this->monto($l);
+                $l->pedida = isset($vistos[$l->id]) ? '0' : $l->cantidad;
+                $vistos[$l->id] = true;
+            });
     }
 
     /** Lo de la orden sin IGV y en la moneda del presupuesto; null si no hay cómo convertirlo. */
@@ -234,7 +241,7 @@ class ControlGasto
     /** Lo pedido en la unidad del APU. */
     private function enApu(object $l): string
     {
-        return bcmul($l->cantidad, $l->equivale, 4);
+        return bcmul($l->pedida, $l->equivale, 4);
     }
 
     /** 0001-05-2026, de una fila con correlativo, codigo_area y anio. */

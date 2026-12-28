@@ -77,7 +77,8 @@ class EnvioAlmacenController extends Controller
         ]);
         $empresaId = $this->cuenta($request)->empresa_id;
         $buscar = trim((string) $request->query('buscar'));
-        $base = Orden::where('empresa_id', $empresaId)->where('estado', Orden::ENVIADA)
+        // Las hechas con lo recibido no tienen nada por mandar.
+        $base = Orden::where('empresa_id', $empresaId)->where('estado', Orden::ENVIADA)->whereNull('envio_almacen_id')
             ->when($buscar !== '', function ($q) use ($buscar) {
                 $like = '%'.str_replace(['%', '_'], ['\%', '\_'], mb_strtoupper($buscar)).'%';
                 if (preg_match('/^0*(\d{1,5})(?:-(\d{4}))?$/', $buscar, $m)) {
@@ -128,7 +129,7 @@ class EnvioAlmacenController extends Controller
         ]);
         $base = EnvioSinOrden::consulta($this->cuenta($request)->empresa_id, trim((string) $request->query('buscar')));
         $pagina = (clone $base)->when($request->query('ver', 'pendientes') === 'pendientes', fn ($q) => EnvioSinOrden::soloPendientes($q))
-            ->with(['enviosAlmacen.almacen:id,nombre,codigo,tipo', 'enviosAlmacen.items:id,envio_almacen_id,estado,comentario,estado_material'])
+            ->with(['enviosAlmacen.almacen:id,nombre,codigo,tipo', 'enviosAlmacen.items:id,envio_almacen_id,estado,comentario,estado_material', 'enviosAlmacen.ordenesGeneradas.tipoOrden:id,abreviatura'])
             ->orderByDesc('id')->paginate((int) ($request->query('por_pagina') ?: 20));
 
         return response()->json([
@@ -201,6 +202,7 @@ class EnvioAlmacenController extends Controller
         $envio = $this->guardando(fn () => DB::transaction(function () use ($data, $orden, $logistico) {
             $o = Orden::whereKey($orden->id)->lockForUpdate()->first();
             abort_unless($o->estado === Orden::ENVIADA, 409, 'Solo se manda al almacén el material de una orden enviada al proveedor.');
+            abort_if($o->envio_almacen_id !== null, 409, 'Esta orden se hizo con material que el almacén ya recibió.');
             $almacen = $this->almacenValido($o->empresa_id, $data['almacen_id']);
             $e = new EnvioAlmacen($this->guia($data));
             $e->forceFill(['empresa_id' => $o->empresa_id, 'orden_id' => $o->id, 'requerimiento_id' => $o->requerimiento_id,
@@ -425,9 +427,15 @@ class EnvioAlmacenController extends Controller
                 'enviado_en' => $e->enviado_en?->toIso8601String(),
                 'productos' => $e->items->count(),
                 'estado_almacen' => self::resumenEstados($e->items),
+                'ordenes' => $e->sinOrden() ? self::ordenesGeneradas($e) : [],
                 'comentarios' => $e->items->pluck('comentario')->filter()->unique()->values()->all(),
             ])->values()->all(),
         ];
+    }
+
+    private static function ordenesGeneradas(EnvioAlmacen $e): array
+    {
+        return $e->ordenesGeneradas->map(fn (Orden $o) => ['id' => $o->id, 'numero' => $o->numeroConTipo(), 'estado' => $o->estado])->all();
     }
 
     /** {estado: cantidad de productos} para mostrar «2 conformes, 1 observado». */
@@ -449,6 +457,7 @@ class EnvioAlmacenController extends Controller
             'editable' => $e->editable(),
             'anulable' => $e->anulable(),
             'orden' => $e->sinOrden() ? EnvioSinOrden::cabecera($e->requerimientoEnvio) : $this->cabeceraOrden($orden),
+            'ordenes_generadas' => $e->sinOrden() ? self::ordenesGeneradas($e) : [],
             'moneda_id' => $e->moneda_id,
             'moneda' => $e->moneda?->only(['id', 'nombre', 'codigo', 'simbolo']),
             'incluye_igv' => $e->incluye_igv,

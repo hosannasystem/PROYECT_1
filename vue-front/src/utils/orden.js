@@ -45,3 +45,9 @@ export function calcularTotales(lineas, incluyeIgv) {
   }
   return { lineas: totales, subtotal, igv: r2(total - subtotal), total }
 }
+
+/** ¿El precio de un producto recibido ya no es el que se acordó al mandar la guía? (misma moneda e IGV) */
+export function cambioAcordado(item, monedaId, incluyeIgv) {
+  const a = item.acordado
+  return !!a && a.moneda_id === monedaId && a.incluye_igv === incluyeIgv && Number(item.precio) !== Number(a.precio)
+}

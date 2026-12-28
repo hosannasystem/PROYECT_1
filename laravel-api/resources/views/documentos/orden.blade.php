@@ -103,6 +103,10 @@
                 <div class="centro" style="font-weight: bold; margin-top: 2px;">{{ $o['proyecto']['nombre'] ?? ($o['requerimiento']['area'] ?? '') }}</div>
                 <div class="sub">NÚMERO DE REQUERIMIENTO</div>
                 <div>{{ $o['requerimiento']['numero'] ?? '' }}</div>
+                @if ($o['recepcion'])
+                    <div class="sub">GUÍA DE REMISIÓN RECIBIDA</div>
+                    <div>{{ $o['recepcion']['guia'] }}</div>
+                @endif
                 <div class="sub">CONDICIÓN DE PAGO</div>
                 <div>{{ $o['condicion_pago'] }}</div>
                 @if ($o['proyecto'])
