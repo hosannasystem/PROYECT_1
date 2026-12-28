@@ -68,8 +68,8 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
         </template>
         <section v-for="s in secciones" :key="s.valor" class="mt-4" :data-seccion-gasto="s.valor">
           <h4 class="font-semibold">{{ s.texto }}</h4>
-          <p v-if="s.valor === 'mano_obra'" class="mb-1 text-xs text-gray-500">Todavía sin gasto registrado.</p>
-          <p v-else-if="s.valor === 'equipo'" class="mb-1 text-xs text-gray-500">Solo se cuentan los alquilados con una orden, no los propios.</p>
+          <p v-if="s.valor === 'mano_obra'" class="mb-1 text-xs text-gray-500">Sus horas reales son de toda la obra: están en la pestaña «Horas (HH y HM)».</p>
+          <p v-else-if="s.valor === 'equipo'" class="mb-1 text-xs text-gray-500">Aquí, los alquilados con una orden. Las horas de los propios son de toda la obra: están en la pestaña «Horas (HH y HM)».</p>
           <el-table :data="s.filas" border size="small" row-key="clave" :data-tabla-recursos="s.valor">
             <el-table-column v-if="s.valor !== 'mano_obra'" type="expand">
               <template #default="{ row }">

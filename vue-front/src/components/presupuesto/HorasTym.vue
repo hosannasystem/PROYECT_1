@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { verHorasTym, enlazarHorasTym } from '@/api/presupuestos'
 import { errorPresupuesto } from '@/utils/presupuesto'
+import { mesTexto as mes, notasHoras } from '@/utils/horasObra'
 import TablaHoras from '@/components/presupuesto/TablaHoras.vue'
 
 /**
@@ -41,21 +42,7 @@ async function enlazar(enlaces, hecho) {
     cargando.value = false
   }
 }
-const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'setiembre', 'octubre', 'noviembre', 'diciembre']
-const mes = (m) => `${MESES[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`
-const notas = computed(() => {
-  const d = datos.value
-  if (tipo.value === 'hh') {
-    return [
-      d.es_adicional && 'El tareo es de toda la obra, no de cada adicional: las HH reales se ven en el presupuesto del proyecto principal.',
-      d.tareos_abiertos.length && `El tareo de ${d.tareos_abiertos.map(mes).join(', ')} todavía no está cerrado: sus horas pueden cambiar.`,
-    ].filter(Boolean)
-  }
-  return [
-    d.partes_sin_terminar && `${d.partes_sin_terminar === 1 ? 'No se cuenta 1 parte' : `No se cuentan ${d.partes_sin_terminar} partes`} que el operador todavía no terminó o no aceptó.`,
-    d.livianos.length && `Estos equipos marcan km, no horas, y no se cuentan: ${d.livianos.join(', ')}. Si alguno se cobra por hora, debe estar como PESADO en el máster de equipos.`,
-  ].filter(Boolean)
-})
+const notas = computed(() => notasHoras(datos.value, tipo.value))
 </script>
 
 <template>

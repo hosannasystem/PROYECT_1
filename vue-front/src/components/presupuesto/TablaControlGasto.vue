@@ -5,13 +5,14 @@ import GastoPartida from './GastoPartida.vue'
 import ComprasGasto from './ComprasGasto.vue'
 import ControlGastosGenerales from './ControlGastosGenerales.vue'
 import HorasTym from './HorasTym.vue'
+import HorasApu from './HorasApu.vue'
 import { opcionesControlGasto, verControlGasto } from '@/api/controlGasto'
 import { numeroS10, simboloMoneda, nombreProyecto, GRUPOS_COSTO } from '@/utils/presupuesto'
 
 /**
  * «Control del gasto» (gerente y administrador corporativo): el costo directo de los APUs
  * contra las órdenes de compra, por partida y para los grupos marcados. La mano de
- * obra y los equipos propios todavía no tienen gasto registrado. Al tocar una partida se ve cada
+ * obra y los equipos propios se suman por sus horas en toda la obra (otra pestaña). Al tocar una partida se ve cada
  * insumo con sus pedidos y órdenes. En otra pestaña, los gastos generales. Un
  * presupuesto TYM no tiene APUs: su costo directo se ve por monto.
  */
@@ -21,7 +22,7 @@ const proyectoId = ref(null)
 const datos = ref(null)
 const cargando = ref(false)
 const soloMovidas = ref(false)
-const vista = ref('materiales') // materiales | gastos | horas (solo TYM)
+const vista = ref('materiales') // materiales | gastos | horas
 const grupos = ref(GRUPOS_COSTO.map((g) => g.valor)) // los marcados
 const abierta = ref(null)
 const viendo = ref(false)
@@ -55,6 +56,12 @@ async function cargar() {
     cargando.value = false
   }
 }
+/** Vuelve a leer los totales sin cerrar la pestaña de horas. */
+async function recargar() {
+  const id = proyectoId.value
+  const r = await verControlGasto(props.quien, id).catch(() => null)
+  if (r && id === proyectoId.value) datos.value = r
+}
 const conMovimiento = (p) => p.gastado || p.en_tramite || p.pasa_cantidad || p.fuera || p.sin_cambio
 const marcado = (g) => grupos.value.includes(g)
 const sumar = (montos) => montos.reduce((s, m) => s + Math.round(Number(m || 0) * 100), 0) / 100
@@ -70,19 +77,26 @@ const porGrupos = computed(() => (datos.value?.partidas || []).filter((p) => gru
     ...Object.fromEntries(['fuera', 'sin_cambio'].map((c) => [c, suyos.reduce((s, x) => s + x[c], 0)])),
   }
 }))
-/** Los grupos marcados que no tienen ni una orden: su saldo es todo lo presupuestado. */
-const sinGasto = computed(() => GRUPOS_COSTO.filter((g) => marcado(g.valor) && presupuestoDe(g.valor) && !datos.value.partidas.some((p) => Number(p.grupos[g.valor]?.gastado) || Number(p.grupos[g.valor]?.en_tramite))).map((g) => g.texto))
-const avisoGasto = computed(() => [
-  sinGasto.value.length && `${sinGasto.value.join(', ')}: todavía sin gasto registrado. Su saldo es todo lo presupuestado.`,
-  marcado('equipo') && presupuestoDe('equipo') && 'En Equipos solo se cuentan los alquilados con una orden, no los propios.',
-].filter(Boolean).join(' '))
-const filas = computed(() => porGrupos.value.filter((p) => !soloMovidas.value || conMovimiento(p)))
 const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
+/** Lo que cuestan las horas de los grupos marcados: es de toda la obra, no de una partida. */
+const HORAS = { mano_obra: { gasto_de: 'Mano de obra', faltan: ['cargo del tareo', 'cargos del tareo'] }, equipo: { gasto_de: 'Equipos propios', faltan: ['equipo de los partes', 'equipos de los partes'] } }
+const horas = computed(() => Object.entries(datos.value?.horas || {}).filter(([g]) => marcado(g)).map(([g, h]) => ({ ...h, ...HORAS[g], grupo: g })))
+const gastoHoras = computed(() => sumar(horas.value.map((h) => h.gasto)))
+/** Los grupos marcados sin órdenes ni horas: su saldo es todo lo presupuestado. */
+const sinGasto = computed(() => GRUPOS_COSTO.filter((g) => marcado(g.valor) && presupuestoDe(g.valor) && !Number(datos.value.horas[g.valor]?.gasto) && !datos.value.partidas.some((p) => Number(p.grupos[g.valor]?.gastado) || Number(p.grupos[g.valor]?.en_tramite))).map((g) => g.texto))
+const avisosGasto = computed(() => [
+  sinGasto.value.length && `${sinGasto.value.join(', ')}: todavía sin gasto registrado. Su saldo es todo lo presupuestado.`,
+  ...horas.value.filter((h) => Number(h.gasto)).map((h) => `${h.gasto_de}: ${dinero(h.gasto)} por sus horas en toda la obra. Está en el total, no en cada partida.`),
+  ...horas.value.filter((h) => h.sin_enlazar).map((h) => `Falta decir a qué recurso ${h.sin_enlazar === 1 ? 'va' : 'van'} ${h.sin_enlazar} ${h.faltan[h.sin_enlazar === 1 ? 0 : 1]}: sus horas no se suman.`),
+].filter(Boolean))
+const filas = computed(() => porGrupos.value.filter((p) => !soloMovidas.value || conMovimiento(p)))
 const tarjetas = computed(() => {
   const t = Object.fromEntries(MONTOS.map((c) => [c, sumar(porGrupos.value.map((p) => p[c]))]))
+  t.gastado = sumar([t.gastado, gastoHoras.value])
+  t.saldo = sumar([t.saldo, -gastoHoras.value])
   return [
     { clave: 'presupuestado', texto: 'Presupuestado', valor: t.presupuestado },
-    { clave: 'gastado', texto: 'Gastado (órdenes aprobadas)', valor: t.gastado },
+    { clave: 'gastado', texto: gastoHoras.value ? 'Gastado (órdenes aprobadas y horas)' : 'Gastado (órdenes aprobadas)', valor: t.gastado },
     { clave: 'en_tramite', texto: 'En trámite (por aprobar o recibido sin orden)', valor: t.en_tramite },
     { clave: 'saldo', texto: 'Saldo', valor: t.saldo, rojo: Number(t.saldo) < 0 },
   ]
@@ -110,9 +124,10 @@ function abrir(p) {
         <el-radio-group v-model="vista" class="mb-3" data-vista-control>
           <el-radio-button value="materiales">Costo directo</el-radio-button>
           <el-radio-button value="gastos">Gastos generales</el-radio-button>
-          <el-radio-button v-if="datos.tym" value="horas">Horas (HH y HM)</el-radio-button>
+          <el-radio-button value="horas">Horas (HH y HM)</el-radio-button>
         </el-radio-group>
         <ControlGastosGenerales v-if="vista === 'gastos'" :datos="datos.gastos_generales" :moneda="datos.moneda" />
+        <HorasApu v-else-if="vista === 'horas' && !datos.tym" :quien="quien" :proyecto-id="proyectoId" :puede-editar="quien === 'empleado'" @cambio="recargar" />
         <HorasTym v-else-if="vista === 'horas'" :quien="quien" :proyecto-id="proyectoId" :puede-editar="quien === 'empleado'" />
         <ControlGastosGenerales v-else-if="datos.tym" directo :datos="datos.costo_directo" :moneda="datos.moneda" />
         <template v-else>
@@ -125,8 +140,9 @@ function abrir(p) {
               <div class="text-lg font-semibold" :class="{ 'text-red-600': t.rojo }" :data-total="t.clave">{{ dinero(t.valor) }}</div>
             </div>
           </div>
-          <el-alert v-if="avisoGasto" class="!mb-3" type="info" show-icon :closable="false" data-aviso="sin-gasto"
-            :title="avisoGasto" />
+          <el-alert v-if="avisosGasto.length" class="!mb-3" type="info" show-icon :closable="false" data-aviso="sin-gasto">
+            <template #title><div v-for="a in avisosGasto" :key="a">{{ a }}</div></template>
+          </el-alert>
           <el-alert v-if="porGrupos.some((p) => p.sin_cambio)" class="!mb-3" type="warning" show-icon :closable="false" data-aviso="sin-cambio"
             title="Hay compras en otra moneda que no se sumaron porque falta el tipo de cambio de su fecha. Pide a Contabilidad o Logística que lo registre." />
           <el-checkbox v-model="soloMovidas" class="mb-1" data-solo-movidas>Ver solo las partidas con pedidos o gasto</el-checkbox>

@@ -40,6 +40,41 @@ class ControlGastoController extends Controller
         return response()->json($datos);
     }
 
+    /** Horas reales de la mano de obra y los equipos, y su costo (los presupuestos TYM tienen las suyas). */
+    public function horas(Request $request, Proyecto $proyecto)
+    {
+        return response()->json($this->conApus($request, $proyecto)->horas());
+    }
+
+    /** A qué recurso va cada cargo o equipo y cuánto cuesta su hora: solo el administrador corporativo. */
+    public function guardarHoras(Request $request, Proyecto $proyecto)
+    {
+        $control = $this->conApus($request, $proyecto);
+        $datos = $request->validate([
+            'filas' => ['required', 'array', 'max:500'],
+            'filas.*.tipo' => ['required', 'in:hh,hm'],
+            'filas.*.clave' => ['required', 'string', 'max:220'],
+            'filas.*.recurso_clave' => ['nullable', 'string', 'max:345'],
+            'filas.*.no_cuenta' => ['nullable', 'boolean'],
+            'filas.*.costo' => ['nullable', 'numeric', 'decimal:0,4', 'gt:0', 'max:999999'],
+        ], ['filas.required' => 'Elige al menos un cargo o equipo.', 'filas.max' => 'Guarda como máximo 500 a la vez.',
+            'filas.*.costo.*' => 'El costo por hora debe ser un número mayor que 0, con hasta 4 decimales.']);
+        $actor = $request->user();
+        $quien = $actor instanceof CuentaEmpleado ? AprobacionPrecios::administradoresCorporativos($actor->empresa_id)->firstWhere('cuenta_empleado_id', $actor->id) : null;
+        abort_unless($quien, 403, 'El costo por hora lo cambia el administrador corporativo.');
+        $control->guardarHoras($quien, $datos['filas']);
+
+        return response()->json($control->horas());
+    }
+
+    private function conApus(Request $request, Proyecto $proyecto): ControlGasto
+    {
+        $control = $this->control($request, $proyecto);
+        abort_if($control->esTym(), 422, 'Las horas de un presupuesto TYM se ven en sus filas HH y HM.');
+
+        return $control;
+    }
+
     private function control(Request $request, Proyecto $proyecto): ControlGasto
     {
         abort_unless($proyecto->empresa_id === $this->empresa($request), 404);

@@ -6,6 +6,7 @@ use App\Models\Apu;
 use App\Models\ApuComplemento;
 use App\Models\ApuRecurso;
 use App\Models\Area;
+use App\Models\Empleado;
 use App\Models\EnvioAlmacenItem;
 use App\Models\Orden;
 use App\Models\Requerimiento;
@@ -22,7 +23,8 @@ use Illuminate\Support\Facades\DB;
  * «Control del gasto» del costo directo y los gastos generales de una obra: lo presupuestado en los
  * APUs contra lo que dicen las órdenes, por partida y por insumo.
  * - Los materiales se comparan por insumo; los subcontratos, los equipos alquilados y las
- *   herramientas, por monto. De la mano de obra solo se da lo presupuestado.
+ *   herramientas, por monto. La mano de obra y los equipos propios, por sus horas en toda la
+ *   obra (HorasApu): no se sabe de qué partida son.
  * - Gastado: órdenes aprobadas o enviadas al proveedor. En trámite: las que
  *   todavía están en borrador, por aprobar o rechazadas, y lo que el almacén
  *   ya recibió y todavía no tiene orden (al precio acordado).
@@ -72,12 +74,15 @@ class ControlGasto
         $complementos = ApuComplemento::whereIn('presupuesto_partida_id', $partidas->pluck('id'))->orderBy('orden')->get()->groupBy('presupuesto_partida_id');
         $lineas = $this->lineas(fn ($q) => $q->whereIn('c.presupuesto_partida_id', $partidas->pluck('id')))->groupBy('presupuesto_partida_id');
 
-        $filas = $partidas->map(function (PresupuestoPartida $p) use ($complementos, $lineas) {
+        $todos = collect();
+        $filas = $partidas->map(function (PresupuestoPartida $p) use ($complementos, $lineas, $todos) {
             $suyas = $lineas[$p->id] ?? collect();
             $insumos = $this->insumosDe($p, $complementos[$p->id] ?? collect(), $suyas);
             $presupuestado = $this->sumar($insumos, 'costo_apu');
             $deGrupo = $suyas->groupBy(fn ($l) => self::grupoDe($l));
-            $recursos = collect($this->recursosDe($p, $presupuestado, $suyas))->groupBy('tipo');
+            $recursos = $this->recursosDe($p, $presupuestado, $suyas);
+            $todos->push(...$recursos);
+            $recursos = collect($recursos)->groupBy('tipo');
             $grupos = $recursos->keys()->concat($deGrupo->keys())->when($insumos, fn ($g) => $g->push('material'))->unique()->mapWithKeys(function (string $g) use ($p, $presupuestado, $insumos, $recursos, $deGrupo) {
                 $filas = $g === 'material' ? collect($insumos) : $recursos[$g] ?? collect();
                 $lineas = $deGrupo[$g] ?? collect();
@@ -95,7 +100,10 @@ class ControlGasto
             return $grupos->isEmpty() ? null : $this->filaPartida($p) + ['grupos' => $grupos] + $material + ['pasa_insumo' => $material['pasa_costo']];
         })->filter()->values();
 
-        return $comun + ['partidas' => $filas, 'total' => $this->conTotal($filas)['total']];
+        $horas = HorasApu::ver($this->proyecto, $this->presupuesto, $todos);
+
+        return $comun + ['horas' => collect(HorasApu::TIPOS)->mapWithKeys(fn (string $grupo, string $tipo) => [$grupo => ['gasto' => $horas[$tipo]['total']['gasto'], 'sin_enlazar' => $horas[$tipo]['sin_enlazar']->count()]]),
+            'partidas' => $filas, 'total' => $this->conTotal($filas)['total']];
     }
 
     /**
@@ -136,6 +144,28 @@ class ControlGasto
         $total = array_map(fn ($c) => $this->sumar($filas, $c), array_combine($c = ['presupuestado', 'gastado', 'en_tramite', 'saldo'], $c));
 
         return ['filas' => $filas, 'total' => $total + ['sin_cambio' => $filas->sum('sin_cambio')]];
+    }
+
+    /** Las horas de la mano de obra y de los equipos en toda la obra, con su costo. */
+    public function horas(): array
+    {
+        return ['moneda' => $this->presupuesto->moneda] + HorasApu::ver($this->proyecto, $this->presupuesto, $this->recursosDeLaObra()) + HorasTym::avisos($this->proyecto);
+    }
+
+    public function guardarHoras(Empleado $quien, array $filas): void
+    {
+        HorasApu::guardar($quien, $this->presupuesto, $this->recursosDeLaObra(), $filas);
+    }
+
+    public function esTym(): bool
+    {
+        return $this->presupuesto->esTym();
+    }
+
+    private function recursosDeLaObra(): Collection
+    {
+        return $this->presupuesto->partidas()->where('es_titulo', false)->with('apu.recursos')->get()
+            ->flatMap(fn (PresupuestoPartida $p) => $this->otrosRecursos($p, $this->sumar($this->insumosDe($p, collect(), collect()), 'costo_apu')));
     }
 
     /** Una partida: cada insumo con lo presupuestado, su complemento y sus pedidos y órdenes. */
