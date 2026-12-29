@@ -1,0 +1,116 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Cronograma;
+use App\Models\CuentaEmpleado;
+use App\Models\Empleado;
+use App\Models\Presupuesto;
+use App\Models\Proyecto;
+use App\Services\ReportesDiarios;
+use Illuminate\Http\Request;
+
+/** «Reporte diario» de cada obra: Producción lo llena, Control de proyecto lo revisa; el residente y el gerente lo ven. */
+class ReporteDiarioController extends Controller
+{
+    public function opciones(Request $request)
+    {
+        $actor = $request->user();
+        $proyectos = $actor instanceof CuentaEmpleado ? ReportesDiarios::proyectos($actor)
+            : Proyecto::visiblesPara($actor)->orderByRaw('COALESCE(proyecto_padre_id, id)')->orderByRaw('proyecto_padre_id IS NOT NULL')->orderBy('codigo')->get();
+        $listos = Cronograma::whereIn('proyecto_id', $proyectos->pluck('id'))->whereNotNull('conforme_en')->pluck('proyecto_id')->flip();
+        $codigos = Proyecto::whereIn('id', $proyectos->pluck('proyecto_padre_id')->filter())->pluck('codigo', 'id');
+
+        return response()->json(['hoy' => ReportesDiarios::hoy(), 'proyectos' => $proyectos
+            ->map(fn (Proyecto $p) => PresupuestoController::proyecto($p, $codigos[$p->proyecto_padre_id] ?? null) + ['listo' => $listos->has($p->id)])->values()]);
+    }
+
+    public function mes(Request $request, Proyecto $proyecto)
+    {
+        $this->revisarAcceso($request, $proyecto);
+        $request->validate(['mes' => ['required', 'date_format:Y-m']], ['mes.*' => 'Elige el mes.']);
+
+        return response()->json(ReportesDiarios::mes($proyecto, $request->input('mes')));
+    }
+
+    public function show(Request $request, Proyecto $proyecto, string $fecha)
+    {
+        $this->revisarAcceso($request, $proyecto);
+
+        return $this->dia($request, $proyecto, self::fecha($fecha));
+    }
+
+    public function guardar(Request $request, Proyecto $proyecto, string $fecha)
+    {
+        $quien = $this->quienLlena($request, $proyecto);
+        $request->validate([
+            'cambios' => ['required', 'integer', 'min:0'], 'enviar' => ['nullable', 'boolean'],
+            'filas' => ['present', 'array', 'max:3000'], 'filas.*' => ['array'], 'filas.*.partida_id' => ['required', 'integer'],
+            'filas.*.metrado' => ['nullable', 'regex:/^[^\n]{0,30}$/'], 'filas.*.motivo' => ['nullable', 'string'],
+        ]);
+        ReportesDiarios::guardar($quien, $proyecto, self::fecha($fecha), $request->integer('cambios'), $request->input('filas'), $request->boolean('enviar'));
+
+        return $this->dia($request, $proyecto, $fecha);
+    }
+
+    public function eliminar(Request $request, Proyecto $proyecto, string $fecha)
+    {
+        $this->quienLlena($request, $proyecto);
+        $request->validate(['cambios' => ['required', 'integer', 'min:0']]);
+        ReportesDiarios::eliminar($proyecto, self::fecha($fecha), $request->integer('cambios'));
+
+        return $this->dia($request, $proyecto, $fecha);
+    }
+
+    public function revisar(Request $request, Proyecto $proyecto, string $fecha)
+    {
+        $actor = $request->user();
+        $quien = $actor instanceof CuentaEmpleado ? Presupuesto::editor($actor, $proyecto) : null;
+        abort_unless($quien, 403, 'El reporte diario lo revisa Control de proyecto.');
+        $data = $request->validate(['cambios' => ['required', 'integer', 'min:0'], 'aprobar' => ['required', 'boolean'], 'observacion' => ['nullable', 'string', 'max:1000']],
+            ['observacion.max' => 'La observación es muy larga (máximo 1000 letras).']);
+        $fecha = self::fecha($fecha);
+        $data['aprobar'] ? ReportesDiarios::aprobar($quien, $proyecto, $fecha, (int) $data['cambios'])
+            : ReportesDiarios::observar($quien, $proyecto, $fecha, (int) $data['cambios'], $data['observacion'] ?? null);
+
+        return $this->dia($request, $proyecto, $fecha);
+    }
+
+    private function dia(Request $request, Proyecto $proyecto, string $fecha)
+    {
+        $actor = $request->user();
+        $llena = $actor instanceof CuentaEmpleado ? ReportesDiarios::llena($actor, $proyecto) : null;
+
+        return response()->json(ReportesDiarios::dia($proyecto, $fecha) + [
+            'puede_llenar' => $llena !== null, 'puede_enviar' => $llena !== null && ! $llena->digitador,
+            'puede_revisar' => $actor instanceof CuentaEmpleado && Presupuesto::editor($actor, $proyecto) !== null,
+        ]);
+    }
+
+    private function revisarAcceso(Request $request, Proyecto $proyecto): void
+    {
+        $actor = $request->user();
+        if ($actor instanceof CuentaEmpleado) {
+            abort_unless(ReportesDiarios::puedeVer($actor, $proyecto), 403, 'No tienes acceso al reporte diario de esta obra.');
+        } else {
+            abort_unless($proyecto->esVisiblePara($actor), 404);
+        }
+    }
+
+    private function quienLlena(Request $request, Proyecto $proyecto): Empleado
+    {
+        $actor = $request->user();
+        $quien = $actor instanceof CuentaEmpleado ? ReportesDiarios::llena($actor, $proyecto) : null;
+        abort_unless($quien, 403, 'El reporte diario lo llena Producción de esa obra.');
+
+        return $quien;
+    }
+
+    private static function fecha(string $fecha): string
+    {
+        [$a, $m, $d] = array_map('intval', explode('-', $fecha));
+        abort_unless(checkdate($m, $d, $a), 404, 'Esa fecha no existe.');
+
+        return $fecha;
+    }
+}

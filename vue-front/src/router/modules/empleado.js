@@ -382,6 +382,13 @@ export default [
     meta: { actor: 'empleado', perfil: 've_presupuesto' },
   },
   {
+    // «Reporte diario»: Producción lo llena, Control de proyecto lo revisa y el residente lo ve.
+    path: '/empleado/reporte-diario',
+    name: 'empleado-reporte-diario',
+    component: () => import('@/views/empleado/ReporteDiario.vue'),
+    meta: { actor: 'empleado', perfil: 've_reporte_diario' },
+  },
+  {
     // «Cronograma»: lo sube Control de proyecto y el residente le da su conformidad.
     path: '/empleado/cronograma',
     name: 'empleado-cronograma',

@@ -22,6 +22,7 @@ use App\Services\FueraPresupuesto;
 use App\Services\MantenimientosEquipos;
 use App\Services\MisHerramientas;
 use App\Services\OperadoresEquipos;
+use App\Services\ReportesDiarios;
 use DomainException;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -207,6 +208,9 @@ class CuentaEmpleado extends Authenticatable
             've_presupuesto' => Presupuesto::veAlguno($this),
             // «Cronograma»: los que esperan su conformidad como residente.
             'cronogramas_por_conformar' => Cronograma::porConformar($this),
+            // «Reporte diario»: Producción lo llena, Control de proyecto lo revisa y el residente lo ve; y lo que espera a cada uno.
+            've_reporte_diario' => $veReporte = ReportesDiarios::veAlguno($this),
+            'reportes_diarios_pendientes' => $veReporte ? ReportesDiarios::pendientes($this) : 0,
             // «Flujo de vales» y «Control del gasto»: solo el administrador corporativo.
             'configura_vales' => $corporativo = AprobacionPrecios::administradoresCorporativos($this->empresa_id)->where('cuenta_empleado_id', $this->id)->exists(),
             've_control_gasto' => $corporativo,

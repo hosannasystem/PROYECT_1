@@ -1,0 +1,222 @@
+<script setup>
+import { ref, reactive, computed, onMounted } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowLeft, Check, Promotion, Delete, CircleCheck, ChatLineSquare } from '@element-plus/icons-vue'
+import { verReporte, guardarReporte, eliminarReporte, revisarReporte } from '@/api/reportesDiarios'
+import { numeroS10, nombreProyecto } from '@/utils/presupuesto'
+import { fechaCorta } from '@/utils/cronograma'
+import { ESTADOS_REPORTE, fechaConDia, avanceDe, metradoEscrito } from '@/utils/reporteDiario'
+import { useAuthStore } from '@/stores/AuthStore'
+
+/** El reporte de un día: las partidas que tocan, su metrado de hoy y la revisión de Control de proyecto. */
+const props = defineProps({
+  quien: { type: String, default: 'empleado' },
+  proyecto: { type: Object, required: true },
+  fecha: { type: String, required: true },
+})
+const emit = defineEmits(['volver'])
+const authStore = useAuthStore()
+const datos = ref(null)
+const falla = ref('')
+const cargando = ref(true)
+const ocupado = ref(false)
+const escrito = reactive({}) // id de la partida => { metrado, motivo }
+const errores = ref({}) // id de la partida => mensaje
+const agregadas = ref([])
+const porAgregar = ref(null)
+const mostrar = ref('todas')
+let guardado = ''
+
+const r = computed(() => datos.value?.reporte)
+const abierto = computed(() => !datos.value?.cerrado && (!r.value || ['borrador', 'observado'].includes(r.value.estado)))
+const edita = computed(() => !!datos.value?.puede_llenar && abierto.value)
+/** Al llenar: lo que toca y lo escrito. Al mirar: solo lo reportado (si no hay reporte, lo que tocaba). */
+const filas = computed(() => {
+  const ps = datos.value?.partidas || []
+  if (!edita.value && r.value) return ps.filter((p) => p.hoy !== null)
+  return ps.filter((p) => p.tipo || p.hoy !== null || agregadas.value.includes(p.id))
+})
+const visibles = computed(() => (mostrar.value === 'todas' ? filas.value : filas.value.filter((p) => p.tipo === mostrar.value)))
+const cuantas = (tipo) => filas.value.filter((p) => p.tipo === tipo).length
+const otras = computed(() => (datos.value?.partidas || []).filter((p) => !filas.value.includes(p)))
+const foto = () => JSON.stringify(Object.entries(escrito).filter(([, x]) => String(x.metrado).trim() !== ''))
+const sucio = () => edita.value && foto() !== guardado
+
+const cuenta = (p) => avanceDe(p, edita.value ? escrito[p.id]?.metrado : p.hoy)
+const limpio = (n) => (n === null ? '' : String(Number(n)))
+
+function poner(d) {
+  datos.value = d
+  errores.value = {}
+  agregadas.value = []
+  mostrar.value = 'todas'
+  Object.keys(escrito).forEach((k) => delete escrito[k])
+  d.partidas.forEach((p) => (escrito[p.id] = { metrado: limpio(p.hoy), motivo: p.motivo || '' }))
+  guardado = foto()
+}
+onMounted(async () => {
+  try {
+    poner(await verReporte(props.quien, props.proyecto.id, props.fecha))
+  } catch (e) {
+    falla.value = mensaje(e, 'No se pudo cargar el reporte.')
+  } finally {
+    cargando.value = false
+  }
+})
+const mensaje = (e, porDefecto) => Object.values(e?.response?.data?.errors || {})[0]?.[0] || e?.response?.data?.message || porDefecto
+
+function agregar(id) {
+  agregadas.value.push(id)
+  porAgregar.value = null
+  mostrar.value = 'todas'
+}
+async function hacer(accion, listo) {
+  ocupado.value = true
+  try {
+    poner(await accion())
+    ElMessage.success(listo)
+    authStore.fetchUser().catch(() => {}) // el aviso del menú
+    return true
+  } catch (e) {
+    ElMessage.error(mensaje(e, 'No se pudo hacer.'))
+    return e
+  } finally {
+    ocupado.value = false
+  }
+}
+async function guardar(enviar) {
+  const conValor = Object.entries(escrito).filter(([, x]) => String(x.metrado).trim() !== '')
+  const mal = conValor.filter(([, x]) => Number.isNaN(metradoEscrito(x.metrado)))
+  if (mal.length) {
+    errores.value = Object.fromEntries(mal.map(([id]) => [id, 'Escribe un número, con punto y hasta 4 decimales.']))
+    mostrar.value = 'todas'
+    return ElMessage.error('Hay metrados mal escritos.')
+  }
+  if (enviar && !(await preguntar('Control de proyecto lo revisará y ya no lo podrás cambiar, salvo que lo observe. ¿Enviar el reporte?', 'Enviar'))) return
+  const lista = conValor.map(([id, x]) => ({ partida_id: Number(id), metrado: String(x.metrado).trim(), motivo: x.motivo }))
+  const e = await hacer(() => guardarReporte(props.proyecto.id, props.fecha, lista, r.value?.cambios ?? 0, enviar), enviar ? 'Reporte enviado a Control de proyecto.' : 'Guardado.')
+  if (e === true) return
+  errores.value = {}
+  for (const [clave, m] of Object.entries(e?.response?.data?.errors || {})) {
+    const n = clave.match(/^filas\.(\d+)\./)
+    if (n) errores.value[lista[n[1]].partida_id] = m[0]
+  }
+  if (Object.keys(errores.value).length) mostrar.value = 'todas'
+}
+async function preguntar(texto, boton, tipo = 'warning') {
+  try {
+    await ElMessageBox.confirm(texto, boton, { confirmButtonText: boton, cancelButtonText: 'Volver', type: tipo })
+    return true
+  } catch {
+    return false
+  }
+}
+async function eliminar() {
+  if (await preguntar('Se borra lo guardado de este día. ¿Continuar?', 'Eliminar')) hacer(() => eliminarReporte(props.proyecto.id, props.fecha, r.value.cambios), 'Reporte eliminado.')
+}
+async function aprobar() {
+  if (await preguntar('Estos metrados quedan como avance de la obra. ¿Está correcto?', 'Aprobar', 'success')) hacer(() => revisarReporte(props.proyecto.id, props.fecha, r.value.cambios, true), 'Reporte aprobado.')
+}
+async function observar() {
+  let texto
+  try {
+    texto = (await ElMessageBox.prompt('Vuelve a Producción para que lo corrija. ¿Qué debe corregir?', 'Observar', {
+      confirmButtonText: 'Observar', cancelButtonText: 'Volver', inputType: 'textarea', inputValidator: (v) => (v || '').trim() !== '' || 'Escribe qué debe corregir.',
+    })).value
+  } catch {
+    return
+  }
+  hacer(() => revisarReporte(props.proyecto.id, props.fecha, r.value.cambios, false, texto), 'Reporte observado: Producción lo corregirá.')
+}
+const salir = async () => !sucio() || (await preguntar('Tienes cambios sin guardar y se perderán. ¿Salir igual?', 'Salir'))
+async function volver() {
+  if (await salir()) {
+    guardado = foto() // ya respondió: que no pregunte otra vez
+    emit('volver')
+  }
+}
+onBeforeRouteLeave(salir)
+</script>
+
+<template>
+  <div v-loading="cargando" class="min-h-60" data-dia-reporte>
+    <div class="mb-3 flex flex-wrap items-center gap-3">
+      <el-button :icon="ArrowLeft" data-boton="volver" @click="volver">Días</el-button>
+      <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Reporte del {{ fechaConDia(fecha) }}</h2>
+      <el-tag v-if="datos" :type="r ? ESTADOS_REPORTE[r.estado].tipo : 'info'" data-estado>{{ r ? ESTADOS_REPORTE[r.estado].texto : 'Sin reporte' }}</el-tag>
+    </div>
+    <el-alert v-if="falla" type="warning" show-icon :closable="false" :title="falla" data-falla />
+    <template v-if="datos">
+      <div class="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+        <span>Obra: <b>{{ nombreProyecto(proyecto) }}</b></span>
+        <span v-if="datos.periodo">Periodo {{ datos.periodo.numero }}: <b>{{ fechaCorta(datos.periodo.desde, false) }} - {{ fechaCorta(datos.periodo.hasta, false) }}</b> ({{ datos.periodo.dias }} días de trabajo)</span>
+        <span v-else>Este día no está dentro de ningún periodo del cronograma.</span>
+        <span v-if="r?.enviado_nombre" class="text-gray-500">Lo envió {{ r.enviado_nombre }}<template v-if="r.revisado_nombre"> · Lo revisó {{ r.revisado_nombre }}</template></span>
+      </div>
+      <el-alert v-if="r?.estado === 'observado'" class="!mb-3" type="error" show-icon :closable="false" title="Control de proyecto lo observó:" data-observacion><p class="whitespace-pre-line">{{ r.observacion }}</p></el-alert>
+      <el-alert v-if="datos.cerrado && r?.estado !== 'aprobado'" class="!mb-3" type="info" show-icon :closable="false" title="Ya hay un reporte aprobado de un día posterior: este día quedó cerrado." />
+      <el-alert v-if="edita && !datos.se_trabaja" class="!mb-3" type="info" show-icon :closable="false" title="Según el cronograma, este día no se trabaja. Puedes llenarlo si se trabajó." />
+
+      <div class="mb-3 flex flex-wrap items-center gap-2">
+        <template v-if="edita">
+          <el-button v-if="datos.puede_enviar" type="success" :icon="Promotion" :loading="ocupado" data-boton="enviar" @click="guardar(true)">Enviar a revisión</el-button>
+          <el-button type="primary" :icon="Check" :loading="ocupado" data-boton="guardar" @click="guardar(false)">Guardar borrador</el-button>
+          <el-button v-if="r?.estado === 'borrador'" type="danger" plain :icon="Delete" :loading="ocupado" data-boton="eliminar" @click="eliminar">Eliminar</el-button>
+        </template>
+        <template v-if="datos.puede_revisar && !datos.cerrado">
+          <el-button v-if="r?.estado === 'enviado'" type="success" :icon="CircleCheck" :loading="ocupado" data-boton="aprobar" @click="aprobar">Aprobar</el-button>
+          <el-button v-if="['enviado', 'aprobado'].includes(r?.estado)" type="warning" plain :icon="ChatLineSquare" :loading="ocupado" data-boton="observar" @click="observar">Observar</el-button>
+        </template>
+        <el-radio-group v-if="cuantas('atrasada')" v-model="mostrar" class="ml-auto" data-mostrar>
+          <el-radio-button value="todas">Todas ({{ filas.length }})</el-radio-button>
+          <el-radio-button value="programada">Del periodo ({{ cuantas('programada') }})</el-radio-button>
+          <el-radio-button value="atrasada">Atrasadas ({{ cuantas('atrasada') }})</el-radio-button>
+        </el-radio-group>
+      </div>
+
+      <el-table :data="visibles" row-key="id" border size="small" max-height="62vh" data-partidas>
+        <el-table-column label="Grupo de partida" min-width="170" show-overflow-tooltip><template #default="{ row }">{{ row.grupo }}</template></el-table-column>
+        <el-table-column label="Partida" prop="item" width="95" />
+        <el-table-column label="Descripción" min-width="260">
+          <template #default="{ row }">
+            {{ row.descripcion }}
+            <el-tag v-if="row.tipo === 'atrasada'" size="small" type="warning" class="ml-1">Atrasada</el-tag>
+            <el-tag v-else-if="!row.tipo" size="small" type="info" class="ml-1">No programada</el-tag>
+            <div v-if="cuenta(row).pasa" class="mt-1" :data-exceso="row.item">
+              <span class="text-xs text-amber-600 dark:text-amber-400">Pasa del metrado del presupuesto por {{ numeroS10(-cuenta(row).saldo, 4) }}.</span>
+              <el-input v-if="edita" v-model="escrito[row.id].motivo" size="small" maxlength="500" placeholder="Escribe el motivo" :data-motivo="row.item" />
+              <span v-else class="text-xs"> Motivo: {{ row.motivo || 'sin motivo' }}</span>
+            </div>
+            <div v-if="errores[row.id]" class="text-xs text-red-600 dark:text-red-400" data-error-fila>{{ errores[row.id] }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="Und." prop="unidad" width="55" />
+        <el-table-column label="Metrado base" width="90" align="right"><template #default="{ row }">{{ numeroS10(row.metrado, 4) }}</template></el-table-column>
+        <el-table-column label="Anterior" width="90" align="right"><template #default="{ row }">{{ numeroS10(row.anterior, 4) }}</template></el-table-column>
+        <el-table-column v-if="edita" label="Meta del día" width="85" align="right"><template #default="{ row }"><span class="text-gray-500">{{ Number(row.meta) ? numeroS10(row.meta, 2) : '' }}</span></template></el-table-column>
+        <el-table-column label="Hoy" width="115" align="right">
+          <template #default="{ row }">
+            <el-input v-if="edita" v-model="escrito[row.id].metrado" size="small" inputmode="decimal" maxlength="14" class="derecha" :class="{ 'con-error': errores[row.id] }" :data-hoy="row.item" />
+            <b v-else>{{ row.hoy === null ? '' : numeroS10(row.hoy, 4) }}</b>
+          </template>
+        </el-table-column>
+        <el-table-column label="Acumulado" width="95" align="right"><template #default="{ row }">{{ numeroS10(cuenta(row).acumulado, 4) }}</template></el-table-column>
+        <el-table-column label="% avance" width="85" align="right"><template #default="{ row }">{{ numeroS10(cuenta(row).avance) }} %</template></el-table-column>
+        <el-table-column label="Saldo" width="90" align="right"><template #default="{ row }"><span :class="{ 'text-amber-600 dark:text-amber-400': cuenta(row).saldo < 0 }">{{ numeroS10(cuenta(row).saldo, 4) }}</span></template></el-table-column>
+        <template #empty>{{ r ? 'Sin metrados' : 'No hay partidas programadas para este día.' }}</template>
+      </el-table>
+      <div v-if="edita && otras.length" class="mt-3 flex flex-wrap items-center gap-2 text-sm">
+        <span>¿Se hizo otra partida?</span>
+        <el-select v-model="porAgregar" filterable placeholder="Búscala por ítem o nombre" class="!w-[28rem] max-w-full" data-agregar @change="agregar">
+          <el-option v-for="p in otras" :key="p.id" :value="p.id" :label="`${p.item} ${p.descripcion}`" />
+        </el-select>
+      </div>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.derecha :deep(input) { text-align: right; }
+.con-error :deep(.el-input__wrapper) { box-shadow: 0 0 0 1px var(--el-color-danger) inset; }
+</style>

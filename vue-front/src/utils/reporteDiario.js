@@ -1,0 +1,26 @@
+// Ayudas del «Reporte diario».
+export const ESTADOS_REPORTE = {
+  borrador: { texto: 'Borrador', tipo: 'info' },
+  enviado: { texto: 'Por revisar', tipo: 'warning' },
+  observado: { texto: 'Observado', tipo: 'danger' },
+  aprobado: { texto: 'Aprobado', tipo: 'success' },
+}
+
+/** «2026-12-29» → «martes 29/12/2026». */
+export function fechaConDia(f) {
+  const [a, m, d] = f.split('-')
+  return `${new Intl.DateTimeFormat('es-PE', { weekday: 'long', timeZone: 'UTC' }).format(new Date(`${f}T00:00:00Z`))} ${d}/${m}/${a}`
+}
+
+const cuatro = (n) => Math.round(n * 10000) / 10000
+/** Lo escrito como número, o null si está vacío; NaN si no es un metrado válido. */
+export function metradoEscrito(v) {
+  const t = String(v ?? '').trim()
+  return t === '' ? null : /^\d{1,9}(\.\d{1,4})?$/.test(t) ? Number(t) : NaN
+}
+/** { acumulado, saldo, avance (%), pasa } de una partida con lo escrito hoy. */
+export function avanceDe(p, escrito) {
+  const acumulado = cuatro(Number(p.anterior) + (metradoEscrito(escrito) || 0))
+  const base = Number(p.metrado)
+  return { acumulado, saldo: cuatro(base - acumulado), avance: base ? (acumulado * 100) / base : 0, pasa: metradoEscrito(escrito) > 0 && acumulado > base }
+}

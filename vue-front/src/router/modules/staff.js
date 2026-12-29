@@ -113,6 +113,12 @@ export default [
     meta: { actor: 'staff', permission: 'proyectos.administrar' },
   },
   {
+    path: '/staff/reporte-diario',
+    name: 'staff-reporte-diario',
+    component: () => import('@/views/staff/ReporteDiario.vue'),
+    meta: { actor: 'staff', permission: 'proyectos.administrar' },
+  },
+  {
     path: '/staff/cronograma',
     name: 'staff-cronograma',
     component: () => import('@/views/staff/Cronograma.vue'),

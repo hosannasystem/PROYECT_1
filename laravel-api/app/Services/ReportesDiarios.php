@@ -1,0 +1,359 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Cronograma;
+use App\Models\CuentaEmpleado;
+use App\Models\Empleado;
+use App\Models\EstadoPersonal;
+use App\Models\Presupuesto;
+use App\Models\Proyecto;
+use App\Models\ReporteDiario;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * «Reporte diario» de cada obra, sobre su cronograma vigente.
+ *
+ * - Producción (del proyecto, o del principal si es un adicional) escribe el
+ *   metrado hecho en el día: le salen las partidas programadas en ese periodo y
+ *   las atrasadas, y puede agregar otra del presupuesto. No ve montos.
+ * - Pasar del metrado del presupuesto se permite, con su motivo.
+ * - Control de proyecto (o el administrador corporativo) lo aprueba u observa.
+ *   Se aprueban en orden de fecha: así el «metrado anterior» de uno aprobado ya
+ *   no cambia. Para corregir uno aprobado se observa el último.
+ * - El residente y el gerente solo ven.
+ */
+class ReportesDiarios
+{
+    private const MAX_METRADO = '99999999';
+
+    // ───────────────────────── Quién puede ─────────────────────────
+
+    /** Con qué registro de Producción llena esa cuenta el reporte de esa obra, o null. */
+    public static function llena(CuentaEmpleado $cuenta, Proyecto $proyecto): ?Empleado
+    {
+        return $cuenta->empresa_id !== $proyecto->empresa_id ? null : self::deProduccion($cuenta)
+            ->whereIn('proyecto_id', array_filter([$proyecto->id, $proyecto->proyecto_padre_id]))->sortBy('digitador')->first();
+    }
+
+    public static function puedeVer(CuentaEmpleado $cuenta, Proyecto $proyecto): bool
+    {
+        return self::llena($cuenta, $proyecto) !== null || Presupuesto::puedeVer($cuenta, $proyecto);
+    }
+
+    /** @return Collection<int, Proyecto> */
+    public static function proyectos(CuentaEmpleado $cuenta): Collection
+    {
+        return Presupuesto::proyectosVisibles($cuenta)->concat(AccesoEquipos::proyectosDeAreas($cuenta, [AccesoTareo::AREA_PRODUCCION]))->unique('id')->values();
+    }
+
+    public static function veAlguno(CuentaEmpleado $cuenta): bool
+    {
+        return self::deProduccion($cuenta)->isNotEmpty() || Presupuesto::veAlguno($cuenta);
+    }
+
+    /** Lo que espera a esa cuenta: los enviados que revisa y los observados que debe corregir. */
+    public static function pendientes(CuentaEmpleado $cuenta): int
+    {
+        return ReporteDiario::where('empresa_id', $cuenta->empresa_id)->whereIn('estado', [ReporteDiario::ENVIADO, ReporteDiario::OBSERVADO])->with('proyecto')->get()
+            ->groupBy('proyecto_id')->sum(function (Collection $g) use ($cuenta) {
+                $n = $g->countBy('estado');
+                $proyecto = $g->first()->proyecto;
+
+                return ($n->has(ReporteDiario::ENVIADO) && Presupuesto::editor($cuenta, $proyecto) ? $n[ReporteDiario::ENVIADO] : 0)
+                    + ($n->has(ReporteDiario::OBSERVADO) && self::llena($cuenta, $proyecto) ? $n[ReporteDiario::OBSERVADO] : 0);
+            });
+    }
+
+    /** @return Collection<int, Empleado> */
+    private static function deProduccion(CuentaEmpleado $cuenta): Collection
+    {
+        return $cuenta->empleadosActivos()->whereNotNull('proyecto_id')
+            ->whereHas('area', fn ($q) => $q->where('tipo', 'proyecto')->where('nombre', AccesoTareo::AREA_PRODUCCION))->get();
+    }
+
+    // ───────────────────────── Ver ─────────────────────────
+
+    public static function hoy(): string
+    {
+        return CarbonImmutable::now(EstadoPersonal::ZONA)->toDateString();
+    }
+
+    /**
+     * Los días de un mes, del más nuevo al más viejo: los de trabajo y los que tienen reporte.
+     *
+     * @return array{inicio: ?string, dias: list<array<string, mixed>>}
+     */
+    public static function mes(Proyecto $proyecto, string $mes): array
+    {
+        $cronograma = Cronograma::vigente($proyecto);
+        $reportes = ReporteDiario::where('proyecto_id', $proyecto->id)->get()->keyBy(fn ($r) => $r->fecha->toDateString());
+        $inicio = $cronograma?->periodos()->min('desde');
+        if ($inicio === null) {
+            return ['inicio' => null, 'dias' => []];
+        }
+        $inicio = substr((string) $inicio, 0, 10);
+        $partidas = DB::table('reporte_diario_partidas')->whereIn('reporte_diario_id', $reportes->pluck('id'))->groupBy('reporte_diario_id')->selectRaw('reporte_diario_id, COUNT(*) n')->pluck('n', 'reporte_diario_id');
+        $fechas = [];
+        for ($d = CarbonImmutable::parse("$mes-01"), $fin = min($d->endOfMonth()->toDateString(), self::hoy()); $d->toDateString() <= $fin; $d = $d->addDay()) {
+            if ($d->toDateString() >= $inicio || $reportes->has($d->toDateString())) {
+                $fechas[] = $d->toDateString();
+            }
+        }
+        $trabajo = $fechas ? Cronograma::diasDeTrabajo($proyecto->empresa_id, array_map(fn ($f) => ['desde' => $f, 'hasta' => $f], $fechas), $cronograma->dias_laborables) : [];
+        $dias = [];
+        foreach ($fechas as $i => $f) {
+            $r = $reportes->get($f);
+            if ($r || $trabajo[$i]) {
+                $dias[] = ['fecha' => $f, 'se_trabaja' => $trabajo[$i] === 1, 'estado' => $r?->estado, 'partidas' => (int) ($r ? $partidas[$r->id] ?? 0 : 0),
+                    'llenado_nombre' => $r?->enviado_nombre ?? $r?->llenado_nombre, 'revisado_nombre' => $r?->revisado_nombre];
+            }
+        }
+
+        return ['inicio' => $inicio, 'dias' => array_reverse($dias)];
+    }
+
+    /**
+     * El reporte de un día. Las partidas vienen todas: «tipo» dice cuáles tocan
+     * (programada en el periodo, atrasada de uno anterior) y «hoy», lo escrito.
+     */
+    public static function dia(Proyecto $proyecto, string $fecha): array
+    {
+        $cronograma = self::cronograma($proyecto, $fecha);
+        $reporte = ReporteDiario::where('proyecto_id', $proyecto->id)->whereDate('fecha', $fecha)->first();
+        $hoy = $reporte ? DB::table('reporte_diario_partidas')->where('reporte_diario_id', $reporte->id)->get()->keyBy('presupuesto_partida_id') : collect();
+        $antes = self::anterior($proyecto, $fecha);
+        $periodos = $cronograma->periodos->map(fn ($p) => ['desde' => $p->desde->toDateString(), 'hasta' => $p->hasta->toDateString()])->all();
+        $actual = collect($periodos)->search(fn ($p) => $p['desde'] <= $fecha && $fecha <= $p['hasta']);
+        $pasados = collect($periodos)->filter(fn ($p) => $p['hasta'] < $fecha)->count();
+        $programado = $cronograma->programado();
+        $dias = $actual === false ? 0 : Cronograma::diasDeTrabajo($proyecto->empresa_id, [$periodos[$actual]], $cronograma->dias_laborables)[0];
+        $grupo = null;
+        $partidas = [];
+        foreach (Cronograma::presupuesto($proyecto)->partidas()->orderBy('orden')->get() as $p) {
+            if ($p->nivel === 1) {
+                $grupo = "{$p->item}. {$p->descripcion}";
+            }
+            if ($p->es_titulo || $p->metrado === null) {
+                continue;
+            }
+            $suyo = $programado[$p->id] ?? collect();
+            $enPeriodo = $actual === false ? '0' : (string) ($suyo[$actual]['metrado'] ?? '0');
+            $previo = $suyo->filter(fn ($x, $i) => $i < $pasados)->reduce(fn ($t, $x) => bcadd($t, $x['metrado'], 4), '0');
+            $hecho = $antes[$p->id] ?? '0.0000';
+            $partidas[] = [
+                'id' => $p->id, 'grupo' => $grupo, 'item' => $p->item, 'descripcion' => $p->descripcion, 'unidad' => $p->unidad, 'metrado' => $p->metrado,
+                'tipo' => match (true) {
+                    bccomp($enPeriodo, '0', 4) > 0 => 'programada', bccomp($previo, $hecho, 4) > 0 => 'atrasada', default => null,
+                },
+                'programado' => bcadd($enPeriodo, '0', 4), 'meta' => $dias ? bcdiv($enPeriodo, (string) $dias, 4) : null,
+                'anterior' => $hecho, 'hoy' => $hoy[$p->id]->metrado ?? null, 'motivo' => $hoy[$p->id]->motivo ?? null,
+            ];
+        }
+
+        return [
+            'fecha' => $fecha,
+            'se_trabaja' => Cronograma::diasDeTrabajo($proyecto->empresa_id, [['desde' => $fecha, 'hasta' => $fecha]], $cronograma->dias_laborables)[0] === 1,
+            'periodo' => $actual === false ? null : $periodos[$actual] + ['numero' => $actual + 1, 'dias' => $dias],
+            'reporte' => $reporte ? $reporte->only(['id', 'estado', 'cambios', 'llenado_nombre', 'enviado_nombre', 'revisado_nombre', 'observacion'])
+                + ['enviado_en' => $reporte->enviado_en?->toIso8601String(), 'revisado_en' => $reporte->revisado_en?->toIso8601String()] : null,
+            // Hay uno posterior ya aprobado: este día quedó cerrado.
+            'cerrado' => self::aprobadoDespues($proyecto, $fecha),
+            'partidas' => $partidas,
+        ];
+    }
+
+    // ───────────────────────── Llenar ─────────────────────────
+
+    /**
+     * Guarda el día tal como viene (lo que no viene, se quita) y, con $enviar, lo manda a revisión.
+     *
+     * @param  int  $cambios  el que tenía en pantalla; 0 si todavía no había reporte
+     */
+    public static function guardar(Empleado $quien, Proyecto $proyecto, string $fecha, int $cambios, array $filas, bool $enviar): void
+    {
+        if ($enviar && $quien->digitador) {
+            throw ValidationException::withMessages(['reporte' => 'Como digitador puedes guardar; lo envía tu jefe de Producción.']);
+        }
+        self::conReporte($proyecto, $fecha, $cambios, function (?ReporteDiario $r) use ($quien, $proyecto, $fecha, $filas, $enviar) {
+            self::cronograma($proyecto, $fecha);
+            if ($r && ! $r->estaAbierto()) {
+                throw ValidationException::withMessages(['reporte' => $r->estado === ReporteDiario::APROBADO ? 'Este reporte ya está aprobado.' : 'Este reporte ya se envió: lo está revisando Control de proyecto.']);
+            }
+            if (self::aprobadoDespues($proyecto, $fecha)) {
+                throw ValidationException::withMessages(['reporte' => 'Ya hay un reporte aprobado de un día posterior: este día quedó cerrado.']);
+            }
+            $limpias = self::revisarFilas($proyecto, $fecha, $filas, $enviar);
+            $r ??= (new ReporteDiario)->forceFill(['empresa_id' => $proyecto->empresa_id, 'proyecto_id' => $proyecto->id, 'fecha' => $fecha, 'estado' => ReporteDiario::BORRADOR, 'cambios' => 0]);
+            $r->forceFill(['llenado_por' => $quien->id, 'llenado_nombre' => mb_strtoupper($quien->nombre_completo), 'cambios' => $r->cambios + 1]);
+            if ($enviar) {
+                $r->forceFill(['estado' => ReporteDiario::ENVIADO, 'enviado_por' => $quien->id, 'enviado_nombre' => mb_strtoupper($quien->nombre_completo), 'enviado_en' => now(),
+                    'revisado_por' => null, 'revisado_nombre' => null, 'revisado_en' => null, 'observacion' => null]);
+            }
+            $r->save();
+            DB::table('reporte_diario_partidas')->where('reporte_diario_id', $r->id)->delete();
+            foreach (collect($limpias)->map(fn ($f) => $f + ['reporte_diario_id' => $r->id])->chunk(1000) as $grupo) {
+                DB::table('reporte_diario_partidas')->insert($grupo->values()->all());
+            }
+        });
+    }
+
+    /** Borra un día que todavía no se envió. */
+    public static function eliminar(Proyecto $proyecto, string $fecha, int $cambios): void
+    {
+        self::conReporte($proyecto, $fecha, $cambios, function (?ReporteDiario $r) {
+            abort_unless($r, 404, 'Ese día no tiene reporte.');
+            if ($r->estado !== ReporteDiario::BORRADOR) {
+                throw ValidationException::withMessages(['reporte' => 'Solo se elimina un borrador que todavía no se envió.']);
+            }
+            $r->delete();
+        });
+    }
+
+    // ───────────────────────── Revisar ─────────────────────────
+
+    public static function aprobar(Empleado $quien, Proyecto $proyecto, string $fecha, int $cambios): void
+    {
+        self::conReporte($proyecto, $fecha, $cambios, function (?ReporteDiario $r) use ($quien, $proyecto, $fecha) {
+            self::exigirEstado($r, [ReporteDiario::ENVIADO]);
+            $antes = ReporteDiario::where('proyecto_id', $proyecto->id)->whereDate('fecha', '<', $fecha)->where('estado', '<>', ReporteDiario::APROBADO)->orderBy('fecha')->first();
+            if ($antes) {
+                throw ValidationException::withMessages(['reporte' => "Se aprueban en orden: primero falta el del {$antes->fecha->format('d/m/Y')}."]);
+            }
+            // Un día anterior pudo cambiar después de enviar este.
+            $filas = DB::table('reporte_diario_partidas')->where('reporte_diario_id', $r->id)->get()->map(fn ($f) => ['partida_id' => $f->presupuesto_partida_id, 'metrado' => $f->metrado, 'motivo' => $f->motivo])->all();
+            try {
+                self::revisarFilas($proyecto, $fecha, $filas, true);
+            } catch (ValidationException $e) {
+                throw ValidationException::withMessages(['reporte' => collect($e->errors())->flatten()->first().' Obsérvalo para que Producción lo complete.']);
+            }
+            $r->forceFill(['estado' => ReporteDiario::APROBADO, 'revisado_por' => $quien->id, 'revisado_nombre' => mb_strtoupper($quien->nombre_completo), 'revisado_en' => now(), 'cambios' => $r->cambios + 1])->save();
+        });
+    }
+
+    /** Lo devuelve a Producción con lo que debe corregir. También el último aprobado. */
+    public static function observar(Empleado $quien, Proyecto $proyecto, string $fecha, int $cambios, ?string $observacion): void
+    {
+        $observacion = trim((string) $observacion);
+        if ($observacion === '') {
+            throw ValidationException::withMessages(['observacion' => 'Escribe qué debe corregir Producción.']);
+        }
+        self::conReporte($proyecto, $fecha, $cambios, function (?ReporteDiario $r) use ($quien, $proyecto, $fecha, $observacion) {
+            self::exigirEstado($r, [ReporteDiario::ENVIADO, ReporteDiario::APROBADO]);
+            if (self::aprobadoDespues($proyecto, $fecha)) {
+                throw ValidationException::withMessages(['reporte' => 'Ya hay un reporte aprobado de un día posterior: primero observa ese.']);
+            }
+            $r->forceFill(['estado' => ReporteDiario::OBSERVADO, 'observacion' => $observacion, 'revisado_por' => $quien->id, 'revisado_nombre' => mb_strtoupper($quien->nombre_completo), 'revisado_en' => now(), 'cambios' => $r->cambios + 1])->save();
+        });
+    }
+
+    // ───────────────────────── Ayudas ─────────────────────────
+
+    /** El cronograma que vale, si ese día se puede reportar. */
+    private static function cronograma(Proyecto $proyecto, string $fecha): Cronograma
+    {
+        $c = Cronograma::vigente($proyecto);
+        if (! $c) {
+            throw ValidationException::withMessages(['reporte' => 'Esta obra todavía no tiene un cronograma conforme.']);
+        }
+        if ($fecha > self::hoy()) {
+            throw ValidationException::withMessages(['fecha' => 'Ese día todavía no llega.']);
+        }
+        $inicio = $c->periodos->first()->desde;
+        // Al reprogramar pudo cambiar el inicio: lo ya reportado se sigue viendo.
+        if ($fecha < $inicio->toDateString() && ! ReporteDiario::where('proyecto_id', $proyecto->id)->whereDate('fecha', $fecha)->exists()) {
+            throw ValidationException::withMessages(['fecha' => "La obra empieza el {$inicio->format('d/m/Y')} según su cronograma."]);
+        }
+
+        return $c;
+    }
+
+    /** Lo hecho antes de ese día: id de la partida => metrado. */
+    private static function anterior(Proyecto $proyecto, string $fecha): Collection
+    {
+        return DB::table('reporte_diario_partidas as x')->join('reportes_diarios as r', 'r.id', '=', 'x.reporte_diario_id')
+            ->where('r.proyecto_id', $proyecto->id)->whereDate('r.fecha', '<', $fecha)->groupBy('x.presupuesto_partida_id')
+            ->selectRaw('x.presupuesto_partida_id id, SUM(x.metrado) t')->pluck('t', 'id');
+    }
+
+    private static function aprobadoDespues(Proyecto $proyecto, string $fecha): bool
+    {
+        return ReporteDiario::where('proyecto_id', $proyecto->id)->whereDate('fecha', '>', $fecha)->where('estado', ReporteDiario::APROBADO)->exists();
+    }
+
+    /** Uno a la vez por obra, y solo si nadie lo cambió mientras lo tenía abierto. */
+    private static function conReporte(Proyecto $proyecto, string $fecha, int $cambios, callable $hacer): void
+    {
+        DB::transaction(function () use ($proyecto, $fecha, $cambios, $hacer) {
+            Presupuesto::where('proyecto_id', $proyecto->id)->lockForUpdate()->first();
+            $r = ReporteDiario::where('proyecto_id', $proyecto->id)->whereDate('fecha', $fecha)->first();
+            if (($r?->cambios ?? 0) !== $cambios) {
+                throw ValidationException::withMessages(['reporte' => 'Otra persona cambió este reporte mientras lo tenías abierto. Vuelve a cargar la página.']);
+            }
+            $hacer($r);
+        });
+    }
+
+    private static function exigirEstado(?ReporteDiario $r, array $estados): void
+    {
+        abort_unless($r, 404, 'Ese día no tiene reporte.');
+        if (! in_array($r->estado, $estados, true)) {
+            throw ValidationException::withMessages(['reporte' => 'Producción todavía no envía este reporte.']);
+        }
+    }
+
+    /**
+     * Las filas con metrado, limpias. El motivo solo queda si pasa del
+     * presupuesto; se exige al enviar. Errores: «filas.{i}.metrado|motivo».
+     *
+     * @return list<array{presupuesto_partida_id: int, metrado: string, motivo: ?string}>
+     */
+    private static function revisarFilas(Proyecto $proyecto, string $fecha, array $filas, bool $enviar): array
+    {
+        $partidas = Cronograma::presupuesto($proyecto)->partidas()->where('es_titulo', false)->whereNotNull('metrado')->get()->keyBy('id');
+        $antes = self::anterior($proyecto, $fecha);
+        [$errores, $limpias] = [[], []];
+        foreach ($filas as $i => $f) {
+            $m = trim((string) ($f['metrado'] ?? ''));
+            if ($m === '' || (is_numeric($m) && (float) $m === 0.0)) {
+                continue;
+            }
+            $p = $partidas->get((int) ($f['partida_id'] ?? 0));
+            if (! $p) {
+                $errores["filas.$i.partida_id"] = 'Esa partida no es del presupuesto de esta obra. Vuelve a cargar la página.';
+
+                continue;
+            }
+            if (isset($limpias[$p->id])) {
+                $errores["filas.$i.partida_id"] = "{$p->item}: está repetida.";
+
+                continue;
+            }
+            if (! preg_match('/^\d{1,9}(\.\d{1,4})?$/', $m) || bccomp($m, self::MAX_METRADO, 4) > 0) {
+                $errores["filas.$i.metrado"] = "{$p->item}: el metrado debe ser un número mayor que cero, con 4 decimales como máximo.";
+
+                continue;
+            }
+            $motivo = trim((string) preg_replace('/\s+/u', ' ', (string) ($f['motivo'] ?? '')));
+            if (mb_strlen($motivo) > 500) {
+                $errores["filas.$i.motivo"] = "{$p->item}: el motivo es muy largo (máximo 500 letras).";
+            }
+            $pasa = bccomp(bcadd($antes[$p->id] ?? '0', $m, 4), $p->metrado, 4) > 0;
+            if ($pasa && $enviar && $motivo === '') {
+                $errores["filas.$i.motivo"] = "{$p->item}: pasa del metrado del presupuesto, escribe el motivo.";
+            }
+            $limpias[$p->id] = ['presupuesto_partida_id' => $p->id, 'metrado' => $m, 'motivo' => $pasa && $motivo !== '' ? $motivo : null];
+        }
+        if ($errores) {
+            throw ValidationException::withMessages($errores);
+        }
+        if ($enviar && ! $limpias) {
+            throw ValidationException::withMessages(['reporte' => 'Escribe el metrado de al menos una partida antes de enviar.']);
+        }
+
+        return array_values($limpias);
+    }
+}

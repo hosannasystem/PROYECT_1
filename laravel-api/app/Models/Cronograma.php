@@ -121,6 +121,9 @@ class Cronograma extends Model
             if ($c?->id !== $visto) {
                 throw ValidationException::withMessages(['cronograma' => ['Control de proyecto subió otro cronograma mientras lo veías. Vuelve a cargar la página y revísalo.']]);
             }
+            if (! $si && $c->version === 1 && ReporteDiario::where('proyecto_id', $proyecto->id)->exists()) {
+                throw ValidationException::withMessages(['cronograma' => ['Ya hay reportes diarios sobre este cronograma: si cambió, que Control de proyecto lo reprograme.']]);
+            }
             if ($si) {
                 $c->exigirBorrador();
                 self::presupuesto($proyecto);
