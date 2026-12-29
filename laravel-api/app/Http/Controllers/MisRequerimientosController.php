@@ -61,6 +61,7 @@ class MisRequerimientosController extends Controller
                 // Residente, administrador de obra y administrador corporativo cargan a un gasto general.
                 'usa_gastos' => PedidoPorGasto::usa($e),
                 'obliga_cargo' => PedidoPorGasto::obliga($e, false),
+                'centros_de_otras' => CentrosAdicionales::soloDeOtras($e),
                 'obliga_cargo_restringido' => PedidoPorGasto::obliga($e, true),
                 // Su presupuesto sigue en borrador: el aviso con que no podrá enviar.
                 'sin_conformidad' => PedidoPorGasto::sinConformidad($e, false),

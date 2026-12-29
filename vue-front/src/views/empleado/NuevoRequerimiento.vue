@@ -650,6 +650,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
       </section>
 
       <p v-if="conCargo && !soloVer && (lugar.proyecto || centros.length)" class="text-sm text-gray-500" data-aviso-centro>En «Cargar a», busca primero en el presupuesto y después en los centros de costo adicionales. ¿No lo encuentras? Llama al administrador corporativo{{ op.administradores?.length ? `, ${op.administradores.join(' o ')},` : '' }} para que lo cree: aparece al volver a abrir la lista.</p>
+      <p v-else-if="lugar?.centros_de_otras && !soloVer" class="text-sm text-gray-500" data-aviso-sin-centros>Los centros de costo adicionales de esta obra son de otras áreas. Si lo que pides no está en el presupuesto, coordina con el administrador corporativo{{ op.administradores?.length ? `, ${op.administradores.join(' o ')},` : '' }} para que cree el de tu área.</p>
       <div v-if="errores.items" class="msg-error">{{ errores.items }}</div>
       <div class="flex flex-wrap items-center gap-2">
         <template v-if="!soloVer">

@@ -3,12 +3,12 @@ import request from '@/utils/request'
 // «Centros de costo adicionales» (administrador corporativo): lo que no está en el presupuesto, por obra y sin precios.
 const BASE = '/empleado/centros-adicionales'
 
-/** { obras: [{ id (del presupuesto), codigo, nombre, conforme }], unidades: [{ nombre, abreviatura }] } */
+/** { obras: [{ id (del presupuesto), codigo, nombre, conforme }], unidades: [{ nombre, abreviatura }], areas: [{ id, nombre, activo }] } */
 export function obrasCentros() {
   return request({ url: BASE, method: 'get' })
 }
 
-/** { centros: [{ id, item, es_titulo, descripcion, cantidad, unidad, centro_costo, activo, pedidos }] } */
+/** { centros: [{ id, item, es_titulo, descripcion, cantidad, unidad, centro_costo, activo, pedidos, areas: [id] (vacío = todas) }] } */
 export function verCentros(presupuestoId) {
   return request({ url: `${BASE}/${presupuestoId}`, method: 'get' })
 }

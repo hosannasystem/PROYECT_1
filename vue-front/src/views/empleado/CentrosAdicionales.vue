@@ -14,6 +14,7 @@ import { useVentanaConCambios } from '@/composables/useVentanaConCambios'
  */
 const obras = ref([])
 const unidades = ref([])
+const areas = ref([]) // las de proyecto
 const obraId = ref(null)
 const centros = ref([])
 const cargando = ref(true)
@@ -31,6 +32,7 @@ onMounted(async () => {
     const r = await obrasCentros()
     obras.value = r.obras
     unidades.value = r.unidades
+    areas.value = r.areas
     if (obras.value.length === 1) {
       obraId.value = obras.value[0].id
       await cargar()
@@ -54,6 +56,9 @@ async function cargar() {
     cargando.value = false
   }
 }
+const nombresAreas = (ids) => areas.value.filter((a) => ids.includes(a.id)).map((a) => a.nombre).join(', ')
+/** Una desactivada solo sale si el centro ya la tenía. */
+const areasElegibles = computed(() => areas.value.filter((a) => a.activo || form.value.areas?.includes(a.id)))
 /** El número que sigue: F3 para un grupo, F1.4 dentro de F1. */
 function siguiente(grupo) {
   const inicio = grupo ? `${grupo}.` : 'F'
@@ -65,8 +70,8 @@ function abrir(centro, es_titulo = false) {
   errores.value = {}
   const grupo = es_titulo ? '' : grupos.value.at(-1)?.item || ''
   form.value = centro
-    ? { item: centro.item, descripcion: centro.descripcion, cantidad: centro.cantidad ? String(Number(centro.cantidad)) : '', unidad: centro.unidad || '', centro_costo: centro.centro_costo || '', es_titulo: centro.es_titulo, activo: centro.activo }
-    : { grupo, item: siguiente(grupo), descripcion: '', cantidad: '', unidad: '', centro_costo: '', es_titulo, activo: true }
+    ? { item: centro.item, descripcion: centro.descripcion, cantidad: centro.cantidad ? String(Number(centro.cantidad)) : '', unidad: centro.unidad || '', centro_costo: centro.centro_costo || '', es_titulo: centro.es_titulo, activo: centro.activo, areas: [...centro.areas] }
+    : { grupo, item: siguiente(grupo), descripcion: '', cantidad: '', unidad: '', centro_costo: '', es_titulo, activo: true, areas: [] }
   marcar()
   editando.value = true
 }
@@ -78,7 +83,7 @@ async function guardar() {
     ElMessage.success('Guardado.')
     editando.value = false
   } catch (e) {
-    errores.value = Object.fromEntries(Object.entries(e?.response?.data?.errors || {}).map(([k, v]) => [k, v[0]]))
+    errores.value = Object.fromEntries(Object.entries(e?.response?.data?.errors || {}).map(([k, v]) => [k.split('.')[0], v[0]]))
     if (!Object.keys(errores.value).length) ElMessage.error(e?.response?.data?.message || 'No se pudo guardar.')
   } finally {
     guardando.value = false
@@ -110,7 +115,7 @@ async function quitar(c) {
     <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div>
         <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Centros de costo adicionales</h2>
-        <p class="text-sm text-gray-500 dark:text-gray-400">Lo que se compra para la obra y no está en su presupuesto. Las áreas lo eligen al hacer su requerimiento. No lleva precios.</p>
+        <p class="text-sm text-gray-500 dark:text-gray-400">Lo que se compra para la obra y no está en su presupuesto. Cada área elige, al hacer su requerimiento, entre los suyos y los que son para todas; el residente ve todos. No lleva precios.</p>
       </div>
       <el-select v-model="obraId" filterable placeholder="Elige la obra" class="!w-96 max-w-full" data-obra-centros @change="cargar">
         <el-option v-for="o in obras" :key="o.id" :value="o.id" :label="`${o.codigo} — ${o.nombre}`" />
@@ -118,7 +123,7 @@ async function quitar(c) {
     </div>
     <template v-if="obra">
       <el-alert v-if="!obra.conforme" class="!mb-3" type="warning" show-icon :closable="false" title="El presupuesto de esta obra está en borrador: las áreas podrán elegir estos centros cuando tenga su conformidad." />
-      <el-alert v-else-if="!cargando && !centros.some((c) => !c.es_titulo && c.activo)" class="!mb-3" type="info" show-icon :closable="false" title="Cuando agregues el primer centro, todas las áreas de esta obra deberán elegir a qué se carga cada producto que pidan." data-aviso-primero />
+      <el-alert v-else-if="!cargando && !centros.some((c) => !c.es_titulo && c.activo)" class="!mb-3" type="info" show-icon :closable="false" title="Cuando agregues el primer centro, las áreas que lo puedan usar deberán elegir a qué se carga cada producto que pidan." data-aviso-primero />
       <div class="mb-3 flex flex-wrap gap-2">
         <el-button type="primary" :icon="Plus" data-nuevo-centro @click="abrir(null)">Agregar centro de costo</el-button>
         <el-button :icon="FolderAdd" data-nuevo-grupo @click="abrir(null, true)">Agregar grupo</el-button>
@@ -129,6 +134,7 @@ async function quitar(c) {
         <el-table-column label="Cantidad" width="110" align="right"><template #default="{ row }">{{ numeroS10(row.cantidad, 4) }}</template></el-table-column>
         <el-table-column label="Unidad de medida" prop="unidad" width="140" />
         <el-table-column label="Centro de costo" prop="centro_costo" width="150" />
+        <el-table-column label="Áreas que lo pueden usar" min-width="180"><template #default="{ row }"><template v-if="!row.es_titulo"><span v-if="row.areas.length">{{ nombresAreas(row.areas) }}</span><span v-else class="text-gray-400">Todas</span></template></template></el-table-column>
         <el-table-column label="Pedidos" width="90" align="right"><template #default="{ row }">{{ row.es_titulo ? '' : row.pedidos }}</template></el-table-column>
         <el-table-column label="Se puede elegir" width="125" align="center"><template #default="{ row }"><el-switch v-if="!row.es_titulo" :model-value="row.activo" size="small" :aria-label="`Se puede elegir ${row.descripcion}`" @change="activar(row)" /></template></el-table-column>
         <el-table-column width="100" align="center">
@@ -159,6 +165,11 @@ async function quitar(c) {
             </el-select>
           </el-form-item>
           <el-form-item label="Centro de costo (opcional)" class="col-span-2" :error="errores.centro_costo"><el-input v-model="form.centro_costo" maxlength="50" placeholder="Vacío: se usa el ítem" data-campo-centro="centro_costo" @input="(v) => (form.centro_costo = v.toUpperCase())" /></el-form-item>
+          <el-form-item label="Áreas que lo pueden usar" class="col-span-2" :error="errores.areas">
+            <el-select v-model="form.areas" multiple filterable clearable placeholder="Vacío: todas las áreas" class="w-full" data-campo-centro="areas">
+              <el-option v-for="a in areasElegibles" :key="a.id" :value="a.id" :label="a.nombre" />
+            </el-select>
+          </el-form-item>
         </div>
       </el-form>
       <template #footer>
