@@ -160,7 +160,7 @@ const NAV = computed(() => {
   // «Presupuesto base»: Control de proyecto y administrador corporativo; el residente de obra, solo para ver.
   if (authStore.empleado?.ve_presupuesto) opciones.push({ to: '/empleado/presupuesto', label: 'Presupuesto base', icon: Wallet })
   // «Control del gasto» y «Flujo de vales»: solo el administrador corporativo.
-  if (authStore.empleado?.ve_control_gasto) opciones.push({ to: '/empleado/control-gasto', label: 'Control del gasto', icon: DataAnalysis })
+  if (authStore.empleado?.ve_control_gasto) opciones.push({ to: '/empleado/control-gasto', label: 'Control del gasto', icon: DataAnalysis }, { to: '/empleado/fuera-presupuesto', label: 'Fuera de presupuesto', icon: Wallet, pendientes: authStore.empleado.fuera_por_decidir })
   if (authStore.empleado?.configura_vales) opciones.push({ to: '/empleado/flujo-vales', label: 'Flujo de vales', icon: Share })
   // «Mis requerimientos» lo tienen todos los empleados.
   // «Por aprobar» solo para quien aprueba (su área está en un flujo o reemplaza a alguien).

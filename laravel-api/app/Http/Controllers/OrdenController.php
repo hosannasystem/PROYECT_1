@@ -20,6 +20,7 @@ use App\Services\AprobacionOrdenes;
 use App\Services\CorreoEmpresa;
 use App\Services\OrdenDesdeRecepcion;
 use App\Services\OrdenPdf;
+use App\Services\FueraPresupuesto;
 use App\Services\OrdenFormato;
 use App\Services\PreciosSugeridos;
 use Illuminate\Database\Eloquent\Builder;
@@ -233,7 +234,7 @@ class OrdenController extends Controller
     public function show(Request $request, Orden $orden)
     {
         $this->verificarEmpresa($request, $orden);
-        $detalle = OrdenFormato::detalle($orden);
+        $detalle = OrdenFormato::detalle($orden) + ['por_decidir' => FueraPresupuesto::detienen($orden)];
         // Para editar: los productos libres del mismo proveedor y requerimiento.
         if ($orden->editable()) {
             $envio = $orden->envio;

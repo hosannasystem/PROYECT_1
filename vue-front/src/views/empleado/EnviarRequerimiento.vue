@@ -264,7 +264,7 @@ onMounted(cargar)
           <el-table ref="tabla" :data="d.items" row-key="id" border class="tabla-excel" @selection-change="(s) => (marcados = s)">
             <el-table-column v-if="d.se_puede_enviar" type="selection" width="42" :selectable="sePuede" />
             <el-table-column label="ITEM" prop="item" width="58" align="center" />
-            <el-table-column label="DESCRIPCIÓN" prop="descripcion" min-width="160" />
+            <el-table-column label="DESCRIPCIÓN" min-width="160"><template #default="{ row }">{{ row.descripcion }}<div v-if="row.sin_presupuesto_id" class="text-xs text-amber-700 dark:text-amber-400" data-motivo-sin>No está en el presupuesto. Motivo: {{ row.sin_presupuesto_motivo }}</div></template></el-table-column>
             <el-table-column label="UNIDAD DE MEDIDA" width="95"><template #default="{ row }">{{ row.unidad_medida?.nombre }}</template></el-table-column>
             <el-table-column label="CANTIDAD" width="102" align="right"><template #default="{ row }">{{ cantidad(row.cantidad) }}</template></el-table-column>
             <el-table-column label="CENTRO DE COSTO" min-width="230"><template #default="{ row }"><span class="whitespace-pre-line" data-centro-costo>{{ row.centro_costo }}</span><RepartoPartidas v-if="row.repartos?.length" :repartos="row.repartos" :total="row.cantidad" :con-obra="!d.proyecto" /></template></el-table-column>

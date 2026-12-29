@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Fila del detalle de un requerimiento. Si viene del catálogo guarda el
@@ -22,6 +23,8 @@ class RequerimientoItem extends Model
         'centro_costo', 'observaciones', 'fase_proyecto_id',
         // De qué partida e insumo del presupuesto es (App\Services\PedidoPorPartida).
         'presupuesto_partida_id', 'presupuesto_gasto_id', 'insumo_clave', 'insumo', 'insumo_unidad', 'compra_clave', 'equivale', 'excede', 'fuera_presupuesto', 'recurso_clave', 'recurso',
+        // No está en ninguna parte de ese presupuesto, y por qué hace falta.
+        'sin_presupuesto_id', 'sin_presupuesto_motivo',
     ];
 
     protected function casts(): array
@@ -34,6 +37,7 @@ class RequerimientoItem extends Model
             'cantidad' => 'decimal:3',
             'presupuesto_partida_id' => 'integer',
             'presupuesto_gasto_id' => 'integer',
+            'sin_presupuesto_id' => 'integer',
             'equivale' => 'decimal:6',
             'excede' => 'decimal:4',
             'fuera_presupuesto' => 'boolean',
@@ -66,6 +70,12 @@ class RequerimientoItem extends Model
         return $this->belongsTo(PresupuestoGasto::class, 'presupuesto_gasto_id');
     }
 
+    /** El presupuesto en el que no está, si se pidió así. */
+    public function sinPresupuesto(): BelongsTo
+    {
+        return $this->belongsTo(Presupuesto::class, 'sin_presupuesto_id');
+    }
+
     public function partida(): BelongsTo
     {
         return $this->belongsTo(PresupuestoPartida::class, 'presupuesto_partida_id');
@@ -77,11 +87,12 @@ class RequerimientoItem extends Model
         return $this->hasMany(RequerimientoItemReparto::class)->orderBy('id');
     }
 
-    /** Las de esa lista que ya tienen requerimientos (también los anulados). @return Collection<int, int> ids */
+    /** Las de esa lista que ya tienen requerimientos (también los anulados) o compras de fuera del presupuesto. @return Collection<int, int> ids */
     public static function partidasUsadas(iterable $partidas): Collection
     {
         return self::whereIn('presupuesto_partida_id', $partidas)->distinct()->pluck('presupuesto_partida_id')
-            ->merge(RequerimientoItemReparto::whereIn('presupuesto_partida_id', $partidas)->distinct()->pluck('presupuesto_partida_id'))->unique()->values();
+            ->merge(RequerimientoItemReparto::whereIn('presupuesto_partida_id', $partidas)->distinct()->pluck('presupuesto_partida_id'))
+            ->merge(DB::table('fuera_presupuesto_decisiones')->whereIn('presupuesto_partida_id', $partidas)->distinct()->pluck('presupuesto_partida_id'))->unique()->values();
     }
 
     /**

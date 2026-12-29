@@ -50,6 +50,20 @@ class PedidoPorGasto
         return $ids->isEmpty() ? null : Presupuesto::avisoBorrador(Proyecto::whereIn('id', Presupuesto::whereIn('id', $ids)->select('proyecto_id'))->orderBy('codigo')->pluck('codigo'));
     }
 
+    /**
+     * Las obras para las que puede pedir algo que no está en su presupuesto: las
+     * mismas de las que elige partidas o gastos generales.
+     *
+     * @return Collection<int, array{id: int, proyecto: string, proyecto_nombre: string}>
+     */
+    public static function sinPresupuesto(Empleado $lugar): Collection
+    {
+        $ids = PedidoPorPartida::presupuestos($lugar)->merge(self::consulta($lugar)?->distinct()->pluck('presupuesto_id') ?? collect())->unique();
+
+        return $ids->isEmpty() ? collect() : Presupuesto::whereIn('id', $ids)->with('proyecto:id,codigo,nombre')->get()->sortBy('proyecto.codigo')->values()
+            ->map(fn (Presupuesto $p) => ['id' => $p->id, 'proyecto' => $p->proyecto->codigo, 'proyecto_nombre' => $p->proyecto->nombre]);
+    }
+
     /** @return Collection<int, array<string, mixed>> */
     public static function gastos(Empleado $lugar): Collection
     {

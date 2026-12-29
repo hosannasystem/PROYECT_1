@@ -365,11 +365,14 @@ class Presupuesto extends Model
         return 'El presupuesto de '.collect($codigos)->implode(', ').' todavía está en borrador: falta que Control de proyecto o el administrador corporativo le den su conformidad.';
     }
 
-    /** «3 requerimiento(s) y 1 vale(s) de salida» que usan esas filas (también los anulados), o null. */
-    private static function quienesUsan(Collection $partidas, Collection $gastos): ?string
+    /** «3 requerimiento(s) y 1 vale(s) de salida» que usan esas filas (también los anulados), o null. Con $presupuesto, también lo pedido fuera de él. */
+    private static function quienesUsan(Collection $partidas, Collection $gastos, ?int $presupuesto = null): ?string
     {
         $pedidos = RequerimientoItem::where(fn ($q) => $q->whereIn('presupuesto_partida_id', $partidas)->orWhereIn('presupuesto_gasto_id', $gastos)
-            ->orWhereHas('repartos', fn ($w) => $w->whereIn('presupuesto_partida_id', $partidas)))->distinct()->count('requerimiento_id');
+            ->orWhereHas('repartos', fn ($w) => $w->whereIn('presupuesto_partida_id', $partidas))
+            ->orWhereIn('id', DB::table('fuera_presupuesto_decisiones')->where(fn ($w) => $w->whereIn('presupuesto_partida_id', $partidas)->orWhereIn('presupuesto_gasto_id', $gastos)
+                ->when($presupuesto, fn ($x) => $x->orWhere('presupuesto_id', $presupuesto)))->select('requerimiento_item_id'))
+            ->when($presupuesto, fn ($w) => $w->orWhere('sin_presupuesto_id', $presupuesto)))->distinct()->count('requerimiento_id');
         $vales = ValeSalidaItem::whereIn('presupuesto_partida_id', $partidas)->distinct()->count('vale_salida_id');
 
         return implode(' y ', array_filter([$pedidos ? "$pedidos requerimiento(s)" : null, $vales ? "$vales vale(s) de salida" : null])) ?: null;
@@ -442,7 +445,7 @@ class Presupuesto extends Model
             // Bloquea las filas: un vale o requerimiento que las elija ahora mismo espera, y no se cuela.
             $partidas = $p->partidas()->lockForUpdate()->pluck('id');
             $gastos = $p->gastos()->lockForUpdate()->pluck('id');
-            if ($usan = self::quienesUsan($partidas, $gastos)) {
+            if ($usan = self::quienesUsan($partidas, $gastos, $p->id)) {
                 throw ValidationException::withMessages(['uso' => "No se puede eliminar: ya lo usan $usan. Puedes corregirlo partida por partida o subir otra vez el Excel."]);
             }
             (new PresupuestoEliminado)->forceFill([

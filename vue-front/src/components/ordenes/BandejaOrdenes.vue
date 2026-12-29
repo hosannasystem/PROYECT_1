@@ -255,10 +255,15 @@ defineExpose({ cargar })
     <el-dialog v-model="viendo" width="1000px" top="4vh" :title="abierta ? `${abierta.titulo} ${abierta.numero}` : 'Orden'" data-dialogo-orden>
       <div v-loading="cargandoOrden" class="min-h-40">
         <template v-if="abierta">
-          <el-alert v-if="abierta.puede_decidir" type="warning" :closable="false" show-icon class="mb-3"
+          <el-alert v-if="abierta.puede_decidir && !abierta.por_decidir?.length" type="warning" :closable="false" show-icon class="mb-3"
             title="Revisa la orden. Si está bien, apruébala con OK; si no, recházala con el motivo y vuelve al logístico." />
-          <el-alert v-else-if="abierta.estado === 'por_aprobar' && abierta.pendiente_de" type="info" :closable="false" show-icon class="mb-3"
+          <el-alert v-else-if="abierta.estado === 'por_aprobar' && abierta.pendiente_de && !abierta.puede_decidir" type="info" :closable="false" show-icon class="mb-3"
             :title="ESPERA[abierta.pendiente_de] + '.'" />
+          <el-alert v-if="abierta.estado === 'por_aprobar' && abierta.por_decidir?.length" type="error" :closable="false" show-icon class="mb-3" data-aviso-por-decidir
+            :title="`Todavía no se puede aprobar: no está en el presupuesto ${abierta.por_decidir.join(', ')}.`">
+            <template v-if="abierta.decido_yo">Decide de dónde sale en <router-link to="/empleado/fuera-presupuesto" class="underline">Fuera de presupuesto</router-link>.</template>
+            <template v-else>El administrador corporativo debe decidir de dónde sale, en «Fuera de presupuesto».</template>
+          </el-alert>
           <VerOrden :orden="abierta" />
         </template>
       </div>
@@ -268,7 +273,7 @@ defineExpose({ cargar })
           <el-button v-if="abierta" :icon="Download" data-pdf-dialogo @click="descargarOrden(abierta)">PDF</el-button>
           <template v-if="abierta?.puede_decidir">
             <el-button type="danger" plain :loading="decidiendo === 'rechazar'" :disabled="!!decidiendo" data-rechazar @click="rechazar(abierta)">Rechazar</el-button>
-            <el-button type="success" :loading="decidiendo === 'aprobar'" :disabled="!!decidiendo" data-aprobar @click="aprobar(abierta)">Aprobar (OK)</el-button>
+            <el-button type="success" :loading="decidiendo === 'aprobar'" :disabled="!!decidiendo || !!abierta.por_decidir?.length" data-aprobar @click="aprobar(abierta)">Aprobar (OK)</el-button>
           </template>
         </div>
       </template>

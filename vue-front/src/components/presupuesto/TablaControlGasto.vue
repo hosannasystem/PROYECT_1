@@ -171,7 +171,7 @@ function abrir(p) {
 
         <section v-if="vista === 'materiales' && datos.sin_partida.compras.length" class="mt-6" data-sin-partida>
           <h3 class="font-semibold">Otras compras de la obra, sin partida ni gasto general</h3>
-          <p class="mb-2 text-sm text-gray-500">De otras áreas o pedidos anteriores. Gastado {{ dinero(datos.sin_partida.gastado) }}, en trámite {{ dinero(datos.sin_partida.en_tramite) }}. No están en los totales de arriba.<b v-if="datos.sin_partida.sin_cambio" class="text-red-600"> Falta el tipo de cambio de algunas.</b></p>
+          <p class="mb-2 text-sm text-gray-500">De otras áreas, pedidos anteriores o lo que no está en el presupuesto. Gastado {{ dinero(datos.sin_partida.gastado) }}, en trámite {{ dinero(datos.sin_partida.en_tramite) }}. No están en los totales de arriba.<b v-if="datos.sin_partida.sin_cambio" class="text-red-600"> Falta el tipo de cambio de algunas.</b></p>
           <ComprasGasto :compras="datos.sin_partida.compras" :moneda="datos.moneda" />
         </section>
       </template>

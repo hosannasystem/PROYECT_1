@@ -416,7 +416,8 @@ onMounted(cargar)
           :title="`Rechazada: ${orden.motivo_rechazo}`"
           description="Corrígela y envíala otra vez a aprobación." />
         <el-alert v-else-if="orden.estado === 'por_aprobar'" type="warning" :closable="false" show-icon class="mb-3"
-          :title="`Esperando la aprobación del ${orden.pendiente_de === 'gerente' ? 'gerente' : orden.ambito === 'proyecto' ? 'administrador de obra' : 'administrador corporativo'}.`" />
+          :title="`Esperando la aprobación del ${orden.pendiente_de === 'gerente' ? 'gerente' : orden.ambito === 'proyecto' ? 'administrador de obra' : 'administrador corporativo'}.`"
+          :description="orden.por_decidir?.length ? `Antes, el administrador corporativo debe decidir de dónde sale lo que no está en el presupuesto: ${orden.por_decidir.join(', ')}.` : ''" />
         <el-alert v-else-if="orden.estado === 'aprobada'" type="success" :closable="false" show-icon class="mb-3" data-aviso-aprobada
           title="Aprobada. Ya puedes enviarla al proveedor con «Enviar a proveedor»." />
         <!-- Enviada: cómo le llegó al proveedor -->

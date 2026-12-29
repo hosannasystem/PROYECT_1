@@ -167,7 +167,8 @@ class PresupuestoGasto extends Model
     /** Los gastos con pedidos no se pueden quitar ni volver título. Llamarlo después del cambio, antes de borrar nada. */
     private static function exigirSinPedidos(Collection $gastos, string $que): void
     {
-        $con = RequerimientoItem::whereIn('presupuesto_gasto_id', $gastos->pluck('id'))->distinct()->pluck('presupuesto_gasto_id');
+        $con = RequerimientoItem::whereIn('presupuesto_gasto_id', $gastos->pluck('id'))->distinct()->pluck('presupuesto_gasto_id')
+            ->merge(DB::table('fuera_presupuesto_decisiones')->whereIn('presupuesto_gasto_id', $gastos->pluck('id'))->pluck('presupuesto_gasto_id'));
         if ($con->isNotEmpty()) {
             $items = $gastos->whereIn('id', $con)->pluck('item')->take(5)->implode(', ');
             throw ValidationException::withMessages(['base' => "{$items} ya tiene requerimientos: {$que}."]);

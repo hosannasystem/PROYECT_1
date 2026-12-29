@@ -8,6 +8,7 @@ use App\Models\Orden;
 use App\Models\User;
 use App\Services\AprobacionOrdenes;
 use App\Services\AprobacionPrecios;
+use App\Services\FueraPresupuesto;
 use App\Services\OrdenFormato;
 use App\Services\OrdenPdf;
 use App\Services\RequerimientoPdf;
@@ -78,6 +79,8 @@ class AprobacionOrdenController extends Controller
         return response()->json(['data' => OrdenFormato::detalle($orden) + [
             'puede_decidir' => $orden->pendienteDe() === $yo['quien'],
             'quien' => $yo['quien'],
+            'por_decidir' => FueraPresupuesto::detienen($orden),
+            'decido_yo' => $yo['corporativo'] !== null,
         ]]);
     }
 
@@ -126,6 +129,10 @@ class AprobacionOrdenController extends Controller
             abort_unless($o->pendienteDe() === $yo['quien'], 409, $o->estado === Orden::POR_APROBAR
                 ? 'Esta orden todavía no te toca o ya la decidiste.'
                 : 'Esta orden ya no está por aprobar (está '.mb_strtolower(Orden::ESTADOS[$o->estado]).').');
+            // Lo que no está en el presupuesto espera a que se decida de dónde sale. Rechazar sí se puede.
+            if ($aprueba && $faltan = FueraPresupuesto::detienen($o)) {
+                abort(409, 'Falta que el administrador corporativo decida de dónde sale lo que no está en el presupuesto: '.implode(', ', array_slice($faltan, 0, 5)).(count($faltan) > 5 ? ' y '.(count($faltan) - 5).' más' : '').'. Lo hace en «Fuera de presupuesto».');
+            }
             if ($yo['quien'] === Orden::MODO_ADMINISTRADOR) {
                 $admin = $this->adminPara($o, $yo);
                 abort_unless($admin, 403, 'No eres administrador de esta orden.');
