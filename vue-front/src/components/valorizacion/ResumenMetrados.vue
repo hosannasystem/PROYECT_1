@@ -8,8 +8,9 @@ import { opcionesPresupuesto } from '@/api/presupuestos'
 import { verMetrados, quitarValorizacion, avanzarValorizacion, descargarMetrados } from '@/api/valorizaciones'
 import { nombreProyecto, numeroS10, claseNivel } from '@/utils/presupuesto'
 import { fechaCorta } from '@/utils/cronograma'
-import { textoCorte } from '@/utils/valorizacion'
+import { textoCorte, ESTADOS_VALORIZACION as ESTADOS } from '@/utils/valorizacion'
 import { coincideTexto } from '@/utils/texto'
+import { useAuthStore } from '@/stores/AuthStore'
 import { descargarArchivo } from '@/utils/descargarArchivo'
 
 /**
@@ -19,6 +20,7 @@ import { descargarArchivo } from '@/utils/descargarArchivo'
  * lo que haga falta y la cierra, y el residente da su conformidad.
  */
 const props = defineProps({ quien: { type: String, default: 'empleado' } })
+const authStore = useAuthStore()
 const proyectos = ref([])
 const proyectoId = ref(null)
 const datos = ref(null)
@@ -35,7 +37,6 @@ const vals = computed(() => datos.value?.valorizaciones || [])
 const ultima = computed(() => vals.value.at(-1))
 /** La que toca cerrar o conformar. */
 const sigue = computed(() => vals.value.find((v) => v.numero === datos.value.sigue))
-const ESTADOS = { abierta: ['Abierta', 'primary'], observada: ['Observada', 'danger'], cerrada: ['Cerrada: falta conformidad', 'warning'], conforme: ['Conforme', 'success'] }
 /** El encabezado y las celdas de el-table se quedan con la «v» con que se crearon: aquí la buscan al día. */
 const alDia = (v) => vals.value.filter((x) => x.id === v.id)
 const abierta = (v) => ['abierta', 'observada'].includes(v.estado)
@@ -128,6 +129,7 @@ async function hacer(preguntar, accion, aviso, conTexto = false) {
   ocupado.value = true
   try {
     datos.value = await avanzarValorizacion(proyectoId.value, v, accion, accion === 'revisar' ? { conforme: !conTexto, observacion: texto } : {})
+    authStore.fetchUser().catch(() => {}) // el número del menú
     ElMessage.success(aviso)
   } catch (e) {
     ElMessage.error(Object.values(e?.response?.data?.errors || {})[0]?.[0] || e?.response?.data?.message || 'No se pudo guardar. Inténtalo otra vez.')
@@ -136,9 +138,9 @@ async function hacer(preguntar, accion, aviso, conTexto = false) {
   }
 }
 const preguntar = (texto, titulo, boton, type) => ElMessageBox.confirm(texto, titulo, { confirmButtonText: boton, cancelButtonText: 'Volver', type })
-const cerrar = () => hacer((v) => preguntar(`Sus metrados y los reportes diarios del ${fechaCorta(v.desde)} al ${fechaCorta(v.hasta)} quedan fijos, y pasa al residente para su conformidad. ¿Continuar?`, `Cerrar valorización ${v.numero}`, 'Cerrar valorización', 'warning'), 'cerrar', 'Valorización cerrada. Falta la conformidad del residente.')
+const cerrar = () => hacer((v) => preguntar(`Sus metrados, sus montos y los reportes diarios del ${fechaCorta(v.desde)} al ${fechaCorta(v.hasta)} quedan fijos, y pasa al residente para su conformidad. ¿Continuar?`, `Cerrar valorización ${v.numero}`, 'Cerrar valorización', 'warning'), 'cerrar', 'Valorización cerrada. Falta la conformidad del residente.')
 const reabrir = () => hacer((v) => preguntar('Podrás volver a ajustar metrados y cambiar sus fechas. Tus ajustes se conservan. ¿Continuar?', `Reabrir valorización ${v.numero}`, 'Reabrir', 'warning'), 'reabrir', 'Valorización abierta otra vez.')
-const conformar = () => hacer((v) => preguntar(`Con tu conformidad, los metrados de la valorización ${v.numero} ya no se pueden cambiar. ¿Están correctos?`, `Conformidad de la valorización ${v.numero}`, 'Dar conformidad', 'success'), 'revisar', 'Valorización conforme.')
+const conformar = () => hacer((v) => preguntar(`Con tu conformidad, los metrados y montos de la valorización ${v.numero} ya no se pueden cambiar. ¿Están correctos?`, `Conformidad de la valorización ${v.numero}`, 'Dar conformidad', 'success'), 'revisar', 'Valorización conforme.')
 const observar = () => hacer((v) => ElMessageBox.prompt('Escribe qué debe corregir Control de proyecto:', `Observar valorización ${v.numero}`, { confirmButtonText: 'Observar', cancelButtonText: 'Volver', inputType: 'textarea', inputValidator: (t) => (t?.trim() ? (t.trim().length > 500 ? 'Máximo 500 letras.' : true) : 'Escribe la observación.') }), 'revisar', 'Observada: vuelve a Control de proyecto.', true)
 async function quitar() {
   const v = ultima.value

@@ -14,3 +14,6 @@ export function cierreDesde(desde, diaCorte) {
 
 /** «Mes cerrado» o «Corte el día 20». */
 export const textoCorte = (v) => (v.dia_corte ? `Corte el día ${v.dia_corte}` : 'Mes cerrado')
+
+/** Cómo se dice cada estado y el color de su etiqueta. */
+export const ESTADOS_VALORIZACION = { abierta: ['Abierta', 'primary'], observada: ['Observada', 'danger'], cerrada: ['Cerrada: falta conformidad', 'warning'], conforme: ['Conforme', 'success'] }

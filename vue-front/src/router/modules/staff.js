@@ -131,6 +131,13 @@ export default [
     meta: { actor: 'staff', permission: 'proyectos.administrar' },
   },
   {
+    // «Valorización»: cuánto se cobra en cada una.
+    path: '/staff/valorizacion',
+    name: 'staff-valorizacion',
+    component: () => import('@/views/staff/Valorizacion.vue'),
+    meta: { actor: 'staff', permission: 'proyectos.administrar' },
+  },
+  {
     path: '/staff/control-gasto',
     name: 'staff-control-gasto',
     component: () => import('@/views/staff/ControlGasto.vue'),

@@ -29,7 +29,14 @@ class Valorizacion extends Model
     protected function casts(): array
     {
         return ['numero' => 'integer', 'dia_corte' => 'integer', 'desde' => 'date', 'hasta' => 'date',
+            'otros_costos' => 'decimal:2', 'costo_directo' => 'decimal:2', 'gastos_generales' => 'decimal:2', 'utilidad' => 'decimal:2', 'igv' => 'decimal:2',
             'cambios' => 'integer', 'cerrado_en' => 'datetime', 'conforme_en' => 'datetime', 'observado_en' => 'datetime'];
+    }
+
+    /** abierta | observada | cerrada | conforme */
+    public function estado(): string
+    {
+        return $this->conforme_en ? 'conforme' : ($this->cerrado_en ? 'cerrada' : ($this->observacion !== null ? 'observada' : 'abierta'));
     }
 
     public function proyecto(): BelongsTo

@@ -9,6 +9,7 @@ use App\Models\Presupuesto;
 use App\Models\Proyecto;
 use App\Models\Valorizacion;
 use App\Services\CierreValorizacion;
+use App\Services\MontosValorizacion;
 use App\Services\ResumenMetrados;
 use App\Services\ResumenMetradosDocumento;
 use Illuminate\Http\Request;
@@ -91,6 +92,43 @@ class ValorizacionController extends Controller
         return response()->json($this->datos($request, $proyecto));
     }
 
+    /** «Valorización»: los montos de una; sin decir cuál, la que toca cerrar o la última. */
+    public function montos(Request $request, Proyecto $proyecto)
+    {
+        PresupuestoController::revisarAcceso($request, $proyecto);
+        $request->validate(['valorizacion' => ['nullable', 'integer']]);
+
+        return response()->json($this->datosMontos($request, $proyecto, $request->integer('valorizacion') ?: null));
+    }
+
+    public function otros(Request $request, Proyecto $proyecto, int $valorizacion)
+    {
+        PresupuestoController::editor($request, $proyecto);
+        $x = $request->validate(['monto' => ['required']], ['monto.required' => 'Escribe el monto. Si no se cobra nada, escribe 0.']);
+        CierreValorizacion::otros($proyecto, $valorizacion, self::cambios($request), is_scalar($x['monto']) ? trim((string) $x['monto']) : '');
+
+        return response()->json($this->datosMontos($request, $proyecto, $valorizacion));
+    }
+
+    private function datosMontos(Request $request, Proyecto $proyecto, ?int $id): array
+    {
+        $presupuesto = Presupuesto::where('proyecto_id', $proyecto->id)->first();
+        $todas = Valorizacion::where('proyecto_id', $proyecto->id)->orderBy('numero')->get();
+        $v = $id ? $todas->firstWhere('id', $id) : ($todas->first(fn ($x) => ! $x->conforme_en) ?? $todas->last());
+        abort_if($id && ! $v, 404, 'Esa valorización ya no existe. Vuelve a cargar la página.');
+
+        return [
+            'proyecto' => PresupuestoController::proyecto($proyecto, $proyecto->proyecto_padre_id ? Proyecto::whereKey($proyecto->proyecto_padre_id)->value('codigo') : null),
+            'moneda' => $presupuesto->moneda ?? 'PEN',
+            'valorizaciones' => $todas->map(fn (Valorizacion $x) => ['id' => $x->id, 'numero' => $x->numero, 'desde' => $x->desde->toDateString(), 'hasta' => $x->hasta->toDateString(), 'estado' => $x->estado(), 'cambios' => $x->cambios])->all(),
+            'valorizacion_id' => $v?->id,
+            'otros' => $v ? ['monto' => $v->otros_costos, 'maximo' => MontosValorizacion::otrosLibre($presupuesto, $todas, $v)] : null,
+            // Sin ellos solo se cobraría el costo directo.
+            'sin_gastos' => $presupuesto !== null && $presupuesto->gastos_total === null,
+            'puede_editar' => $v !== null && ! $v->cerrado_en && $presupuesto->esConforme() && $request->user() instanceof CuentaEmpleado && Presupuesto::editor($request->user(), $proyecto) !== null,
+        ] + ($v ? MontosValorizacion::de($proyecto, $presupuesto, $todas, $v) : ['filas' => [], 'pie' => []]);
+    }
+
     /** El resumen hasta esa valorización, en Excel o PDF. */
     public function documento(Request $request, Proyecto $proyecto, int $valorizacion, string $formato)
     {
@@ -125,7 +163,7 @@ class ValorizacionController extends Controller
             'presupuesto_conforme' => $conforme,
             'valorizaciones' => $todas->map(fn (Valorizacion $v) => ['id' => $v->id, 'numero' => $v->numero, 'desde' => $v->desde->toDateString(), 'hasta' => $v->hasta->toDateString(),
                 'dia_corte' => $v->dia_corte, 'creado_nombre' => $v->creado_nombre, 'cambios' => $v->cambios,
-                'estado' => $v->conforme_en ? 'conforme' : ($v->cerrado_en ? 'cerrada' : ($v->observacion !== null ? 'observada' : 'abierta')),
+                'estado' => $v->estado(),
                 'cerrado_nombre' => $v->cerrado_nombre, 'cerrado_en' => $v->cerrado_en?->toIso8601String(), 'conforme_nombre' => $v->conforme_nombre, 'conforme_en' => $v->conforme_en?->toIso8601String(),
                 'observacion' => $v->observacion, 'observado_nombre' => $v->observado_nombre] + $reportes['por_numero'][$v->numero])->all(),
             // Los reportes aprobados que no entran en ninguna.
@@ -134,7 +172,7 @@ class ValorizacionController extends Controller
             'inicio' => Cronograma::vigente($proyecto)?->periodos->first()?->desde->toDateString() ?? ($proyecto->fecha_inicio ? substr((string) $proyecto->fecha_inicio, 0, 10) : null),
             'filas' => $conforme || $todas->isNotEmpty() ? ResumenMetrados::filas($proyecto, $presupuesto, $todas) : [],
             'sigue' => $sigue?->numero,
-            'impide_cerrar' => $edita && $sigue && ! $sigue->cerrado_en ? CierreValorizacion::impide($proyecto, $sigue, $todas) : null,
+            'impide_cerrar' => $edita && $sigue && ! $sigue->cerrado_en ? CierreValorizacion::impide($proyecto, $sigue, $todas, $presupuesto) : null,
             'puede_editar' => $edita,
             'puede_conformar' => $conforme && self::residente($request, $proyecto) !== null,
         ];

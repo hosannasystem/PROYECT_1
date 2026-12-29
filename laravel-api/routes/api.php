@@ -930,7 +930,8 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/valoriza
     Route::put('/{proyecto}/{valorizacion}', [ValorizacionController::class, 'guardar'])->whereNumber(['proyecto', 'valorizacion']);
     Route::delete('/{proyecto}/{valorizacion}', [ValorizacionController::class, 'quitar'])->whereNumber(['proyecto', 'valorizacion']);
     Route::get('/{proyecto}/{valorizacion}/{formato}', [ValorizacionController::class, 'documento'])->whereNumber(['proyecto', 'valorizacion'])->whereIn('formato', ['excel', 'pdf']);
-    foreach (['ajustar', 'cerrar', 'reabrir', 'revisar'] as $accion) {
+    Route::get('/{proyecto}/montos', [ValorizacionController::class, 'montos'])->whereNumber('proyecto');
+    foreach (['ajustar', 'otros', 'cerrar', 'reabrir', 'revisar'] as $accion) {
         Route::post("/{proyecto}/{valorizacion}/$accion", [ValorizacionController::class, $accion])->whereNumber(['proyecto', 'valorizacion']);
     }
 });
@@ -1030,6 +1031,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/control-
 });
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->get('staff/cronogramas/{proyecto}', [CronogramaController::class, 'show'])->whereNumber('proyecto');
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->get('staff/valorizaciones/{proyecto}', [ValorizacionController::class, 'show'])->whereNumber('proyecto');
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->get('staff/valorizaciones/{proyecto}/montos', [ValorizacionController::class, 'montos'])->whereNumber('proyecto');
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->get('staff/valorizaciones/{proyecto}/{valorizacion}/{formato}', [ValorizacionController::class, 'documento'])->whereNumber(['proyecto', 'valorizacion'])->whereIn('formato', ['excel', 'pdf']);
 
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->prefix('staff/presupuestos')->group(function () {

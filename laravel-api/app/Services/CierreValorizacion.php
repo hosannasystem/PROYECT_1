@@ -16,8 +16,8 @@ use Illuminate\Validation\ValidationException;
 /**
  * El camino de una valorización abierta: Control de proyecto ajusta metrados
  * con su motivo y la cierra; el residente le da su conformidad o la observa y
- * vuelve a abrirse. Se cierran en orden. Al cerrar quedan fijos sus metrados y
- * los reportes diarios de sus fechas; con la conformidad ya no hay vuelta atrás.
+ * vuelve a abrirse. Se cierran en orden. Al cerrar quedan fijos sus metrados,
+ * precios y montos (MontosValorizacion), y los reportes diarios de sus fechas; con la conformidad ya no hay vuelta atrás.
  */
 class CierreValorizacion
 {
@@ -57,20 +57,37 @@ class CierreValorizacion
         });
     }
 
+    /** Lo que se cobra de «otros costos» del presupuesto en esa valorización. */
+    public static function otros(Proyecto $proyecto, int $id, int $cambios, string $monto): void
+    {
+        self::con($proyecto, $id, $cambios, function (Valorizacion $v, Presupuesto $p, Collection $todas) use ($monto) {
+            self::exigirAbierta($v);
+            if (! preg_match('/^\d{1,12}(\.\d{1,2})?$/D', $monto)) {
+                self::error('monto', 'Escribe el monto como número, con 2 decimales como máximo. Si no se cobra nada, escribe 0.');
+            }
+            $libre = MontosValorizacion::otrosLibre($p, $todas, $v);
+            if (bccomp($monto, $libre, 2) > 0) {
+                self::error('monto', 'Como máximo '.number_format((float) $libre, 2).': es lo que falta cobrar de los otros costos del presupuesto.');
+            }
+            $v->forceFill(['otros_costos' => $monto, 'cambios' => $v->cambios + 1])->save();
+        });
+    }
+
     public static function cerrar(Empleado $quien, Proyecto $proyecto, int $id, int $cambios): void
     {
         self::con($proyecto, $id, $cambios, function (Valorizacion $v, Presupuesto $p, Collection $todas) use ($quien, $proyecto) {
             self::exigirAbierta($v);
-            if ($impide = self::impide($proyecto, $v, $todas)) {
+            if ($impide = self::impide($proyecto, $v, $todas, $p)) {
                 self::error('valorizacion', $impide);
             }
+            $cobro = MontosValorizacion::porCerrar($proyecto, $p, $todas, $v);
             $filas = ResumenMetrados::filas($proyecto, $p, $todas)->where('es_titulo', false)
-                ->map(fn ($f) => ['valorizacion_id' => $v->id, 'presupuesto_partida_id' => $f['id'], 'propuesto' => $f['propuesto']->{$v->numero} ?? '0', 'metrado' => $f['ejecutado']->{$v->numero} ?? '0'])
+                ->map(fn ($f) => ['valorizacion_id' => $v->id, 'presupuesto_partida_id' => $f['id'], 'propuesto' => $f['propuesto']->{$v->numero} ?? '0', 'metrado' => $f['ejecutado']->{$v->numero} ?? '0'] + $cobro['partidas'][$f['id']])
                 ->filter(fn ($x) => (float) $x['propuesto'] > 0 || (float) $x['metrado'] > 0);
             foreach ($filas->chunk(1000) as $grupo) {
                 DB::table('valorizacion_metrados')->insert($grupo->values()->all());
             }
-            $v->forceFill(['cerrado_por' => $quien->id, 'cerrado_nombre' => mb_strtoupper($quien->nombre_completo), 'cerrado_en' => now(), 'cambios' => $v->cambios + 1,
+            $v->forceFill($cobro['montos'] + ['cerrado_por' => $quien->id, 'cerrado_nombre' => mb_strtoupper($quien->nombre_completo), 'cerrado_en' => now(), 'cambios' => $v->cambios + 1,
                 'observado_por' => null, 'observado_nombre' => null, 'observado_en' => null, 'observacion' => null])->save();
         });
     }
@@ -105,7 +122,7 @@ class CierreValorizacion
     }
 
     /** Por qué todavía no se puede cerrar, o null. */
-    public static function impide(Proyecto $proyecto, Valorizacion $v, Collection $todas): ?string
+    public static function impide(Proyecto $proyecto, Valorizacion $v, Collection $todas, Presupuesto $p): ?string
     {
         $antes = $todas->first(fn ($x) => $x->numero < $v->numero && ! $x->conforme_en);
         if ($antes) {
@@ -118,6 +135,10 @@ class CierreValorizacion
             ->where('estado', '<>', ReporteDiario::APROBADO)->orderBy('fecha')->get();
         if ($faltan->isNotEmpty()) {
             return 'Primero falta aprobar el reporte diario del '.$faltan->take(5)->map(fn ($r) => $r->fecha->format('d/m/Y'))->implode(', ').($faltan->count() > 5 ? '…' : '').'.';
+        }
+
+        if (! $p->gastos_fijados_en && ($p->gastos_total !== null || (float) $p->utilidad_porcentaje > 0 || (float) $p->otros_costos > 0)) {
+            return 'Primero falta la conformidad de los gastos generales, en «Presupuesto base»: de ahí salen los montos que se cobran.';
         }
 
         return null;
@@ -141,7 +162,8 @@ class CierreValorizacion
     private static function abrir(Valorizacion $v, array $mas = []): void
     {
         DB::table('valorizacion_metrados')->where('valorizacion_id', $v->id)->delete();
-        $v->forceFill(['cerrado_por' => null, 'cerrado_nombre' => null, 'cerrado_en' => null, 'cambios' => $v->cambios + 1] + $mas)->save();
+        $v->forceFill(['cerrado_por' => null, 'cerrado_nombre' => null, 'cerrado_en' => null, 'cambios' => $v->cambios + 1,
+            'costo_directo' => null, 'gastos_generales' => null, 'utilidad' => null, 'igv' => null] + $mas)->save();
     }
 
     /** Uno a la vez por obra; con $cambios, solo si nadie la cambió mientras se veía. */

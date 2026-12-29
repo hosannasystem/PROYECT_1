@@ -36,3 +36,13 @@ export function avanzarValorizacion(proyectoId, v, accion, datos = {}) {
 export function descargarMetrados(quien, proyectoId, id, formato) {
   return request({ url: `/${quien}/valorizaciones/${proyectoId}/${id}/${formato}`, method: 'get', responseType: 'blob', timeout: 120000 })
 }
+
+/**
+ * Cuánto se cobra en una valorización (sin id, la que toca cerrar o la última):
+ * { proyecto, moneda, valorizaciones: [{ id, numero, desde, hasta, estado, cambios }], valorizacion_id, otros: { monto, maximo }, sin_gastos, puede_editar,
+ *   filas: [{ id, item, nivel, es_titulo, descripcion, unidad, metrado, precio, presupuesto, anterior, actual, acumulado, saldo, metrado_anterior, … }],
+ *   pie: [{ clave, concepto, porcentaje, presupuesto, anterior, actual, acumulado, saldo }] }
+ */
+export function verMontos(quien, proyectoId, id) {
+  return request({ url: `/${quien}/valorizaciones/${proyectoId}/montos`, method: 'get', params: id ? { valorizacion: id } : {}, timeout: 60000 })
+}

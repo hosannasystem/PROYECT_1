@@ -403,6 +403,13 @@ export default [
     meta: { actor: 'empleado', perfil: 've_presupuesto' },
   },
   {
+    // «Valorización»: cuánto se cobra en cada una.
+    path: '/empleado/valorizacion',
+    name: 'empleado-valorizacion',
+    component: () => import('@/views/empleado/Valorizacion.vue'),
+    meta: { actor: 'empleado', perfil: 've_presupuesto' },
+  },
+  {
     // «Control del gasto»: solo el administrador corporativo (muestra precios).
     path: '/empleado/control-gasto',
     name: 'empleado-control-gasto',

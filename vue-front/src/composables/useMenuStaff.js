@@ -19,6 +19,7 @@ const NAV = [
       { to: '/staff/cronograma', label: 'Cronograma', icon: Calendar, permission: 'proyectos.administrar' },
       { to: '/staff/reporte-diario', label: 'Reporte diario', icon: Notebook, permission: 'proyectos.administrar' },
       { to: '/staff/resumen-metrados', label: 'Resumen de metrados', icon: Histogram, permission: 'proyectos.administrar' },
+      { to: '/staff/valorizacion', label: 'Valorización', icon: Money, permission: 'proyectos.administrar' },
       { to: '/staff/control-gasto', label: 'Control del gasto', icon: DataAnalysis, permission: 'proyectos.administrar' },
       { to: '/staff/fases-proyecto', label: 'Fases de proyecto', icon: Flag, permission: 'fases_proyecto.administrar' },
     ],
