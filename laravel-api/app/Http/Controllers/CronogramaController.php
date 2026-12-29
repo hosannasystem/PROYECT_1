@@ -9,6 +9,7 @@ use App\Models\Presupuesto;
 use App\Models\PresupuestoPartida;
 use App\Models\Proyecto;
 use App\Services\CronogramaExcel;
+use App\Services\CronogramaModelo;
 use Illuminate\Http\Request;
 
 /**
@@ -24,6 +25,27 @@ class CronogramaController extends Controller
         $request->validate(['version' => ['nullable', 'integer', 'between:1,30000']]);
 
         return response()->json($this->datos($request, $proyecto, $request->filled('version') ? $request->integer('version') : null));
+    }
+
+    /** El Excel para llenar, con las partidas de la obra y una columna por semana o por mes. */
+    public function modelo(Request $request, Proyecto $proyecto)
+    {
+        PresupuestoController::editor($request, $proyecto);
+        $x = $request->validate([
+            'tipo' => ['required', 'in:semana,mes'],
+            'desde' => ['required', 'date_format:Y-m-d'],
+            'hasta' => ['required', 'date_format:Y-m-d', 'after_or_equal:desde'],
+        ], [
+            'tipo.*' => 'Elige si va por semana o por mes.',
+            'desde.*' => 'Elige la fecha de inicio.',
+            'hasta.after_or_equal' => 'La fecha de fin es antes que la de inicio.',
+            'hasta.*' => 'Elige la fecha de fin.',
+        ]);
+
+        return response(CronogramaModelo::excel($proyecto, Cronograma::presupuesto($proyecto), $x['tipo'], $x['desde'], $x['hasta']), 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="cronograma-modelo.xlsx"', 'Cache-Control' => 'no-store',
+        ]);
     }
 
     /** Revisa el Excel (sin guardar) o, con guardar = true, lo deja como borrador si no tiene errores. */
@@ -106,6 +128,9 @@ class CronogramaController extends Controller
 
         return [
             'proyecto' => PresupuestoController::proyecto($proyecto, $proyecto->proyecto_padre_id ? Proyecto::whereKey($proyecto->proyecto_padre_id)->value('codigo') : null),
+            // Las fechas de la obra, para el modelo de Excel.
+            'inicio' => $proyecto->fecha_inicio ? substr((string) $proyecto->fecha_inicio, 0, 10) : null,
+            'fin' => $proyecto->fecha_fin ? substr((string) $proyecto->fecha_fin, 0, 10) : null,
             'presupuesto_conforme' => (bool) $presupuesto?->esConforme(),
             'moneda' => $presupuesto?->moneda ?? 'PEN',
             'cronograma' => $c ? $c->only(['id', 'version', 'motivo', 'dias_laborables', 'archivo', 'total', 'subido_nombre', 'conforme_nombre']) + [

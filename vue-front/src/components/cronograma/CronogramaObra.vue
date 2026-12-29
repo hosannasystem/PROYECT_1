@@ -1,10 +1,11 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Upload, Delete, CircleCheck, RefreshLeft } from '@element-plus/icons-vue'
+import { Upload, Download, Delete, CircleCheck, RefreshLeft } from '@element-plus/icons-vue'
 import CuadroPeriodos from './CuadroPeriodos.vue'
 import CurvaS from './CurvaS.vue'
 import ImportarCronograma from './ImportarCronograma.vue'
+import ModeloCronograma from './ModeloCronograma.vue'
 import { opcionesPresupuesto } from '@/api/presupuestos'
 import { verCronograma, eliminarCronograma, conformarCronograma } from '@/api/cronogramas'
 import { nombreProyecto, numeroS10, simboloMoneda } from '@/utils/presupuesto'
@@ -24,6 +25,7 @@ const datos = ref(null)
 const cargando = ref(false)
 const ocupado = ref(false)
 const subiendo = ref(false)
+const bajando = ref(false)
 const vista = ref('cuadro') // cuadro | curva
 const ver = ref('monto')
 const c = computed(() => datos.value?.cronograma)
@@ -118,6 +120,7 @@ const eliminar = () => hacer('Se borra este borrador. ¿Continuar?', 'Eliminar',
         <el-alert v-if="cambioPresupuesto && estado !== 'anterior'" class="!mb-3" type="warning" show-icon :closable="false" :title="`El presupuesto cambió después de subir este cronograma: ahora suma ${numeroS10(c.total_presupuesto)}.`" data-cambio-presupuesto />
         <div class="mb-3 flex flex-wrap items-center gap-2">
           <el-button v-if="datos.puede_editar && ultima" type="primary" :plain="!!c?.conforme_en" :icon="Upload" data-boton="subir-cronograma" @click="subiendo = true">{{ c?.conforme_en ? 'Reprogramar' : c ? 'Subir otro Excel' : 'Subir cronograma' }}</el-button>
+          <el-button v-if="datos.puede_editar && ultima" :icon="Download" data-boton="modelo-cronograma" @click="bajando = true">Descargar modelo de Excel</el-button>
           <el-button v-if="datos.puede_conformar && c && !c.conforme_en" type="success" :icon="CircleCheck" :loading="ocupado" data-boton="conformar" @click="dar">Dar conformidad</el-button>
           <el-button v-if="datos.puede_conformar && ultima && c?.conforme_en" :icon="RefreshLeft" :loading="ocupado" data-boton="quitar-conformidad" @click="quitar">Quitar conformidad</el-button>
           <el-button v-if="datos.puede_editar && c && !c.conforme_en" type="danger" plain :icon="Delete" :loading="ocupado" data-boton="eliminar-cronograma" @click="eliminar">Eliminar borrador</el-button>
@@ -135,6 +138,7 @@ const eliminar = () => hacer('Se borra este borrador. ¿Continuar?', 'Eliminar',
         <CuadroPeriodos v-else-if="c" :key="c.id" :filas="datos.filas" :periodos="datos.periodos" :resumen="datos.resumen" :ver="ver" :moneda="datos.moneda" />
         <el-empty v-else description="Esta obra todavía no tiene cronograma" />
       </template>
+      <ModeloCronograma v-model="bajando" :proyecto="datos.proyecto" :inicio="datos.inicio" :fin="datos.fin" />
       <ImportarCronograma v-model="subiendo" :proyecto="datos.proyecto" :moneda="datos.moneda" :dias="c?.dias_laborables" :reemplaza="!!c && !c.conforme_en" :reprograma="!!vigente" :motivo="c && !c.conforme_en ? c.motivo || '' : ''" @guardado="(r) => (datos = r)" />
     </template>
     <el-empty v-else-if="!cargando" :description="proyectos.length ? 'Elige una obra' : 'No tienes obras con presupuesto'" />

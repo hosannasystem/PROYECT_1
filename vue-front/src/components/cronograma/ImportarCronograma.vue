@@ -96,6 +96,7 @@ function otro() {
         <p class="text-sm text-gray-600 dark:text-gray-300">
           Debe tener los títulos <b>ITEM</b>, <b>DESCRIPCION</b>, <b>METRADO</b> y <b>PARCIAL</b>, y después una columna por semana o por mes, con sus fechas
           (por ejemplo <b>27/11 - 03/12</b>) y los montos de cada partida. El sistema lo compara con el presupuesto antes de guardar.
+          Si no tienes el archivo, usa «Descargar modelo de Excel».
         </p>
       </div>
       <el-upload ref="subida" drag :auto-upload="false" :show-file-list="false" accept=".xlsx,.xls" :disabled="revisando || !!falta" :on-change="revisar" data-subida>
