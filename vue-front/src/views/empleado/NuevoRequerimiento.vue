@@ -103,6 +103,8 @@ const gastoDe = (f) => (f.presupuesto_gasto_id ? gastos.value.find((x) => x.id =
 const obraDelGasto = (f) => (lugar.value?.proyecto ? null : f._partida || gastoDe(f) || centroDe(f))
 /** En TYM y en los adicionales, el centro de costo de la fila elegida se pone solo y cambia con ella. */
 const centroDeTym = (f) => (f._partida ? f._partida.tym && f._partida.centro_costo : (gastoDe(f) || centroDe(f))?.centro_costo) || ''
+/** La unidad de medida del centro adicional también se pone sola en lo escrito a mano; la del catálogo es la del material. */
+const unidadDeCentro = (f) => op.value.unidades?.find((u) => u.abreviatura === centroDe(f)?.unidad)?.id || null
 watch(lugar, async (l) => {
   partidas.value = gastos.value = centros.value = []
   if (!l) return
@@ -127,6 +129,7 @@ function cargarA(f, valor) {
   if (valor?.startsWith('c')) {
     f.centro_adicional_id = Number(valor.slice(1))
     f.centro_costo ||= centroDeTym(f)
+    if (f.modo === 'mano' && !f.unidad_medida_id && (f.unidad_medida_id = unidadDeCentro(f))) delete errores.value[`${f._key}.unidad_medida_id`]
   } else if (valor?.startsWith('g')) {
     f.presupuesto_gasto_id = Number(valor.slice(1))
     f.centro_costo ||= centroDeTym(f)
@@ -147,6 +150,7 @@ function enlazar(f, partida, insumo, compra) {
 }
 function desenlazar(f) {
   if (f.centro_costo === centroDeTym(f)) f.centro_costo = ''
+  if (f.modo === 'mano' && f.centro_adicional_id && f.unidad_medida_id === unidadDeCentro(f)) f.unidad_medida_id = null
   Object.assign(f, { presupuesto_partida_id: null, presupuesto_gasto_id: null, centro_adicional_id: null, insumo_clave: null, compra_clave: null, recurso_clave: null, _partida: null, _insumo: null, partes: [], redondeado: false })
 }
 /** Agrega filas y junta las que piden un material que ya estaba. */
@@ -303,7 +307,7 @@ function cambiarModo(fila, modo) {
   fila.material_id = null
   fila._material = null
   // Un insumo del presupuesto se pide siempre en su unidad.
-  fila.unidad_medida_id = modo === 'mano' ? (insumoDe(fila)?.unidad_medida_id ?? null) : null
+  fila.unidad_medida_id = modo === 'mano' ? (insumoDe(fila)?.unidad_medida_id ?? unidadDeCentro(fila)) : null
   const p = partesDe(fila).find((x) => x._insumo)
   if (modo === 'mano' && p) fila.descripcion = p.compra_clave ? p.compra_clave.split('|')[0] : p._insumo.insumo.toUpperCase()
 }
