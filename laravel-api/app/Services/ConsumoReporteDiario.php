@@ -55,13 +55,6 @@ class ConsumoReporteDiario
         });
     }
 
-    /** Los de todos los APUs, para agregar uno a una partida que no lo tiene. @return Collection<string, array<string, mixed>> */
-    public static function otros(Collection $partidas): Collection
-    {
-        return $partidas->flatMap(fn (PresupuestoPartida $p) => self::delApu($p)->values())->reject(fn ($x) => $x['reemplazado'])
-            ->map(fn ($x) => ['clave' => $x['clave'], 'descripcion' => $x['descripcion'], 'unidad' => $x['unidad']])->sortBy('descripcion')->keyBy('clave');
-    }
-
     /** @return Collection<string, array<string, mixed>> por clave, en el orden del APU */
     private static function delApu(PresupuestoPartida $p): Collection
     {
@@ -121,6 +114,11 @@ class ConsumoReporteDiario
         }
 
         return collect($van)->map(fn ($x) => collect($x));
+    }
+
+    private static function conVale(array $insumo): bool
+    {
+        return (float) $insumo['entregado'] > 0;
     }
 
     /** Los vales de un insumo, uno por línea; con su cantidad si son varios. @param  list<array{numero: string, cantidad: string}>  $vales */
@@ -194,13 +192,14 @@ class ConsumoReporteDiario
     }
 
     /**
-     * Lo escrito en una partida, limpio. Al enviar, cada insumo del APU lleva su cantidad (0 si no se usó); las herramientas son opcionales.
+     * Lo escrito en una partida, limpio. Solo se consume lo que el almacén entregó con vales para ella: sin vale no se acepta
+     * ni en borrador, y no se puede enviar más de lo entregado. Al enviar, cada insumo del APU lleva su cantidad (0 si no se
+     * usó; sin vale es 0 solo); las herramientas son opcionales.
      *
      * @param  Collection<string, array<string, mixed>>  $suyos  de insumos()
-     * @param  Collection<string, array<string, mixed>>  $otros
      * @return array{0: list<array<string, mixed>>, 1: ?string} las filas y el error
      */
-    public static function revisar(PresupuestoPartida $p, string $metrado, mixed $insumos, mixed $herramientas, Collection $suyos, Collection $otros, bool $enviar): array
+    public static function revisar(PresupuestoPartida $p, string $metrado, mixed $insumos, mixed $herramientas, Collection $suyos, bool $enviar): array
     {
         $texto = fn (mixed $x, string $campo) => is_array($x) && is_scalar($x[$campo] ?? null) ? trim((string) $x[$campo]) : '';
         $van = [];
@@ -209,20 +208,30 @@ class ConsumoReporteDiario
             if ($n === '') {
                 continue;
             }
-            $r = $suyos[$clave] ?? $otros[$clave] ?? null;
+            $r = $suyos[$clave] ?? null;
             if (! $r || isset($van[$clave])) {
-                return [[], 'hay un insumo que ya no está en los APUs. Vuelve a cargar la página.'];
+                return [[], 'hay un insumo que no está en el APU ni se entregó con vales para esta partida. Vuelve a cargar la página.'];
             }
             if (! preg_match('/^\d{1,9}(\.\d{1,3})?$/D', $n)) {
                 return [[], "la cantidad de {$r['descripcion']} debe ser un número, con 3 decimales como máximo."];
             }
+            if ((float) $n > 0 && ! self::conVale($r)) {
+                return [[], "{$r['descripcion']} no tiene vale entregado para esta partida: no se puede consumir."];
+            }
+            $total = bcadd($r['otros_dias'], $n, 3);
+            if ($enviar && (float) $n > 0 && bccomp($total, $r['entregado'], 3) > 0) {
+                return [[], "de {$r['descripcion']} se entregó con vales ".(float) $r['entregado'].' y con lo de hoy se habrá consumido '.(float) $total.'. Corrige la cantidad o pide otro vale.'];
+            }
             $van[$clave] = $n;
+        }
+        if ($enviar) {
+            $van += $suyos->filter(fn ($r) => $r['obligatorio'] && ! self::conVale($r))->map(fn () => '0')->all();
         }
         $faltan = $suyos->filter(fn ($r, $clave) => $r['obligatorio'] && ! isset($van[$clave]))->map(fn ($r) => "{$r['descripcion']} ({$r['unidad']})");
         if ($enviar && $faltan->isNotEmpty()) {
             return [[], "falta lo consumido de {$faltan->implode(', ')}. Si no se usó, escribe 0."];
         }
-        $filas = $suyos->union($otros)->intersectByKeys($van)->map(fn ($r, $clave) => ['tipo' => 'material', 'clave' => $clave, 'descripcion' => $r['descripcion'], 'unidad' => $r['unidad'],
+        $filas = $suyos->intersectByKeys($van)->map(fn ($r, $clave) => ['tipo' => 'material', 'clave' => $clave, 'descripcion' => $r['descripcion'], 'unidad' => $r['unidad'],
             'cantidad_apu' => isset($r['cantidad']) ? Apu::redondear(bcmul($r['cantidad'], $metrado, 12), 4) : null, 'cantidad' => $van[$clave]])->values()->all();
 
         $usadas = [];

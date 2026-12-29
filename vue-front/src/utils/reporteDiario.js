@@ -67,5 +67,10 @@ export function insumoEscrito(v) {
   return t === '' ? null : /^\d{1,9}(\.\d{1,3})?$/.test(t) ? Number(t) : NaN
 }
 
+/** Solo se consume lo que el almacén entregó con vales para esa partida. */
+export const conVale = (insumo) => Number(insumo?.entregado) > 0
+/** Lo consumido hoy hace pasar el total de lo entregado. */
+export const consumeDeMas = (insumo, escrito) => insumoEscrito(escrito) > 0 && tresDecimales(Number(insumo.otros_dias) + insumoEscrito(escrito)) > Number(insumo.entregado)
+
 /** «29/12/2026 14:05», en hora de Perú. */
 export const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZone: 'America/Lima', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '') : '')

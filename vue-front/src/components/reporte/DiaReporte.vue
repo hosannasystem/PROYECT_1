@@ -13,7 +13,7 @@ import HorasReporte from './HorasReporte.vue'
 import ConsumoPartida from './ConsumoPartida.vue'
 import FotosReporte from './FotosReporte.vue'
 import ComentariosReporte from './ComentariosReporte.vue'
-import { ESTADOS_REPORTE, fechaConDia, fechaHora, avanceDe, metradoEscrito, avisosPersonal } from '@/utils/reporteDiario'
+import { ESTADOS_REPORTE, fechaConDia, fechaHora, avanceDe, metradoEscrito, avisosPersonal, conVale, consumeDeMas } from '@/utils/reporteDiario'
 import { useAuthStore } from '@/stores/AuthStore'
 
 /** El reporte de un día: las partidas que tocan, su metrado de hoy y la revisión de Control de proyecto. */
@@ -30,7 +30,7 @@ const cargando = ref(true)
 const ocupado = ref(false)
 const bajando = ref(null) // pdf | excel
 const escrito = reactive({}) // id de la partida => { metrado, motivo, horas, cuadrilla y refuerzo (su motivo): { [clave]: texto }, otros: [recurso agregado],
-// personal: { [clave del cargo]: [{ trabajador_id, nombre, horas }] }, insumos: { [clave]: texto }, otrosInsumos: [insumo agregado], herramientas: [{ nombre, cantidad }] }
+// personal: { [clave del cargo]: [{ trabajador_id, nombre, horas }] }, insumos: { [clave]: texto }, herramientas: [{ nombre, cantidad }] }
 const errores = ref({}) // id de la partida => mensaje
 const erroresHoras = ref({})
 const erroresInsumos = ref({})
@@ -93,7 +93,8 @@ const conHoras = computed(() => (edita.value ? conMetrado.value : conMetrado.val
 const vacio = (v) => !String(v ?? '').trim()
 /** Cargos y equipos del APU sin horas escritas. */
 const faltanHoras = (p) => p.recursos.filter((x) => vacio(escrito[p.id].horas[x.clave])).length
-const obligatorios = (p) => p.insumos_partida.filter((x) => x.obligatorio)
+const obligatorios = (p) => p.insumos_partida.filter((x) => x.obligatorio && conVale(x))
+const hayDeMas = (p) => p.insumos_partida.some((x) => consumeDeMas(x, escrito[p.id].insumos[x.clave]))
 const faltanEn = (p) => faltanHoras(p) + obligatorios(p).filter((x) => vacio(escrito[p.id].insumos[x.clave])).length
 const porLlenar = computed(() => (edita.value ? conMetrado.value.reduce((n, p) => n + faltanHoras(p), 0) : 0))
 const tieneConsumo = (p) => (edita.value ? metradoEscrito(escrito[p.id]?.metrado) > 0 : p.horas.length + p.insumos.length + p.herramientas.length > 0)
@@ -126,8 +127,8 @@ function poner(d) {
     refuerzo: Object.fromEntries(p.horas.map((h) => [h.clave, h.motivo_refuerzo || ''])),
     otros: p.horas.filter((h) => !p.recursos.some((x) => x.clave === h.clave)),
     personal: Object.fromEntries([...p.recursos, ...p.horas].map((h) => [h.clave, p.personal.filter((x) => x.clave === h.clave).map((x) => ({ trabajador_id: x.trabajador_id, nombre: x.nombre, horas: limpio(x.horas) }))])),
-    insumos: Object.fromEntries(p.insumos.map((x) => [x.clave, limpio(x.cantidad)])),
-    otrosInsumos: p.insumos.filter((x) => !p.insumos_partida.some((y) => y.clave === x.clave)),
+    // Sin vale, su casilla está cerrada: lo que tuviera un borrador de antes no vale.
+    insumos: Object.fromEntries(p.insumos.filter((x) => conVale(p.insumos_partida.find((y) => y.clave === x.clave))).map((x) => [x.clave, limpio(x.cantidad)])),
     herramientas: p.herramientas.map((h) => ({ nombre: h.nombre, cantidad: limpio(h.cantidad) })),
   }))
   guardado = foto()
@@ -337,7 +338,7 @@ onBeforeRouteLeave(salir)
         </el-table-column>
         <el-table-column label="Consumo" width="98" align="center">
           <template #default="{ row }">
-            <el-button v-if="tieneConsumo(row)" size="small" :type="!edita ? '' : erroresHoras[row.id] || erroresInsumos[row.id] ? 'danger' : faltanEn(row) ? 'warning' : 'success'" plain :data-consumo="row.item" @click="abrirConsumo(row)">{{ !edita ? 'Ver' : faltanEn(row) ? `Faltan ${faltanEn(row)}` : row.recursos.length + obligatorios(row).length ? 'Completo' : 'Agregar' }}</el-button>
+            <el-button v-if="tieneConsumo(row)" size="small" :type="!edita ? '' : erroresHoras[row.id] || erroresInsumos[row.id] ? 'danger' : faltanEn(row) || hayDeMas(row) ? 'warning' : 'success'" plain :data-consumo="row.item" @click="abrirConsumo(row)">{{ !edita ? 'Ver' : faltanEn(row) ? `Faltan ${faltanEn(row)}` : hayDeMas(row) ? 'Revisar' : row.recursos.length + obligatorios(row).length ? 'Completo' : 'Agregar' }}</el-button>
           </template>
         </el-table-column>
         <el-table-column label="Acumulado" width="85" align="right"><template #default="{ row }">{{ numeroS10(cuenta(row).acumulado, 4) }}</template></el-table-column>
@@ -351,7 +352,7 @@ onBeforeRouteLeave(salir)
           <el-option v-for="p in otras" :key="p.id" :value="p.id" :label="`${p.item} ${p.descripcion}`" />
         </el-select>
       </div>
-      <ConsumoPartida v-model="verConsumo" :partida="consumo" :escrito="escrito" :edita="edita" :otros="datos.otros_recursos" :errores="erroresHoras" :personal="datos.personal" :avisos="avisos" :otros-insumos="datos.otros_insumos" :errores-insumos="erroresInsumos" />
+      <ConsumoPartida v-model="verConsumo" :partida="consumo" :escrito="escrito" :edita="edita" :otros="datos.otros_recursos" :errores="erroresHoras" :personal="datos.personal" :avisos="avisos" :errores-insumos="erroresInsumos" />
     </template>
   </div>
 </template>

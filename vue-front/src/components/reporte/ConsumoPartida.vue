@@ -15,7 +15,6 @@ defineProps({
   otros: { type: Array, default: () => [] },
   personal: { type: Array, default: () => [] },
   avisos: { type: Object, default: () => ({}) },
-  otrosInsumos: { type: Array, default: () => [] },
   errores: { type: Object, default: () => ({}) },
   erroresInsumos: { type: Object, default: () => ({}) }, // de insumos y herramientas
 })
@@ -28,11 +27,11 @@ const visible = defineModel({ type: Boolean, default: false })
       <p class="text-sm"><b>{{ partida.item }}</b> {{ partida.descripcion }}</p>
       <p class="mb-3 text-sm">Metrado de hoy: <b>{{ numeroS10(edita ? escrito[partida.id].metrado : partida.hoy, 4) }} {{ partida.unidad }}</b></p>
       <h3 class="mb-1 text-sm font-semibold">Insumos</h3>
-      <p v-if="edita" class="mb-2 text-sm text-gray-600 dark:text-gray-300">Escribe lo que de verdad se consumió hoy. Si un insumo no se usó, escribe 0. No descuenta del almacén: eso ya lo hizo el vale.</p>
+      <p v-if="edita" class="mb-2 text-sm text-gray-600 dark:text-gray-300">Escribe lo que de verdad se consumió hoy. Si un insumo no se usó, escribe 0. La casilla se abre cuando el almacén entrega un vale para esta partida, y no se puede enviar más de lo entregado. No descuenta del almacén: eso ya lo hizo el vale.</p>
       <div v-if="erroresInsumos[partida.id]" class="mb-2 text-sm text-red-600 dark:text-red-400" data-error-insumos>{{ erroresInsumos[partida.id] }}</div>
-      <InsumosReporte :partida="partida" :escrito="escrito[partida.id]" :edita="edita" :otros="otrosInsumos" @cambio="delete erroresInsumos[partida.id]" />
+      <InsumosReporte :partida="partida" :escrito="escrito[partida.id]" :edita="edita" @cambio="delete erroresInsumos[partida.id]" />
       <h3 class="mb-1 mt-4 text-sm font-semibold">Mano de obra y equipos</h3>
-      <p v-if="edita" class="mb-2 text-sm text-gray-600 dark:text-gray-300">Escribe las horas que de verdad se trabajaron. Si un cargo o equipo no trabajó, escribe 0. Si agregas los nombres, las horas se suman y la cuadrilla se cuenta sola.</p>
+      <p v-if="edita" class="mb-2 text-sm text-gray-600 dark:text-gray-300">Escribe las horas que de verdad se trabajaron. Si un cargo o equipo no trabajó, escribe 0. Si agregas los nombres, las horas se suman y la cuadrilla se cuenta sola. Si trabajó más gente que en el APU, escríbelo en «Cuadrilla real» y saldrá el refuerzo.</p>
       <div v-if="errores[partida.id]" class="mb-2 text-sm text-red-600 dark:text-red-400" data-error-consumo>{{ errores[partida.id] }}</div>
       <HorasReporte :partidas="[partida]" :escrito="escrito" :edita="edita" :otros="otros" :personal="personal" :avisos="avisos" :errores="errores" sola />
       <h3 class="mb-1 mt-4 text-sm font-semibold">Herramientas manuales</h3>

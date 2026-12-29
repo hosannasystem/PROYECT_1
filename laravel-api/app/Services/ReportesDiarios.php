@@ -213,7 +213,6 @@ class ReportesDiarios
             'comentarios' => PanelReporteDiario::comentarios($proyecto, $fecha, $cuenta),
             'otros_recursos' => self::otrosRecursos($todas)->values(),
             'personal' => PersonalReporteDiario::lista($proyecto, $fecha, $reporte)->values(),
-            'otros_insumos' => ConsumoReporteDiario::otros($todas)->values(),
         ];
     }
 
@@ -501,7 +500,6 @@ class ReportesDiarios
         $otros = $llenando ? self::otrosRecursos($partidas) : collect();
         $gente = $llenando ? PersonalReporteDiario::lista($proyecto, $fecha, $llenando) : collect();
         $insumos = $llenando ? ConsumoReporteDiario::insumos($proyecto, $partidas, $llenando) : collect();
-        $otrosInsumos = $llenando ? ConsumoReporteDiario::otros($partidas) : collect();
         $antes = self::anterior($proyecto, $fecha);
         [$errores, $limpias] = [[], []];
         foreach ($filas as $i => $f) {
@@ -546,7 +544,7 @@ class ReportesDiarios
                 if ($error !== null) {
                     $errores["filas.$i.horas"] = "{$p->item}: $error";
                 }
-                [$limpias[$p->id]['insumos'], $error] = ConsumoReporteDiario::revisar($p, $m, $f['insumos'] ?? [], $f['herramientas'] ?? [], $insumos[$p->id], $otrosInsumos, $enviar);
+                [$limpias[$p->id]['insumos'], $error] = ConsumoReporteDiario::revisar($p, $m, $f['insumos'] ?? [], $f['herramientas'] ?? [], $insumos[$p->id], $enviar);
                 if ($error !== null) {
                     $errores["filas.$i.insumos"] = "{$p->item}: $error";
                 }

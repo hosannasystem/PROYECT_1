@@ -16,7 +16,7 @@ export function mesReportes(quien, proyectoId, mes) {
  *   recursos: [{ clave, tipo, descripcion, unidad, cuadrilla: | null, cantidad: horas por unidad }] del APU, horas: [{ clave, …, apu, reales, cuadrilla: la del APU, cuadrilla_real, motivo_refuerzo }],
  *   personal: [{ clave, trabajador_id, nombre, horas }],
  *   insumos_partida: [{ clave, descripcion, unidad, cantidad: por unidad de metrado | null, apu_partida: para todo el metrado | null, detalle_de, reemplazado, en_apu, obligatorio, entregado, otros_dias }],
- *   insumos: [{ clave, descripcion, unidad, apu, cantidad }], herramientas: [{ nombre, cantidad }] }], otros_recursos y otros_insumos (para agregar),
+ *   insumos: [{ clave, descripcion, unidad, apu, cantidad }], herramientas: [{ nombre, cantidad }] }], otros_recursos (para agregar),
  *   personal: [{ id, codigo, nombre, cargo, tareo: { letra, asistio, horas } | null, otras_horas }] de la obra,
  *   fotos: [{ id, titulo }], max_fotos, comentarios: [{ area, titulo, texto, autor, puede }], puede_llenar, puede_enviar, puede_revisar } */
 export function verReporte(quien, proyectoId, fecha) {
