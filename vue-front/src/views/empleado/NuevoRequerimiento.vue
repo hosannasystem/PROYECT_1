@@ -4,7 +4,7 @@ import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Delete, Check, Back, Document, CircleClose, List } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
-import { opcionesRequerimiento, buscarMateriales, crearRequerimiento, verGuardado, crearGuardado, corregirGuardado, descartarGuardado, insumosParaPedir, partidasParaPedir, gastosParaPedir } from '@/api/misRequerimientos'
+import { opcionesRequerimiento, buscarMateriales, crearRequerimiento, verGuardado, crearGuardado, corregirGuardado, descartarGuardado, insumosParaPedir, partidasParaPedir, gastosParaPedir, centrosParaPedir } from '@/api/misRequerimientos'
 import ElegirInsumos from '@/components/presupuesto/ElegirInsumos.vue'
 import { fechaCorta } from '@/utils/requerimiento'
 import { numeroS10, grupoDeRecurso } from '@/utils/presupuesto'
@@ -56,7 +56,7 @@ const textoLugar = (l) => (l.proyecto ? `${l.area} — ${l.proyecto.codigo} (${l
 const formato = (n) => String(n ?? '').padStart(4, '0')
 
 function filaNueva() {
-  return { _key: clave++, modo: 'catalogo', material_id: null, _material: null, _opciones: [], _buscando: false, descripcion: '', unidad_medida_id: null, cantidad: '', centro_costo: '', observaciones: '', fase_proyecto_id: null, presupuesto_partida_id: null, presupuesto_gasto_id: null, sin_presupuesto_id: null, sin_presupuesto_motivo: '', insumo_clave: null, compra_clave: null, recurso_clave: null, _partida: null, _insumo: null, partes: [], redondeado: false }
+  return { _key: clave++, modo: 'catalogo', material_id: null, _material: null, _opciones: [], _buscando: false, descripcion: '', unidad_medida_id: null, cantidad: '', centro_costo: '', observaciones: '', fase_proyecto_id: null, presupuesto_partida_id: null, presupuesto_gasto_id: null, centro_adicional_id: null, insumo_clave: null, compra_clave: null, recurso_clave: null, _partida: null, _insumo: null, partes: [], redondeado: false }
 }
 
 // ───── Por partida ─────
@@ -82,42 +82,51 @@ function quitarParte(f, parte) {
 // ───── Cargar a una partida o a un gasto general ─────
 const partidas = ref([])
 const gastos = ref([])
-const conCargo = computed(() => !!lugar.value && (lugar.value.usa_partidas || lugar.value.usa_gastos))
-const obligaCargo = computed(() => !!(esRestringido.value ? lugar.value?.obliga_cargo_restringido : lugar.value?.obliga_cargo))
+const centros = ref([]) // de costo, adicionales: lo que no está en el presupuesto
+const conCargo = computed(() => !!lugar.value && (lugar.value.usa_partidas || lugar.value.usa_gastos || !!centros.value.length || Object.keys(errores.value).some((k) => k.endsWith('.cargo'))))
+const obligaCargo = computed(() => !!(esRestringido.value ? lugar.value?.obliga_cargo_restringido : lugar.value?.obliga_cargo || (lugar.value?.proyecto && centros.value.length)))
 // Aviso si su presupuesto sigue en borrador: se puede guardar, no enviar.
 const sinConformidad = computed(() => (esRestringido.value ? lugar.value?.sin_conformidad_restringido : lugar.value?.sin_conformidad) || '')
-const cargoDe = (f) => (f.sin_presupuesto_id ? `s${f.sin_presupuesto_id}` : f.presupuesto_gasto_id ? `g${f.presupuesto_gasto_id}` : f.presupuesto_partida_id ? `p${f.presupuesto_partida_id}` : null)
+const cargoDe = (f) => (f.centro_adicional_id ? `c${f.centro_adicional_id}` : f.presupuesto_gasto_id ? `g${f.presupuesto_gasto_id}` : f.presupuesto_partida_id ? `p${f.presupuesto_partida_id}` : null)
 const opcionesCargo = computed(() => {
   const g = new Map()
   const poner = (grupo, valor, x) => g.set(grupo, [...(g.get(grupo) || []), { valor, texto: `${x.item} ${x.descripcion}${x.reembolsable ? ' (reembolsable)' : ''}`, grupo: x.grupo }])
-  const sin = lugar.value?.sin_presupuesto || []
-  if (sin.length) g.set('No está en el presupuesto', sin.map((x) => ({ valor: `s${x.id}`, texto: `No está en el presupuesto${sin.length > 1 ? ` de ${x.proyecto} ${x.proyecto_nombre}` : ''}` })))
   for (const x of partidas.value.filter((p) => p.tym)) poner(`Costo directo · ${x.proyecto} ${x.proyecto_nombre}`, `p${x.id}`, x)
-  for (const x of gastos.value) poner(`Gastos generales · ${x.proyecto} ${x.proyecto_nombre}`, `g${x.id}`, x)
   for (const x of partidas.value.filter((p) => !p.tym)) poner(`Partidas · ${x.proyecto}${x.grupo ? ` · ${x.grupo}` : ''}`, `p${x.id}`, x)
+  for (const x of gastos.value) poner(`Gastos generales · ${x.proyecto} ${x.proyecto_nombre}`, `g${x.id}`, x)
+  for (const x of centros.value) poner(`Centros de costo adicionales · ${x.proyecto} ${x.proyecto_nombre}`, `c${x.id}`, x)
   return [...g].map(([grupo, lista]) => ({ grupo, lista }))
 })
+const centroDe = (f) => (f.centro_adicional_id ? centros.value.find((x) => x.id === f.centro_adicional_id) : null)
 const gastoDe = (f) => (f.presupuesto_gasto_id ? gastos.value.find((x) => x.id === f.presupuesto_gasto_id) : null)
 /** De qué obra es la partida o el gasto elegido (el administrador corporativo ve los de todas). */
-const obraDelGasto = (f) => (lugar.value?.proyecto ? null : f._partida || gastoDe(f) || lugar.value?.sin_presupuesto?.find((x) => x.id === f.sin_presupuesto_id))
-/** En TYM, el centro de costo de la fila elegida se pone solo y cambia con ella. */
-const centroDeTym = (f) => (f._partida ? f._partida.tym && f._partida.centro_costo : gastoDe(f)?.centro_costo) || ''
+const obraDelGasto = (f) => (lugar.value?.proyecto ? null : f._partida || gastoDe(f) || centroDe(f))
+/** En TYM y en los adicionales, el centro de costo de la fila elegida se pone solo y cambia con ella. */
+const centroDeTym = (f) => (f._partida ? f._partida.tym && f._partida.centro_costo : (gastoDe(f) || centroDe(f))?.centro_costo) || ''
 watch(lugar, async (l) => {
-  partidas.value = gastos.value = []
+  partidas.value = gastos.value = centros.value = []
   if (!l) return
   const [p, g] = await Promise.all([
     l.usa_partidas ? partidasParaPedir(l.empleado_id).catch(() => null) : { data: [] },
     l.usa_gastos ? gastosParaPedir(l.empleado_id).catch(() => null) : { data: [] },
+    leerCentros(),
   ])
   if (l.empleado_id !== empleadoId.value) return
   if (!p || !g) ElMessage.error('No se pudieron cargar las partidas o los gastos generales. Vuelve a abrir la página.')
   partidas.value = p?.data || []
   gastos.value = g?.data || []
 })
+/** También al abrir la lista: el administrador puede acabar de crear el que faltaba. */
+async function leerCentros() {
+  const id = empleadoId.value
+  const r = await centrosParaPedir(id).catch(() => null)
+  if (r && id === empleadoId.value) centros.value = r.data
+}
 function cargarA(f, valor) {
   desenlazar(f)
-  if (valor?.startsWith('s')) {
-    f.sin_presupuesto_id = Number(valor.slice(1))
+  if (valor?.startsWith('c')) {
+    f.centro_adicional_id = Number(valor.slice(1))
+    f.centro_costo ||= centroDeTym(f)
   } else if (valor?.startsWith('g')) {
     f.presupuesto_gasto_id = Number(valor.slice(1))
     f.centro_costo ||= centroDeTym(f)
@@ -127,8 +136,8 @@ function cargarA(f, valor) {
     Object.assign(f, { presupuesto_partida_id: p.id, _partida: p, centro_costo: f.centro_costo || p.centro_costo || '' })
   }
   delete errores.value[`${f._key}.cargo`]
-  delete errores.value[`${f._key}.sin_presupuesto_motivo`]
 }
+const textoCargo = computed(() => { const t = [lugar.value?.usa_partidas && 'partida', lugar.value?.usa_gastos && 'gasto general'].filter(Boolean).join(' o ') || 'centro de costo'; return t[0].toUpperCase() + t.slice(1) })
 const enFormulario = (insumo, compra) => pedidoEnFilas(filas.value, insumo, compra)
 
 /** Une la fila con su partida y el insumo (o su complemento) con que se pide. */
@@ -138,7 +147,7 @@ function enlazar(f, partida, insumo, compra) {
 }
 function desenlazar(f) {
   if (f.centro_costo === centroDeTym(f)) f.centro_costo = ''
-  Object.assign(f, { presupuesto_partida_id: null, presupuesto_gasto_id: null, sin_presupuesto_id: null, sin_presupuesto_motivo: '', insumo_clave: null, compra_clave: null, recurso_clave: null, _partida: null, _insumo: null, partes: [], redondeado: false })
+  Object.assign(f, { presupuesto_partida_id: null, presupuesto_gasto_id: null, centro_adicional_id: null, insumo_clave: null, compra_clave: null, recurso_clave: null, _partida: null, _insumo: null, partes: [], redondeado: false })
 }
 /** Agrega filas y junta las que piden un material que ya estaba. */
 const ponerNuevas = (nuevas) => {
@@ -219,8 +228,7 @@ async function abrirGuardado(id) {
     fase_proyecto_id: i.fase_proyecto_id,
     presupuesto_partida_id: i.presupuesto_partida_id || null,
     presupuesto_gasto_id: i.presupuesto_gasto_id || null,
-    sin_presupuesto_id: i.sin_presupuesto_id || null,
-    sin_presupuesto_motivo: i.sin_presupuesto_motivo || '',
+    centro_adicional_id: i.centro_adicional_id || null,
     insumo_clave: i.insumo_clave || null,
     compra_clave: i.compra_clave || null,
     recurso_clave: i.recurso_clave || null,
@@ -327,7 +335,7 @@ function alCambiarTipo() {
   else filas.value.forEach((f) => !f.descripcion && !f.material_id && (f.modo = 'catalogo'))
 }
 
-const filaVacia = (f) => !f.partes.length && !f.recurso_clave && !f.material_id && !f.descripcion.trim() && !String(f.cantidad).trim() && (!f.centro_costo.trim() || f.centro_costo === centroDeTym(f)) && !f.observaciones.trim() && !f.sin_presupuesto_motivo.trim()
+const filaVacia = (f) => !f.partes.length && !f.recurso_clave && !f.material_id && !f.descripcion.trim() && !String(f.cantidad).trim() && (!f.centro_costo.trim() || f.centro_costo === centroDeTym(f)) && !f.observaciones.trim()
 const firmaAbierta = ref(null) // cómo llegó lo guardado: si no se tocó, salir no pregunta
 const hayCambios = computed(() => {
   if (guardado.value) return false
@@ -346,8 +354,7 @@ function paraApi(f) {
     fase_proyecto_id: f.fase_proyecto_id || null,
     presupuesto_partida_id: f.presupuesto_partida_id,
     presupuesto_gasto_id: f.presupuesto_gasto_id,
-    sin_presupuesto_id: f.sin_presupuesto_id,
-    sin_presupuesto_motivo: f.sin_presupuesto_motivo || null,
+    centro_adicional_id: f.centro_adicional_id,
     insumo_clave: f.insumo_clave,
     compra_clave: f.compra_clave,
     recurso_clave: f.recurso_clave,
@@ -371,16 +378,11 @@ async function guardar() {
     const sinCargo = enviar.filter((f) => !cargoDe(f) && !f.partes.length)
     if (sinCargo.length) {
       errores.value = Object.fromEntries(sinCargo.map((f) => [`${f._key}.cargo`, 'Elige a qué se carga.']))
-      return ElMessage.warning('En «Cargar a», elige la partida o el gasto general de cada ítem, o «No está en el presupuesto»: sirve para el control del gasto.')
+      return ElMessage.warning('En «Cargar a», elige a qué va cada ítem: sirve para el control del gasto.')
     }
   }
-  const sinMotivo = enviar.filter((f) => f.sin_presupuesto_id && !f.sin_presupuesto_motivo.trim())
-  if (sinMotivo.length) {
-    errores.value = Object.fromEntries(sinMotivo.map((f) => [`${f._key}.sin_presupuesto_motivo`, 'Escribe por qué hace falta.']))
-    return ElMessage.warning('Escribe el motivo de lo que no está en el presupuesto.')
-  }
   const aprobador = lugar.value?.aprobadores?.join(' → ') || ''
-  const [pasan, fuera] = [enviar.filter((f) => partesDe(f).some((p) => pasa(p) > 0)).length, enviar.filter((f) => f.sin_presupuesto_id || partesDe(f).some(fueraDePresupuesto)).length]
+  const [pasan, fuera] = [enviar.filter((f) => partesDe(f).some((p) => pasa(p) > 0)).length, enviar.filter((f) => f.centro_adicional_id || partesDe(f).some(fueraDePresupuesto)).length]
   const avisos = [pasan && `${pasan} ${pasan === 1 ? 'ítem pasa' : 'ítems pasan'} lo previsto en el presupuesto`, fuera && `${fuera} ${fuera === 1 ? 'está' : 'están'} fuera de presupuesto`].filter(Boolean).join(' y ')
   try {
     await ElMessageBox.confirm(
@@ -409,6 +411,7 @@ async function guardar() {
         } else mapa[k] = v[0]
       }
       errores.value = mapa
+      if (Object.keys(mapa).some((k) => k.endsWith('.cargo'))) leerCentros()
       ElMessage.error('Hay datos por corregir (marcados en rojo). No se guardó nada.')
     } else {
       ElMessage.error(e?.response?.data?.message || 'No se pudo guardar.')
@@ -568,7 +571,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
               <span v-if="row.partes.length" class="text-xs text-gray-500">{{ row.partes.length }} partidas</span>
               <span v-else-if="row.insumo_clave" class="text-xs text-gray-500">Partida {{ row._partida?.item }}</span>
               <template v-else>
-                <el-select :model-value="cargoDe(row)" filterable clearable :placeholder="lugar.usa_gastos ? (lugar.usa_partidas ? 'Partida o gasto general' : 'Gasto general') : 'Partida'" :class="{ 'con-error': err(row, 'cargo') }" data-cargo @change="(v) => cargarA(row, v)">
+                <el-select :model-value="cargoDe(row)" filterable clearable :placeholder="textoCargo" no-match-text="No está. Llama al administrador corporativo para que cree el centro de costo." :class="{ 'con-error': err(row, 'cargo') }" data-cargo @visible-change="(v) => v && leerCentros()" @change="(v) => cargarA(row, v)">
                   <el-option-group v-for="g in opcionesCargo" :key="g.grupo" :label="g.grupo">
                     <el-option v-for="o in g.lista" :key="o.valor" :value="o.valor" :label="o.texto" :title="o.grupo || ''" />
                   </el-option-group>
@@ -576,11 +579,6 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
                 <el-select v-if="row._partida?.recursos?.length" :model-value="row.recurso_clave" clearable placeholder="No está en su APU" class="mt-1" aria-label="A qué recurso del APU va" data-recurso @change="(v) => (row.recurso_clave = v || null)">
                   <el-option v-for="r in row._partida.recursos" :key="r.clave" :value="r.clave" :label="`${grupoDeRecurso(r.clave)}: ${r.recurso}`" />
                 </el-select>
-                <template v-if="row.sin_presupuesto_id">
-                  <el-input v-model="row.sin_presupuesto_motivo" type="textarea" autosize maxlength="300" placeholder="¿Por qué hace falta?" class="mt-1" :class="{ 'con-error': err(row, 'sin_presupuesto_motivo') }" aria-label="Por qué hace falta" data-motivo-sin @input="(v) => { row.sin_presupuesto_motivo = v.toUpperCase(); delete errores[`${row._key}.sin_presupuesto_motivo`] }" />
-                  <div v-if="err(row, 'sin_presupuesto_motivo')" class="msg-error">{{ err(row, 'sin_presupuesto_motivo') }}</div>
-                  <div v-else class="text-xs text-gray-500 leading-4">Antes revisa si entra en una partida o en un gasto general.</div>
-                </template>
                 <div v-if="obraDelGasto(row)" class="text-xs text-gray-500 leading-4" data-obra-gasto>Obra {{ obraDelGasto(row).proyecto }} {{ obraDelGasto(row).proyecto_nombre }}</div>
                 <div v-if="row._partida?.reembolsable || gastoDe(row)?.reembolsable" class="text-xs text-amber-700 dark:text-amber-400 leading-4" data-reembolsable>Reembolsable: el cliente paga el gasto real, con factura.</div>
                 <div v-if="err(row, 'cargo')" class="msg-error" data-error-cargo>{{ err(row, 'cargo') }}</div>
@@ -647,6 +645,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
         </el-table>
       </section>
 
+      <p v-if="conCargo && !soloVer && (lugar.proyecto || centros.length)" class="text-sm text-gray-500" data-aviso-centro>En «Cargar a», busca primero en el presupuesto y después en los centros de costo adicionales. ¿No lo encuentras? Llama al administrador corporativo{{ op.administradores?.length ? `, ${op.administradores.join(' o ')},` : '' }} para que lo cree: aparece al volver a abrir la lista.</p>
       <div v-if="errores.items" class="msg-error">{{ errores.items }}</div>
       <div class="flex flex-wrap items-center gap-2">
         <template v-if="!soloVer">

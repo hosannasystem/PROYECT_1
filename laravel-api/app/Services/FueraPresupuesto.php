@@ -15,8 +15,8 @@ use Illuminate\Validation\ValidationException;
  * Lo que se compra para una obra sin estar en su presupuesto: el
  * administrador corporativo decide si sale de la utilidad, del saldo de una
  * partida o de un gasto general. Mientras no decida, su orden no se aprueba.
- * Entra lo pedido como «No está en el presupuesto» y lo que otras áreas de la
- * obra pidieron sin partida ni gasto general.
+ * Entra lo pedido a un centro de costo adicional y lo que otras áreas de la
+ * obra pidieron sin decir a qué se carga.
  */
 class FueraPresupuesto
 {

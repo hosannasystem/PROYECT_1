@@ -1,0 +1,118 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Area;
+use App\Models\Empleado;
+use App\Models\Presupuesto;
+use App\Models\PresupuestoCentro;
+use App\Models\Proyecto;
+use App\Models\RequerimientoItem;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Centros de costo de lo que no está en el presupuesto, parecidos a él pero sin
+ * precios. Los escribe el administrador corporativo, por obra. Las áreas de la
+ * obra los eligen al pedir; si falta uno, lo llaman para que lo cree. De dónde
+ * sale el dinero se decide después, con el monto de la orden (FueraPresupuesto).
+ */
+class CentrosAdicionales
+{
+    /** El cuadro de una obra, en el orden de sus ítems. */
+    public static function cuadro(Presupuesto $p): Collection
+    {
+        $usos = RequerimientoItem::where('sin_presupuesto_id', $p->id)->groupBy('centro_adicional_id')->selectRaw('centro_adicional_id, COUNT(*) AS n')->pluck('n', 'centro_adicional_id');
+
+        return self::ordenar(PresupuestoCentro::where('presupuesto_id', $p->id)->get())
+            ->map(fn (PresupuestoCentro $c) => $c->only(['id', 'item', 'es_titulo', 'descripcion', 'unidad', 'centro_costo', 'activo']) + ['pedidos' => (int) ($usos[$c->id] ?? 0)]);
+    }
+
+    public static function guardar(Empleado $quien, Presupuesto $p, ?PresupuestoCentro $centro, array $d): void
+    {
+        $limpio = fn (?string $v) => mb_strtoupper(preg_replace('/\s+/u', ' ', trim((string) $v))) ?: null;
+        DB::transaction(function () use ($quien, $p, $centro, $d, $limpio) {
+            Presupuesto::whereKey($p->id)->lockForUpdate()->first(); // dos a la vez no repiten el ítem
+            $item = $limpio($d['item']);
+            if (! preg_match('/^(?=.*\d)[A-Z]{0,4}\d{0,3}(\.\d{1,3}){0,3}$/', $item)) {
+                throw ValidationException::withMessages(['item' => ['Escribe el ítem como F1 o F1.1.']]);
+            }
+            if (PresupuestoCentro::where('presupuesto_id', $p->id)->where('item', $item)->when($centro, fn ($q) => $q->whereKeyNot($centro->id))->exists()) {
+                throw ValidationException::withMessages(['item' => ["El ítem $item ya está en este cuadro."]]);
+            }
+            if ($p->partidas()->where('item', $item)->exists() || $p->gastos()->where('item', $item)->exists()) {
+                throw ValidationException::withMessages(['item' => ["El ítem $item ya es del presupuesto base: usa otro para no confundirlos."]]);
+            }
+            $titulo = $centro ? $centro->es_titulo : (bool) ($d['es_titulo'] ?? false);
+            if ($centro?->es_titulo && $centro->item !== $item && self::debajo($centro)->exists()) {
+                throw ValidationException::withMessages(['item' => ['Este grupo ya tiene centros debajo: su ítem no se cambia.']]);
+            }
+            ($centro ?? new PresupuestoCentro)->forceFill([
+                'presupuesto_id' => $p->id, 'item' => $item, 'es_titulo' => $titulo, 'descripcion' => $limpio($d['descripcion']),
+                'unidad' => $titulo ? null : $limpio($d['unidad'] ?? null), 'centro_costo' => $titulo ? null : $limpio($d['centro_costo'] ?? null),
+                'activo' => $titulo || ($d['activo'] ?? true), 'actualizado_nombre' => mb_strtoupper($quien->nombre_completo),
+            ])->save();
+        });
+    }
+
+    public static function eliminar(PresupuestoCentro $centro): void
+    {
+        if ($centro->es_titulo ? self::debajo($centro)->exists() : RequerimientoItem::where('centro_adicional_id', $centro->id)->exists()) {
+            throw ValidationException::withMessages(['centro' => [$centro->es_titulo ? 'Ese grupo tiene centros debajo: primero quítalos.' : 'Ese centro ya tiene pedidos: no se puede eliminar. Desactívalo y ya no se podrá elegir.']]);
+        }
+        $centro->delete();
+    }
+
+    private static function debajo(PresupuestoCentro $titulo): Builder
+    {
+        return PresupuestoCentro::where('presupuesto_id', $titulo->presupuesto_id)->where('item', 'like', $titulo->item.'.%');
+    }
+
+    /** ¿Desde ese lugar hay centros para elegir? */
+    public static function hay(Empleado $lugar): bool
+    {
+        return self::consulta($lugar)?->exists() ?? false;
+    }
+
+    /** Los que se pueden elegir desde ese lugar. @return Collection<int, array<string, mixed>> */
+    public static function paraPedir(Empleado $lugar): Collection
+    {
+        $centros = self::consulta($lugar)?->with('presupuesto.proyecto:id,codigo,nombre')->get() ?? collect();
+        $titulos = PresupuestoCentro::whereIn('presupuesto_id', $centros->pluck('presupuesto_id')->unique())->where('es_titulo', true)->get()->keyBy(fn ($c) => $c->presupuesto_id.'|'.$c->item);
+
+        return $centros->groupBy('presupuesto_id')->flatMap(fn ($suyos) => self::ordenar($suyos))->values()
+            ->map(fn (PresupuestoCentro $c) => $c->only(['id', 'item', 'descripcion', 'unidad']) + [
+                'centro_costo' => $c->centro_costo ?? $c->item, // sin código propio, su ítem
+                'grupo' => $titulos->get($c->presupuesto_id.'|'.strtok($c->item, '.'))?->descripcion,
+                'proyecto' => $c->presupuesto->proyecto->codigo, 'proyecto_nombre' => $c->presupuesto->proyecto->nombre,
+            ]);
+    }
+
+    /** De esos ids, los que sí puede elegir: id => presupuesto. */
+    public static function validos(Empleado $lugar, Collection $ids): Collection
+    {
+        return $ids->isEmpty() ? collect() : (self::consulta($lugar)?->whereIn('id', $ids)->pluck('presupuesto_id', 'id') ?? collect());
+    }
+
+    /** Activos, de presupuestos conformes: cualquier área de la obra, los de su obra y sus adicionales; el administrador corporativo, los de todas. */
+    private static function consulta(Empleado $lugar): ?Builder
+    {
+        $corporativo = PedidoPorGasto::esAdministradorCorporativo($lugar);
+        if (! $corporativo && ($lugar->proyecto_id === null || $lugar->area?->tipo !== Area::TIPO_PROYECTO)) {
+            return null;
+        }
+
+        return PresupuestoCentro::where('es_titulo', false)->where('activo', true)
+            ->whereHas('presupuesto', fn ($q) => $q->where('empresa_id', $lugar->empresa_id)->whereNotNull('base_fijada_en')
+                ->when(! $corporativo, fn ($q) => $q->where(fn ($w) => $w->where('proyecto_id', $lugar->proyecto_id)
+                    ->orWhereIn('proyecto_id', Proyecto::where('proyecto_padre_id', $lugar->proyecto_id)->select('id')))));
+    }
+
+    /** F2 antes que F10. */
+    private static function ordenar(Collection $centros): Collection
+    {
+        return $centros->sort(fn ($a, $b) => strnatcmp($a->item, $b->item))->values();
+    }
+}

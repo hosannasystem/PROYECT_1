@@ -73,7 +73,6 @@ const formato = (n) => String(n ?? '').padStart(4, '0')
           <div v-if="row.excede" class="text-xs text-red-600" data-excede>Pasa lo previsto en {{ numeroS10(row.excede, 4) }} {{ row.insumo_unidad }}</div>
           <div v-if="row.recurso_clave" class="text-xs text-gray-500" data-de-recurso>{{ grupoDeRecurso(row.recurso_clave) }}: {{ row.recurso }}</div>
           <el-tag v-if="row.fuera_presupuesto" size="small" type="warning" data-fuera>Fuera de presupuesto</el-tag>
-          <div v-if="row.sin_presupuesto_id" class="text-xs text-amber-700 dark:text-amber-400" data-motivo-sin>No está en el presupuesto<template v-if="row.sin_presupuesto?.proyecto && row.sin_presupuesto.proyecto.codigo !== req.proyecto?.codigo"> de {{ row.sin_presupuesto.proyecto.codigo }}</template>. Motivo: {{ row.sin_presupuesto_motivo }}</div>
         </template>
       </el-table-column>
       <el-table-column label="UNIDAD DE MEDIDA" width="120">
@@ -87,6 +86,7 @@ const formato = (n) => String(n ?? '').padStart(4, '0')
           <div v-if="row.centro_costo">{{ row.centro_costo }}</div>
           <div v-if="row.partida" data-de-partida>Partida {{ row.partida.item }} {{ row.partida.descripcion }}<template v-if="row.insumo && row.insumo.toUpperCase() !== row.descripcion"> · {{ row.insumo }}</template><template v-if="!req.proyecto_id && row.partida.presupuesto?.proyecto"> · {{ row.partida.presupuesto.proyecto.codigo }}</template></div>
           <RepartoPartidas v-if="row.repartos?.length" :repartos="row.repartos" :total="row.cantidad" :con-obra="!req.proyecto_id" />
+          <div v-if="row.centro_adicional" data-de-centro>Centro {{ row.centro_adicional.item }} {{ row.centro_adicional.descripcion }}<template v-if="!req.proyecto_id && row.centro_adicional.presupuesto?.proyecto"> · {{ row.centro_adicional.presupuesto.proyecto.codigo }}</template></div>
           <div v-if="row.gasto" data-de-gasto>Gasto general {{ row.gasto.item }} {{ row.gasto.descripcion }}<template v-if="row.gasto.presupuesto?.proyecto"> · {{ row.gasto.presupuesto.proyecto.codigo }}</template></div>
         </template>
       </el-table-column>

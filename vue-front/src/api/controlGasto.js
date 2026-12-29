@@ -8,7 +8,7 @@ export function opcionesControlGasto(quien) {
   return request({ url: `${base(quien)}/opciones`, method: 'get' })
 }
 
-/** { moneda, horas: { mano_obra, equipo: { gasto, sin_enlazar } }, partidas: [{ id, item, …, grupos: { material: { presupuestado, gastado, en_tramite, saldo, sin_cambio, pasa_costo, pasa_cantidad, fuera }, … } }], sin_partida: { gastado, en_tramite, compras }, fuera: { utilidad: { prevista, usada, queda }, compras: [{ descripcion, motivo, ordenes, monto, decision }] } } */
+/** { moneda, horas: { mano_obra, equipo: { gasto, sin_enlazar } }, partidas: [{ id, item, …, grupos: { material: { presupuestado, gastado, en_tramite, saldo, sin_cambio, pasa_costo, pasa_cantidad, fuera }, … } }], sin_partida: { gastado, en_tramite, compras }, fuera: { utilidad: { prevista, usada, queda }, compras: [{ descripcion, centro, ordenes, monto, decision }] } } */
 export function verControlGasto(quien, proyectoId) {
   return request({ url: `${base(quien)}/${proyectoId}`, method: 'get', timeout: 60000 })
 }

@@ -116,7 +116,7 @@
             @foreach ($req->items as $item)
                 <tr>
                     <td class="cen">{{ $item->item }}</td>
-                    <td>{{ $item->descripcion }}@if ($proveedor === null && $item->sin_presupuesto_id)<div style="font-size: 85%;">NO ESTÁ EN EL PRESUPUESTO: {{ $item->sin_presupuesto_motivo }}</div>@endif</td>
+                    <td>{{ $item->descripcion }}</td>
                     <td>{{ $item->unidadMedida?->nombre }}</td>
                     <td class="der">{{ rtrim(rtrim($item->cantidad, '0'), '.') }}</td>
                     <td>

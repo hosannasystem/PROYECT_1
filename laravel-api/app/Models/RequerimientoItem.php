@@ -23,8 +23,8 @@ class RequerimientoItem extends Model
         'centro_costo', 'observaciones', 'fase_proyecto_id',
         // De qué partida e insumo del presupuesto es (App\Services\PedidoPorPartida).
         'presupuesto_partida_id', 'presupuesto_gasto_id', 'insumo_clave', 'insumo', 'insumo_unidad', 'compra_clave', 'equivale', 'excede', 'fuera_presupuesto', 'recurso_clave', 'recurso',
-        // No está en ninguna parte de ese presupuesto, y por qué hace falta.
-        'sin_presupuesto_id', 'sin_presupuesto_motivo',
+        // No está en ese presupuesto: va a uno de sus centros de costo adicionales.
+        'sin_presupuesto_id', 'centro_adicional_id',
     ];
 
     protected function casts(): array
@@ -38,6 +38,7 @@ class RequerimientoItem extends Model
             'presupuesto_partida_id' => 'integer',
             'presupuesto_gasto_id' => 'integer',
             'sin_presupuesto_id' => 'integer',
+            'centro_adicional_id' => 'integer',
             'equivale' => 'decimal:6',
             'excede' => 'decimal:4',
             'fuera_presupuesto' => 'boolean',
@@ -70,10 +71,10 @@ class RequerimientoItem extends Model
         return $this->belongsTo(PresupuestoGasto::class, 'presupuesto_gasto_id');
     }
 
-    /** El presupuesto en el que no está, si se pidió así. */
-    public function sinPresupuesto(): BelongsTo
+    /** El centro de costo adicional, si no está en el presupuesto. */
+    public function centroAdicional(): BelongsTo
     {
-        return $this->belongsTo(Presupuesto::class, 'sin_presupuesto_id');
+        return $this->belongsTo(PresupuestoCentro::class, 'centro_adicional_id');
     }
 
     public function partida(): BelongsTo
@@ -97,7 +98,7 @@ class RequerimientoItem extends Model
 
     /**
      * Lo que va en CENTRO DE COSTO, una línea por dato: lo escrito a mano y la
-     * partida o el gasto general. El código del proyecto se agrega en la
+     * partida, el gasto general o el centro adicional. El código del proyecto se agrega en la
      * partida solo si el requerimiento no es de un proyecto. Si se reparte entre
      * varias, solo sus números: también lo lee el proveedor. Con $cantidades
      * (nunca para él), cuánto va a cada una.
@@ -129,6 +130,9 @@ class RequerimientoItem extends Model
         }
         if ($g = $this->gasto) {
             $lineas[] = implode(' · ', array_filter(["Gasto general {$g->item} {$g->descripcion}", $g->presupuesto?->proyecto?->codigo]));
+        }
+        if ($c = $this->centroAdicional) {
+            $lineas[] = implode(' · ', array_filter(["Centro {$c->item} {$c->descripcion}", $deProyecto ? null : $c->presupuesto?->proyecto?->codigo]));
         }
 
         return $lineas;

@@ -69,6 +69,11 @@ export function gastosParaPedir(empleadoId) {
   return request({ url: `${BASE}/gastos`, method: 'get', params: { empleado_id: empleadoId } })
 }
 
+/** Centros de costo adicionales: lo que no está en el presupuesto. { data: [{ id, item, descripcion, unidad, centro_costo, grupo, proyecto, proyecto_nombre }] } */
+export function centrosParaPedir(empleadoId) {
+  return request({ url: `${BASE}/centros`, method: 'get', params: { empleado_id: empleadoId } })
+}
+
 /** { partida, insumos: [{ clave, insumo, unidad, necesita, previsto, pedido, filas: [{ compra_clave, descripcion, unidad, equivale, cantidad, pedido, unidad_medida_id, material }] }] } */
 export function insumosParaPedir(empleadoId, partidaId) {
   return request({ url: `${BASE}/partidas/${partidaId}`, method: 'get', params: { empleado_id: empleadoId } })

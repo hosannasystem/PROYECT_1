@@ -70,7 +70,7 @@ function decidido(r) {
       <el-table-column label="Obra" width="90"><template #default="{ row }"><span :title="row.proyecto_nombre">{{ row.proyecto }}</span></template></el-table-column>
       <el-table-column label="Requerimiento" width="160"><template #default="{ row }">{{ row.requerimiento }}<div class="text-gray-500">{{ fechaCorta(row.fecha) }} · {{ row.area }}</div></template></el-table-column>
       <el-table-column label="Qué se compra" min-width="210">
-        <template #default="{ row }">{{ numeroS10(row.cantidad, 4) }} {{ row.unidad }} · <b>{{ row.descripcion }}</b><div class="text-gray-500">{{ row.motivo ? `Motivo: ${row.motivo}` : 'Se pidió sin decir a qué se carga' }}</div></template>
+        <template #default="{ row }">{{ numeroS10(row.cantidad, 4) }} {{ row.unidad }} · <b>{{ row.descripcion }}</b><div class="text-gray-500">{{ row.centro ? `Centro ${row.centro}` : 'Se pidió sin decir a qué se carga' }}</div></template>
       </el-table-column>
       <el-table-column label="Orden" min-width="180">
         <template #default="{ row }">

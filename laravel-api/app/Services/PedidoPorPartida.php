@@ -55,12 +55,6 @@ class PedidoPorPartida
         return self::consulta($lugar, false)?->reorder()->distinct()->pluck('presupuesto_id') ?? collect();
     }
 
-    /** Los presupuestos conformes de los que elige partidas. @return Collection<int, int> ids */
-    public static function presupuestos(Empleado $lugar): Collection
-    {
-        return self::consulta($lugar)?->reorder()->distinct()->pluck('presupuesto_id') ?? collect();
-    }
-
     /** ¿Tiene partidas con APU, de las que se eligen los insumos? */
     public static function eligeInsumos(Empleado $lugar): bool
     {
