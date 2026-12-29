@@ -105,7 +105,8 @@ class ReporteDiarioController extends Controller
         return self::descarga(ReporteDiarioDocumento::excelMes($proyecto, $request->input('mes')));
     }
 
-    private static function descarga(array $archivo, string $tipo = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    /** @param  array{nombre: string, contenido: string}  $archivo */
+    public static function descarga(array $archivo, string $tipo = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     {
         return response($archivo['contenido'], 200, ['Content-Type' => $tipo, 'Content-Disposition' => 'attachment; filename="'.$archivo['nombre'].'"', 'Cache-Control' => 'no-store']);
     }

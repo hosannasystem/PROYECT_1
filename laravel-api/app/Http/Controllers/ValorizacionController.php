@@ -10,6 +10,7 @@ use App\Models\Proyecto;
 use App\Models\Valorizacion;
 use App\Services\CierreValorizacion;
 use App\Services\ResumenMetrados;
+use App\Services\ResumenMetradosDocumento;
 use Illuminate\Http\Request;
 
 /**
@@ -88,6 +89,16 @@ class ValorizacionController extends Controller
         CierreValorizacion::revisar($residente, $proyecto, $valorizacion, self::cambios($request), (bool) $x['conforme'], $x['observacion'] ?? null);
 
         return response()->json($this->datos($request, $proyecto));
+    }
+
+    /** El resumen hasta esa valorización, en Excel o PDF. */
+    public function documento(Request $request, Proyecto $proyecto, int $valorizacion, string $formato)
+    {
+        PresupuestoController::revisarAcceso($request, $proyecto);
+        $v = Valorizacion::where('proyecto_id', $proyecto->id)->findOrFail($valorizacion);
+
+        return $formato === 'pdf' ? ReporteDiarioController::descarga(ResumenMetradosDocumento::pdf($proyecto, $v), 'application/pdf')
+            : ReporteDiarioController::descarga(ResumenMetradosDocumento::excel($proyecto, $v));
     }
 
     private static function cambios(Request $request): int

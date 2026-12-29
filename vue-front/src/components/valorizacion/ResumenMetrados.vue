@@ -1,15 +1,16 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Calendar, Delete, Search, Lock, Unlock, CircleCheck, ChatLineSquare, EditPen } from '@element-plus/icons-vue'
+import { Plus, Calendar, Delete, Search, Lock, Unlock, CircleCheck, ChatLineSquare, EditPen, Download } from '@element-plus/icons-vue'
 import FechasValorizacion from './FechasValorizacion.vue'
 import AjustarMetrado from './AjustarMetrado.vue'
 import { opcionesPresupuesto } from '@/api/presupuestos'
-import { verMetrados, quitarValorizacion, avanzarValorizacion } from '@/api/valorizaciones'
+import { verMetrados, quitarValorizacion, avanzarValorizacion, descargarMetrados } from '@/api/valorizaciones'
 import { nombreProyecto, numeroS10, claseNivel } from '@/utils/presupuesto'
 import { fechaCorta } from '@/utils/cronograma'
 import { textoCorte } from '@/utils/valorizacion'
 import { coincideTexto } from '@/utils/texto'
+import { descargarArchivo } from '@/utils/descargarArchivo'
 
 /**
  * «Resumen de metrados»: una columna por valorización con lo ejecutado de cada
@@ -95,6 +96,21 @@ async function cargar() {
 function abrir(v = null) {
   editando.value = v
   fechas.value = true
+}
+const elegida = ref(null)
+/** Hasta qué valorización se descarga: la elegida o, si no, la última cerrada (o la primera). */
+const hastaId = computed({ get: () => (vals.value.find((v) => v.id === elegida.value) || vals.value.findLast((v) => !abierta(v)) || vals.value[0])?.id, set: (id) => (elegida.value = id) })
+const bajando = ref('')
+async function descargar(formato) {
+  const v = vals.value.find((x) => x.id === hastaId.value)
+  bajando.value = formato
+  try {
+    descargarArchivo(await descargarMetrados(props.quien, proyectoId.value, v.id, formato), `resumen-de-metrados-${datos.value.proyecto.codigo}-val-${v.numero}.${formato === 'pdf' ? 'pdf' : 'xlsx'}`)
+  } catch {
+    ElMessage.error('No se pudo descargar. Inténtalo otra vez.')
+  } finally {
+    bajando.value = ''
+  }
 }
 function ajustar(fila, valorizacion) {
   celda.value = { fila, valorizacion }
@@ -187,6 +203,11 @@ async function quitar() {
             <el-radio-button value="todas">Todas ({{ partidas.length }})</el-radio-button>
           </el-radio-group>
           <el-input v-model="buscar" clearable :prefix-icon="Search" placeholder="Buscar ítem o partida" class="!w-72" data-buscar-metrado />
+          <div class="flex items-center gap-2" data-descargas>
+            <el-select v-model="hastaId" class="!w-52" aria-label="Hasta qué valorización descargar" data-hasta-val><el-option v-for="v in vals" :key="v.id" :value="v.id" :label="`Hasta la valorización ${v.numero}`" /></el-select>
+            <el-button class="!ml-0" :icon="Download" :loading="bajando === 'excel'" :disabled="!!bajando" data-boton="excel-metrados" @click="descargar('excel')">Excel</el-button>
+            <el-button class="!ml-0" :icon="Download" :loading="bajando === 'pdf'" :disabled="!!bajando" data-boton="pdf-metrados" @click="descargar('pdf')">PDF</el-button>
+          </div>
           <span v-if="datos.puede_editar && vals.some(abierta)" class="text-sm text-gray-500">Para ajustar un metrado, haz clic en él. Si la partida no tiene avance, búscala en «Todas».</span>
         </div>
         <el-table :data="filas" row-key="id" border size="small" max-height="68vh" :empty-text="buscar.trim() ? 'Ninguna partida coincide' : 'Todavía no hay metrados aprobados en estas fechas'" data-cuadro-metrados>

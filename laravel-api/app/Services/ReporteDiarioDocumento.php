@@ -139,7 +139,7 @@ class ReporteDiarioDocumento
     }
 
     /** @return list<array{area: string, nombre: ?string}> */
-    private static function firmas(Proyecto $proyecto): array
+    public static function firmas(Proyecto $proyecto): array
     {
         $gente = Empleado::whereIn('proyecto_id', self::obras($proyecto))->where('activo', true)->where('digitador', false)->with('area')
             ->orderByRaw('proyecto_id = ? DESC', [$proyecto->id])->orderBy('id')->get();
@@ -552,30 +552,30 @@ class ReporteDiarioDocumento
         $img->setCoordinates($columna.preg_replace('/\D/', '', $img->getCoordinates()))->setOffsetX(max(0, $x));
     }
 
-    private static function logo(Worksheet $h, Empresa $empresa): void
+    public static function logo(Worksheet $h, Empresa $empresa, string $celda = 'B2', int $ancho = 330, int $alto = 70): void
     {
         $logo = ReporteListadoPdf::logoEnLinea($empresa);
         $imagen = $logo ? @imagecreatefromstring(base64_decode(explode(',', $logo, 2)[1])) : false;
         if (! $imagen) {
-            $h->setCellValueExplicit('B2', $empresa->razon_social, DataType::TYPE_STRING);
+            $h->setCellValueExplicit($celda, $empresa->razon_social, DataType::TYPE_STRING);
 
             return;
         }
         imagesavealpha($imagen, true);
         $d = (new MemoryDrawing)->setImageResource($imagen)->setRenderingFunction(MemoryDrawing::RENDERING_PNG)->setMimeType(MemoryDrawing::MIMETYPE_PNG);
-        $d->setCoordinates('B2')->setOffsetX(8)->setOffsetY(4);
-        $d->setResizeProportional(true)->setWidthAndHeight(330, 70);
+        $d->setCoordinates($celda)->setOffsetX(8)->setOffsetY(4);
+        $d->setResizeProportional(true)->setWidthAndHeight($ancho, $alto);
         $d->setWorksheet($h);
     }
 
-    private static function pie(Worksheet $h): void
+    public static function pie(Worksheet $h): void
     {
         $h->getPageMargins()->setTop(0.4)->setBottom(0.5)->setLeft(0.3)->setRight(0.3);
         $h->getHeaderFooter()->setOddFooter('&RPágina &P de &N');
     }
 
     /** @return array{nombre: string, contenido: string} */
-    private static function archivo(Spreadsheet $libro, string $nombre): array
+    public static function archivo(Spreadsheet $libro, string $nombre): array
     {
         ob_start();
         try {

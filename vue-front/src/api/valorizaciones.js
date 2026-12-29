@@ -31,3 +31,8 @@ export function ajustarMetrado(proyectoId, id, datos) {
 export function avanzarValorizacion(proyectoId, v, accion, datos = {}) {
   return request({ url: `/empleado/valorizaciones/${proyectoId}/${v.id}/${accion}`, method: 'post', data: { cambios: v.cambios, ...datos } })
 }
+
+/** El resumen hasta esa valorización. formato: 'excel' | 'pdf'. */
+export function descargarMetrados(quien, proyectoId, id, formato) {
+  return request({ url: `/${quien}/valorizaciones/${proyectoId}/${id}/${formato}`, method: 'get', responseType: 'blob', timeout: 120000 })
+}
