@@ -206,7 +206,8 @@ class ReportesDiarios
             'reporte' => $reporte ? $reporte->only(['id', 'estado', 'cambios', 'llenado_nombre', 'enviado_nombre', 'revisado_nombre', 'observacion', 'correos'])
                 + ['enviado_en' => $reporte->enviado_en?->toIso8601String(), 'revisado_en' => $reporte->revisado_en?->toIso8601String(), 'correo_en' => $reporte->correo_en?->toIso8601String()] : null,
             // Hay uno posterior ya aprobado: este día quedó cerrado.
-            'cerrado' => self::aprobadoDespues($proyecto, $fecha),
+            'cerrado' => ($valorizado = CierreValorizacion::avisoDia($proyecto, $fecha)) !== null || self::aprobadoDespues($proyecto, $fecha),
+            'valorizado' => $valorizado, // o es de una valorización cerrada
             'partidas' => $partidas,
             'fotos' => PanelReporteDiario::fotos($reporte),
             'max_fotos' => PanelReporteDiario::MAX_FOTOS,
@@ -406,6 +407,9 @@ class ReportesDiarios
             $r = ReporteDiario::where('proyecto_id', $proyecto->id)->whereDate('fecha', $fecha)->first();
             if (($r?->cambios ?? 0) !== $cambios) {
                 throw ValidationException::withMessages(['reporte' => 'Otra persona cambió este reporte mientras lo tenías abierto. Vuelve a cargar la página.']);
+            }
+            if ($aviso = CierreValorizacion::avisoDia($proyecto, $fecha)) {
+                throw ValidationException::withMessages(['reporte' => $aviso]);
             }
             $hacer($r);
         });

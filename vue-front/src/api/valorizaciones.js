@@ -1,11 +1,13 @@
 import request from '@/utils/request'
 
-// «Resumen de metrados» de cada obra. quien: 'empleado' (Control de proyecto abre las valorizaciones) | 'staff' (gerente: solo ve).
+// «Resumen de metrados» de cada obra. quien: 'empleado' (Control de proyecto las abre, ajusta y cierra; el residente da su conformidad) | 'staff' (gerente: solo ve).
 
 /**
- * { proyecto, presupuesto_conforme, valorizaciones: [{ id, numero, desde, hasta, dia_corte: null = mes cerrado, creado_nombre, aprobados, pendientes: reportes diarios }],
+ * { proyecto, presupuesto_conforme, valorizaciones: [{ id, numero, desde, hasta, dia_corte: null = mes cerrado, creado_nombre, aprobados, pendientes: reportes diarios,
+ *     cambios, estado: 'abierta' | 'observada' | 'cerrada' | 'conforme', cerrado_nombre, cerrado_en, conforme_nombre, conforme_en, observacion, observado_nombre }],
  *   antes, despues: [fechas de reportes aprobados que no entran en ninguna], inicio,
- *   filas: [{ id, item, nivel, es_titulo, descripcion, unidad, metrado, ejecutado: { [número]: metrado }, acumulado, saldo, exceso }], puede_editar }
+ *   filas: [{ id, item, nivel, es_titulo, descripcion, unidad, metrado, propuesto, ejecutado: { [número]: metrado }, ajustes: { [número]: { motivo, nombre } }, acumulado, saldo, exceso }],
+ *   sigue: número de la que toca cerrar, impide_cerrar: por qué todavía no, puede_editar, puede_conformar }
  */
 export function verMetrados(quien, proyectoId) {
   return request({ url: `/${quien}/valorizaciones/${proyectoId}`, method: 'get', timeout: 60000 })
@@ -18,4 +20,14 @@ export function guardarValorizacion(proyectoId, datos, id) {
 
 export function quitarValorizacion(proyectoId, id) {
   return request({ url: `/empleado/valorizaciones/${proyectoId}/${id}`, method: 'delete' })
+}
+
+/** datos: { partida_id, metrado, motivo }; con metrado null se quita el ajuste. */
+export function ajustarMetrado(proyectoId, id, datos) {
+  return request({ url: `/empleado/valorizaciones/${proyectoId}/${id}/ajustar`, method: 'post', data: datos })
+}
+
+/** accion: 'cerrar' | 'reabrir' (Control de proyecto) | 'revisar' (residente, con { conforme, observacion }). cambios: el que tenía en pantalla. */
+export function avanzarValorizacion(proyectoId, v, accion, datos = {}) {
+  return request({ url: `/empleado/valorizaciones/${proyectoId}/${v.id}/${accion}`, method: 'post', data: { cambios: v.cambios, ...datos } })
 }

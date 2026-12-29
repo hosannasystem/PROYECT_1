@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\PerteneceAEmpresa;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -11,7 +12,8 @@ use Illuminate\Validation\ValidationException;
 /**
  * Una valorización de una obra: las fechas cuyos reportes diarios aprobados
  * entran en ella. Van una tras otra, sin huecos ni cruces: cada una empieza al
- * día siguiente de la anterior. Solo la última se puede cambiar o quitar.
+ * día siguiente de la anterior. Solo la última se puede cambiar o quitar, y
+ * mientras no esté cerrada: ver App\Services\CierreValorizacion.
  */
 class Valorizacion extends Model
 {
@@ -21,12 +23,18 @@ class Valorizacion extends Model
 
     protected $table = 'valorizaciones';
 
-    /** Todo lo fija guardar(). */
+    /** Todo lo fijan guardar() y CierreValorizacion. */
     protected $fillable = [];
 
     protected function casts(): array
     {
-        return ['numero' => 'integer', 'dia_corte' => 'integer', 'desde' => 'date', 'hasta' => 'date'];
+        return ['numero' => 'integer', 'dia_corte' => 'integer', 'desde' => 'date', 'hasta' => 'date',
+            'cambios' => 'integer', 'cerrado_en' => 'datetime', 'conforme_en' => 'datetime', 'observado_en' => 'datetime'];
+    }
+
+    public function proyecto(): BelongsTo
+    {
+        return $this->belongsTo(Proyecto::class);
     }
 
     /**
@@ -54,7 +62,7 @@ class Valorizacion extends Model
             if (Carbon::parse($desde)->diffInDays(Carbon::parse($x['hasta'])) >= self::MAX_DIAS) {
                 throw ValidationException::withMessages(['hasta' => ['Una valorización puede tener hasta un año. Revisa las fechas.']]);
             }
-            $v->forceFill(['desde' => $desde, 'hasta' => $x['hasta'], 'dia_corte' => $x['dia_corte']]);
+            $v->forceFill(['desde' => $desde, 'hasta' => $x['hasta'], 'dia_corte' => $x['dia_corte'], 'cambios' => ($v->cambios ?? 0) + 1]);
             if (! $v->exists) {
                 $v->forceFill(['empresa_id' => $proyecto->empresa_id, 'proyecto_id' => $proyecto->id, 'numero' => ($anterior->numero ?? 0) + 1, 'creado_por' => $quien->id, 'creado_nombre' => $quien->nombre_completo]);
             }
@@ -78,6 +86,9 @@ class Valorizacion extends Model
     {
         if ($ultima?->id !== $id) {
             throw ValidationException::withMessages(['valorizacion' => ['Solo se cambia o se quita la última valorización. Vuelve a cargar la página.']]);
+        }
+        if ($ultima->cerrado_en) {
+            throw ValidationException::withMessages(['valorizacion' => ["La valorización {$ultima->numero} ya está cerrada: no se cambia ni se quita."]]);
         }
     }
 }

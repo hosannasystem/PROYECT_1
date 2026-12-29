@@ -929,6 +929,9 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/valoriza
     Route::post('/{proyecto}', [ValorizacionController::class, 'guardar'])->whereNumber('proyecto');
     Route::put('/{proyecto}/{valorizacion}', [ValorizacionController::class, 'guardar'])->whereNumber(['proyecto', 'valorizacion']);
     Route::delete('/{proyecto}/{valorizacion}', [ValorizacionController::class, 'quitar'])->whereNumber(['proyecto', 'valorizacion']);
+    foreach (['ajustar', 'cerrar', 'reabrir', 'revisar'] as $accion) {
+        Route::post("/{proyecto}/{valorizacion}/$accion", [ValorizacionController::class, $accion])->whereNumber(['proyecto', 'valorizacion']);
+    }
 });
 
 // «Reporte diario»: Producción lo llena, Control de proyecto lo revisa; el residente y el gerente solo ven.

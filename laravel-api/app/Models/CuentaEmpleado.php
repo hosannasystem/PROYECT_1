@@ -17,6 +17,7 @@ use App\Services\AlcanceStock;
 use App\Services\AprobacionOrdenes;
 use App\Services\AprobacionPartes;
 use App\Services\AprobacionPrecios;
+use App\Services\CierreValorizacion;
 use App\Services\EngrasesEquipos;
 use App\Services\FueraPresupuesto;
 use App\Services\MantenimientosEquipos;
@@ -208,6 +209,8 @@ class CuentaEmpleado extends Authenticatable
             've_presupuesto' => Presupuesto::veAlguno($this),
             // «Cronograma»: los que esperan su conformidad como residente.
             'cronogramas_por_conformar' => Cronograma::porConformar($this),
+            // «Resumen de metrados»: las cerradas que esperan su conformidad y las observadas que debe corregir.
+            'valorizaciones_pendientes' => CierreValorizacion::pendientes($this),
             // «Reporte diario»: Producción lo llena, Control de proyecto lo revisa y el residente lo ve; y lo que espera a cada uno.
             've_reporte_diario' => $veReporte = ReportesDiarios::veAlguno($this),
             'llena_reporte_diario' => $veReporte && ReportesDiarios::llenaAlguno($this),

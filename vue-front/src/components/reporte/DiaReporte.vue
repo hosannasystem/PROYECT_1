@@ -271,7 +271,7 @@ onBeforeRouteLeave(salir)
         <span v-if="r?.enviado_nombre" class="text-gray-500">Lo envió {{ r.enviado_nombre }}<template v-if="r.revisado_nombre"> · Lo revisó {{ r.revisado_nombre }}</template></span>
       </div>
       <el-alert v-if="r?.estado === 'observado'" class="!mb-3" type="error" show-icon :closable="false" title="Control de proyecto lo observó:" data-observacion><p class="whitespace-pre-line">{{ r.observacion }}</p></el-alert>
-      <el-alert v-if="datos.cerrado && r?.estado !== 'aprobado'" class="!mb-3" type="info" show-icon :closable="false" title="Ya hay un reporte aprobado de un día posterior: este día quedó cerrado." />
+      <el-alert v-if="datos.cerrado && r?.estado !== 'aprobado'" class="!mb-3" type="info" show-icon :closable="false" :title="datos.valorizado || 'Ya hay un reporte aprobado de un día posterior: este día quedó cerrado.'" />
       <el-alert v-if="edita && !datos.se_trabaja" class="!mb-3" type="info" show-icon :closable="false" title="Según el cronograma, este día no se trabaja. Puedes llenarlo si se trabajó." />
 
       <div class="mb-3 flex flex-wrap items-center gap-2">

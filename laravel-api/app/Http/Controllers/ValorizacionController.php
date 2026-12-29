@@ -4,16 +4,19 @@ namespace App\Http\Controllers;
 
 use App\Models\Cronograma;
 use App\Models\CuentaEmpleado;
+use App\Models\Empleado;
 use App\Models\Presupuesto;
 use App\Models\Proyecto;
 use App\Models\Valorizacion;
+use App\Services\CierreValorizacion;
 use App\Services\ResumenMetrados;
 use Illuminate\Http\Request;
 
 /**
  * «Resumen de metrados»: Control de proyecto abre cada valorización con sus
- * fechas y el cuadro se llena con los reportes diarios aprobados. Lo ven los
- * mismos que ven el presupuesto.
+ * fechas y el cuadro se llena con los reportes diarios aprobados. Ajusta lo que
+ * haga falta con su motivo y la cierra; el residente da su conformidad. Lo ven
+ * los mismos que ven el presupuesto.
  */
 class ValorizacionController extends Controller
 {
@@ -50,24 +53,79 @@ class ValorizacionController extends Controller
         return response()->json($this->datos($request, $proyecto));
     }
 
+    /** Con metrado null se quita el ajuste. */
+    public function ajustar(Request $request, Proyecto $proyecto, int $valorizacion)
+    {
+        $editor = PresupuestoController::editor($request, $proyecto);
+        $x = $request->validate(['partida_id' => ['required', 'integer'], 'metrado' => ['present', 'nullable'], 'motivo' => ['nullable', 'string']]);
+        $metrado = $x['metrado'];
+        CierreValorizacion::ajustar($editor, $proyecto, $valorizacion, (int) $x['partida_id'], $metrado === null ? null : (is_scalar($metrado) ? (string) $metrado : ''), $x['motivo'] ?? null);
+
+        return response()->json($this->datos($request, $proyecto));
+    }
+
+    public function cerrar(Request $request, Proyecto $proyecto, int $valorizacion)
+    {
+        CierreValorizacion::cerrar(PresupuestoController::editor($request, $proyecto), $proyecto, $valorizacion, self::cambios($request));
+
+        return response()->json($this->datos($request, $proyecto));
+    }
+
+    public function reabrir(Request $request, Proyecto $proyecto, int $valorizacion)
+    {
+        PresupuestoController::editor($request, $proyecto);
+        CierreValorizacion::reabrir($proyecto, $valorizacion, self::cambios($request));
+
+        return response()->json($this->datos($request, $proyecto));
+    }
+
+    /** El residente: conforme = true, o false con su observación. */
+    public function revisar(Request $request, Proyecto $proyecto, int $valorizacion)
+    {
+        $residente = self::residente($request, $proyecto);
+        abort_unless($residente, 403, 'La conformidad de la valorización la da el residente de obra.');
+        $x = $request->validate(['conforme' => ['required', 'boolean'], 'observacion' => ['nullable', 'string']]);
+        CierreValorizacion::revisar($residente, $proyecto, $valorizacion, self::cambios($request), (bool) $x['conforme'], $x['observacion'] ?? null);
+
+        return response()->json($this->datos($request, $proyecto));
+    }
+
+    private static function cambios(Request $request): int
+    {
+        return (int) $request->validate(['cambios' => ['required', 'integer']])['cambios'];
+    }
+
+    private static function residente(Request $request, Proyecto $proyecto): ?Empleado
+    {
+        return $request->user() instanceof CuentaEmpleado ? Presupuesto::residente($request->user(), $proyecto) : null;
+    }
+
     private function datos(Request $request, Proyecto $proyecto): array
     {
         $presupuesto = Presupuesto::where('proyecto_id', $proyecto->id)->first();
         $conforme = (bool) $presupuesto?->esConforme();
         $todas = Valorizacion::where('proyecto_id', $proyecto->id)->orderBy('numero')->get();
         $reportes = ResumenMetrados::reportes($proyecto, $todas);
+        $edita = $conforme && $request->user() instanceof CuentaEmpleado && Presupuesto::editor($request->user(), $proyecto) !== null;
+        $sigue = $todas->first(fn (Valorizacion $v) => ! $v->conforme_en); // la que toca cerrar
 
         return [
             'proyecto' => PresupuestoController::proyecto($proyecto, $proyecto->proyecto_padre_id ? Proyecto::whereKey($proyecto->proyecto_padre_id)->value('codigo') : null),
             'presupuesto_conforme' => $conforme,
             'valorizaciones' => $todas->map(fn (Valorizacion $v) => ['id' => $v->id, 'numero' => $v->numero, 'desde' => $v->desde->toDateString(), 'hasta' => $v->hasta->toDateString(),
-                'dia_corte' => $v->dia_corte, 'creado_nombre' => $v->creado_nombre] + $reportes['por_numero'][$v->numero])->all(),
+                'dia_corte' => $v->dia_corte, 'creado_nombre' => $v->creado_nombre, 'cambios' => $v->cambios,
+                'estado' => $v->conforme_en ? 'conforme' : ($v->cerrado_en ? 'cerrada' : ($v->observacion !== null ? 'observada' : 'abierta')),
+                'cerrado_nombre' => $v->cerrado_nombre, 'cerrado_en' => $v->cerrado_en?->toIso8601String(), 'conforme_nombre' => $v->conforme_nombre, 'conforme_en' => $v->conforme_en?->toIso8601String(),
+                'observacion' => $v->observacion, 'observado_nombre' => $v->observado_nombre] + $reportes['por_numero'][$v->numero])->all(),
             // Los reportes aprobados que no entran en ninguna.
             'antes' => $reportes['antes'], 'despues' => $reportes['despues'],
             // Para proponer dónde empieza la primera.
             'inicio' => Cronograma::vigente($proyecto)?->periodos->first()?->desde->toDateString() ?? ($proyecto->fecha_inicio ? substr((string) $proyecto->fecha_inicio, 0, 10) : null),
             'filas' => $conforme || $todas->isNotEmpty() ? ResumenMetrados::filas($proyecto, $presupuesto, $todas) : [],
-            'puede_editar' => $conforme && $request->user() instanceof CuentaEmpleado && Presupuesto::editor($request->user(), $proyecto) !== null,
+            'sigue' => $sigue?->numero,
+            'impide_cerrar' => $edita && $sigue && ! $sigue->cerrado_en ? CierreValorizacion::impide($proyecto, $sigue, $todas) : null,
+            'puede_editar' => $edita,
+            'puede_conformar' => $conforme && self::residente($request, $proyecto) !== null,
         ];
     }
 }

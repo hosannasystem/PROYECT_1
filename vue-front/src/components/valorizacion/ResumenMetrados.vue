@@ -1,10 +1,11 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Calendar, Delete, Search } from '@element-plus/icons-vue'
+import { Plus, Calendar, Delete, Search, Lock, Unlock, CircleCheck, ChatLineSquare, EditPen } from '@element-plus/icons-vue'
 import FechasValorizacion from './FechasValorizacion.vue'
+import AjustarMetrado from './AjustarMetrado.vue'
 import { opcionesPresupuesto } from '@/api/presupuestos'
-import { verMetrados, quitarValorizacion } from '@/api/valorizaciones'
+import { verMetrados, quitarValorizacion, avanzarValorizacion } from '@/api/valorizaciones'
 import { nombreProyecto, numeroS10, claseNivel } from '@/utils/presupuesto'
 import { fechaCorta } from '@/utils/cronograma'
 import { textoCorte } from '@/utils/valorizacion'
@@ -13,7 +14,8 @@ import { coincideTexto } from '@/utils/texto'
 /**
  * «Resumen de metrados»: una columna por valorización con lo ejecutado de cada
  * partida, su acumulado y su saldo. Se llena solo con los reportes diarios
- * aprobados; Control de proyecto abre cada valorización con sus fechas.
+ * aprobados; Control de proyecto abre cada valorización con sus fechas, ajusta
+ * lo que haga falta y la cierra, y el residente da su conformidad.
  */
 const props = defineProps({ quien: { type: String, default: 'empleado' } })
 const proyectos = ref([])
@@ -25,11 +27,22 @@ const fechas = ref(false)
 const editando = ref(null)
 const mostrar = ref('avance') // avance | todas
 const buscar = ref('')
+const ajustando = ref(false)
+const celda = ref({ fila: null, valorizacion: null })
 
 const vals = computed(() => datos.value?.valorizaciones || [])
 const ultima = computed(() => vals.value.at(-1))
+/** La que toca cerrar o conformar. */
+const sigue = computed(() => vals.value.find((v) => v.numero === datos.value.sigue))
+const ESTADOS = { abierta: ['Abierta', 'primary'], observada: ['Observada', 'danger'], cerrada: ['Cerrada: falta conformidad', 'warning'], conforme: ['Conforme', 'success'] }
+/** El encabezado y las celdas de el-table se quedan con la «v» con que se crearon: aquí la buscan al día. */
+const alDia = (v) => vals.value.filter((x) => x.id === v.id)
+const abierta = (v) => ['abierta', 'observada'].includes(v.estado)
+const fechaHora = (f) => new Date(f).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' })
+const firmas = computed(() => vals.value.filter((v) => v.cerrado_en).map((v) => `Valorización ${v.numero}: la cerró ${v.cerrado_nombre}, ${fechaHora(v.cerrado_en)}${v.conforme_en ? ` · Conforme: ${v.conforme_nombre}, ${fechaHora(v.conforme_en)}` : ''}`))
 const partidas = computed(() => (datos.value?.filas || []).filter((f) => !f.es_titulo))
-const conAvance = computed(() => partidas.value.filter((f) => Number(f.acumulado) > 0))
+const conAvance = computed(() => partidas.value.filter((f) => Number(f.acumulado) > 0 || Object.keys(f.ajustes).length))
+const ajustes = computed(() => vals.value.flatMap((v) => partidas.value.filter((f) => f.ajustes[v.numero]).map((f) => ({ id: `${v.id}-${f.id}`, numero: v.numero, item: f.item, descripcion: f.descripcion, unidad: f.unidad, propuesto: f.propuesto[v.numero] || 0, metrado: f.ejecutado[v.numero] || 0, ...f.ajustes[v.numero] }))))
 const conExceso = computed(() => partidas.value.filter((f) => Number(f.exceso) > 0))
 /** Las partidas que se piden, con los títulos que las contienen. */
 const filas = computed(() => {
@@ -83,10 +96,38 @@ function abrir(v = null) {
   editando.value = v
   fechas.value = true
 }
+function ajustar(fila, valorizacion) {
+  celda.value = { fila, valorizacion }
+  ajustando.value = true
+}
+/** Pregunta, lo hace y vuelve a poner el cuadro. */
+async function hacer(preguntar, accion, aviso, conTexto = false) {
+  const v = sigue.value
+  let texto
+  try {
+    texto = (await preguntar(v))?.value
+  } catch {
+    return
+  }
+  ocupado.value = true
+  try {
+    datos.value = await avanzarValorizacion(proyectoId.value, v, accion, accion === 'revisar' ? { conforme: !conTexto, observacion: texto } : {})
+    ElMessage.success(aviso)
+  } catch (e) {
+    ElMessage.error(Object.values(e?.response?.data?.errors || {})[0]?.[0] || e?.response?.data?.message || 'No se pudo guardar. Inténtalo otra vez.')
+  } finally {
+    ocupado.value = false
+  }
+}
+const preguntar = (texto, titulo, boton, type) => ElMessageBox.confirm(texto, titulo, { confirmButtonText: boton, cancelButtonText: 'Volver', type })
+const cerrar = () => hacer((v) => preguntar(`Sus metrados y los reportes diarios del ${fechaCorta(v.desde)} al ${fechaCorta(v.hasta)} quedan fijos, y pasa al residente para su conformidad. ¿Continuar?`, `Cerrar valorización ${v.numero}`, 'Cerrar valorización', 'warning'), 'cerrar', 'Valorización cerrada. Falta la conformidad del residente.')
+const reabrir = () => hacer((v) => preguntar('Podrás volver a ajustar metrados y cambiar sus fechas. Tus ajustes se conservan. ¿Continuar?', `Reabrir valorización ${v.numero}`, 'Reabrir', 'warning'), 'reabrir', 'Valorización abierta otra vez.')
+const conformar = () => hacer((v) => preguntar(`Con tu conformidad, los metrados de la valorización ${v.numero} ya no se pueden cambiar. ¿Están correctos?`, `Conformidad de la valorización ${v.numero}`, 'Dar conformidad', 'success'), 'revisar', 'Valorización conforme.')
+const observar = () => hacer((v) => ElMessageBox.prompt('Escribe qué debe corregir Control de proyecto:', `Observar valorización ${v.numero}`, { confirmButtonText: 'Observar', cancelButtonText: 'Volver', inputType: 'textarea', inputValidator: (t) => (t?.trim() ? (t.trim().length > 500 ? 'Máximo 500 letras.' : true) : 'Escribe la observación.') }), 'revisar', 'Observada: vuelve a Control de proyecto.', true)
 async function quitar() {
   const v = ultima.value
   try {
-    await ElMessageBox.confirm(`Se quita la columna de la valorización ${v.numero}. Los reportes diarios no se borran. ¿Continuar?`, `Quitar valorización ${v.numero}`, { confirmButtonText: 'Quitar', cancelButtonText: 'Volver', type: 'warning' })
+    await ElMessageBox.confirm(`Se quita la columna de la valorización ${v.numero}${ajustes.value.some((a) => a.numero === v.numero) ? ' y se pierden sus ajustes' : ''}. Los reportes diarios no se borran. ¿Continuar?`, `Quitar valorización ${v.numero}`, { confirmButtonText: 'Quitar', cancelButtonText: 'Volver', type: 'warning' })
   } catch {
     return
   }
@@ -118,10 +159,24 @@ async function quitar() {
       <el-alert v-if="!datos.presupuesto_conforme" class="!mb-3" type="warning" show-icon :closable="false" title="El presupuesto de esta obra no está conforme: las valorizaciones se abren después." data-sin-presupuesto />
       <div v-if="datos.puede_editar" class="mb-3 flex flex-wrap items-center gap-2">
         <el-button type="primary" :icon="Plus" data-boton="abrir-valorizacion" @click="abrir()">Abrir valorización {{ vals.length + 1 }}</el-button>
-        <el-button v-if="ultima" :icon="Calendar" data-boton="cambiar-fechas" @click="abrir(ultima)">Cambiar fechas de la {{ ultima.numero }}</el-button>
-        <el-button v-if="ultima" type="danger" plain :icon="Delete" :loading="ocupado" data-boton="quitar-valorizacion" @click="quitar">Quitar la {{ ultima.numero }}</el-button>
+        <el-button v-if="ultima && abierta(ultima)" :icon="Calendar" data-boton="cambiar-fechas" @click="abrir(ultima)">Cambiar fechas de la {{ ultima.numero }}</el-button>
+        <el-button v-if="ultima && abierta(ultima)" type="danger" plain :icon="Delete" :loading="ocupado" data-boton="quitar-valorizacion" @click="quitar">Quitar la {{ ultima.numero }}</el-button>
       </div>
       <template v-if="vals.length">
+        <div v-if="sigue && (datos.puede_editar || datos.puede_conformar)" class="mb-3 flex flex-wrap items-center gap-2" data-cierre>
+          <template v-if="datos.puede_editar && abierta(sigue)">
+            <el-button type="success" :icon="Lock" :disabled="!!datos.impide_cerrar" :loading="ocupado" data-boton="cerrar-valorizacion" @click="cerrar">Cerrar valorización {{ sigue.numero }}</el-button>
+            <span v-if="datos.impide_cerrar" class="text-sm text-gray-500" data-impide>{{ datos.impide_cerrar }}</span>
+          </template>
+          <template v-if="sigue.estado === 'cerrada'">
+            <template v-if="datos.puede_conformar">
+              <el-button type="success" :icon="CircleCheck" :loading="ocupado" data-boton="conformar-valorizacion" @click="conformar">Dar conformidad a la {{ sigue.numero }}</el-button>
+              <el-button type="warning" plain :icon="ChatLineSquare" :loading="ocupado" data-boton="observar-valorizacion" @click="observar">Observar la {{ sigue.numero }}</el-button>
+            </template>
+            <el-button v-if="datos.puede_editar" :icon="Unlock" :loading="ocupado" data-boton="reabrir-valorizacion" @click="reabrir">Reabrir la {{ sigue.numero }}</el-button>
+          </template>
+        </div>
+        <el-alert v-if="sigue?.estado === 'observada'" class="!mb-3" type="error" show-icon :closable="false" :title="`${sigue.observado_nombre} observó la valorización ${sigue.numero}: ${sigue.observacion}`" data-observada />
         <el-alert v-if="avisos.length" class="!mb-3" type="warning" show-icon :closable="false" data-avisos-metrados>
           <template #title><div v-for="a in avisos" :key="a">{{ a }}</div></template>
         </el-alert>
@@ -132,30 +187,53 @@ async function quitar() {
             <el-radio-button value="todas">Todas ({{ partidas.length }})</el-radio-button>
           </el-radio-group>
           <el-input v-model="buscar" clearable :prefix-icon="Search" placeholder="Buscar ítem o partida" class="!w-72" data-buscar-metrado />
+          <span v-if="datos.puede_editar && vals.some(abierta)" class="text-sm text-gray-500">Para ajustar un metrado, haz clic en él. Si la partida no tiene avance, búscala en «Todas».</span>
         </div>
         <el-table :data="filas" row-key="id" border size="small" max-height="68vh" :empty-text="buscar.trim() ? 'Ninguna partida coincide' : 'Todavía no hay metrados aprobados en estas fechas'" data-cuadro-metrados>
           <el-table-column label="Ítem" width="100" fixed><template #default="{ row }"><span :class="claseNivel(row.es_titulo ? row.nivel : 9)">{{ row.item }}</span></template></el-table-column>
           <el-table-column label="Descripción" min-width="260" fixed show-overflow-tooltip><template #default="{ row }"><span :class="[claseNivel(row.es_titulo ? row.nivel : 9), row.es_titulo ? 'font-semibold' : '']">{{ row.descripcion }}</span></template></el-table-column>
           <el-table-column label="Und." prop="unidad" width="60" />
           <el-table-column label="Metrado base" width="100" align="right"><template #default="{ row }">{{ row.es_titulo ? '' : numeroS10(row.metrado, 4) }}</template></el-table-column>
-          <el-table-column v-for="v in vals" :key="v.id" width="185" align="right">
+          <el-table-column v-for="col in vals" :key="col.id" width="185" align="right">
             <template #header>
-              <div class="text-center leading-tight" :data-columna-val="v.numero">
+              <div v-for="v in alDia(col)" :key="v.id" class="text-center leading-tight" :data-columna-val="v.numero">
                 <div>Valorización {{ v.numero }}</div>
                 <div class="font-normal">{{ fechaCorta(v.desde) }} al {{ fechaCorta(v.hasta) }}</div>
                 <div class="font-normal text-gray-400">{{ textoCorte(v) }} · {{ v.aprobados }} {{ v.aprobados === 1 ? 'reporte' : 'reportes' }}</div>
+                <el-tag size="small" :type="ESTADOS[v.estado][1]" :data-estado-val="v.numero">{{ ESTADOS[v.estado][0] }}</el-tag>
               </div>
             </template>
-            <template #default="{ row }">{{ row.ejecutado?.[v.numero] ? numeroS10(row.ejecutado[v.numero], 4) : '' }}</template>
+            <template #default="{ row }">
+              <template v-for="v in row.es_titulo ? [] : alDia(col)" :key="v.id">
+                <el-tooltip :disabled="!row.ajustes[v.numero]" :content="row.ajustes[v.numero] ? `Ajustado. Según reportes: ${numeroS10(row.propuesto[v.numero] || 0, 4)}. ${row.ajustes[v.numero].motivo}` : ''" placement="top">
+                  <component :is="datos.puede_editar && abierta(v) ? 'button' : 'span'" :class="[row.ajustes[v.numero] ? 'font-semibold text-amber-600 dark:text-amber-400' : '', datos.puede_editar && abierta(v) ? 'group min-h-5 w-full cursor-pointer text-right hover:underline' : '']" :aria-label="datos.puede_editar && abierta(v) ? `Ajustar ${row.item} en la valorización ${v.numero}` : undefined" :data-celda="`${v.numero}|${row.item}`" @click="datos.puede_editar && abierta(v) && ajustar(row, v)">
+                    <el-icon v-if="datos.puede_editar && abierta(v)" class="mr-1 align-middle text-gray-400 opacity-0 group-hover:opacity-100 group-focus:opacity-100"><EditPen /></el-icon>{{ row.ejecutado[v.numero] || row.ajustes[v.numero] ? numeroS10(row.ejecutado[v.numero] || 0, 4) : '' }}{{ row.ajustes[v.numero] ? ' *' : '' }}
+                  </component>
+                </el-tooltip>
+              </template>
+            </template>
           </el-table-column>
           <el-table-column label="Acumulado" width="105" align="right"><template #default="{ row }"><b v-if="!row.es_titulo">{{ numeroS10(row.acumulado, 4) }}</b></template></el-table-column>
           <el-table-column label="Saldo" width="105" align="right"><template #default="{ row }">{{ row.es_titulo ? '' : numeroS10(row.saldo, 4) }}</template></el-table-column>
           <el-table-column v-if="conExceso.length" label="Exceso" width="100" align="right"><template #default="{ row }"><b v-if="Number(row.exceso) > 0" class="text-amber-600 dark:text-amber-400" :data-exceso="row.item">{{ numeroS10(row.exceso, 4) }}</b></template></el-table-column>
         </el-table>
+        <p v-for="f in firmas" :key="f" class="mt-2 text-sm text-gray-500" data-firma>{{ f }}</p>
+        <div v-if="ajustes.length" class="mt-4">
+          <h3 class="mb-2 text-sm font-semibold">Metrados ajustados (*)</h3>
+          <el-table :data="ajustes" row-key="id" border size="small" data-tabla-ajustes>
+            <el-table-column label="Val." prop="numero" width="55" align="center" />
+            <el-table-column label="Partida" min-width="220"><template #default="{ row }">{{ row.item }} {{ row.descripcion }}</template></el-table-column>
+            <el-table-column label="Según reportes" width="115" align="right"><template #default="{ row }">{{ numeroS10(row.propuesto, 4) }} {{ row.unidad }}</template></el-table-column>
+            <el-table-column label="Se valoriza" width="115" align="right"><template #default="{ row }"><b>{{ numeroS10(row.metrado, 4) }} {{ row.unidad }}</b></template></el-table-column>
+            <el-table-column label="Motivo" prop="motivo" min-width="260" />
+            <el-table-column label="Ajustó" prop="nombre" min-width="150" />
+          </el-table>
+        </div>
       </template>
       <el-empty v-else-if="datos.presupuesto_conforme" :description="datos.puede_editar ? 'Abre la valorización 1 y elige sus fechas: el cuadro se llena solo.' : 'Control de proyecto todavía no abre ninguna valorización.'">
         <p v-if="datos.despues.length" class="text-sm text-gray-500" data-reportes-listos>Ya hay {{ reportes(datos.despues) }} {{ rango(datos.despues) }}.</p>
       </el-empty>
+      <AjustarMetrado v-model="ajustando" :proyecto-id="datos.proyecto.id" :fila="celda.fila" :valorizacion="celda.valorizacion" @guardado="(r) => (datos = r)" />
       <FechasValorizacion v-model="fechas" :datos="datos" :editar="editando" @guardado="(r) => (datos = r)" />
     </template>
     <el-empty v-else-if="!cargando" :description="proyectos.length ? 'Elige una obra' : 'No tienes obras con presupuesto'" />

@@ -381,8 +381,10 @@ class Presupuesto extends Model
                 ->when($presupuesto, fn ($x) => $x->orWhere('presupuesto_id', $presupuesto)))->select('requerimiento_item_id'))
             ->when($presupuesto, fn ($w) => $w->orWhere('sin_presupuesto_id', $presupuesto)))->distinct()->count('requerimiento_id');
         $vales = ValeSalidaItem::whereIn('presupuesto_partida_id', $partidas)->distinct()->count('vale_salida_id');
+        $valorizaciones = DB::table('valorizacion_ajustes')->whereIn('presupuesto_partida_id', $partidas)->select('valorizacion_id')
+            ->union(DB::table('valorizacion_metrados')->whereIn('presupuesto_partida_id', $partidas)->select('valorizacion_id'))->get()->count();
 
-        return implode(' y ', array_filter([$pedidos ? "$pedidos requerimiento(s)" : null, $vales ? "$vales vale(s) de salida" : null])) ?: null;
+        return implode(' y ', array_filter([$pedidos ? "$pedidos requerimiento(s)" : null, $vales ? "$vales vale(s) de salida" : null, $valorizaciones ? "$valorizaciones valorización(es)" : null])) ?: null;
     }
 
     /** Quitar la conformidad solo se puede si nadie usó todavía esas filas. */
