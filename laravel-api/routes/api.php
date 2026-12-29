@@ -919,6 +919,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/cronogra
     Route::get('/{proyecto}', [CronogramaController::class, 'show'])->whereNumber('proyecto');
     Route::get('/{proyecto}/modelo', [CronogramaController::class, 'modelo'])->whereNumber('proyecto');
     Route::post('/{proyecto}/importar', [CronogramaController::class, 'importar'])->whereNumber('proyecto');
+    Route::post('/{proyecto}/modificar', [CronogramaController::class, 'modificar'])->whereNumber('proyecto');
     Route::post('/{proyecto}/conformidad', [CronogramaController::class, 'conformar'])->whereNumber('proyecto');
     Route::delete('/{proyecto}', [CronogramaController::class, 'eliminar'])->whereNumber('proyecto');
 });

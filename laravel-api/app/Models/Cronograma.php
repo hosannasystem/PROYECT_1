@@ -14,7 +14,7 @@ use Illuminate\Validation\ValidationException;
  * Cronograma valorizado de un proyecto o adicional. Control de proyecto (o el
  * administrador corporativo) lo sube desde Excel, sobre un presupuesto conforme;
  * el residente de obra le da su conformidad y desde ahí ya no se cambia: si la
- * obra se reprograma, se sube otra versión con su motivo. Vale la última versión
+ * obra lo necesita, se modifica (en pantalla o con otro Excel) y sale otra versión con su motivo. Vale la última versión
  * conforme; las anteriores quedan de historial. Lo ven los mismos que ven el
  * presupuesto.
  */
@@ -69,18 +69,22 @@ class Cronograma extends Model
      *
      * @param  array{periodos: list<array{desde: string, hasta: string}>, filas: list<array<string, mixed>>, total: string}  $leido  de CronogramaExcel::revisar()
      * @param  list<int>  $dias
+     * @param  ?int  $visto  al modificar en pantalla: el cronograma del que partió
      */
-    public static function guardar(Empleado $quien, Proyecto $proyecto, array $leido, array $dias, ?string $archivo, ?string $motivo = null): self
+    public static function guardar(Empleado $quien, Proyecto $proyecto, array $leido, array $dias, ?string $archivo, ?string $motivo = null, ?int $visto = null): self
     {
-        return DB::transaction(function () use ($quien, $proyecto, $leido, $dias, $archivo, $motivo) {
+        return DB::transaction(function () use ($quien, $proyecto, $leido, $dias, $archivo, $motivo, $visto) {
             // Uno a la vez por obra, y sin que mientras tanto le quiten la conformidad al presupuesto.
             Presupuesto::where('proyecto_id', $proyecto->id)->lockForUpdate()->first();
             self::presupuesto($proyecto);
             $actual = self::de($proyecto);
+            if ($visto !== null && $actual?->id !== $visto) {
+                throw ValidationException::withMessages(['cronograma' => ['Otra persona cambió el cronograma mientras lo modificabas. Vuelve a cargar la página.']]);
+            }
             $version = $actual ? $actual->version + ($actual->conforme_en ? 1 : 0) : 1;
             $motivo = mb_strtoupper(trim((string) preg_replace('/\s+/u', ' ', (string) $motivo)));
             if ($version > 1 && $motivo === '') {
-                throw ValidationException::withMessages(['motivo' => ['La obra ya tiene un cronograma conforme: escribe por qué se reprograma.']]);
+                throw ValidationException::withMessages(['motivo' => ['La obra ya tiene un cronograma conforme: escribe por qué se modifica.']]);
             }
             if ($actual && ! $actual->conforme_en) {
                 $actual->delete();
@@ -122,7 +126,7 @@ class Cronograma extends Model
                 throw ValidationException::withMessages(['cronograma' => ['Control de proyecto subió otro cronograma mientras lo veías. Vuelve a cargar la página y revísalo.']]);
             }
             if (! $si && $c->version === 1 && ReporteDiario::where('proyecto_id', $proyecto->id)->exists()) {
-                throw ValidationException::withMessages(['cronograma' => ['Ya hay reportes diarios sobre este cronograma: si cambió, que Control de proyecto lo reprograme.']]);
+                throw ValidationException::withMessages(['cronograma' => ['Ya hay reportes diarios sobre este cronograma: si cambió, que Control de proyecto lo modifique.']]);
             }
             if ($si) {
                 $c->exigirBorrador();

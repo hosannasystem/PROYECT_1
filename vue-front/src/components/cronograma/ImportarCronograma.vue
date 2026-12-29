@@ -61,7 +61,7 @@ async function guardar() {
   guardando.value = true
   try {
     emit('guardado', await importarCronograma(props.proyecto.id, archivo.value, marcados.value, true, props.reprograma ? porque.value.trim() : ''))
-    ElMessage.success((props.reprograma ? 'Reprogramación guardada' : 'Cronograma guardado') + '. Falta la conformidad del residente.')
+    ElMessage.success((props.reprograma ? 'Modificatoria guardada' : 'Cronograma guardado') + '. Falta la conformidad del residente.')
     visible.value = false
   } catch (e) {
     if (e?.response?.data?.filas) revision.value = e.response.data
@@ -77,11 +77,11 @@ function otro() {
 </script>
 
 <template>
-  <el-dialog v-model="visible" :title="reprograma ? 'Reprogramar la obra desde Excel' : 'Subir cronograma desde Excel'" width="min(1250px, 96vw)" top="4vh" :close-on-click-modal="false" data-importar-cronograma @closed="otro">
+  <el-dialog v-model="visible" :title="reprograma ? 'Modificar el cronograma desde Excel' : 'Subir cronograma desde Excel'" width="min(1250px, 96vw)" top="4vh" :close-on-click-modal="false" data-importar-cronograma @closed="otro">
     <p class="mb-3 text-sm">Obra: <b>{{ nombreProyecto(proyecto) }}</b></p>
     <div v-if="!revision" class="space-y-4">
       <div v-if="reprograma" data-motivo>
-        <div class="mb-1 text-sm font-semibold">¿Por qué se reprograma?</div>
+        <div class="mb-1 text-sm font-semibold">¿Por qué se modifica?</div>
         <el-input v-model="porque" type="textarea" :rows="2" maxlength="500" show-word-limit placeholder="Por ejemplo: paralización por lluvias del 10/12 al 14/12" />
         <p class="mt-1 text-xs text-gray-500">El Excel debe traer toda la obra, también las semanas que ya pasaron. El cronograma actual sigue valiendo hasta que el residente dé su conformidad al nuevo.</p>
       </div>

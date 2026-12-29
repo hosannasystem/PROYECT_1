@@ -279,7 +279,12 @@ class CronogramaExcel
 
     // ───────────────────────── Comparar con el presupuesto ─────────────────────────
 
-    private static function unir(array $filas, array $periodos, Proyecto $proyecto, Presupuesto $presupuesto): array
+    /**
+     * También la usa CronogramaPantalla.
+     *
+     * @param  list<array<string, mixed>>  $filas  con fila, item, descripcion, metrado, parcial, montos, errores y avisos
+     */
+    public static function unir(array $filas, array $periodos, Proyecto $proyecto, Presupuesto $presupuesto): array
     {
         $partidas = $presupuesto->partidas()->where('es_titulo', false)->get();
         [$errores, $avisos] = self::revisarPeriodos(array_values($periodos), $proyecto);

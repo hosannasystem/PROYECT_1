@@ -16,7 +16,7 @@ export function descargarModeloCronograma(proyectoId, params) {
   return request({ url: `/empleado/cronogramas/${proyectoId}/modelo`, method: 'get', params, responseType: 'blob', timeout: 120000 })
 }
 
-/** Revisa el Excel (guardar = false) o lo guarda como borrador. dias: 1 = lunes … 7 = domingo. motivo: obligatorio al reprogramar. */
+/** Revisa el Excel (guardar = false) o lo guarda como borrador. dias: 1 = lunes … 7 = domingo. motivo: obligatorio si ya hay uno conforme. */
 export function importarCronograma(proyectoId, archivo, dias, guardar = false, motivo = '') {
   const datos = new FormData()
   datos.append('archivo', archivo)
@@ -24,6 +24,14 @@ export function importarCronograma(proyectoId, archivo, dias, guardar = false, m
   if (guardar) datos.append('guardar', '1')
   if (motivo) datos.append('motivo', motivo)
   return request({ url: `/empleado/cronogramas/${proyectoId}/importar`, method: 'post', data: datos, timeout: 120000 })
+}
+
+/**
+ * Lo mismo, con lo escrito en pantalla: revisa (sin guardar) o guarda la modificatoria.
+ * datos: { cronograma_id: el que se modifica, dias, motivo, periodos: [{ desde, hasta }], filas: [{ id, montos: { [nº de periodo - 1]: '1030.42' } }], guardar }
+ */
+export function modificarCronograma(proyectoId, datos) {
+  return request({ url: `/empleado/cronogramas/${proyectoId}/modificar`, method: 'post', data: datos, timeout: 120000 })
 }
 
 export function eliminarCronograma(proyectoId) {

@@ -8,7 +8,20 @@ export const fechaCorta = (f, conAnio = true) => { const [a, m, d] = f.split('-'
 
 export const textoDias = (dias) => DIAS.filter((d) => dias.includes(d.valor)).map((d) => d.texto.toLowerCase()).join(', ')
 
-const centimos = (v) => Math.round(Number(v || 0) * 100)
+export const centimos = (v) => Math.round(Number(v || 0) * 100)
+
+/** «2026-11-27» + 4 → «2026-12-01». */
+export const sumarDias = (f, n) => new Date(Date.parse(`${f}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10)
+/** Días de «a» a «b». */
+export const diasEntre = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000)
+
+/** Lo escrito en una celda, en céntimos: «1030.42», «1,030.42» o vacío (0). null si no es un monto. */
+export function leerMonto(texto) {
+  const t = String(texto ?? '').trim()
+  if (t === '') return 0
+  if (!/^(\d{1,12}|\d{1,3}(,\d{3}){1,3})(\.\d{0,2})?$/.test(t)) return null
+  return centimos(t.replaceAll(',', ''))
+}
 /** Lo programado en cada periodo y su acumulado: [{ monto, parcial, acumulado }], en soles y en %. */
 export function totalesPorPeriodo(filas, periodos) {
   const montos = periodos.map((_, i) => filas.reduce((s, f) => s + centimos(f.programado?.[i]?.monto), 0))
