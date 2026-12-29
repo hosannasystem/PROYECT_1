@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { Delete } from '@element-plus/icons-vue'
 import { numeroS10 } from '@/utils/presupuesto'
-import { insumoApu, insumoEscrito, tresDecimales } from '@/utils/reporteDiario'
+import { insumoEscrito, tresDecimales } from '@/utils/reporteDiario'
 
 /** Insumos de una partida: lo que da el APU, lo entregado con vales, lo consumido y lo que queda en campo. */
 const props = defineProps({
@@ -18,9 +18,9 @@ const suyo = computed(() => new Map(props.partida.insumos_partida.map((x) => [x.
 const delApu = computed(() => props.partida.insumos_partida.filter((x) => !x.reemplazado || Number(x.entregado) || Number(x.otros_dias) || x.clave in props.escrito.insumos))
 const filas = computed(() => {
   const base = props.edita
-    ? [...delApu.value.map((x) => ({ ...x, apu: insumoApu(x, props.escrito.metrado), hoy: insumoEscrito(props.escrito.insumos[x.clave]) })),
-        ...props.escrito.otrosInsumos.map((x) => ({ ...x, agregado: true, apu: null, hoy: insumoEscrito(props.escrito.insumos[x.clave]) }))]
-    : props.partida.insumos.map((x) => ({ ...suyo.value.get(x.clave), ...x, apu: x.apu === null ? null : Number(x.apu), hoy: Number(x.cantidad) }))
+    ? [...delApu.value.map((x) => ({ ...x, hoy: insumoEscrito(props.escrito.insumos[x.clave]) })),
+        ...props.escrito.otrosInsumos.map((x) => ({ ...x, agregado: true, hoy: insumoEscrito(props.escrito.insumos[x.clave]) }))]
+    : props.partida.insumos.map((x) => ({ ...suyo.value.get(x.clave), ...x, hoy: Number(x.cantidad) }))
   const todas = base.map((x) => {
     const entregado = Number(x.entregado || 0)
     const total = tresDecimales(Number(x.otros_dias || 0) + (x.hoy || 0))
@@ -57,7 +57,6 @@ function quitar(clave) {
     </el-table-column>
     <el-table-column label="Und." prop="unidad" width="75" />
     <el-table-column :label="`APU total (${numeroS10(partida.metrado, 4)} ${partida.unidad})`" width="100" align="right"><template #default="{ row }"><span v-if="!row.agregar" :data-apu-total="row.descripcion">{{ row.apu_partida ? numeroS10(row.apu_partida, 4) : '-' }}</span></template></el-table-column>
-    <el-table-column label="APU de hoy" width="85" align="right"><template #default="{ row }">{{ row.agregar ? '' : row.apu === null ? '-' : numeroS10(row.apu, 4) }}</template></el-table-column>
     <el-table-column label="Consumido hoy" width="105" align="right">
       <template #default="{ row }">
         <template v-if="row.agregar" />

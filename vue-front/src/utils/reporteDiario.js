@@ -34,8 +34,6 @@ export function horasEscritas(v) {
 }
 
 export const tresDecimales = (n) => Math.round(n * 1000) / 1000
-/** Lo que da el APU de un insumo para ese metrado, con 4 decimales; null si el APU no lo dice (un detalle o algo agregado). */
-export const insumoApu = (insumo, metrado) => (insumo.cantidad === null ? null : cuatro(Number(insumo.cantidad) * (metradoEscrito(metrado) || 0) + 1e-9))
 /** Cantidad consumida escrita: null si está vacía, NaN si no es válida. */
 export function insumoEscrito(v) {
   const t = String(v ?? '').trim()

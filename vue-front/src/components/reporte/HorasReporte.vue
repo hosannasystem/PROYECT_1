@@ -79,7 +79,7 @@ const demas = (f) => f.reales > f.apu
       </el-table-column>
       <el-table-column label="Und." width="55"><template #default="{ row }">{{ row.unidad }}</template></el-table-column>
       <el-table-column :label="sola ? `APU total (${numeroS10(partidas[0].metrado, 4)} ${partidas[0].unidad})` : 'APU total de la partida'" width="125" align="right"><template #default="{ row }"><span v-if="!row.agregar" :data-horas-total="row.descripcion">{{ delTotal(row) }}</span></template></el-table-column>
-      <el-table-column label="APU de hoy" width="105" align="right"><template #default="{ row }">{{ row.agregar ? '' : numeroS10(row.apu) }}</template></el-table-column>
+      <el-table-column v-if="!sola" label="APU de hoy" width="105" align="right"><template #default="{ row }">{{ row.agregar ? '' : numeroS10(row.apu) }}</template></el-table-column>
       <el-table-column label="Horas reales" width="125" align="right">
         <template #default="{ row }">
           <template v-if="row.agregar" />
@@ -87,7 +87,7 @@ const demas = (f) => f.reales > f.apu
           <b v-else>{{ numeroS10(row.reales) }}</b>
         </template>
       </el-table-column>
-      <el-table-column label="Diferencia" width="110" align="right">
+      <el-table-column v-if="!sola" label="Diferencia" width="110" align="right">
         <template #default="{ row }"><span v-if="!row.agregar && row.reales >= 0 && row.reales !== null" :class="{ 'text-amber-600 dark:text-amber-400': demas(row) }">{{ demas(row) ? '+' : '' }}{{ numeroS10(redondo(row.reales - row.apu)) }}</span></template>
       </el-table-column>
       <template #empty>{{ edita ? 'Primero escribe el metrado de hoy en «Metrados».' : 'Este reporte no tiene horas.' }}</template>
