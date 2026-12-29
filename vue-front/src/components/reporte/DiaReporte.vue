@@ -176,16 +176,16 @@ onBeforeRouteLeave(salir)
       </div>
 
       <el-table :data="visibles" row-key="id" border size="small" max-height="62vh" data-partidas>
-        <el-table-column label="Grupo de partida" min-width="170" show-overflow-tooltip><template #default="{ row }">{{ row.grupo }}</template></el-table-column>
+        <el-table-column label="Grupo de partida" min-width="135" show-overflow-tooltip><template #default="{ row }">{{ row.grupo }}</template></el-table-column>
         <el-table-column label="Partida" prop="item" width="95" />
-        <el-table-column label="Descripción" min-width="260">
+        <el-table-column label="Descripción" min-width="225">
           <template #default="{ row }">
             {{ row.descripcion }}
             <el-tag v-if="row.tipo === 'atrasada'" size="small" type="warning" class="ml-1">Atrasada</el-tag>
             <el-tag v-else-if="!row.tipo" size="small" type="info" class="ml-1">No programada</el-tag>
             <div v-if="cuenta(row).pasa" class="mt-1" :data-exceso="row.item">
               <span class="text-xs text-amber-600 dark:text-amber-400">Pasa del metrado del presupuesto por {{ numeroS10(-cuenta(row).saldo, 4) }}.</span>
-              <el-input v-if="edita" v-model="escrito[row.id].motivo" size="small" maxlength="500" placeholder="Escribe el motivo" :data-motivo="row.item" />
+              <el-input v-if="edita" v-model="escrito[row.id].motivo" size="small" maxlength="500" placeholder="Escribe el motivo" :data-motivo="row.item" @input="delete errores[row.id]" />
               <span v-else class="text-xs"> Motivo: {{ row.motivo || 'sin motivo' }}</span>
             </div>
             <div v-if="errores[row.id]" class="text-xs text-red-600 dark:text-red-400" data-error-fila>{{ errores[row.id] }}</div>
@@ -197,7 +197,7 @@ onBeforeRouteLeave(salir)
         <el-table-column v-if="edita" label="Meta del día" width="85" align="right"><template #default="{ row }"><span class="text-gray-500">{{ Number(row.meta) ? numeroS10(row.meta, 2) : '' }}</span></template></el-table-column>
         <el-table-column label="Hoy" width="115" align="right">
           <template #default="{ row }">
-            <el-input v-if="edita" v-model="escrito[row.id].metrado" size="small" inputmode="decimal" maxlength="14" class="derecha" :class="{ 'con-error': errores[row.id] }" :data-hoy="row.item" />
+            <el-input v-if="edita" v-model="escrito[row.id].metrado" size="small" inputmode="decimal" maxlength="14" class="derecha" :class="{ 'con-error': errores[row.id] }" :data-hoy="row.item" @input="delete errores[row.id]" />
             <b v-else>{{ row.hoy === null ? '' : numeroS10(row.hoy, 4) }}</b>
           </template>
         </el-table-column>
