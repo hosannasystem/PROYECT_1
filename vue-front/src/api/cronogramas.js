@@ -1,0 +1,29 @@
+import request from '@/utils/request'
+
+// «Cronograma» de cada obra. quien: 'empleado' (Control de proyecto lo sube, el residente le da su conformidad) | 'staff' (gerente: solo ve).
+
+/**
+ * { proyecto, presupuesto_conforme, moneda, cronograma: { id, dias_laborables, archivo, total, total_presupuesto, subido_*, conforme_* } | null,
+ *   periodos: [{ desde, hasta, dias }], filas: [{ id, item, nivel, es_titulo, …, programado: { [nº de periodo - 1]: { metrado, monto } } }], puede_editar, puede_conformar }
+ */
+export function verCronograma(quien, proyectoId) {
+  return request({ url: `/${quien}/cronogramas/${proyectoId}`, method: 'get', timeout: 60000 })
+}
+
+/** Revisa el Excel (guardar = false) o lo guarda como borrador. dias: 1 = lunes … 7 = domingo. */
+export function importarCronograma(proyectoId, archivo, dias, guardar = false) {
+  const datos = new FormData()
+  datos.append('archivo', archivo)
+  dias.forEach((d) => datos.append('dias[]', d))
+  if (guardar) datos.append('guardar', '1')
+  return request({ url: `/empleado/cronogramas/${proyectoId}/importar`, method: 'post', data: datos, timeout: 120000 })
+}
+
+export function eliminarCronograma(proyectoId) {
+  return request({ url: `/empleado/cronogramas/${proyectoId}`, method: 'delete' })
+}
+
+/** Solo el residente. cronogramaId: el que está viendo. */
+export function conformarCronograma(proyectoId, cronogramaId, conforme) {
+  return request({ url: `/empleado/cronogramas/${proyectoId}/conformidad`, method: 'post', data: { cronograma_id: cronogramaId, conforme } })
+}

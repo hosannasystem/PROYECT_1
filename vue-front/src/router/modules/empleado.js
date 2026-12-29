@@ -382,6 +382,13 @@ export default [
     meta: { actor: 'empleado', perfil: 've_presupuesto' },
   },
   {
+    // «Cronograma»: lo sube Control de proyecto y el residente le da su conformidad.
+    path: '/empleado/cronograma',
+    name: 'empleado-cronograma',
+    component: () => import('@/views/empleado/Cronograma.vue'),
+    meta: { actor: 'empleado', perfil: 've_presupuesto' },
+  },
+  {
     // «Control del gasto»: solo el administrador corporativo (muestra precios).
     path: '/empleado/control-gasto',
     name: 'empleado-control-gasto',

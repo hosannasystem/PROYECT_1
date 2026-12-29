@@ -181,11 +181,18 @@ class Presupuesto extends Model
         return self::controladores($cuenta)->first(fn (Empleado $e) => $e->proyecto_id === null || in_array($e->proyecto_id, $ids, true));
     }
 
+    /** Con qué registro esa cuenta es residente de obra de ese proyecto (o del principal, si es un adicional), o null. */
+    public static function residente(CuentaEmpleado $cuenta, Proyecto $proyecto): ?Empleado
+    {
+        return $cuenta->empresa_id === $proyecto->empresa_id
+            ? self::residentes($cuenta)->whereIn('proyecto_id', array_filter([$proyecto->id, $proyecto->proyecto_padre_id]))->orderBy('id')->first() : null;
+    }
+
     /** ¿Puede ver ese presupuesto? Quien lo modifica y el residente de obra del proyecto (o del principal). */
     public static function puedeVer(CuentaEmpleado $cuenta, Proyecto $proyecto): bool
     {
         return $cuenta->empresa_id === $proyecto->empresa_id
-            && (self::residentes($cuenta)->whereIn('proyecto_id', array_filter([$proyecto->id, $proyecto->proyecto_padre_id]))->exists()
+            && (self::residente($cuenta, $proyecto) !== null
                 || self::editor($cuenta, $proyecto) !== null);
     }
 
@@ -464,6 +471,9 @@ class Presupuesto extends Model
             $p = self::whereKey($presupuesto->id)->lockForUpdate()->firstOrFail();
             if ($p->cambios()->exists()) {
                 throw ValidationException::withMessages(['base' => 'El presupuesto ya tiene cambios registrados: no se le puede quitar la conformidad.']);
+            }
+            if (Cronograma::where('proyecto_id', $p->proyecto_id)->exists()) {
+                throw ValidationException::withMessages(['base' => 'La obra ya tiene un cronograma sobre este presupuesto: para quitarle la conformidad, primero elimina el cronograma.']);
             }
             self::exigirSinUso($p->partidas()->lockForUpdate()->pluck('id'), collect());
             DB::table('presupuesto_partidas')->where('presupuesto_id', $p->id)
