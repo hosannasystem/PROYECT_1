@@ -2,7 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import GastoPartida from './GastoPartida.vue'
-import ComprasGasto from './ComprasGasto.vue'
+import FueraGasto from './FueraGasto.vue'
 import ControlGastosGenerales from './ControlGastosGenerales.vue'
 import HorasTym from './HorasTym.vue'
 import HorasApu from './HorasApu.vue'
@@ -13,7 +13,7 @@ import { numeroS10, simboloMoneda, nombreProyecto, GRUPOS_COSTO } from '@/utils/
  * «Control del gasto» (gerente y administrador corporativo): el costo directo de los APUs
  * contra las órdenes de compra, por partida y para los grupos marcados. La mano de
  * obra y los equipos propios se suman por sus horas en toda la obra (otra pestaña). Al tocar una partida se ve cada
- * insumo con sus pedidos y órdenes. En otra pestaña, los gastos generales. Un
+ * insumo con sus pedidos y órdenes. En otras pestañas, los gastos generales y lo que se compró fuera del presupuesto. Un
  * presupuesto TYM no tiene APUs: su costo directo se ve por monto.
  */
 const props = defineProps({ quien: { type: String, default: 'empleado' } })
@@ -22,7 +22,7 @@ const proyectoId = ref(null)
 const datos = ref(null)
 const cargando = ref(false)
 const soloMovidas = ref(false)
-const vista = ref('materiales') // materiales | gastos | horas
+const vista = ref('materiales') // materiales | gastos | horas | fuera
 const grupos = ref(GRUPOS_COSTO.map((g) => g.valor)) // los marcados
 const abierta = ref(null)
 const viendo = ref(false)
@@ -125,8 +125,10 @@ function abrir(p) {
           <el-radio-button value="materiales">Costo directo</el-radio-button>
           <el-radio-button value="gastos">Gastos generales</el-radio-button>
           <el-radio-button value="horas">Horas (HH y HM)</el-radio-button>
+          <el-radio-button value="fuera">Fuera de presupuesto<template v-if="datos.fuera.compras.length"> ({{ datos.fuera.compras.length }})</template></el-radio-button>
         </el-radio-group>
         <ControlGastosGenerales v-if="vista === 'gastos'" :datos="datos.gastos_generales" :moneda="datos.moneda" />
+        <FueraGasto v-else-if="vista === 'fuera'" :datos="datos.fuera" :moneda="datos.moneda" :puede-decidir="quien === 'empleado'" />
         <HorasApu v-else-if="vista === 'horas' && !datos.tym" :quien="quien" :proyecto-id="proyectoId" :puede-editar="quien === 'empleado'" @cambio="recargar" />
         <HorasTym v-else-if="vista === 'horas'" :quien="quien" :proyecto-id="proyectoId" :puede-editar="quien === 'empleado'" />
         <ControlGastosGenerales v-else-if="datos.tym" directo :datos="datos.costo_directo" :moneda="datos.moneda" />
@@ -169,11 +171,6 @@ function abrir(p) {
           </el-table>
         </template>
 
-        <section v-if="vista === 'materiales' && datos.sin_partida.compras.length" class="mt-6" data-sin-partida>
-          <h3 class="font-semibold">Otras compras de la obra, sin partida ni gasto general</h3>
-          <p class="mb-2 text-sm text-gray-500">De otras áreas, pedidos anteriores o lo que no está en el presupuesto. Gastado {{ dinero(datos.sin_partida.gastado) }}, en trámite {{ dinero(datos.sin_partida.en_tramite) }}. No están en los totales de arriba.<b v-if="datos.sin_partida.sin_cambio" class="text-red-600"> Falta el tipo de cambio de algunas.</b></p>
-          <ComprasGasto :compras="datos.sin_partida.compras" :moneda="datos.moneda" />
-        </section>
       </template>
       <el-empty v-else-if="!cargando" :description="proyectos.length ? 'Elige un proyecto' : 'Todavía no hay proyectos con presupuesto'" />
     </div>
