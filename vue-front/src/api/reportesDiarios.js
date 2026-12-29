@@ -13,7 +13,8 @@ export function mesReportes(quien, proyectoId, mes) {
 }
 
 /** { fecha, se_trabaja, periodo, reporte: { estado, cambios, … } | null, cerrado, partidas: [{ id, grupo, item, …, tipo, programado, meta, anterior, hoy, motivo,
- *   recursos: [{ clave, tipo, descripcion, unidad, cantidad: horas por unidad }] del APU, horas: [{ clave, …, apu, reales }] }], otros_recursos (para agregar), puede_llenar, puede_enviar, puede_revisar } */
+ *   recursos: [{ clave, tipo, descripcion, unidad, cantidad: horas por unidad }] del APU, horas: [{ clave, …, apu, reales }] }], otros_recursos (para agregar),
+ *   fotos: [{ id, titulo }], max_fotos, comentarios: [{ area, titulo, texto, autor, puede }], puede_llenar, puede_enviar, puede_revisar } */
 export function verReporte(quien, proyectoId, fecha) {
   return request({ url: `/${quien}/reportes-diarios/${proyectoId}/${fecha}`, method: 'get' })
 }
@@ -29,4 +30,30 @@ export function eliminarReporte(proyectoId, fecha, cambios) {
 
 export function revisarReporte(proyectoId, fecha, cambios, aprobar, observacion = null) {
   return request({ url: `/empleado/reportes-diarios/${proyectoId}/${fecha}/revision`, method: 'post', data: { cambios, aprobar, observacion } })
+}
+
+// Fotos (Producción) y comentarios (cada área el suyo). Todos devuelven el día como quedó, igual que verReporte.
+export function fotoReporte(quien, proyectoId, fecha, id) {
+  return request({ url: `/${quien}/reportes-diarios/${proyectoId}/${fecha}/fotos/${id}`, method: 'get', responseType: 'blob', timeout: 60000 })
+}
+
+/** foto: Blob JPEG ya achicado (utils/achicarFoto). */
+export function subirFoto(proyectoId, fecha, foto, cambios) {
+  const datos = new FormData()
+  datos.append('foto', foto, 'foto.jpg')
+  datos.append('cambios', cambios)
+  return request({ url: `/empleado/reportes-diarios/${proyectoId}/${fecha}/fotos`, method: 'post', data: datos, timeout: 60000 })
+}
+
+export function titularFoto(proyectoId, fecha, id, titulo, cambios) {
+  return request({ url: `/empleado/reportes-diarios/${proyectoId}/${fecha}/fotos/${id}`, method: 'put', data: { titulo, cambios } })
+}
+
+export function quitarFoto(proyectoId, fecha, id, cambios) {
+  return request({ url: `/empleado/reportes-diarios/${proyectoId}/${fecha}/fotos/${id}`, method: 'delete', data: { cambios } })
+}
+
+/** area: 'residente' | 'calidad' | 'ssoma' | 'control'. Vacío, se quita. */
+export function comentarReporte(proyectoId, fecha, area, texto) {
+  return request({ url: `/empleado/reportes-diarios/${proyectoId}/${fecha}/comentarios`, method: 'put', data: { area, texto } })
 }

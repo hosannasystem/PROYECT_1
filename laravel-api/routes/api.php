@@ -927,14 +927,20 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/reportes
     Route::get('/opciones', [ReporteDiarioController::class, 'opciones']);
     Route::get('/{proyecto}', [ReporteDiarioController::class, 'mes'])->whereNumber('proyecto');
     Route::get('/{proyecto}/{fecha}', [ReporteDiarioController::class, 'show'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}');
+    Route::get('/{proyecto}/{fecha}/fotos/{foto}', [ReporteDiarioController::class, 'foto'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}')->whereNumber('foto');
     Route::put('/{proyecto}/{fecha}', [ReporteDiarioController::class, 'guardar'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}');
     Route::delete('/{proyecto}/{fecha}', [ReporteDiarioController::class, 'eliminar'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}');
     Route::post('/{proyecto}/{fecha}/revision', [ReporteDiarioController::class, 'revisar'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}');
+    Route::post('/{proyecto}/{fecha}/fotos', [ReporteDiarioController::class, 'subirFoto'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}');
+    Route::put('/{proyecto}/{fecha}/fotos/{foto}', [ReporteDiarioController::class, 'titularFoto'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}')->whereNumber('foto');
+    Route::delete('/{proyecto}/{fecha}/fotos/{foto}', [ReporteDiarioController::class, 'quitarFoto'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}')->whereNumber('foto');
+    Route::put('/{proyecto}/{fecha}/comentarios', [ReporteDiarioController::class, 'comentar'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}');
 });
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->prefix('staff/reportes-diarios')->group(function () {
     Route::get('/opciones', [ReporteDiarioController::class, 'opciones']);
     Route::get('/{proyecto}', [ReporteDiarioController::class, 'mes'])->whereNumber('proyecto');
     Route::get('/{proyecto}/{fecha}', [ReporteDiarioController::class, 'show'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}');
+    Route::get('/{proyecto}/{fecha}/fotos/{foto}', [ReporteDiarioController::class, 'foto'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}')->whereNumber('foto');
 });
 
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/presupuestos')->group(function () {

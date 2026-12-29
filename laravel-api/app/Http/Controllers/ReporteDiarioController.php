@@ -7,10 +7,11 @@ use App\Models\CuentaEmpleado;
 use App\Models\Empleado;
 use App\Models\Presupuesto;
 use App\Models\Proyecto;
+use App\Services\PanelReporteDiario;
 use App\Services\ReportesDiarios;
 use Illuminate\Http\Request;
 
-/** «Reporte diario» de cada obra: Producción lo llena, Control de proyecto lo revisa; el residente y el gerente lo ven. */
+/** «Reporte diario» de cada obra: Producción lo llena, Control de proyecto lo revisa, cada área escribe su comentario; el residente y el gerente lo ven. */
 class ReporteDiarioController extends Controller
 {
     public function opciones(Request $request)
@@ -77,12 +78,59 @@ class ReporteDiarioController extends Controller
         return $this->dia($request, $proyecto, $fecha);
     }
 
+    // ───────────────────────── Fotos y comentarios ─────────────────────────
+
+    public function foto(Request $request, Proyecto $proyecto, string $fecha, int $foto)
+    {
+        $this->revisarAcceso($request, $proyecto);
+
+        return response(PanelReporteDiario::foto($proyecto, self::fecha($fecha), $foto), 200, ['Content-Type' => 'image/jpeg', 'Cache-Control' => 'private, max-age=86400', 'X-Content-Type-Options' => 'nosniff']);
+    }
+
+    public function subirFoto(Request $request, Proyecto $proyecto, string $fecha)
+    {
+        $quien = $this->quienLlena($request, $proyecto);
+        $request->validate(['cambios' => ['required', 'integer', 'min:0'], 'foto' => ['required', 'file']], ['foto.*' => 'Elige la foto.']);
+        PanelReporteDiario::subir($quien, $proyecto, self::fecha($fecha), $request->integer('cambios'), $request->file('foto'));
+
+        return $this->dia($request, $proyecto, $fecha);
+    }
+
+    public function titularFoto(Request $request, Proyecto $proyecto, string $fecha, int $foto)
+    {
+        $quien = $this->quienLlena($request, $proyecto);
+        $request->validate(['cambios' => ['required', 'integer', 'min:0'], 'titulo' => ['nullable', 'string']]);
+        PanelReporteDiario::titular($quien, $proyecto, self::fecha($fecha), $request->integer('cambios'), $foto, $request->input('titulo'));
+
+        return $this->dia($request, $proyecto, $fecha);
+    }
+
+    public function quitarFoto(Request $request, Proyecto $proyecto, string $fecha, int $foto)
+    {
+        $quien = $this->quienLlena($request, $proyecto);
+        $request->validate(['cambios' => ['required', 'integer', 'min:0']]);
+        PanelReporteDiario::quitar($quien, $proyecto, self::fecha($fecha), $request->integer('cambios'), $foto);
+
+        return $this->dia($request, $proyecto, $fecha);
+    }
+
+    public function comentar(Request $request, Proyecto $proyecto, string $fecha)
+    {
+        $request->validate(['area' => ['required', 'string', 'in:'.implode(',', array_keys(PanelReporteDiario::COMENTAN))], 'texto' => ['nullable', 'string']]);
+        $actor = $request->user();
+        $quien = $actor instanceof CuentaEmpleado ? PanelReporteDiario::comenta($actor, $proyecto, $request->input('area')) : null;
+        abort_unless($quien, 403, 'Cada área escribe solo su comentario.');
+        PanelReporteDiario::comentar($quien, $proyecto, self::fecha($fecha), $request->input('area'), $request->input('texto'));
+
+        return $this->dia($request, $proyecto, $fecha);
+    }
+
     private function dia(Request $request, Proyecto $proyecto, string $fecha)
     {
         $actor = $request->user();
         $llena = $actor instanceof CuentaEmpleado ? ReportesDiarios::llena($actor, $proyecto) : null;
 
-        return response()->json(ReportesDiarios::dia($proyecto, $fecha) + [
+        return response()->json(ReportesDiarios::dia($proyecto, $fecha, $actor instanceof CuentaEmpleado ? $actor : null) + [
             'puede_llenar' => $llena !== null, 'puede_enviar' => $llena !== null && ! $llena->digitador,
             'puede_revisar' => $actor instanceof CuentaEmpleado && Presupuesto::editor($actor, $proyecto) !== null,
         ]);

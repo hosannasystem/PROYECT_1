@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Check, Promotion, Delete, CircleCheck, ChatLineSquare } from '@element-plus/icons-vue'
@@ -7,6 +7,8 @@ import { verReporte, guardarReporte, eliminarReporte, revisarReporte } from '@/a
 import { numeroS10, nombreProyecto } from '@/utils/presupuesto'
 import { fechaCorta } from '@/utils/cronograma'
 import HorasReporte from './HorasReporte.vue'
+import FotosReporte from './FotosReporte.vue'
+import ComentariosReporte from './ComentariosReporte.vue'
 import { ESTADOS_REPORTE, fechaConDia, avanceDe, metradoEscrito } from '@/utils/reporteDiario'
 import { useAuthStore } from '@/stores/AuthStore'
 
@@ -25,7 +27,11 @@ const ocupado = ref(false)
 const escrito = reactive({}) // id de la partida => { metrado, motivo, horas: { [clave]: texto }, otros: [recurso agregado] }
 const errores = ref({}) // id de la partida => mensaje
 const erroresHoras = ref({})
-const hoja = ref('metrados') // metrados | horas
+const hoja = ref('metrados') // metrados | horas | fotos | comentarios
+const cuadroComentarios = ref(null)
+const cuadroFotos = ref(null)
+const vioFotos = ref(false) // se cargan recién al abrir su hoja
+watch(hoja, (h) => { if (h === 'fotos') vioFotos.value = true })
 const agregadas = ref([])
 const porAgregar = ref(null)
 const mostrar = ref('todas')
@@ -47,7 +53,8 @@ const conMetrado = computed(() => (datos.value?.partidas || []).filter((p) => (e
 const conHoras = computed(() => (edita.value ? conMetrado.value : conMetrado.value.filter((p) => p.horas.length)))
 const porLlenar = computed(() => (edita.value ? conMetrado.value.reduce((n, p) => n + p.recursos.filter((x) => !String(escrito[p.id].horas[x.clave] ?? '').trim()).length, 0) : 0))
 const foto = () => JSON.stringify(Object.entries(escrito).filter(([, x]) => String(x.metrado).trim() !== '').map(([id, x]) => [id, x.metrado, x.motivo, Object.entries(x.horas).filter(([, h]) => String(h).trim() !== '')]))
-const sucio = () => edita.value && foto() !== guardado
+const sucio = () => (edita.value && foto() !== guardado) || !!cuadroComentarios.value?.sucio()
+const sinComentar = computed(() => (datos.value?.comentarios || []).filter((x) => !x.texto).map((x) => x.titulo))
 
 const cuenta = (p) => avanceDe(p, edita.value ? escrito[p.id]?.metrado : p.hoy)
 const limpio = (n) => (n === null ? '' : String(Number(n)))
@@ -77,6 +84,10 @@ onMounted(async () => {
 })
 const mensaje = (e, porDefecto) => Object.values(e?.response?.data?.errors || {})[0]?.[0] || e?.response?.data?.message || porDefecto
 
+/** Fotos y comentarios se guardan aparte: no se toca lo que se está escribiendo en metrados y horas. */
+function anexos(d) {
+  datos.value = { ...datos.value, reporte: d.reporte, fotos: d.fotos, comentarios: d.comentarios }
+}
 function agregar(id) {
   agregadas.value.push(id)
   porAgregar.value = null
@@ -85,6 +96,7 @@ function agregar(id) {
 async function hacer(accion, listo) {
   ocupado.value = true
   try {
+    await cuadroFotos.value?.listo()
     poner(await accion())
     ElMessage.success(listo)
     authStore.fetchUser().catch(() => {}) // el aviso del menú
@@ -119,6 +131,7 @@ async function guardar(enviar) {
     mostrar.value = 'todas'
     hoja.value = 'metrados'
   } else if (Object.keys(erroresHoras.value).length) hoja.value = 'horas'
+  else if (e?.response?.data?.errors?.fotos) hoja.value = 'fotos'
 }
 async function preguntar(texto, boton, tipo = 'warning') {
   try {
@@ -132,7 +145,11 @@ async function eliminar() {
   if (await preguntar('Se borra lo guardado de este día. ¿Continuar?', 'Eliminar')) hacer(() => eliminarReporte(props.proyecto.id, props.fecha, r.value.cambios), 'Reporte eliminado.')
 }
 async function aprobar() {
-  if (await preguntar('Estos metrados quedan como avance de la obra. ¿Está correcto?', 'Aprobar', 'success')) hacer(() => revisarReporte(props.proyecto.id, props.fecha, r.value.cambios, true), 'Reporte aprobado.')
+  if (cuadroComentarios.value?.sucio()) {
+    hoja.value = 'comentarios'
+    return ElMessage.warning('Guarda primero tu comentario: después de aprobar ya no se podrá escribir.')
+  }
+  if (await preguntar(`Estos metrados quedan como avance de la obra.${sinComentar.value.length ? ` Falta el comentario de: ${sinComentar.value.join(', ')}. Después de aprobar ya no se podrá escribir.` : ''} ¿Aprobar el reporte?`, 'Aprobar', sinComentar.value.length ? 'warning' : 'success')) hacer(() => revisarReporte(props.proyecto.id, props.fecha, r.value.cambios, true), 'Reporte aprobado.')
 }
 async function observar() {
   let texto
@@ -148,7 +165,6 @@ async function observar() {
 const salir = async () => !sucio() || (await preguntar('Tienes cambios sin guardar y se perderán. ¿Salir igual?', 'Salir'))
 async function volver() {
   if (await salir()) {
-    guardado = foto() // ya respondió: que no pregunte otra vez
     emit('volver')
   }
 }
@@ -187,6 +203,8 @@ onBeforeRouteLeave(salir)
         <el-radio-group v-model="hoja" class="ml-auto" data-hoja>
           <el-radio-button value="metrados">Metrados</el-radio-button>
           <el-radio-button value="horas">Horas<template v-if="porLlenar"> (faltan {{ porLlenar }})</template></el-radio-button>
+          <el-radio-button value="fotos">Fotos ({{ datos.fotos.length }})</el-radio-button>
+          <el-radio-button value="comentarios">Comentarios ({{ datos.comentarios.length - sinComentar.length }})</el-radio-button>
         </el-radio-group>
         <el-radio-group v-if="hoja === 'metrados' && cuantas('atrasada')" v-model="mostrar" data-mostrar>
           <el-radio-button value="todas">Todas ({{ filas.length }})</el-radio-button>
@@ -195,6 +213,8 @@ onBeforeRouteLeave(salir)
         </el-radio-group>
       </div>
 
+      <FotosReporte v-if="vioFotos" v-show="hoja === 'fotos'" ref="cuadroFotos" :quien="quien" :proyecto-id="proyecto.id" :fecha="fecha" :fotos="datos.fotos" :max="datos.max_fotos" :cambios="r?.cambios ?? 0" :edita="edita" @cambio="anexos" />
+      <ComentariosReporte v-show="hoja === 'comentarios'" ref="cuadroComentarios" :proyecto-id="proyecto.id" :fecha="fecha" :comentarios="datos.comentarios" @cambio="anexos" />
       <HorasReporte v-if="hoja === 'horas'" :partidas="conHoras" :escrito="escrito" :edita="edita" :otros="datos.otros_recursos" :errores="erroresHoras" />
       <el-table v-show="hoja === 'metrados'" :data="visibles" row-key="id" border size="small" max-height="62vh" data-partidas>
         <el-table-column label="Grupo de partida" min-width="135" show-overflow-tooltip><template #default="{ row }">{{ row.grupo }}</template></el-table-column>

@@ -32,7 +32,8 @@ use Illuminate\Validation\ValidationException;
  * - Control de proyecto (o el administrador corporativo) lo aprueba u observa.
  *   Se aprueban en orden de fecha: así el «metrado anterior» de uno aprobado ya
  *   no cambia. Para corregir uno aprobado se observa el último.
- * - El residente y el gerente solo ven.
+ * - El residente y el gerente solo ven. Calidad y SSOMA entran para comentar;
+ *   las fotos y los comentarios están en PanelReporteDiario.
  */
 class ReportesDiarios
 {
@@ -46,24 +47,25 @@ class ReportesDiarios
     /** Con qué registro de Producción llena esa cuenta el reporte de esa obra, o null. */
     public static function llena(CuentaEmpleado $cuenta, Proyecto $proyecto): ?Empleado
     {
-        return $cuenta->empresa_id !== $proyecto->empresa_id ? null : self::deProduccion($cuenta)
+        return $cuenta->empresa_id !== $proyecto->empresa_id ? null : self::deArea($cuenta, [AccesoTareo::AREA_PRODUCCION])
             ->whereIn('proyecto_id', array_filter([$proyecto->id, $proyecto->proyecto_padre_id]))->sortBy('digitador')->first();
     }
 
     public static function puedeVer(CuentaEmpleado $cuenta, Proyecto $proyecto): bool
     {
-        return self::llena($cuenta, $proyecto) !== null || Presupuesto::puedeVer($cuenta, $proyecto);
+        return self::llena($cuenta, $proyecto) !== null || Presupuesto::puedeVer($cuenta, $proyecto)
+            || collect(PanelReporteDiario::AREAS)->keys()->contains(fn ($area) => PanelReporteDiario::comenta($cuenta, $proyecto, $area) !== null);
     }
 
     /** @return Collection<int, Proyecto> */
     public static function proyectos(CuentaEmpleado $cuenta): Collection
     {
-        return Presupuesto::proyectosVisibles($cuenta)->concat(AccesoEquipos::proyectosDeAreas($cuenta, [AccesoTareo::AREA_PRODUCCION]))->unique('id')->values();
+        return Presupuesto::proyectosVisibles($cuenta)->concat(AccesoEquipos::proyectosDeAreas($cuenta, self::areas()))->unique('id')->values();
     }
 
     public static function veAlguno(CuentaEmpleado $cuenta): bool
     {
-        return self::deProduccion($cuenta)->isNotEmpty() || Presupuesto::veAlguno($cuenta);
+        return self::deArea($cuenta, self::areas())->isNotEmpty() || Presupuesto::veAlguno($cuenta);
     }
 
     /** Lo que espera a esa cuenta: los enviados que revisa y los observados que debe corregir. */
@@ -79,11 +81,22 @@ class ReportesDiarios
             });
     }
 
-    /** @return Collection<int, Empleado> */
-    private static function deProduccion(CuentaEmpleado $cuenta): Collection
+    /** @return list<string> las áreas de obra que entran al reporte, además de las que ven el presupuesto */
+    private static function areas(): array
+    {
+        return [AccesoTareo::AREA_PRODUCCION, ...array_values(PanelReporteDiario::AREAS)];
+    }
+
+    /**
+     * Los registros de esa cuenta en esas áreas de obra.
+     *
+     * @param  list<string>  $areas
+     * @return Collection<int, Empleado>
+     */
+    public static function deArea(CuentaEmpleado $cuenta, array $areas): Collection
     {
         return $cuenta->empleadosActivos()->whereNotNull('proyecto_id')
-            ->whereHas('area', fn ($q) => $q->where('tipo', 'proyecto')->where('nombre', AccesoTareo::AREA_PRODUCCION))->get();
+            ->whereHas('area', fn ($q) => $q->where('tipo', 'proyecto')->whereIn('nombre', $areas))->orderBy('id')->get();
     }
 
     // ───────────────────────── Ver ─────────────────────────
@@ -131,7 +144,7 @@ class ReportesDiarios
      * El reporte de un día. Las partidas vienen todas: «tipo» dice cuáles tocan
      * (programada en el periodo, atrasada de uno anterior) y «hoy», lo escrito.
      */
-    public static function dia(Proyecto $proyecto, string $fecha): array
+    public static function dia(Proyecto $proyecto, string $fecha, ?CuentaEmpleado $cuenta = null): array
     {
         $cronograma = self::cronograma($proyecto, $fecha);
         $reporte = ReporteDiario::where('proyecto_id', $proyecto->id)->whereDate('fecha', $fecha)->first();
@@ -178,6 +191,9 @@ class ReportesDiarios
             // Hay uno posterior ya aprobado: este día quedó cerrado.
             'cerrado' => self::aprobadoDespues($proyecto, $fecha),
             'partidas' => $partidas,
+            'fotos' => PanelReporteDiario::fotos($reporte),
+            'max_fotos' => PanelReporteDiario::MAX_FOTOS,
+            'comentarios' => PanelReporteDiario::comentarios($proyecto, $fecha, $cuenta),
             'otros_recursos' => self::otrosRecursos($todas)->values(),
         ];
     }
@@ -194,24 +210,15 @@ class ReportesDiarios
         if ($enviar && $quien->digitador) {
             throw ValidationException::withMessages(['reporte' => 'Como digitador puedes guardar; lo envía tu jefe de Producción.']);
         }
-        self::conReporte($proyecto, $fecha, $cambios, function (?ReporteDiario $r) use ($quien, $proyecto, $fecha, $filas, $enviar) {
-            self::cronograma($proyecto, $fecha);
-            if ($r && ! $r->estaAbierto()) {
-                throw ValidationException::withMessages(['reporte' => $r->estado === ReporteDiario::APROBADO ? 'Este reporte ya está aprobado.' : 'Este reporte ya se envió: lo está revisando Control de proyecto.']);
-            }
-            if (self::aprobadoDespues($proyecto, $fecha)) {
-                throw ValidationException::withMessages(['reporte' => 'Ya hay un reporte aprobado de un día posterior: este día quedó cerrado.']);
-            }
+        self::conAbierto($quien, $proyecto, $fecha, $cambios, function (ReporteDiario $r) use ($quien, $proyecto, $fecha, $filas, $enviar) {
             $limpias = self::revisarFilas($proyecto, $fecha, $filas, $enviar, true);
             $horas = collect($limpias)->flatMap(fn ($f) => $f['horas']);
             $limpias = array_map(fn ($f) => Arr::except($f, 'horas'), $limpias);
-            $r ??= (new ReporteDiario)->forceFill(['empresa_id' => $proyecto->empresa_id, 'proyecto_id' => $proyecto->id, 'fecha' => $fecha, 'estado' => ReporteDiario::BORRADOR, 'cambios' => 0]);
-            $r->forceFill(['llenado_por' => $quien->id, 'llenado_nombre' => mb_strtoupper($quien->nombre_completo), 'cambios' => $r->cambios + 1]);
             if ($enviar) {
+                PanelReporteDiario::exigirTitulos($r);
                 $r->forceFill(['estado' => ReporteDiario::ENVIADO, 'enviado_por' => $quien->id, 'enviado_nombre' => mb_strtoupper($quien->nombre_completo), 'enviado_en' => now(),
-                    'revisado_por' => null, 'revisado_nombre' => null, 'revisado_en' => null, 'observacion' => null]);
+                    'revisado_por' => null, 'revisado_nombre' => null, 'revisado_en' => null, 'observacion' => null])->save();
             }
-            $r->save();
             DB::table('reporte_diario_partidas')->where('reporte_diario_id', $r->id)->delete();
             foreach (collect($limpias)->map(fn ($f) => $f + ['reporte_diario_id' => $r->id])->chunk(1000) as $grupo) {
                 DB::table('reporte_diario_partidas')->insert($grupo->values()->all());
@@ -222,16 +229,41 @@ class ReportesDiarios
         });
     }
 
-    /** Borra un día que todavía no se envió. */
+    /**
+     * Producción cambia algo del día: exige que esté abierto, empieza el
+     * borrador si no lo había y anota quién y que cambió.
+     *
+     * @param  callable(ReporteDiario): void  $hacer
+     */
+    public static function conAbierto(Empleado $quien, Proyecto $proyecto, string $fecha, int $cambios, callable $hacer): void
+    {
+        self::conReporte($proyecto, $fecha, $cambios, function (?ReporteDiario $r) use ($quien, $proyecto, $fecha, $hacer) {
+            self::cronograma($proyecto, $fecha);
+            if ($r && ! $r->estaAbierto()) {
+                throw ValidationException::withMessages(['reporte' => $r->estado === ReporteDiario::APROBADO ? 'Este reporte ya está aprobado.' : 'Este reporte ya se envió: lo está revisando Control de proyecto.']);
+            }
+            if (self::aprobadoDespues($proyecto, $fecha)) {
+                throw ValidationException::withMessages(['reporte' => 'Ya hay un reporte aprobado de un día posterior: este día quedó cerrado.']);
+            }
+            $r ??= (new ReporteDiario)->forceFill(['empresa_id' => $proyecto->empresa_id, 'proyecto_id' => $proyecto->id, 'fecha' => $fecha, 'estado' => ReporteDiario::BORRADOR, 'cambios' => 0]);
+            $r->forceFill(['llenado_por' => $quien->id, 'llenado_nombre' => mb_strtoupper($quien->nombre_completo), 'cambios' => $r->cambios + 1])->save();
+            $hacer($r);
+        });
+    }
+
+    /** Borra un día que todavía no se envió, con sus fotos. Los comentarios de las áreas quedan. */
     public static function eliminar(Proyecto $proyecto, string $fecha, int $cambios): void
     {
-        self::conReporte($proyecto, $fecha, $cambios, function (?ReporteDiario $r) {
+        $fotos = [];
+        self::conReporte($proyecto, $fecha, $cambios, function (?ReporteDiario $r) use (&$fotos) {
             abort_unless($r, 404, 'Ese día no tiene reporte.');
             if ($r->estado !== ReporteDiario::BORRADOR) {
                 throw ValidationException::withMessages(['reporte' => 'Solo se elimina un borrador que todavía no se envió.']);
             }
+            $fotos = PanelReporteDiario::archivos($r);
             $r->delete();
         });
+        PanelReporteDiario::borrarArchivos($fotos);
     }
 
     // ───────────────────────── Revisar ─────────────────────────
@@ -274,7 +306,7 @@ class ReportesDiarios
     // ───────────────────────── Ayudas ─────────────────────────
 
     /** El cronograma que vale, si ese día se puede reportar. */
-    private static function cronograma(Proyecto $proyecto, string $fecha): Cronograma
+    public static function cronograma(Proyecto $proyecto, string $fecha): Cronograma
     {
         $c = Cronograma::vigente($proyecto);
         if (! $c) {
