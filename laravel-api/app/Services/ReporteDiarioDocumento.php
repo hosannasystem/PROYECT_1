@@ -30,6 +30,8 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
  * del mes en Excel. Se arman al pedirlos, sin montos. De dónde sale cada parte:
  * - Staff: los empleados que asistieron ese día según el tareo.
  * - Mano de obra y equipos: las horas del APU y las reales del propio reporte.
+ * - Insumos y herramientas: ConsumoReporteDiario, con el saldo en campo a la
+ *   fecha del reporte.
  * - Lo que el sistema no lleva (mano de obra indirecta, vehículos de staff,
  *   horas inoperativas y stand by) sale con guion, para completarlo a mano.
  * - Fotos: solo salen antes de aprobar y en el PDF que va por correo; después
@@ -69,6 +71,7 @@ class ReporteDiarioDocumento
             'staff' => self::staff($proyecto, $fecha), 'indirecta' => self::INDIRECTA,
             'mano_obra' => self::horas($r, 'mano_obra'), 'equipos' => self::horas($r, 'equipo'),
             'partidas' => self::partidas($proyecto, collect($dia['partidas'])->whereNotNull('hoy')->keyBy('id')),
+            'consumo' => ConsumoReporteDiario::delDia($proyecto, $r),
             'fotos' => DB::table('reporte_diario_fotos')->where('reporte_diario_id', $r->id)->orderBy('id')->get(['titulo', 'ruta'])->all(),
             'aviso_fotos' => $r->estado === ReporteDiario::APROBADO && $r->correo_en ? "Las fotos se enviaron por correo a {$r->correos} el {$r->correo_en->timezone('America/Lima')->format('d/m/Y H:i')}; no se guardan en el sistema." : null,
             'comentarios' => [...array_map(fn ($c) => ['titulo' => $c['titulo'], 'texto' => $c['texto'], 'autor' => $c['autor']], $dia['comentarios']), ['titulo' => 'Supervisión', 'texto' => null, 'autor' => null]],
@@ -269,6 +272,15 @@ class ReporteDiarioDocumento
             $f++;
         }
 
+        // 6.3 y 6.4
+        $f++;
+        self::titulo($h, $f++, "6.3. INSUMOS CONSUMIDOS (entregado, consumido total y saldo en campo hasta el {$d['fecha']})");
+        $f = self::filas($h, $f, ['B' => 'PARTIDA', 'C:G' => 'INSUMO', 'H:I' => 'Und', 'J:K' => 'Según APU', 'L' => 'Consumido hoy', 'M' => 'Diferencia', 'N' => 'Entregado con vales', 'O' => 'Consumido total', 'P' => 'Saldo en campo'],
+            array_map(fn ($x) => [$x['item'], $x['descripcion'], $x['unidad'], $x['apu'], $x['cantidad'], $x['diferencia'], $x['entregado'], $x['total'], $x['saldo']], $d['consumo']['insumos']), 3, 'Sin insumos');
+        $f++;
+        self::titulo($h, $f++, '6.4. HERRAMIENTAS MANUALES');
+        $f = self::filas($h, $f, ['B' => 'PARTIDA', 'C:N' => 'HERRAMIENTA', 'O:P' => 'Cantidad'], array_map(fn ($x) => [$x['item'], $x['nombre'], $x['cantidad']], $d['consumo']['herramientas']), 2, 'Sin herramientas');
+
         // 7 a 11
         foreach ($d['comentarios'] as $i => $c) {
             $f++;
@@ -363,6 +375,25 @@ class ReporteDiarioDocumento
                 $i > 1 && $h->getStyle($c)->getNumberFormat()->setFormatCode('#,##0.00');
             }
         }
+        // Previsto contra consumido
+        $consumo = ConsumoReporteDiario::delMes($proyecto, $aprobados->pluck('id'), $delMes->pluck('id'), $hasta);
+        $sub[] = "Entregado con vales, consumido total y saldo en campo: desde el inicio de la obra hasta el {$desde->endOfMonth()->format('d/m/Y')}.";
+        $cifras = ['UND' => 9, 'SEGÚN APU EN EL MES' => 14, 'CONSUMIDO EN EL MES' => 14, 'DIFERENCIA' => 13, 'ENTREGADO CON VALES' => 14, 'CONSUMIDO TOTAL' => 14, 'SALDO EN CAMPO' => 13];
+        self::insumos($libro->createSheet()->setTitle('Insumos por partida'), 'INSUMOS POR PARTIDA: APU CONTRA CONSUMIDO', $sub, ['PARTIDA' => 14, 'DESCRIPCIÓN' => 45, 'INSUMO' => 45] + $cifras,
+            $consumo['insumos']->map(fn ($x) => [[$x['item'], $x['partida'], $x['descripcion']], $x]));
+        $suma = fn (Collection $g, string $c) => $g->reduce(fn ($t, $x) => bcadd($t, $x[$c] ?? '0', 4), '0');
+        self::insumos($libro->createSheet()->setTitle('Insumos de la obra'), 'INSUMOS DE TODA LA OBRA: APU CONTRA CONSUMIDO', $sub, ['INSUMO' => 60] + $cifras,
+            $consumo['insumos']->groupBy('clave')->sortBy(fn ($g) => $g[0]['descripcion'])->map(fn ($g) => [[$g[0]['descripcion']], ['unidad' => $g[0]['unidad'], 'apu' => $g->whereNotNull('apu')->isEmpty() ? null : $suma($g, 'apu'),
+                'cantidad' => $suma($g, 'cantidad'), 'entregado' => $suma($g, 'entregado'), 'total' => $suma($g, 'total')]]));
+        array_pop($sub);
+        $h = $libro->createSheet()->setTitle('Herramientas');
+        $f = self::encabezado($h, 'HERRAMIENTAS MANUALES DEL MES', $sub, ['PARTIDA' => 14, 'DESCRIPCIÓN' => 60, 'HERRAMIENTA' => 45, 'DÍAS QUE SE USÓ' => 12, 'MAYOR CANTIDAD EN UN DÍA' => 16]);
+        foreach ($consumo['herramientas'] as $x) {
+            $f++;
+            foreach (array_values($x) as $i => $v) {
+                self::pon($h, Coordinate::stringFromColumnIndex($i + 1).$f, $v);
+            }
+        }
         foreach ($libro->getAllSheets() as $h) {
             $h->freezePane('A7');
             $h->getPageSetup()->setPaperSize(PageSetup::PAPERSIZE_A4)->setOrientation(PageSetup::ORIENTATION_LANDSCAPE)->setFitToWidth(1)->setFitToHeight(0);
@@ -373,7 +404,52 @@ class ReporteDiarioDocumento
         return self::archivo($libro, self::nombre($proyecto, "resumen-$mes"));
     }
 
+    /** Un cuadro de insumos del mes. @param  Collection<array-key, array{0: list<string>, 1: array<string, mixed>}>  $filas  sus nombres y sus cifras */
+    private static function insumos(Worksheet $h, string $titulo, array $sub, array $columnas, Collection $filas): void
+    {
+        $f = self::encabezado($h, $titulo, $sub, $columnas);
+        $h->getRowDimension(6)->setRowHeight(42);
+        foreach ($filas as [$nombres, $x]) {
+            $f++;
+            $n = count($nombres) + 1; // columna de la unidad
+            [$apu, $mes, $entregado, $total] = array_map(fn ($k) => Coordinate::stringFromColumnIndex($n + $k).$f, [1, 2, 4, 5]);
+            foreach ([...$nombres, $x['unidad'], $x['apu'] === null ? '-' : (float) $x['apu'], (float) $x['cantidad'], $x['apu'] === null ? '-' : "=$mes-$apu", (float) $x['entregado'], (float) $x['total'], "=$entregado-$total"] as $i => $v) {
+                $c = Coordinate::stringFromColumnIndex($i + 1).$f;
+                self::pon($h, $c, $v, formula: $i >= $n);
+                if ($i >= $n) {
+                    $h->getStyle($c)->getNumberFormat()->setFormatCode('#,##0.00##');
+                    $h->getStyle($c)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+                }
+            }
+        }
+    }
+
     // ───────────────────────── Ayudas del Excel ─────────────────────────
+
+    /** Un cuadro de ancho completo; de la columna $n en adelante van números. Devuelve la fila que sigue. @param  array<string, string>  $columnas  'B:E' => título */
+    private static function filas(Worksheet $h, int $f, array $columnas, array $filas, int $n, string $vacio): int
+    {
+        foreach ($columnas as $c => $t) {
+            self::pon($h, self::rango($c, $f), $t, negrita: true, centro: true, fondo: 'D9D9D9');
+        }
+        $h->getRowDimension($f++)->setRowHeight(28);
+        foreach ($filas as $x) {
+            foreach (array_keys($columnas) as $i => $c) {
+                self::pon($h, self::rango($c, $f), $i < $n ? $x[$i] : ($x[$i] === null ? '-' : (float) $x[$i]));
+                if ($i >= $n) {
+                    $h->getStyle(self::rango($c, $f))->getNumberFormat()->setFormatCode('#,##0.00##');
+                    $h->getStyle(self::rango($c, $f))->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+                }
+            }
+            $h->getRowDimension($f++)->setRowHeight(14 * max(1, (int) ceil(mb_strlen($x[1]) / 70)));
+        }
+        if (! $filas) {
+            self::pon($h, "B$f:P$f", $vacio, centro: true);
+            $f++;
+        }
+
+        return $f;
+    }
 
     /** Un texto va siempre como texto, nunca como fórmula, salvo las que arma el sistema ($formula). */
     private static function pon(Worksheet $h, string $rango, string|int|float $v, bool $negrita = false, bool $centro = false, ?string $fondo = null, bool $formula = false, bool $arriba = false): void

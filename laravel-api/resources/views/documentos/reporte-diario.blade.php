@@ -125,6 +125,33 @@
     <div class="com c" style="min-height: 0;">Sin fotos</div>
 @endif
 
+<h2 class="sep">6.3. INSUMOS CONSUMIDOS (entregado, consumido total y saldo en campo hasta el {{ $fecha }})</h2>
+<table class="t">
+    <thead><tr>
+        <th style="width: 9%;">PARTIDA</th><th>INSUMO</th><th style="width: 7%;">Und</th><th style="width: 9%;">Según APU</th><th style="width: 9%;">Consumido hoy</th><th style="width: 9%;">Diferencia</th>
+        <th style="width: 9%;">Entregado con vales</th><th style="width: 9%;">Consumido total</th><th style="width: 9%;">Saldo en campo</th>
+    </tr></thead>
+    <tbody>
+    @forelse ($consumo['insumos'] as $x)
+        <tr><td>{{ $x['item'] }}</td><td>{{ $x['descripcion'] }}</td><td class="c">{{ $x['unidad'] }}</td><td class="d">{{ $x['apu'] === null ? '-' : $n($x['apu']) }}</td><td class="d"><b>{{ $n($x['cantidad']) }}</b></td><td class="d">{{ $x['diferencia'] === null ? '-' : $n($x['diferencia']) }}</td><td class="d">{{ $n($x['entregado']) }}</td><td class="d">{{ $n($x['total']) }}</td><td class="d"><b>{{ $n($x['saldo']) }}</b></td></tr>
+    @empty
+        <tr><td colspan="9" class="c">Sin insumos</td></tr>
+    @endforelse
+    </tbody>
+</table>
+
+<h2 class="sep">6.4. HERRAMIENTAS MANUALES</h2>
+<table class="t">
+    <thead><tr><th style="width: 9%;">PARTIDA</th><th>HERRAMIENTA</th><th style="width: 18%;">Cantidad</th></tr></thead>
+    <tbody>
+    @forelse ($consumo['herramientas'] as $x)
+        <tr><td>{{ $x['item'] }}</td><td>{{ $x['nombre'] }}</td><td class="d">{{ $n($x['cantidad']) }}</td></tr>
+    @empty
+        <tr><td colspan="3" class="c">Sin herramientas</td></tr>
+    @endforelse
+    </tbody>
+</table>
+
 @foreach ($comentarios as $i => $c)
     <h2 class="sep">{{ $i + 7 }}. COMENTARIOS DE {{ mb_strtoupper($c['titulo']) }}</h2>
     <div class="com">{{ $c['texto'] }}</div>

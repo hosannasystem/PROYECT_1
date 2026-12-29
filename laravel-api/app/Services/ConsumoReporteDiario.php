@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Apu;
 use App\Models\ApuComplemento;
 use App\Models\ApuRecurso;
+use App\Models\Cronograma;
 use App\Models\PresupuestoPartida;
 use App\Models\Proyecto;
 use App\Models\ReporteDiario;
@@ -28,17 +29,18 @@ class ConsumoReporteDiario
      * Los insumos de cada partida: los de su APU y, sin ser obligatorios, los
      * que se le entregaron o consumió sin estar en él. `cantidad` es por unidad
      * de metrado. Lo entregado y lo consumido otros días es a la fecha de hoy,
-     * no a la del reporte: un vale se puede registrar después.
+     * no a la del reporte: un vale se puede registrar después. Con $hasta, solo
+     * cuenta hasta ese día: así un documento sale igual cuando se descargue.
      *
      * @param  Collection<int, PresupuestoPartida>  $partidas  con apu.recursos
      * @return Collection<int, Collection<string, array<string, mixed>>> por partida y clave
      */
-    public static function insumos(Proyecto $proyecto, Collection $partidas, ?ReporteDiario $reporte): Collection
+    public static function insumos(Proyecto $proyecto, Collection $partidas, ?ReporteDiario $reporte, ?string $hasta = null): Collection
     {
         $delApu = $partidas->keyBy('id')->map(fn (PresupuestoPartida $p) => self::delApu($p));
-        $entregado = self::entregado($proyecto, $delApu);
+        $entregado = self::entregado($proyecto, $delApu, $hasta);
         $consumido = DB::table('reporte_diario_insumos as x')->join('reportes_diarios as r', 'r.id', '=', 'x.reporte_diario_id')
-            ->where('r.proyecto_id', $proyecto->id)->where('x.tipo', 'material')->groupBy('x.presupuesto_partida_id', 'x.clave')
+            ->where('r.proyecto_id', $proyecto->id)->where('x.tipo', 'material')->when($hasta, fn ($q) => $q->whereDate('r.fecha', '<=', $hasta))->groupBy('x.presupuesto_partida_id', 'x.clave')
             ->selectRaw('x.presupuesto_partida_id p, x.clave, MIN(x.descripcion) descripcion, MIN(x.unidad) unidad, COALESCE(SUM(x.cantidad) FILTER (WHERE r.id <> ?), 0) otros', [$reporte?->id ?? 0])->get()->groupBy('p');
 
         return $delApu->map(function (Collection $insumos, int $id) use ($entregado, $consumido) {
@@ -85,11 +87,13 @@ class ConsumoReporteDiario
      * @param  Collection<int, Collection<string, array<string, mixed>>>  $delApu
      * @return Collection<int, Collection<string, object>>
      */
-    private static function entregado(Proyecto $proyecto, Collection $delApu): Collection
+    private static function entregado(Proyecto $proyecto, Collection $delApu, ?string $hasta = null): Collection
     {
+        $entregada = $hasta === null ? DB::raw('i.cantidad_entregada')
+            : DB::raw('(SELECT COALESCE(SUM(di.cantidad), 0) FROM vale_salida_despacho_items di JOIN vale_salida_despachos de ON de.id = di.vale_salida_despacho_id WHERE di.vale_salida_item_id = i.id AND de.fecha <= '.DB::getPdo()->quote($hasta).')');
         $items = DB::table('vale_salida_items as i')->join('vales_salida as v', 'v.id', '=', 'i.vale_salida_id')->join('unidades_medida as u', 'u.id', '=', 'i.unidad_medida_id')
-            ->where('v.proyecto_id', $proyecto->id)->where('v.tipo', ValeSalida::NO_RETORNABLE)->whereNotNull('i.presupuesto_partida_id')->where('i.cantidad_entregada', '>', 0)->orderBy('i.id')
-            ->get(['i.presupuesto_partida_id as partida', 'i.requerimiento_item_id', 'i.descripcion', 'i.cantidad_entregada', 'u.id as unidad_id', 'u.nombre as unidad']);
+            ->where('v.proyecto_id', $proyecto->id)->where('v.tipo', ValeSalida::NO_RETORNABLE)->whereNotNull('i.presupuesto_partida_id')->where($entregada, '>', 0)->orderBy('i.id')
+            ->get(['i.presupuesto_partida_id as partida', 'i.requerimiento_item_id', 'i.descripcion', DB::raw($entregada->getValue(DB::getQueryGrammar()).' AS cantidad_entregada'), 'u.id as unidad_id', 'u.nombre as unidad']);
         if ($items->isEmpty()) {
             return collect();
         }
@@ -107,6 +111,61 @@ class ConsumoReporteDiario
         }
 
         return collect($van)->map(fn ($x) => collect($x));
+    }
+
+    /**
+     * Lo del día para el PDF y el Excel, con el saldo en campo a esa fecha.
+     *
+     * @return array{insumos: list<array<string, mixed>>, herramientas: list<array<string, mixed>>}
+     */
+    public static function delDia(Proyecto $proyecto, ReporteDiario $r): array
+    {
+        $filas = DB::table('reporte_diario_insumos as x')->join('presupuesto_partidas as p', 'p.id', '=', 'x.presupuesto_partida_id')->where('x.reporte_diario_id', $r->id)
+            ->orderBy('p.orden')->orderBy('x.orden')->get(['p.id as partida', 'p.item', 'x.tipo', 'x.clave', 'x.descripcion', 'x.unidad', 'x.cantidad_apu', 'x.cantidad']);
+        [$materiales, $herramientas] = $filas->partition(fn ($x) => $x->tipo === 'material');
+        $cuadro = $materiales->isEmpty() ? collect() : self::insumos($proyecto, PresupuestoPartida::whereIn('id', $materiales->pluck('partida')->unique())->with('apu.recursos')->get(), $r, $r->fecha->toDateString());
+
+        return [
+            'insumos' => $materiales->map(function ($x) use ($cuadro) {
+                $c = $cuadro[$x->partida][$x->clave];
+                $total = bcadd($c['otros_dias'], $x->cantidad, 3);
+
+                return ['item' => $x->item, 'descripcion' => $x->descripcion, 'unidad' => $x->unidad, 'apu' => $x->cantidad_apu, 'cantidad' => $x->cantidad,
+                    'diferencia' => $x->cantidad_apu === null ? null : bcsub($x->cantidad, $x->cantidad_apu, 4), 'entregado' => $c['entregado'], 'total' => $total, 'saldo' => bcsub($c['entregado'], $total, 3)];
+            })->values()->all(),
+            'herramientas' => $herramientas->map(fn ($x) => ['item' => $x->item, 'nombre' => $x->descripcion, 'cantidad' => $x->cantidad])->values()->all(),
+        ];
+    }
+
+    /**
+     * Lo de un mes, por partida: también sale lo entregado que nadie consumió.
+     *
+     * @param  Collection<int, int>  $aprobados  reportes aprobados hasta $hasta
+     * @param  Collection<int, int>  $delMes  los de ellos que son del mes
+     * @return array{insumos: Collection<int, array<string, mixed>>, herramientas: Collection<int, object>}
+     */
+    public static function delMes(Proyecto $proyecto, Collection $aprobados, Collection $delMes, string $hasta): array
+    {
+        $partidas = Cronograma::presupuesto($proyecto)->partidas()->where('es_titulo', false)->with('apu.recursos')->orderBy('orden')->get();
+        $entregado = self::entregado($proyecto, $partidas->keyBy('id')->map(fn (PresupuestoPartida $p) => self::delApu($p)), $hasta);
+        $filas = DB::table('reporte_diario_insumos')->whereIn('reporte_diario_id', $aprobados)->orderBy('reporte_diario_id')->orderBy('orden')->get()->groupBy(['tipo', 'presupuesto_partida_id', 'clave']);
+        $suma = fn (Collection $g, string $c, int $d) => $g->reduce(fn ($t, $x) => bcadd($t, $x->$c ?? '0', $d), '0');
+        $insumos = $partidas->flatMap(function (PresupuestoPartida $p) use ($filas, $entregado, $delMes, $suma) {
+            $usado = $filas['material'][$p->id] ?? collect();
+
+            return $usado->map(fn ($g) => $g[0])->union($entregado[$p->id] ?? [])->map(function ($x, $clave) use ($p, $usado, $entregado, $delMes, $suma) {
+                $todo = $usado[$clave] ?? collect();
+                $mes = $todo->whereIn('reporte_diario_id', $delMes);
+
+                return ['item' => $p->item, 'partida' => $p->descripcion, 'clave' => $clave, 'descripcion' => $x->descripcion, 'unidad' => $x->unidad,
+                    'apu' => $mes->whereNotNull('cantidad_apu')->isEmpty() ? null : $suma($mes, 'cantidad_apu', 4), 'cantidad' => $suma($mes, 'cantidad', 3),
+                    'entregado' => $entregado[$p->id][$clave]->cantidad ?? '0', 'total' => $suma($todo, 'cantidad', 3)];
+            })->values();
+        });
+        $herramientas = $partidas->flatMap(fn (PresupuestoPartida $p) => ($filas['herramienta'][$p->id] ?? collect())->map(fn ($g) => $g->whereIn('reporte_diario_id', $delMes))->reject->isEmpty()
+            ->map(fn ($g) => ['item' => $p->item, 'partida' => $p->descripcion, 'nombre' => $g->first()->descripcion, 'dias' => $g->count(), 'mayor' => $g->max(fn ($x) => (float) $x->cantidad)])->values());
+
+        return ['insumos' => $insumos->values(), 'herramientas' => $herramientas->values()];
     }
 
     /** Lo guardado de una partida. @param  Collection<int, object>  $filas */
