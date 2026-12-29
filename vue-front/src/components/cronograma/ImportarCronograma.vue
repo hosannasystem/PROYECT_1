@@ -12,11 +12,14 @@ const props = defineProps({
   moneda: { type: String, default: 'PEN' },
   dias: { type: Array, default: () => [1, 2, 3, 4, 5] },
   reemplaza: { type: Boolean, default: false },
+  reprograma: { type: Boolean, default: false }, // ya hay uno conforme: pide el motivo
+  motivo: { type: String, default: '' }, // el del borrador que se reemplaza
 })
 const visible = defineModel({ type: Boolean, default: false })
 const emit = defineEmits(['guardado'])
 
 const marcados = ref([])
+const porque = ref('')
 const archivo = ref(null)
 const revision = ref(null)
 const revisando = ref(false)
@@ -26,8 +29,12 @@ const subida = ref(null)
 const soloRevisar = ref(false)
 
 watch(visible, (abierta) => {
-  if (abierta) marcados.value = [...props.dias]
+  if (!abierta) return
+  marcados.value = [...props.dias]
+  porque.value = props.motivo
 })
+/** Lo que falta antes de elegir el Excel. */
+const falta = computed(() => (props.reprograma && !porque.value.trim() ? 'Primero escribe el motivo' : !marcados.value.length ? 'Primero marca los días de trabajo' : ''))
 const conObservacion = (f) => f.errores.length || f.avisos.length
 const observadas = computed(() => revision.value?.filas.filter(conObservacion) || [])
 const filas = computed(() => (soloRevisar.value ? observadas.value : revision.value?.filas || []))
@@ -53,8 +60,8 @@ async function revisar(elegido) {
 async function guardar() {
   guardando.value = true
   try {
-    emit('guardado', await importarCronograma(props.proyecto.id, archivo.value, marcados.value, true))
-    ElMessage.success('Cronograma guardado. Falta la conformidad del residente.')
+    emit('guardado', await importarCronograma(props.proyecto.id, archivo.value, marcados.value, true, props.reprograma ? porque.value.trim() : ''))
+    ElMessage.success((props.reprograma ? 'Reprogramación guardada' : 'Cronograma guardado') + '. Falta la conformidad del residente.')
     visible.value = false
   } catch (e) {
     if (e?.response?.data?.filas) revision.value = e.response.data
@@ -70,9 +77,14 @@ function otro() {
 </script>
 
 <template>
-  <el-dialog v-model="visible" title="Subir cronograma desde Excel" width="min(1250px, 96vw)" top="4vh" :close-on-click-modal="false" data-importar-cronograma @closed="otro">
+  <el-dialog v-model="visible" :title="reprograma ? 'Reprogramar la obra desde Excel' : 'Subir cronograma desde Excel'" width="min(1250px, 96vw)" top="4vh" :close-on-click-modal="false" data-importar-cronograma @closed="otro">
     <p class="mb-3 text-sm">Obra: <b>{{ nombreProyecto(proyecto) }}</b></p>
     <div v-if="!revision" class="space-y-4">
+      <div v-if="reprograma" data-motivo>
+        <div class="mb-1 text-sm font-semibold">¿Por qué se reprograma?</div>
+        <el-input v-model="porque" type="textarea" :rows="2" maxlength="500" show-word-limit placeholder="Por ejemplo: paralización por lluvias del 10/12 al 14/12" />
+        <p class="mt-1 text-xs text-gray-500">El Excel debe traer toda la obra, también las semanas que ya pasaron. El cronograma actual sigue valiendo hasta que el residente dé su conformidad al nuevo.</p>
+      </div>
       <div>
         <div class="mb-1 text-sm font-semibold">1. Días que se trabaja en la obra</div>
         <el-checkbox-group v-model="marcados" data-dias>
@@ -86,10 +98,10 @@ function otro() {
           (por ejemplo <b>27/11 - 03/12</b>) y los montos de cada partida. El sistema lo compara con el presupuesto antes de guardar.
         </p>
       </div>
-      <el-upload ref="subida" drag :auto-upload="false" :show-file-list="false" accept=".xlsx,.xls" :disabled="revisando || !marcados.length" :on-change="revisar" data-subida>
+      <el-upload ref="subida" drag :auto-upload="false" :show-file-list="false" accept=".xlsx,.xls" :disabled="revisando || !!falta" :on-change="revisar" data-subida>
         <div v-loading="revisando" element-loading-text="Revisando el archivo…">
           <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
-          <div class="el-upload__text"><template v-if="marcados.length">Arrastra aquí tu Excel o <em>haz clic para elegirlo</em></template><template v-else>Primero marca los días de trabajo</template></div>
+          <div class="el-upload__text"><template v-if="!falta">Arrastra aquí tu Excel o <em>haz clic para elegirlo</em></template><template v-else>{{ falta }}</template></div>
           <div class="mt-1 text-xs text-gray-400">.xlsx o .xls · máximo 10 MB</div>
         </div>
       </el-upload>

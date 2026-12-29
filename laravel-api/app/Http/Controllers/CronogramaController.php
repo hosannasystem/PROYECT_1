@@ -21,8 +21,9 @@ class CronogramaController extends Controller
     public function show(Request $request, Proyecto $proyecto)
     {
         PresupuestoController::revisarAcceso($request, $proyecto);
+        $request->validate(['version' => ['nullable', 'integer', 'between:1,30000']]);
 
-        return response()->json($this->datos($request, $proyecto));
+        return response()->json($this->datos($request, $proyecto, $request->filled('version') ? $request->integer('version') : null));
     }
 
     /** Revisa el Excel (sin guardar) o, con guardar = true, lo deja como borrador si no tiene errores. */
@@ -34,13 +35,14 @@ class CronogramaController extends Controller
             'guardar' => ['nullable', 'boolean'],
             'dias' => ['required', 'array', 'min:1'],
             'dias.*' => ['integer', 'between:1,7', 'distinct'],
+            'motivo' => ['nullable', 'string', 'max:500'],
         ], [
             'archivo.required' => 'Elige el archivo de Excel.',
             'archivo.max' => 'El archivo pesa demasiado (máximo 10 MB).',
             'archivo.mimes' => 'El archivo debe ser de Excel (.xlsx o .xls).',
             'dias.*' => 'Marca los días que se trabaja en la obra.',
+            'motivo.max' => 'El motivo es muy largo (máximo 500 letras).',
         ]);
-        Cronograma::de($proyecto)?->exigirBorrador();
         $dias = collect($request->input('dias'))->map(fn ($d) => (int) $d)->sort()->values()->all();
         $archivo = $request->file('archivo');
         $leido = CronogramaExcel::revisar($archivo->getRealPath(), $proyecto, Cronograma::presupuesto($proyecto));
@@ -58,7 +60,7 @@ class CronogramaController extends Controller
         if ($leido['con_errores']) {
             return response()->json(['message' => 'El cronograma tiene errores: corrígelos en tu Excel y vuelve a subirlo. No se guardó nada.'] + $leido, 422);
         }
-        Cronograma::guardar($editor, $proyecto, $leido, $dias, $archivo->getClientOriginalName());
+        Cronograma::guardar($editor, $proyecto, $leido, $dias, $archivo->getClientOriginalName(), $request->input('motivo'));
 
         return response()->json($this->datos($request, $proyecto));
     }
@@ -90,10 +92,14 @@ class CronogramaController extends Controller
         return $request->user() instanceof CuentaEmpleado ? Presupuesto::residente($request->user(), $proyecto) : null;
     }
 
-    private function datos(Request $request, Proyecto $proyecto): array
+    /** $version: null = la última. */
+    private function datos(Request $request, Proyecto $proyecto, ?int $version = null): array
     {
         $presupuesto = Presupuesto::where('proyecto_id', $proyecto->id)->first();
-        $c = Cronograma::de($proyecto);
+        $versiones = Cronograma::where('proyecto_id', $proyecto->id)->orderByDesc('version')->get();
+        $c = $version === null ? $versiones->first() : $versiones->firstWhere('version', $version);
+        abort_if($version !== null && ! $c, 404, 'Esa versión del cronograma ya no existe.');
+        $vigente = $versiones->first(fn (Cronograma $x) => $x->conforme_en !== null)?->version;
         $periodos = $c ? $c->periodos->map(fn ($p) => ['desde' => $p->desde->toDateString(), 'hasta' => $p->hasta->toDateString()])->all() : [];
         $dias = $c ? Cronograma::diasDeTrabajo($c->empresa_id, $periodos, $c->dias_laborables) : [];
         $programado = $c?->programado();
@@ -102,11 +108,15 @@ class CronogramaController extends Controller
             'proyecto' => PresupuestoController::proyecto($proyecto, $proyecto->proyecto_padre_id ? Proyecto::whereKey($proyecto->proyecto_padre_id)->value('codigo') : null),
             'presupuesto_conforme' => (bool) $presupuesto?->esConforme(),
             'moneda' => $presupuesto?->moneda ?? 'PEN',
-            'cronograma' => $c ? $c->only(['id', 'version', 'dias_laborables', 'archivo', 'total', 'subido_nombre', 'conforme_nombre']) + [
+            'cronograma' => $c ? $c->only(['id', 'version', 'motivo', 'dias_laborables', 'archivo', 'total', 'subido_nombre', 'conforme_nombre']) + [
                 'subido_en' => $c->created_at->toIso8601String(), 'conforme_en' => $c->conforme_en?->toIso8601String(),
                 // El presupuesto se modificó después de subirlo.
                 'total_presupuesto' => $presupuesto?->total,
             ] : null,
+            // De la más nueva a la más vieja; solo la primera se puede cambiar.
+            'versiones' => $versiones->map(fn (Cronograma $x) => ['version' => $x->version, 'estado' => match (true) {
+                $x->conforme_en === null => 'borrador', $x->version === $vigente => 'vigente', default => 'anterior',
+            }])->all(),
             // Para la curva S: costo directo + gastos generales + utilidad, sin IGV.
             'resumen' => $c ? $presupuesto->resumen() : null,
             'periodos' => array_map(fn ($p, $n) => $p + ['dias' => $n], $periodos, $dias),

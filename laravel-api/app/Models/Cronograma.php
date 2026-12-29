@@ -13,8 +13,10 @@ use Illuminate\Validation\ValidationException;
 /**
  * Cronograma valorizado de un proyecto o adicional. Control de proyecto (o el
  * administrador corporativo) lo sube desde Excel, sobre un presupuesto conforme;
- * el residente de obra le da su conformidad y desde ahí ya no se cambia. Lo ven
- * los mismos que ven el presupuesto.
+ * el residente de obra le da su conformidad y desde ahí ya no se cambia: si la
+ * obra se reprograma, se sube otra versión con su motivo. Vale la última versión
+ * conforme; las anteriores quedan de historial. Lo ven los mismos que ven el
+ * presupuesto.
  */
 class Cronograma extends Model
 {
@@ -38,9 +40,16 @@ class Cronograma extends Model
         return $this->hasMany(CronogramaPeriodo::class)->orderBy('numero');
     }
 
+    /** La última versión, aunque sea borrador. */
     public static function de(Proyecto $proyecto): ?self
     {
         return self::where('proyecto_id', $proyecto->id)->orderByDesc('version')->first();
+    }
+
+    /** La que vale: la última conforme. */
+    public static function vigente(Proyecto $proyecto): ?self
+    {
+        return self::where('proyecto_id', $proyecto->id)->whereNotNull('conforme_en')->orderByDesc('version')->first();
     }
 
     /** El presupuesto conforme de esa obra; sin él no hay cronograma. */
@@ -55,23 +64,30 @@ class Cronograma extends Model
     }
 
     /**
-     * Reemplaza el borrador por lo leído del Excel.
+     * Reemplaza el borrador por lo leído del Excel o, si el último ya está
+     * conforme, crea la versión que sigue. Desde la 2 lleva motivo.
      *
      * @param  array{periodos: list<array{desde: string, hasta: string}>, filas: list<array<string, mixed>>, total: string}  $leido  de CronogramaExcel::revisar()
      * @param  list<int>  $dias
      */
-    public static function guardar(Empleado $quien, Proyecto $proyecto, array $leido, array $dias, ?string $archivo): self
+    public static function guardar(Empleado $quien, Proyecto $proyecto, array $leido, array $dias, ?string $archivo, ?string $motivo = null): self
     {
-        return DB::transaction(function () use ($quien, $proyecto, $leido, $dias, $archivo) {
+        return DB::transaction(function () use ($quien, $proyecto, $leido, $dias, $archivo, $motivo) {
             // Uno a la vez por obra, y sin que mientras tanto le quiten la conformidad al presupuesto.
             Presupuesto::where('proyecto_id', $proyecto->id)->lockForUpdate()->first();
             self::presupuesto($proyecto);
             $actual = self::de($proyecto);
-            $actual?->exigirBorrador();
-            $actual?->delete();
+            $version = $actual ? $actual->version + ($actual->conforme_en ? 1 : 0) : 1;
+            $motivo = mb_strtoupper(trim((string) preg_replace('/\s+/u', ' ', (string) $motivo)));
+            if ($version > 1 && $motivo === '') {
+                throw ValidationException::withMessages(['motivo' => ['La obra ya tiene un cronograma conforme: escribe por qué se reprograma.']]);
+            }
+            if ($actual && ! $actual->conforme_en) {
+                $actual->delete();
+            }
             $c = new self;
             $c->forceFill([
-                'empresa_id' => $proyecto->empresa_id, 'proyecto_id' => $proyecto->id, 'version' => 1, 'dias_laborables' => $dias,
+                'empresa_id' => $proyecto->empresa_id, 'proyecto_id' => $proyecto->id, 'version' => $version, 'motivo' => $version > 1 ? $motivo : null, 'dias_laborables' => $dias,
                 'archivo' => $archivo === null ? null : mb_substr($archivo, 0, 200), 'total' => $leido['total'],
                 'subido_por' => $quien->id, 'subido_nombre' => mb_strtoupper($quien->nombre_completo),
             ])->save();
