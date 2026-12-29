@@ -154,10 +154,31 @@ const visibles = computed(() => {
   const t = buscar.value.trim().toUpperCase()
   return disponibles.value.filter((d) => !t || [d.codigo, d.descripcion, d.ubicacion, d.codigo_inventario].some((x) => (x || '').toUpperCase().includes(t)))
 })
+const porRetirar = ref({}) // clave del material => cantidad escrita en la ventana
+const errorRetiro = ref({})
+watch(eligiendo, () => {
+  porRetirar.value = {}
+  errorRetiro.value = {}
+})
+const enElVale = (d) => filas.value.filter((f) => claveFila(f) === claveFila(d)).reduce((s, f) => s + (Number(f.cantidad) || 0), 0)
+/** Lo que todavía se puede poner en este vale, sin lo que ya tiene. */
+const queda = (d) => Math.max(0, Math.round((Number(d.disponible) - enElVale(d)) * 1000) / 1000)
+function revisarRetiro(d, cantidad) {
+  if (cantidad === '') return null // se puede escribir después, en el vale
+  if (!/^\d{1,9}(\.\d{1,3})?$/.test(cantidad) || Number(cantidad) <= 0) return 'Escribe un número mayor que cero.'
+  if (Number(cantidad) > queda(d)) return queda(d) ? `Solo quedan ${cantidadTexto(queda(d))}.` : 'Ya pusiste todo en el vale.'
+  return null
+}
 function agregar(d) {
+  const clave = claveFila(d)
+  const cantidad = String(porRetirar.value[clave] ?? '').trim()
+  const mal = revisarRetiro(d, cantidad)
+  if (mal) return (errorRetiro.value[clave] = mal)
   if (filas.value.length >= op.value.maximo_items) return ElMessage.warning(`Un vale puede tener hasta ${op.value.maximo_items} ítems.`)
-  filas.value.push(filaDe(d))
-  ElMessage.success(`Agregado: ${d.descripcion}`)
+  filas.value.push(filaDe(d, { cantidad }))
+  delete porRetirar.value[clave]
+  delete errorRetiro.value[clave]
+  ElMessage.success(`Agregado: ${cantidad ? `${cantidad} ${d.unidad} de ` : ''}${d.descripcion}`)
 }
 const yaAgregado = (d) => filas.value.filter((f) => claveFila(f) === claveFila(d)).length
 
@@ -499,7 +520,7 @@ onMounted(cargar)
     </div>
 
     <!-- Elegir del stock -->
-    <el-dialog v-model="eligiendo" title="Material en stock que puedes pedir" width="900px" data-dialogo="stock">
+    <el-dialog v-model="eligiendo" title="Material en stock que puedes pedir" width="min(960px, 96vw)" data-dialogo="stock">
       <div class="flex items-center gap-3 mb-3">
         <el-input v-model="buscar" :prefix-icon="Search" clearable placeholder="Buscar por código, descripción, ubicación o código de inventario" data-buscar-stock />
       </div>
@@ -507,7 +528,7 @@ onMounted(cargar)
         <el-table-column label="Código" width="90">
           <template #default="{ row }">{{ row.codigo || '—' }}</template>
         </el-table-column>
-        <el-table-column label="Descripción" min-width="220" prop="descripcion" />
+        <el-table-column label="Descripción" min-width="180" prop="descripcion" />
         <el-table-column label="U.M." width="60" prop="unidad" />
         <el-table-column label="Ubicación" width="85">
           <template #default="{ row }">{{ row.ubicacion || '—' }}</template>
@@ -520,7 +541,16 @@ onMounted(cargar)
           </template>
         </el-table-column>
         <el-table-column label="Disponible" width="90" align="right">
-          <template #default="{ row }"><strong>{{ cantidadTexto(row.disponible) }}</strong></template>
+          <template #default="{ row }">
+            <strong>{{ cantidadTexto(row.disponible) }}</strong>
+            <div v-if="enElVale(row)" class="text-xs text-gray-500" :data-en-vale="row.descripcion">{{ cantidadTexto(enElVale(row)) }} en el vale</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="Cantidad a retirar" width="130" align="right">
+          <template #default="{ row }">
+            <el-input v-model="porRetirar[claveFila(row)]" size="small" inputmode="decimal" maxlength="13" placeholder="0" :class="{ 'con-error': errorRetiro[claveFila(row)] }" :aria-label="`Cantidad a retirar de ${row.descripcion}`" :data-retirar="row.descripcion" @input="delete errorRetiro[claveFila(row)]" @keydown.enter="agregar(row)" />
+            <div v-if="errorRetiro[claveFila(row)]" class="msg-error text-left" :data-error-retiro="row.descripcion">{{ errorRetiro[claveFila(row)] }}</div>
+          </template>
         </el-table-column>
         <el-table-column label="" width="110" align="center">
           <template #default="{ row }">
