@@ -24,3 +24,11 @@ export function avanceDe(p, escrito) {
   const base = Number(p.metrado)
   return { acumulado, saldo: cuatro(base - acumulado), avance: base ? (acumulado * 100) / base : 0, pasa: metradoEscrito(escrito) > 0 && acumulado > base }
 }
+
+/** Las horas que da el APU para ese metrado, con 2 decimales. */
+export const horasApu = (recurso, metrado) => Math.round(Number(recurso.cantidad || 0) * (metradoEscrito(metrado) || 0) * 100 + 1e-7) / 100
+/** Horas escritas: null si está vacío, NaN si no es válido. */
+export function horasEscritas(v) {
+  const t = String(v ?? '').trim()
+  return t === '' ? null : /^\d{1,5}(\.\d{1,2})?$/.test(t) ? Number(t) : NaN
+}

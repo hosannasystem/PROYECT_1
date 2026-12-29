@@ -1,0 +1,102 @@
+<script setup>
+import { computed } from 'vue'
+import { Delete } from '@element-plus/icons-vue'
+import { numeroS10 } from '@/utils/presupuesto'
+import { horasApu, horasEscritas } from '@/utils/reporteDiario'
+
+/** Horas de cada partida con metrado hoy: a la izquierda las del APU para ese metrado, a la derecha las reales. */
+const props = defineProps({
+  partidas: { type: Array, required: true },
+  escrito: { type: Object, required: true }, // el de DiaReporte: aquí se escriben .horas y .otros
+  edita: { type: Boolean, default: false },
+  otros: { type: Array, default: () => [] },
+  errores: { type: Object, default: () => ({}) },
+})
+const TIPOS = { mano_obra: 'Mano de obra', equipo: 'Equipo' }
+
+/** Una fila por cargo o equipo; la primera de cada partida lleva su nombre. */
+const filas = computed(() => props.partidas.flatMap((p) => {
+  const x = props.escrito[p.id]
+  const suyas = props.edita
+    ? [...p.recursos.map((r) => ({ ...r, apu: horasApu(r, x.metrado), reales: horasEscritas(x.horas[r.clave]) })), ...x.otros.map((r) => ({ ...r, agregado: true, apu: 0, reales: horasEscritas(x.horas[r.clave]) }))]
+    : p.horas.map((h) => ({ ...h, apu: Number(h.apu), reales: Number(h.reales) }))
+  const todas = props.edita ? [...suyas, { agregar: true, clave: '+' }] : suyas
+  return todas.map((r, i) => ({ ...r, id: `${p.id} ${r.clave}`, partida: p, primera: i === 0, alto: todas.length }))
+}))
+const juntar = ({ row, columnIndex }) => (columnIndex > 0 ? undefined : row.primera ? [row.alto, 1] : [0, 0])
+const porAgregar = (p) => props.otros.filter((o) => ![...p.recursos, ...props.escrito[p.id].otros].some((r) => r.clave === o.clave))
+function agregar(p, clave) {
+  props.escrito[p.id].otros.push(props.otros.find((o) => o.clave === clave))
+}
+function quitar(p, clave) {
+  props.escrito[p.id].otros = props.escrito[p.id].otros.filter((o) => o.clave !== clave)
+  delete props.escrito[p.id].horas[clave]
+}
+/** El total del día de cada cargo y equipo. */
+const totales = computed(() => {
+  const t = new Map()
+  for (const f of filas.value) {
+    if (f.agregar) continue
+    const x = t.get(f.clave) || { clave: f.clave, tipo: f.tipo, descripcion: f.descripcion, unidad: f.unidad, apu: 0, reales: 0 }
+    x.apu += f.apu
+    x.reales += f.reales || 0
+    t.set(f.clave, x)
+  }
+  return [...t.values()].sort((a, b) => (a.tipo === b.tipo ? a.descripcion.localeCompare(b.descripcion) : a.tipo === 'mano_obra' ? -1 : 1))
+})
+const redondo = (n) => Math.round(n * 100) / 100
+const demas = (f) => f.reales > f.apu
+</script>
+
+<template>
+  <div data-horas>
+    <p v-if="edita" class="mb-2 text-sm text-gray-600 dark:text-gray-300">Escribe las horas que de verdad se trabajaron en cada partida. Si un cargo o equipo no trabajó, escribe 0.</p>
+    <el-table :data="filas" row-key="id" border size="small" max-height="55vh" :span-method="juntar" data-tabla-horas>
+      <el-table-column label="Partida" min-width="260">
+        <template #default="{ row }">
+          <b>{{ row.partida.item }}</b> {{ row.partida.descripcion }}
+          <div class="text-xs text-gray-500">Metrado de hoy: {{ numeroS10(edita ? escrito[row.partida.id].metrado : row.partida.hoy, 4) }} {{ row.partida.unidad }}</div>
+          <div v-if="errores[row.partida.id]" class="text-xs text-red-600 dark:text-red-400" data-error-horas>{{ errores[row.partida.id] }}</div>
+        </template>
+      </el-table-column>
+      <el-table-column label="Cargo o equipo" min-width="210">
+        <template #default="{ row }">
+          <el-select v-if="row.agregar" :model-value="null" filterable size="small" placeholder="Agregar otro cargo o equipo" :data-agregar-recurso="row.partida.item" @change="(c) => agregar(row.partida, c)">
+            <el-option v-for="o in porAgregar(row.partida)" :key="o.clave" :value="o.clave" :label="`${o.descripcion} (${TIPOS[o.tipo].toLowerCase()})`" />
+          </el-select>
+          <template v-else>
+            {{ row.descripcion }}
+            <span class="text-xs text-gray-500">{{ TIPOS[row.tipo] }}</span>
+            <el-button v-if="row.agregado" link type="danger" size="small" :icon="Delete" class="ml-1" aria-label="Quitar" @click="quitar(row.partida, row.clave)" />
+          </template>
+        </template>
+      </el-table-column>
+      <el-table-column label="Und." width="55"><template #default="{ row }">{{ row.unidad }}</template></el-table-column>
+      <el-table-column label="Horas según APU" width="125" align="right"><template #default="{ row }">{{ row.agregar ? '' : numeroS10(row.apu) }}</template></el-table-column>
+      <el-table-column label="Horas reales" width="125" align="right">
+        <template #default="{ row }">
+          <template v-if="row.agregar" />
+          <el-input v-else-if="edita" v-model="escrito[row.partida.id].horas[row.clave]" size="small" inputmode="decimal" maxlength="8" class="derecha" :class="{ 'con-error': Number.isNaN(row.reales) }" :data-real="`${row.partida.item} ${row.descripcion}`" @input="delete errores[row.partida.id]" />
+          <b v-else>{{ numeroS10(row.reales) }}</b>
+        </template>
+      </el-table-column>
+      <el-table-column label="Diferencia" width="110" align="right">
+        <template #default="{ row }"><span v-if="!row.agregar && row.reales >= 0 && row.reales !== null" :class="{ 'text-amber-600 dark:text-amber-400': demas(row) }">{{ demas(row) ? '+' : '' }}{{ numeroS10(redondo(row.reales - row.apu)) }}</span></template>
+      </el-table-column>
+      <template #empty>{{ edita ? 'Primero escribe el metrado de hoy en «Metrados».' : 'Este reporte no tiene horas.' }}</template>
+    </el-table>
+    <template v-if="totales.length">
+      <h3 class="mb-2 mt-4 text-sm font-semibold">Total del día</h3>
+      <el-table :data="totales" row-key="clave" border size="small" class="max-w-2xl" data-total-horas>
+        <el-table-column label="Cargo o equipo" min-width="200"><template #default="{ row }">{{ row.descripcion }} <span class="text-xs text-gray-500">{{ TIPOS[row.tipo] }}</span></template></el-table-column>
+        <el-table-column label="Horas según APU" width="130" align="right"><template #default="{ row }">{{ numeroS10(redondo(row.apu)) }}</template></el-table-column>
+        <el-table-column label="Horas reales" width="130" align="right"><template #default="{ row }"><b>{{ numeroS10(redondo(row.reales)) }}</b></template></el-table-column>
+      </el-table>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.derecha :deep(input) { text-align: right; }
+.con-error :deep(.el-input__wrapper) { box-shadow: 0 0 0 1px var(--el-color-danger) inset; }
+</style>

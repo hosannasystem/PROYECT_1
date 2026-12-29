@@ -12,12 +12,13 @@ export function mesReportes(quien, proyectoId, mes) {
   return request({ url: `/${quien}/reportes-diarios/${proyectoId}`, method: 'get', params: { mes } })
 }
 
-/** { fecha, se_trabaja, periodo, reporte: { estado, cambios, … } | null, cerrado, partidas: [{ id, grupo, item, …, tipo, programado, meta, anterior, hoy, motivo }], puede_llenar, puede_enviar, puede_revisar } */
+/** { fecha, se_trabaja, periodo, reporte: { estado, cambios, … } | null, cerrado, partidas: [{ id, grupo, item, …, tipo, programado, meta, anterior, hoy, motivo,
+ *   recursos: [{ clave, tipo, descripcion, unidad, cantidad: horas por unidad }] del APU, horas: [{ clave, …, apu, reales }] }], otros_recursos (para agregar), puede_llenar, puede_enviar, puede_revisar } */
 export function verReporte(quien, proyectoId, fecha) {
   return request({ url: `/${quien}/reportes-diarios/${proyectoId}/${fecha}`, method: 'get' })
 }
 
-/** filas: [{ partida_id, metrado, motivo }]. cambios: el del reporte que se tenía en pantalla (0 si no había). */
+/** filas: [{ partida_id, metrado, motivo, horas: [{ clave, horas }] }]. cambios: el del reporte que se tenía en pantalla (0 si no había). */
 export function guardarReporte(proyectoId, fecha, filas, cambios, enviar) {
   return request({ url: `/empleado/reportes-diarios/${proyectoId}/${fecha}`, method: 'put', data: { filas, cambios, enviar } })
 }

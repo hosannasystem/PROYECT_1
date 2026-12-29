@@ -6,6 +6,7 @@ import { ArrowLeft, Check, Promotion, Delete, CircleCheck, ChatLineSquare } from
 import { verReporte, guardarReporte, eliminarReporte, revisarReporte } from '@/api/reportesDiarios'
 import { numeroS10, nombreProyecto } from '@/utils/presupuesto'
 import { fechaCorta } from '@/utils/cronograma'
+import HorasReporte from './HorasReporte.vue'
 import { ESTADOS_REPORTE, fechaConDia, avanceDe, metradoEscrito } from '@/utils/reporteDiario'
 import { useAuthStore } from '@/stores/AuthStore'
 
@@ -21,8 +22,10 @@ const datos = ref(null)
 const falla = ref('')
 const cargando = ref(true)
 const ocupado = ref(false)
-const escrito = reactive({}) // id de la partida => { metrado, motivo }
+const escrito = reactive({}) // id de la partida => { metrado, motivo, horas: { [clave]: texto }, otros: [recurso agregado] }
 const errores = ref({}) // id de la partida => mensaje
+const erroresHoras = ref({})
+const hoja = ref('metrados') // metrados | horas
 const agregadas = ref([])
 const porAgregar = ref(null)
 const mostrar = ref('todas')
@@ -40,7 +43,10 @@ const filas = computed(() => {
 const visibles = computed(() => (mostrar.value === 'todas' ? filas.value : filas.value.filter((p) => p.tipo === mostrar.value)))
 const cuantas = (tipo) => filas.value.filter((p) => p.tipo === tipo).length
 const otras = computed(() => (datos.value?.partidas || []).filter((p) => !filas.value.includes(p)))
-const foto = () => JSON.stringify(Object.entries(escrito).filter(([, x]) => String(x.metrado).trim() !== ''))
+const conMetrado = computed(() => (datos.value?.partidas || []).filter((p) => (edita.value ? metradoEscrito(escrito[p.id]?.metrado) > 0 : p.hoy !== null)))
+const conHoras = computed(() => (edita.value ? conMetrado.value : conMetrado.value.filter((p) => p.horas.length)))
+const porLlenar = computed(() => (edita.value ? conMetrado.value.reduce((n, p) => n + p.recursos.filter((x) => !String(escrito[p.id].horas[x.clave] ?? '').trim()).length, 0) : 0))
+const foto = () => JSON.stringify(Object.entries(escrito).filter(([, x]) => String(x.metrado).trim() !== '').map(([id, x]) => [id, x.metrado, x.motivo, Object.entries(x.horas).filter(([, h]) => String(h).trim() !== '')]))
 const sucio = () => edita.value && foto() !== guardado
 
 const cuenta = (p) => avanceDe(p, edita.value ? escrito[p.id]?.metrado : p.hoy)
@@ -49,10 +55,15 @@ const limpio = (n) => (n === null ? '' : String(Number(n)))
 function poner(d) {
   datos.value = d
   errores.value = {}
+  erroresHoras.value = {}
   agregadas.value = []
   mostrar.value = 'todas'
   Object.keys(escrito).forEach((k) => delete escrito[k])
-  d.partidas.forEach((p) => (escrito[p.id] = { metrado: limpio(p.hoy), motivo: p.motivo || '' }))
+  d.partidas.forEach((p) => (escrito[p.id] = {
+    metrado: limpio(p.hoy), motivo: p.motivo || '',
+    horas: Object.fromEntries(p.horas.map((h) => [h.clave, limpio(h.reales)])),
+    otros: p.horas.filter((h) => !p.recursos.some((x) => x.clave === h.clave)),
+  }))
   guardado = foto()
 }
 onMounted(async () => {
@@ -91,18 +102,23 @@ async function guardar(enviar) {
   if (mal.length) {
     errores.value = Object.fromEntries(mal.map(([id]) => [id, 'Escribe un número, con punto y hasta 4 decimales.']))
     mostrar.value = 'todas'
+    hoja.value = 'metrados'
     return ElMessage.error('Hay metrados mal escritos.')
   }
   if (enviar && !(await preguntar('Control de proyecto lo revisará y ya no lo podrás cambiar, salvo que lo observe. ¿Enviar el reporte?', 'Enviar'))) return
-  const lista = conValor.map(([id, x]) => ({ partida_id: Number(id), metrado: String(x.metrado).trim(), motivo: x.motivo }))
+  const lista = conValor.map(([id, x]) => ({ partida_id: Number(id), metrado: String(x.metrado).trim(), motivo: x.motivo, horas: Object.entries(x.horas).map(([clave, horas]) => ({ clave, horas: String(horas).trim() })) }))
   const e = await hacer(() => guardarReporte(props.proyecto.id, props.fecha, lista, r.value?.cambios ?? 0, enviar), enviar ? 'Reporte enviado a Control de proyecto.' : 'Guardado.')
   if (e === true) return
   errores.value = {}
+  erroresHoras.value = {}
   for (const [clave, m] of Object.entries(e?.response?.data?.errors || {})) {
-    const n = clave.match(/^filas\.(\d+)\./)
-    if (n) errores.value[lista[n[1]].partida_id] = m[0]
+    const n = clave.match(/^filas\.(\d+)\.(horas)?/)
+    if (n) (n[2] ? erroresHoras : errores).value[lista[n[1]].partida_id] = m[0]
   }
-  if (Object.keys(errores.value).length) mostrar.value = 'todas'
+  if (Object.keys(errores.value).length) {
+    mostrar.value = 'todas'
+    hoja.value = 'metrados'
+  } else if (Object.keys(erroresHoras.value).length) hoja.value = 'horas'
 }
 async function preguntar(texto, boton, tipo = 'warning') {
   try {
@@ -168,14 +184,19 @@ onBeforeRouteLeave(salir)
           <el-button v-if="r?.estado === 'enviado'" type="success" :icon="CircleCheck" :loading="ocupado" data-boton="aprobar" @click="aprobar">Aprobar</el-button>
           <el-button v-if="['enviado', 'aprobado'].includes(r?.estado)" type="warning" plain :icon="ChatLineSquare" :loading="ocupado" data-boton="observar" @click="observar">Observar</el-button>
         </template>
-        <el-radio-group v-if="cuantas('atrasada')" v-model="mostrar" class="ml-auto" data-mostrar>
+        <el-radio-group v-model="hoja" class="ml-auto" data-hoja>
+          <el-radio-button value="metrados">Metrados</el-radio-button>
+          <el-radio-button value="horas">Horas<template v-if="porLlenar"> (faltan {{ porLlenar }})</template></el-radio-button>
+        </el-radio-group>
+        <el-radio-group v-if="hoja === 'metrados' && cuantas('atrasada')" v-model="mostrar" data-mostrar>
           <el-radio-button value="todas">Todas ({{ filas.length }})</el-radio-button>
           <el-radio-button value="programada">Del periodo ({{ cuantas('programada') }})</el-radio-button>
           <el-radio-button value="atrasada">Atrasadas ({{ cuantas('atrasada') }})</el-radio-button>
         </el-radio-group>
       </div>
 
-      <el-table :data="visibles" row-key="id" border size="small" max-height="62vh" data-partidas>
+      <HorasReporte v-if="hoja === 'horas'" :partidas="conHoras" :escrito="escrito" :edita="edita" :otros="datos.otros_recursos" :errores="erroresHoras" />
+      <el-table v-show="hoja === 'metrados'" :data="visibles" row-key="id" border size="small" max-height="62vh" data-partidas>
         <el-table-column label="Grupo de partida" min-width="135" show-overflow-tooltip><template #default="{ row }">{{ row.grupo }}</template></el-table-column>
         <el-table-column label="Partida" prop="item" width="95" />
         <el-table-column label="Descripción" min-width="225">
@@ -206,7 +227,7 @@ onBeforeRouteLeave(salir)
         <el-table-column label="Saldo" width="90" align="right"><template #default="{ row }"><span :class="{ 'text-amber-600 dark:text-amber-400': cuenta(row).saldo < 0 }">{{ numeroS10(cuenta(row).saldo, 4) }}</span></template></el-table-column>
         <template #empty>{{ r ? 'Sin metrados' : 'No hay partidas programadas para este día.' }}</template>
       </el-table>
-      <div v-if="edita && otras.length" class="mt-3 flex flex-wrap items-center gap-2 text-sm">
+      <div v-if="hoja === 'metrados' && edita && otras.length" class="mt-3 flex flex-wrap items-center gap-2 text-sm">
         <span>¿Se hizo otra partida?</span>
         <el-select v-model="porAgregar" filterable placeholder="Búscala por ítem o nombre" class="!w-[28rem] max-w-full" data-agregar @change="agregar">
           <el-option v-for="p in otras" :key="p.id" :value="p.id" :label="`${p.item} ${p.descripcion}`" />

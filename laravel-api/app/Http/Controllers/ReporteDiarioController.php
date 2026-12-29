@@ -47,6 +47,7 @@ class ReporteDiarioController extends Controller
             'cambios' => ['required', 'integer', 'min:0'], 'enviar' => ['nullable', 'boolean'],
             'filas' => ['present', 'array', 'max:3000'], 'filas.*' => ['array'], 'filas.*.partida_id' => ['required', 'integer'],
             'filas.*.metrado' => ['nullable', 'regex:/^[^\n]{0,30}$/'], 'filas.*.motivo' => ['nullable', 'string'],
+            'filas.*.horas' => ['nullable', 'array', 'max:200'],
         ]);
         ReportesDiarios::guardar($quien, $proyecto, self::fecha($fecha), $request->integer('cambios'), $request->input('filas'), $request->boolean('enviar'));
 
