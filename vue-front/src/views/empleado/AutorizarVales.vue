@@ -3,6 +3,7 @@ import { ref, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { View, Check, CircleClose } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
+import PartidaVale from '@/components/vales/PartidaVale.vue'
 import { bandejaAutorizar, verParaAutorizar, autorizarVale, rechazarVale } from '@/api/valesSalida'
 import { bandejaAutorizarEntradas, verEntradaParaAutorizar, autorizarEntrada, rechazarEntrada } from '@/api/valesEntrada'
 import { fechaCorta } from '@/utils/requerimiento'
@@ -175,8 +176,7 @@ onMounted(cargar)
           </el-table-column>
           <el-table-column label="Partida" min-width="190">
             <template #default="{ row }">
-              <span v-if="row.partida_item">{{ row.centro_costo ? row.centro_costo + ' · ' : '' }}{{ row.partida_item }} {{ row.partida_descripcion }}</span>
-              <span v-else class="text-gray-400">—</span>
+              <PartidaVale :item="row" />
             </template>
           </el-table-column>
           <el-table-column v-if="abierto.tipo === 'retornable'" label="Responsables" min-width="170">

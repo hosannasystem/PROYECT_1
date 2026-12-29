@@ -263,6 +263,8 @@ class ValeSalidaController extends Controller
                 'partida_item' => $i->partida_item,
                 'partida_descripcion' => $i->partida_descripcion,
                 'centro_costo' => $i->centro_costo,
+                'partida_pedida' => $i->partida_pedida,
+                'motivo_partida' => $i->motivo_partida,
                 'cantidad' => $i->cantidad,
                 'cantidad_entregada' => $i->cantidad_entregada,
                 'observaciones' => $i->observaciones,

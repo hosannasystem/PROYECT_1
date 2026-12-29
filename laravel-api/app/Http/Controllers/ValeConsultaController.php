@@ -3,12 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Models\Almacen;
+use App\Models\Area;
 use App\Models\CuentaEmpleado;
 use App\Models\TrasladoAlmacenSalida;
 use App\Models\ValeEntrada;
 use App\Models\ValeEntradaItem;
 use App\Models\ValeSalida;
 use App\Models\ValeSalidaItem;
+use App\Services\ActividadesControl;
 use App\Services\AlcanceStock;
 use App\Services\PendientesTrabajador;
 use App\Services\ValeEntradaPdf;
@@ -28,7 +30,7 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
  * de entrada y herramientas por devolver. Mismo alcance que la consulta de
  * stock: gerente y administrador corporativo → todos los almacenes;
  * residente y administrador de obra → los de su proyecto; el logístico →
- * todos los de su empresa. No se ven los borradores.
+ * todos los de su empresa; y Control de proyecto, los de sus proyectos. No se ven los borradores.
  */
 class ValeConsultaController extends Controller
 {
@@ -70,7 +72,7 @@ class ValeConsultaController extends Controller
         $this->filtrarSalidas($q, $request);
         $q->with(['area:id,nombre', 'proyecto:id,codigo', 'almacen:id,codigo', 'items.unidadMedida:id,nombre,abreviatura', 'items.material:id,codigo', 'items.requerimientoItem.requerimiento', 'items.responsables']);
         $titulos = ['N.° DE VALE', 'TIPO', 'ESTADO', 'OBRA', 'ALMACÉN', 'ÁREA', 'SOLICITADO POR', 'DIGITADO POR', 'FECHA DE SOLICITUD', 'AUTORIZADO POR',
-            'FECHA DE DEVOLUCIÓN', 'ÍTEM', 'CÓDIGO', 'DESCRIPCIÓN', 'U.M.', 'CÓDIGO DE INVENTARIO', 'UBICACIÓN', 'REQUERIMIENTO', 'PARTIDA', 'CENTRO DE COSTO',
+            'FECHA DE DEVOLUCIÓN', 'ÍTEM', 'CÓDIGO', 'DESCRIPCIÓN', 'U.M.', 'CÓDIGO DE INVENTARIO', 'UBICACIÓN', 'REQUERIMIENTO', 'PARTIDA', 'CENTRO DE COSTO', 'SE PIDIÓ PARA', 'MOTIVO DEL CAMBIO DE PARTIDA',
             'CANTIDAD PEDIDA', 'CANTIDAD ENTREGADA', 'FALTA ENTREGAR', 'RESPONSABLES', 'REPOSICIÓN', 'SALIDAS (FECHA)', 'MOTIVO (RECHAZO / ANULACIÓN / CIERRE)'];
 
         return $this->excel('Vales de salida', 'vales-de-salida.xlsx', $titulos, $q, function (ValeSalida $v) {
@@ -83,7 +85,7 @@ class ValeConsultaController extends Controller
                 $v->autorizado_nombre, self::fecha($v->fecha_devolucion), $i->item, $i->material?->codigo, $i->descripcion,
                 $i->unidadMedida?->abreviatura ?? $i->unidadMedida?->nombre, $i->codigo_inventario, $i->ubicacion,
                 $i->requerimientoItem ? $i->requerimientoItem->requerimiento?->numero.' (ÍTEM '.$i->requerimientoItem->item.')' : null,
-                $i->partida_item ? $i->partida_item.' '.$i->partida_descripcion : null, $i->centro_costo,
+                $i->partida_item ? $i->partida_item.' '.$i->partida_descripcion : 'SIN PARTIDA', $i->centro_costo, $i->partida_pedida, $i->motivo_partida,
                 (float) $i->cantidad, (float) $i->cantidad_entregada, max(0, (float) $i->cantidad - (float) $i->cantidad_entregada),
                 $i->responsables->map(fn ($r) => $r->trabajador_codigo.' '.$r->trabajador_nombre.': '.self::numero($r->cantidad_entregada).' de '.self::numero($r->cantidad))->implode(', ') ?: null,
                 $i->reposicion_de_id ? 'SÍ' : null, $salidas ?: null, $motivo,
@@ -184,9 +186,9 @@ class ValeConsultaController extends Controller
     {
         $actor = $request->user();
         if ($actor instanceof CuentaEmpleado && ! AlcanceStock::puedeConsultar($actor)) {
-            // El logístico: todos los almacenes de su empresa.
-            abort_unless($actor->usaModulo('logistica'), 403, 'No tienes acceso a esta consulta.');
-            $almacenes = Almacen::where('empresa_id', $actor->empresa_id)->with('proyecto:id,codigo')->get()->keyBy('id');
+            // El logístico: todos los almacenes de su empresa; Control de proyecto: los de sus proyectos.
+            abort_unless(($todos = $actor->usaModulo('logistica')) || $actor->usaModulo(Area::MODULO_CONTROL_PROYECTO), 403, 'No tienes acceso a esta consulta.');
+            $almacenes = Almacen::where('empresa_id', $actor->empresa_id)->when(! $todos, fn ($q) => $q->whereIn('proyecto_id', ActividadesControl::proyectosQueEdita($actor)->pluck('id')))->with('proyecto:id,codigo')->get()->keyBy('id');
         } else {
             $alcance = AlcanceStock::de($actor, 'consulta');
             abort_unless($alcance, 403, 'No tienes acceso a esta consulta.');
@@ -218,6 +220,7 @@ class ValeConsultaController extends Controller
             'almacen_id' => ['nullable', 'integer'],
             'estado' => ['nullable', Rule::in(array_keys(ValeSalida::ESTADOS))],
             'tipo' => ['nullable', Rule::in(array_keys(ValeSalida::TIPOS))],
+            'partida' => ['nullable', Rule::in(['sin', 'otra'])],
             'desde' => ['nullable', 'date_format:Y-m-d'],
             'hasta' => ['nullable', 'date_format:Y-m-d'],
             'buscar' => ['nullable', 'string', 'max:100'],
@@ -232,6 +235,8 @@ class ValeConsultaController extends Controller
     {
         $q->when($request->query('estado'), fn ($w, $e) => $w->where('estado', $e))
             ->when($request->query('tipo'), fn ($w, $t) => $w->where('tipo', $t))
+            // Con algún material sin partida, o usado en otra partida que la que se pidió.
+            ->when($request->query('partida'), fn ($w, $p) => $w->whereHas('items', fn ($i) => $p === 'sin' ? $i->whereNull('presupuesto_partida_id') : $i->whereNotNull('partida_pedida')))
             ->when($request->query('desde'), fn ($w, $d) => $w->whereRaw("(solicitado_en AT TIME ZONE 'UTC' AT TIME ZONE 'America/Lima')::date >= ?", [$d]))
             ->when($request->query('hasta'), fn ($w, $d) => $w->whereRaw("(solicitado_en AT TIME ZONE 'UTC' AT TIME ZONE 'America/Lima')::date <= ?", [$d]));
         if ($b = trim((string) $request->query('buscar'))) {
@@ -316,6 +321,8 @@ class ValeConsultaController extends Controller
                 'partida_item' => $i->partida_item,
                 'partida_descripcion' => $i->partida_descripcion,
                 'centro_costo' => $i->centro_costo,
+                'partida_pedida' => $i->partida_pedida,
+                'motivo_partida' => $i->motivo_partida,
                 'cantidad' => (float) $i->cantidad,
                 'cantidad_entregada' => (float) $i->cantidad_entregada,
                 'es_reposicion' => $i->reposicion_de_id !== null,

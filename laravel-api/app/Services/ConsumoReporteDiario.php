@@ -105,7 +105,8 @@ class ConsumoReporteDiario
         $unidades = PedidoPorPartida::unidades($proyecto->empresa_id);
         $van = [];
         foreach ($items as $i) {
-            $c = $cargas["{$i->requerimiento_item_id}|{$i->partida}"][0] ?? null;
+            // Pedido para otra partida: es el mismo insumo si también está en el APU de esta.
+            $c = $cargas["{$i->requerimiento_item_id}|{$i->partida}"][0] ?? $cargas->flatten(1)->first(fn ($x) => $x->requerimiento_item_id === $i->requerimiento_item_id && ($delApu[$i->partida] ?? collect())->has($x->insumo_clave));
             $x = $c ? null : ($delApu[$i->partida] ?? collect())->first(fn ($x) => ApuComplemento::clave($x['descripcion'], '') === ApuComplemento::clave($i->descripcion, '')
                 && PedidoPorPartida::unidad($unidades, $x['unidad'])?->id === $i->unidad_id);
             $clave = $c->insumo_clave ?? $x['clave'] ?? ApuComplemento::clave($i->descripcion, $i->unidad);

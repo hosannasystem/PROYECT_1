@@ -9,13 +9,14 @@ import { descargarArchivo } from '@/utils/descargarArchivo'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { ESTADO_TIPO, ESTADO_ENTRADA_TIPO, CONDICION_TIPO, cantidadTexto } from '@/utils/vale'
 import EntregasVale from '@/components/vales/EntregasVale.vue'
+import PartidaVale from '@/components/vales/PartidaVale.vue'
 import HerramientasPorDevolver from '@/components/vales/HerramientasPorDevolver.vue'
 
 /**
  * «Consulta de vales» (solo ver): vales de salida, vales de entrada y
  * herramientas por devolver de los almacenes que ve, con filtros, detalle,
  * PDF de cada vale y Excel. quien: 'empleado' (residente, administradores,
- * logístico) | 'staff' (gerente).
+ * logístico, Control de proyecto) | 'staff' (gerente).
  */
 const props = defineProps({ quien: { type: String, required: true } })
 
@@ -24,7 +25,7 @@ const op = ref({ almacenes: [], estados_salida: [], estados_entrada: [], tipos_s
 const porPagina = 20
 
 // Estado de cada lista (salidas y entradas), con sus filtros.
-const nueva = () => reactive({ filas: [], total: 0, porEstado: {}, pagina: 1, cargando: true, descargando: false, almacenId: null, estado: '', tipo: '', fechas: null, buscar: '' })
+const nueva = () => reactive({ filas: [], total: 0, porEstado: {}, pagina: 1, cargando: true, descargando: false, almacenId: null, estado: '', tipo: '', partida: '', fechas: null, buscar: '' })
 const listas = { salidas: nueva(), entradas: nueva() }
 const L = computed(() => listas[pestana.value])
 
@@ -32,6 +33,7 @@ const filtros = (l) => ({
   almacen_id: l.almacenId || undefined,
   estado: l.estado || undefined,
   tipo: l.tipo || undefined,
+  partida: l.partida || undefined,
   desde: l.fechas?.[0] || undefined,
   hasta: l.fechas?.[1] || undefined,
   buscar: l.buscar.trim() || undefined,
@@ -58,7 +60,7 @@ for (const clase of ['salidas', 'entradas']) {
     cargar(clase)
   }
   watch(() => l.buscar, useDebounceFn(primera, 400))
-  watch(() => [l.almacenId, l.estado, l.tipo, l.fechas], primera)
+  watch(() => [l.almacenId, l.estado, l.tipo, l.partida, l.fechas], primera)
 }
 const todas = (l) => Object.values(l.porEstado).reduce((s, n) => s + n, 0)
 
@@ -124,6 +126,10 @@ onMounted(async () => {
         <el-select v-model="L.tipo" clearable placeholder="Todos los tipos" style="width: 210px" data-filtro-tipo>
           <el-option v-for="t in tipos" :key="t.valor" :value="t.valor" :label="t.texto" />
         </el-select>
+        <el-select v-if="pestana === 'salidas'" v-model="L.partida" clearable placeholder="Todas las partidas" style="width: 210px" data-filtro-partida>
+          <el-option value="sin" label="Con material sin partida" />
+          <el-option value="otra" label="Usado en otra partida" />
+        </el-select>
         <el-date-picker v-model="L.fechas" type="daterange" value-format="YYYY-MM-DD" format="DD/MM/YYYY" range-separator="a" start-placeholder="Desde" end-placeholder="Hasta" style="width: 250px" data-filtro-fechas />
         <el-input v-model="L.buscar" :prefix-icon="Search" clearable :placeholder="pestana === 'salidas' ? 'N.° de vale, área, material, responsable…' : 'N.° de vale (entrada o salida), responsable…'" style="width: 270px" data-buscar-vale />
         <div class="flex-1" />
@@ -152,7 +158,7 @@ onMounted(async () => {
                 </el-table-column>
                 <el-table-column label="U.M." prop="unidad" width="60" />
                 <el-table-column label="Requerimiento" width="140"><template #default="{ row: i }">{{ i.requerimiento || 'Inventario inicial' }}</template></el-table-column>
-                <el-table-column label="Partida" min-width="150"><template #default="{ row: i }"><span v-if="i.partida_item">{{ i.partida_item }} {{ i.partida_descripcion }} <span class="text-xs text-gray-500">({{ i.centro_costo }})</span></span></template></el-table-column>
+                <el-table-column label="Partida" min-width="180"><template #default="{ row: i }"><PartidaVale :item="i" /></template></el-table-column>
                 <el-table-column label="Pedido" width="70" align="right"><template #default="{ row: i }">{{ cantidadTexto(i.cantidad) }}</template></el-table-column>
                 <el-table-column label="Entregado" width="80" align="right"><template #default="{ row: i }"><strong>{{ cantidadTexto(i.cantidad_entregada) }}</strong></template></el-table-column>
                 <el-table-column v-if="v.tipo === 'retornable'" label="Responsables" min-width="170">

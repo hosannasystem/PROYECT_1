@@ -907,6 +907,8 @@ class ValeEntrada extends Model
                 'partida_item' => $si->partida_item,
                 'partida_descripcion' => $si->partida_descripcion,
                 'centro_costo' => $si->centro_costo,
+                'partida_pedida' => $si->partida_pedida,
+                'motivo_partida' => $si->motivo_partida,
                 'cantidad' => $cantidad,
                 'cantidad_entregada' => 0,
                 'observaciones' => 'REPOSICIÓN: VALE DE ENTRADA N.° '.$ei->vale->numero.' (ÍTEM '.$ei->item.', VOLVIÓ '.mb_strtoupper(TrasladoAlmacenSalida::CONDICIONES[$ei->condicion] ?? $ei->condicion).')',

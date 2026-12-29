@@ -162,8 +162,8 @@ class CuentaEmpleado extends Authenticatable
             've_comprobantes' => $modulos->contains(fn ($m) => in_array($m['valor'], ['logistica', 'contabilidad'], true)) || $administrador,
             // «Stock de materiales» (solo ver): residente, administrador de obra y administrador corporativo.
             've_stock' => $veStock = AlcanceStock::puedeConsultar($this),
-            // «Consulta de vales» (solo ver): los de «Stock de materiales» y el logístico.
-            've_vales' => $veStock || $modulos->contains(fn ($m) => $m['valor'] === 'logistica'),
+            // «Consulta de vales» (solo ver): los de «Stock de materiales», el logístico y Control de proyecto.
+            've_vales' => $veStock || $modulos->contains(fn ($m) => in_array($m['valor'], ['logistica', Area::MODULO_CONTROL_PROYECTO], true)),
             // «Trabajadores de obra» (y sus fichas): Recursos Humanos (edita) y los administradores (solo ven).
             've_trabajadores' => AccesoTrabajadores::veAlgo($this),
             // «Ver tareo» (solo ver): residente, administradores, contador, planillero pagador y RRHH.

@@ -3,6 +3,7 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { View, Check, CircleClose, Lock, Search } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
+import PartidaVale from '@/components/vales/PartidaVale.vue'
 import EntregasVale from '@/components/vales/EntregasVale.vue'
 import { opcionesDespacho, listarDespacho, verDespacho, despacharVale, rechazarEnAlmacen, cerrarSaldoVale, pdfSalidaDespacho } from '@/api/valesDespacho'
 import { abrirPdf } from '@/utils/abrirPdf'
@@ -235,8 +236,7 @@ onMounted(async () => {
           <el-table-column label="U.M." prop="unidad" width="55" />
           <el-table-column label="Partida" min-width="160">
             <template #default="{ row }">
-              <span v-if="row.partida_item">{{ row.centro_costo ? row.centro_costo + ' · ' : '' }}{{ row.partida_item }} {{ row.partida_descripcion }}</span>
-              <span v-else class="text-gray-400">—</span>
+              <PartidaVale :item="row" />
             </template>
           </el-table-column>
           <el-table-column label="Pedido" width="70" align="right">

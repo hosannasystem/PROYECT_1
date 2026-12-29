@@ -267,9 +267,9 @@ class ValeSalida extends Model
      * Ítems de requerimiento de esa área en ese proyecto con los que se
      * puede pedir esa fila del stock: mismo material (o descripción si es a
      * mano) y unidad, requerimiento aprobado o en logística/almacén, con
-     * saldo por pedir.
+     * saldo por pedir; y las partidas para las que se pidió.
      *
-     * @return Collection<int, array{id: int, requerimiento_id: int, numero: ?string, item: int, cantidad: float, pedido: float, por_pedir: float}>
+     * @return Collection<int, array{id: int, requerimiento_id: int, numero: ?string, item: int, cantidad: float, pedido: float, por_pedir: float, partidas: array<int, array{id: int, cantidad: float}>}>
      */
     public static function requerimientosParaFila(int $areaId, int $proyectoId, array $clave, ?int $sinVale = null): Collection
     {
@@ -281,8 +281,11 @@ class ValeSalida extends Model
             ? $q->whereNull('requerimiento_items.material_id')->where('requerimiento_items.descripcion', $clave['descripcion'] ?? '')
             : $q->where('requerimiento_items.material_id', $clave['material_id']);
 
-        return $q->orderBy('r.anio')->orderBy('r.correlativo')->orderBy('requerimiento_items.item')->get()
-            ->map(function ($i) use ($sinVale) {
+        $items = $q->orderBy('r.anio')->orderBy('r.correlativo')->orderBy('requerimiento_items.item')->get();
+        $cargas = $items->isEmpty() ? collect() : DB::query()->fromSub(RequerimientoItemReparto::cargas(), 'c')->whereIn('requerimiento_item_id', $items->pluck('id'))
+            ->whereNotNull('presupuesto_partida_id')->orderBy('reparto_id')->get(['requerimiento_item_id', 'presupuesto_partida_id', 'cantidad'])->groupBy('requerimiento_item_id');
+
+        return $items->map(function ($i) use ($sinVale, $cargas) {
                 $pedido = self::pedidoDeRequerimiento($i->id, $sinVale);
 
                 return [
@@ -293,6 +296,7 @@ class ValeSalida extends Model
                     'cantidad' => (float) $i->cantidad,
                     'pedido' => $pedido,
                     'por_pedir' => max(0, round((float) $i->cantidad - $pedido, 3)),
+                    'partidas' => ($cargas[$i->id] ?? collect())->groupBy('presupuesto_partida_id')->map(fn ($g, $p) => ['id' => (int) $p, 'cantidad' => (float) $g->sum('cantidad')])->values()->all(),
                 ];
             })->values();
     }
@@ -348,7 +352,8 @@ class ValeSalida extends Model
      * $datos: tipo, fecha_devolucion (retornable), observaciones, items: [{
      * material_id, descripcion, unidad_medida_id, area_id (de la fila del
      * stock), ubicacion, codigo_inventario, requerimiento_item_id,
-     * presupuesto_partida_id, cantidad, observaciones, responsables (retornable):
+     * presupuesto_partida_id, motivo_partida (si no es la que pidió el
+     * requerimiento), cantidad, observaciones, responsables (retornable):
      * [{ trabajador_id o empleado_id (staff), cantidad }] }]. Errores con claves «items.N.campo».
      */
     public static function guardar(?self $vale, Empleado $lugar, Almacen $almacen, array $datos, bool $solicitar): self
@@ -480,7 +485,9 @@ class ValeSalida extends Model
      * Revisa los ítems. Siempre: la fila del stock (su área), el ítem del
      * requerimiento, la partida y la cantidad. Al solicitar, además: que
      * haya disponible, que no pase lo que falta pedir del requerimiento y
-     * la partida obligatoria si el proyecto tiene presupuesto.
+     * el motivo si el material se usará en otra partida que la que se pidió.
+     * La partida la pone el requerimiento (si se pidió para varias, se elige);
+     * lo que no se pidió para ninguna puede ir sin partida.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -502,7 +509,6 @@ class ValeSalida extends Model
         }
         $presupuesto = Presupuesto::where('proyecto_id', $almacen->proyecto_id)->whereNotNull('base_fijada_en')->first();
         $partidas = $presupuesto ? PresupuestoPartida::where('presupuesto_id', $presupuesto->id)->get()->keyBy('id') : collect();
-        $conPresupuesto = $partidas->contains(fn ($p) => ! $p->es_titulo);
         $errores = [];
         $limpios = [];
         $vistas = [];
@@ -567,8 +573,17 @@ class ValeSalida extends Model
 
                 continue;
             }
-            if ($solicitar && $conPresupuesto && $partida === null) {
-                $errores[$k.'presupuesto_partida_id'] = "Ítem $n: elige la partida del presupuesto.";
+            $pedidas = collect($req['partidas'] ?? [])->map(fn ($p) => $partidas->get($p['id']))->reject(fn ($p) => $p === null || $p->es_titulo);
+            $partida ??= $pedidas->count() === 1 ? $pedidas->first() : null;
+            if ($solicitar && $partida === null && $pedidas->isNotEmpty()) {
+                $errores[$k.'presupuesto_partida_id'] = "Ítem $n: se pidió para varias partidas: elige en cuál se usará.";
+
+                continue;
+            }
+            $cambia = $partida !== null && $pedidas->isNotEmpty() && ! $pedidas->contains('id', $partida->id);
+            $motivo = $cambia ? self::mayus($it['motivo_partida'] ?? null) : null;
+            if ($cambia && (($motivo === null && $solicitar) || mb_strlen((string) $motivo) > 300)) {
+                $errores[$k.'motivo_partida'] = "Ítem $n: escribe por qué se usará en otra partida (hasta 300 letras).";
 
                 continue;
             }
@@ -646,9 +661,9 @@ class ValeSalida extends Model
                     }
                 }
             }
-            $firma = json_encode([$clave, $reqId]);
+            $firma = json_encode([$clave, $reqId, $partida?->id]);
             if (isset($vistas[$firma])) {
-                $errores[$k.'fila'] = "Ítem $n: ya está en el ítem {$vistas[$firma]}.";
+                $errores[$k.'fila'] = "Ítem $n: ya está en el ítem {$vistas[$firma]}".($partida ? ' con la misma partida.' : '.');
 
                 continue;
             }
@@ -671,6 +686,8 @@ class ValeSalida extends Model
                 'partida_item' => $partida?->item,
                 'partida_descripcion' => $partida?->descripcion,
                 'centro_costo' => $partida?->centro_costo,
+                'partida_pedida' => $cambia ? trim(mb_substr($pedidas->count() === 1 ? $pedidas->first()->item.' '.$pedidas->first()->descripcion : $pedidas->pluck('item')->implode(', '), 0, 300)) : null,
+                'motivo_partida' => $motivo,
                 'cantidad' => $cant,
                 'cantidad_entregada' => 0,
                 'observaciones' => $obs,

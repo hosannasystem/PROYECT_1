@@ -125,8 +125,9 @@
                             {{ $i->partida_item }} {{ $i->partida_descripcion }}
                             @if ($i->centro_costo)<div class="gris">C.C. {{ $i->centro_costo }}</div>@endif
                         @else
-                            —
+                            Sin partida
                         @endif
+                        @if ($i->partida_pedida)<div class="gris">Se pidió para {{ $i->partida_pedida }}. Motivo: {{ $i->motivo_partida }}</div>@endif
                     </td>
                     <td class="der">{{ $n($i->cantidad) }}</td>
                     <td class="der sale">{{ $f['sale'] > 0 ? $n($f['sale']) : '—' }}</td>
