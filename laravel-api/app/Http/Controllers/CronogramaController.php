@@ -107,6 +107,8 @@ class CronogramaController extends Controller
                 // El presupuesto se modificó después de subirlo.
                 'total_presupuesto' => $presupuesto?->total,
             ] : null,
+            // Para la curva S: costo directo + gastos generales + utilidad, sin IGV.
+            'resumen' => $c ? $presupuesto->resumen() : null,
             'periodos' => array_map(fn ($p, $n) => $p + ['dias' => $n], $periodos, $dias),
             'filas' => $c ? $presupuesto->partidas()->get()->map(fn (PresupuestoPartida $p) => $p->only(['id', 'item', 'nivel', 'es_titulo', 'descripcion', 'unidad', 'metrado', 'parcial'])
                 + ['programado' => (object) ($programado[$p->id] ?? collect())->all()]) : [],

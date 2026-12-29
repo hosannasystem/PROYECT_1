@@ -20,6 +20,21 @@ export function totalesPorPeriodo(filas, periodos) {
   })
 }
 
+/**
+ * La curva S: el subtotal del presupuesto (sin IGV) repartido como el costo
+ * directo. Se redondea el acumulado, así el último periodo da el subtotal exacto.
+ */
+export function curvaS(totales, subtotal) {
+  const fin = centimos(subtotal)
+  let antes = 0
+  return totales.map((t) => {
+    const va = Math.round((fin * t.acumulado) / 100)
+    const r = { valorizado: (va - antes) / 100, acumulado_monto: va / 100, parcial: t.parcial, acumulado: t.acumulado }
+    antes = va
+    return r
+  })
+}
+
 /** Los títulos llevan la suma de sus partidas: item => [monto de cada periodo]. */
 export function sumasDeTitulos(filas, periodos) {
   const sumas = new Map(filas.filter((f) => f.es_titulo).map((f) => [f.item, periodos.map(() => 0)]))

@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Upload, Delete, CircleCheck, RefreshLeft } from '@element-plus/icons-vue'
 import CuadroPeriodos from './CuadroPeriodos.vue'
+import CurvaS from './CurvaS.vue'
 import ImportarCronograma from './ImportarCronograma.vue'
 import { opcionesPresupuesto } from '@/api/presupuestos'
 import { verCronograma, eliminarCronograma, conformarCronograma } from '@/api/cronogramas'
@@ -22,6 +23,7 @@ const datos = ref(null)
 const cargando = ref(false)
 const ocupado = ref(false)
 const subiendo = ref(false)
+const vista = ref('cuadro') // cuadro | curva
 const ver = ref('monto')
 const c = computed(() => datos.value?.cronograma)
 const cambioPresupuesto = computed(() => c.value && Number(c.value.total) !== Number(c.value.total_presupuesto))
@@ -106,13 +108,18 @@ const eliminar = () => hacer('Se borra este borrador. ¿Continuar?', 'Eliminar',
           <el-button v-if="datos.puede_conformar && c && !c.conforme_en" type="success" :icon="CircleCheck" :loading="ocupado" data-boton="conformar" @click="dar">Dar conformidad</el-button>
           <el-button v-if="datos.puede_conformar && c?.conforme_en" :icon="RefreshLeft" :loading="ocupado" data-boton="quitar-conformidad" @click="quitar">Quitar conformidad</el-button>
           <el-button v-if="datos.puede_editar && c && !c.conforme_en" type="danger" plain :icon="Delete" :loading="ocupado" data-boton="eliminar-cronograma" @click="eliminar">Eliminar borrador</el-button>
-          <el-radio-group v-if="c" v-model="ver" class="ml-auto" data-ver>
+          <el-radio-group v-if="c" v-model="vista" class="ml-auto" data-vista>
+            <el-radio-button value="cuadro">Cuadro</el-radio-button>
+            <el-radio-button value="curva">Curva S</el-radio-button>
+          </el-radio-group>
+          <el-radio-group v-if="c && vista === 'cuadro'" v-model="ver" data-ver>
             <el-radio-button value="monto">{{ simboloMoneda(datos.moneda) }}</el-radio-button>
             <el-radio-button value="metrado">Metrado</el-radio-button>
             <el-radio-button value="porcentaje">%</el-radio-button>
           </el-radio-group>
         </div>
-        <CuadroPeriodos v-if="c" :filas="datos.filas" :periodos="datos.periodos" :ver="ver" :moneda="datos.moneda" />
+        <CurvaS v-if="c && vista === 'curva'" :filas="datos.filas" :periodos="datos.periodos" :resumen="datos.resumen" :moneda="datos.moneda" />
+        <CuadroPeriodos v-else-if="c" :filas="datos.filas" :periodos="datos.periodos" :ver="ver" :moneda="datos.moneda" />
         <el-empty v-else description="Esta obra todavía no tiene cronograma" />
       </template>
       <ImportarCronograma v-model="subiendo" :proyecto="datos.proyecto" :moneda="datos.moneda" :dias="c?.dias_laborables" :reemplaza="!!c" @guardado="(r) => (datos = r)" />
