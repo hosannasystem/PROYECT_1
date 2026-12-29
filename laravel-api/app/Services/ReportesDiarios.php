@@ -56,6 +56,12 @@ class ReportesDiarios
             ->whereIn('proyecto_id', array_filter([$proyecto->id, $proyecto->proyecto_padre_id]))->sortBy('digitador')->first();
     }
 
+    /** Si lo llena en alguna obra: su menú dice «Realizar reporte». */
+    public static function llenaAlguno(CuentaEmpleado $cuenta): bool
+    {
+        return self::deArea($cuenta, [AccesoTareo::AREA_PRODUCCION])->isNotEmpty();
+    }
+
     public static function puedeVer(CuentaEmpleado $cuenta, Proyecto $proyecto): bool
     {
         return self::llena($cuenta, $proyecto) !== null || Presupuesto::puedeVer($cuenta, $proyecto)

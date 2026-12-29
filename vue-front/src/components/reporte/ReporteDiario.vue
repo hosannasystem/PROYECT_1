@@ -8,9 +8,11 @@ import { opcionesReportes, mesReportes, descargarResumenMes } from '@/api/report
 import { descargarArchivo } from '@/utils/descargarArchivo'
 import { nombreProyecto } from '@/utils/presupuesto'
 import { ESTADOS_REPORTE, fechaConDia } from '@/utils/reporteDiario'
+import { useAuthStore } from '@/stores/AuthStore'
 
 /** «Reporte diario»: los días de la obra, mes por mes, y al elegir uno se abre. */
 const props = defineProps({ quien: { type: String, default: 'empleado' } })
+const authStore = useAuthStore()
 const proyectos = ref([])
 const proyectoId = ref(null)
 const hoy = ref('')
@@ -76,7 +78,7 @@ function volver() {
   <div v-else v-loading="cargando" class="min-h-60">
     <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Reporte diario</h2>
+        <h2 class="text-lg font-semibold text-brand-primary dark:text-white">{{ quien === 'empleado' && authStore.empleado?.llena_reporte_diario ? 'Realizar reporte' : 'Reporte diario' }}</h2>
         <p class="text-sm text-gray-500 dark:text-gray-400">Lo que se hizo cada día según el cronograma. Lo llena Producción y lo revisa Control de proyecto.</p>
       </div>
       <div class="flex max-w-full flex-wrap items-center gap-2">
