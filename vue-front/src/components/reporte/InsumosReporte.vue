@@ -41,7 +41,7 @@ function quitar(clave) {
 
 <template>
   <el-table :data="filas" row-key="clave" border size="small" data-tabla-insumos>
-    <el-table-column label="Insumo" min-width="210">
+    <el-table-column label="Insumo" min-width="180">
       <template #default="{ row }">
         <el-select v-if="row.agregar" :model-value="null" filterable size="small" placeholder="Agregar otro insumo" data-agregar-insumo @change="agregar">
           <el-option v-for="o in porAgregar" :key="o.clave" :value="o.clave" :label="`${o.descripcion} (${o.unidad})`" />
@@ -56,8 +56,9 @@ function quitar(clave) {
       </template>
     </el-table-column>
     <el-table-column label="Und." prop="unidad" width="75" />
-    <el-table-column label="Según APU" width="90" align="right"><template #default="{ row }">{{ row.agregar ? '' : row.apu === null ? '-' : numeroS10(row.apu, 4) }}</template></el-table-column>
-    <el-table-column label="Consumido hoy" width="115" align="right">
+    <el-table-column :label="`APU total (${numeroS10(partida.metrado, 4)} ${partida.unidad})`" width="100" align="right"><template #default="{ row }"><span v-if="!row.agregar" :data-apu-total="row.descripcion">{{ row.apu_partida ? numeroS10(row.apu_partida, 4) : '-' }}</span></template></el-table-column>
+    <el-table-column label="APU de hoy" width="85" align="right"><template #default="{ row }">{{ row.agregar ? '' : row.apu === null ? '-' : numeroS10(row.apu, 4) }}</template></el-table-column>
+    <el-table-column label="Consumido hoy" width="105" align="right">
       <template #default="{ row }">
         <template v-if="row.agregar" />
         <el-input v-else-if="edita" v-model="escrito.insumos[row.clave]" size="small" inputmode="decimal" maxlength="13" class="derecha" :class="{ 'con-error': Number.isNaN(row.hoy) }" :data-insumo="row.descripcion" @input="emit('cambio')" />

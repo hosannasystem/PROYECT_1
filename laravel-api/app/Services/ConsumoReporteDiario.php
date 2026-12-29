@@ -46,7 +46,7 @@ class ConsumoReporteDiario
         return $delApu->map(function (Collection $insumos, int $id) use ($entregado, $consumido) {
             $vales = $entregado[$id] ?? collect();
             $dias = ($consumido[$id] ?? collect())->keyBy('clave');
-            $fuera = fn ($x) => ['clave' => $x->clave, 'descripcion' => $x->descripcion, 'unidad' => $x->unidad, 'cantidad' => null, 'detalle_de' => null, 'reemplazado' => false, 'en_apu' => false];
+            $fuera = fn ($x) => ['clave' => $x->clave, 'descripcion' => $x->descripcion, 'unidad' => $x->unidad, 'cantidad' => null, 'apu_partida' => null, 'detalle_de' => null, 'reemplazado' => false, 'en_apu' => false];
 
             return $insumos->union($vales->map($fuera))->union($dias->map($fuera))->map(fn (array $x, string $clave) => $x + [
                 'obligatorio' => $x['en_apu'] && ! $x['reemplazado'],
@@ -70,11 +70,14 @@ class ConsumoReporteDiario
         // El que tiene detalles se compra, y se consume, por ellos.
         $conDetalle = $materiales->diffKeys($originales)->flatten(1)->pluck('detalle_de')->filter()->flip();
 
-        return $materiales->map(function (Collection $rs, string $clave) use ($originales, $conDetalle) {
+        return $materiales->map(function (Collection $rs, string $clave) use ($p, $originales, $conDetalle) {
             $detalle = ! $originales->has($clave);
+            $suma = $rs->where('detalle', $detalle)->reduce(fn (string $s, ApuRecurso $r) => bcadd($s, $r->cantidad, 8), '0');
 
             return ['clave' => $clave, 'descripcion' => $rs[0]->descripcion, 'unidad' => $rs[0]->unidad,
-                'cantidad' => $detalle ? null : $rs->where('detalle', false)->reduce(fn (string $s, ApuRecurso $r) => bcadd($s, $r->cantidad, 8), '0'),
+                'cantidad' => $detalle ? null : $suma,
+                // Para toda la partida: el detalle ya se escribió así en el APU.
+                'apu_partida' => $detalle ? $suma : ($p->metrado === null ? null : Apu::redondear(bcmul($suma, (string) $p->metrado, 12), 4)),
                 'detalle_de' => $detalle ? ($originales[$rs->pluck('detalle_de')->filter()->first() ?? ''][0]->descripcion ?? null) : null,
                 'reemplazado' => ! $detalle && $conDetalle->has($clave), 'en_apu' => true];
         });

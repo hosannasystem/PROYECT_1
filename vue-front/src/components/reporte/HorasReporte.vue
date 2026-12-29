@@ -45,6 +45,11 @@ const totales = computed(() => {
   }
   return [...t.values()].sort((a, b) => (a.tipo === b.tipo ? a.descripcion.localeCompare(b.descripcion) : a.tipo === 'mano_obra' ? -1 : 1))
 })
+/** Las horas del APU para todo el metrado de la partida. */
+const delTotal = (f) => {
+  const x = f.partida.recursos.find((r) => r.clave === f.clave)
+  return x ? numeroS10(horasApu(x, f.partida.metrado)) : '-'
+}
 const redondo = (n) => Math.round(n * 100) / 100
 const demas = (f) => f.reales > f.apu
 </script>
@@ -73,7 +78,8 @@ const demas = (f) => f.reales > f.apu
         </template>
       </el-table-column>
       <el-table-column label="Und." width="55"><template #default="{ row }">{{ row.unidad }}</template></el-table-column>
-      <el-table-column label="Horas según APU" width="125" align="right"><template #default="{ row }">{{ row.agregar ? '' : numeroS10(row.apu) }}</template></el-table-column>
+      <el-table-column :label="sola ? `APU total (${numeroS10(partidas[0].metrado, 4)} ${partidas[0].unidad})` : 'APU total de la partida'" width="125" align="right"><template #default="{ row }"><span v-if="!row.agregar" :data-horas-total="row.descripcion">{{ delTotal(row) }}</span></template></el-table-column>
+      <el-table-column label="APU de hoy" width="105" align="right"><template #default="{ row }">{{ row.agregar ? '' : numeroS10(row.apu) }}</template></el-table-column>
       <el-table-column label="Horas reales" width="125" align="right">
         <template #default="{ row }">
           <template v-if="row.agregar" />

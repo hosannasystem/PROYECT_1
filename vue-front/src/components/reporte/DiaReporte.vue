@@ -7,6 +7,8 @@ import { verReporte, guardarReporte, eliminarReporte, revisarReporte, descargarR
 import { descargarArchivo } from '@/utils/descargarArchivo'
 import { numeroS10, nombreProyecto } from '@/utils/presupuesto'
 import { fechaCorta } from '@/utils/cronograma'
+import { useFiltrosColumna } from '@/composables/useFiltrosColumna'
+import FiltroColumna from '@/components/presupuesto/FiltroColumna.vue'
 import HorasReporte from './HorasReporte.vue'
 import ConsumoPartida from './ConsumoPartida.vue'
 import FotosReporte from './FotosReporte.vue'
@@ -59,15 +61,30 @@ const filas = computed(() => {
 })
 const grupos = computed(() => [...new Set(filas.value.map((p) => p.grupo))])
 const comparable = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
+/** Filtros en los encabezados: solo lo que no cambia al escribir, para que una fila no desaparezca mientras se llena. */
+const COLUMNAS = [
+  { clave: 'grupo', titulo: 'Grupo de partida' },
+  { clave: 'item', titulo: 'Partida' },
+  { clave: 'descripcion', titulo: 'Descripción' },
+  { clave: 'unidad', titulo: 'Und.' },
+  { clave: 'metrado', titulo: 'Metrado base', numero: true },
+  { clave: 'anterior', titulo: 'Anterior', numero: true },
+]
+const { filtros, filtradas, opciones, filtrar, quitarFiltros, cuantosFiltros } = useFiltrosColumna(filas, COLUMNAS)
+function encabezado(clave) {
+  const c = COLUMNAS.find((x) => x.clave === clave)
+  return { titulo: c.titulo, clave, numero: !!c.numero, modelValue: filtros.value[clave] || null, opciones: () => opciones(c) }
+}
 const visibles = computed(() => {
   const t = comparable(buscar.value.trim())
-  return filas.value.filter((p) => (mostrar.value === 'todas' || (mostrar.value === 'escritas' ? escritas.value.includes(p.id) : p.tipo === mostrar.value))
+  return filtradas.value.filter((p) => (mostrar.value === 'todas' || (mostrar.value === 'escritas' ? escritas.value.includes(p.id) : p.tipo === mostrar.value))
     && (!grupo.value || p.grupo === grupo.value) && (!t || comparable(`${p.item} ${p.descripcion}`).includes(t)))
 })
-const filtrado = computed(() => mostrar.value !== 'todas' || !!grupo.value || !!buscar.value.trim())
+const filtrado = computed(() => mostrar.value !== 'todas' || !!grupo.value || !!buscar.value.trim() || cuantosFiltros.value > 0)
 function sinFiltros() {
   mostrar.value = 'todas'
   grupo.value = buscar.value = ''
+  quitarFiltros()
 }
 const cuantas = (tipo) => filas.value.filter((p) => p.tipo === tipo).length
 const otras = computed(() => (datos.value?.partidas || []).filter((p) => !filas.value.includes(p)))
@@ -286,9 +303,10 @@ onBeforeRouteLeave(salir)
       <ComentariosReporte v-show="hoja === 'comentarios'" ref="cuadroComentarios" :proyecto-id="proyecto.id" :fecha="fecha" :comentarios="datos.comentarios" @cambio="anexos" />
       <HorasReporte v-if="hoja === 'horas'" :partidas="conHoras" :escrito="escrito" :edita="edita" :otros="datos.otros_recursos" :errores="erroresHoras" />
       <el-table v-show="hoja === 'metrados'" :data="visibles" row-key="id" border size="small" max-height="62vh" data-partidas>
-        <el-table-column label="Grupo de partida" min-width="115" show-overflow-tooltip><template #default="{ row }">{{ row.grupo }}</template></el-table-column>
-        <el-table-column label="Partida" prop="item" width="85" />
-        <el-table-column label="Descripción" min-width="200">
+        <el-table-column min-width="110" show-overflow-tooltip><template #header><FiltroColumna v-bind="encabezado('grupo')" @update:model-value="(v) => filtrar('grupo', v)" /></template><template #default="{ row }">{{ row.grupo }}</template></el-table-column>
+        <el-table-column prop="item" width="90"><template #header><FiltroColumna v-bind="encabezado('item')" @update:model-value="(v) => filtrar('item', v)" /></template></el-table-column>
+        <el-table-column min-width="175">
+          <template #header><FiltroColumna v-bind="encabezado('descripcion')" @update:model-value="(v) => filtrar('descripcion', v)" /></template>
           <template #default="{ row }">
             {{ row.descripcion }}
             <el-tag v-if="row.tipo === 'atrasada'" size="small" type="warning" class="ml-1">Atrasada</el-tag>
@@ -301,11 +319,11 @@ onBeforeRouteLeave(salir)
             <div v-if="errores[row.id]" class="text-xs text-red-600 dark:text-red-400" data-error-fila>{{ errores[row.id] }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="Und." prop="unidad" width="55" />
-        <el-table-column label="Metrado base" width="80" align="right"><template #default="{ row }">{{ numeroS10(row.metrado, 4) }}</template></el-table-column>
-        <el-table-column label="Anterior" width="80" align="right"><template #default="{ row }">{{ numeroS10(row.anterior, 4) }}</template></el-table-column>
-        <el-table-column v-if="edita" label="Meta del día" width="85" align="right"><template #default="{ row }"><span class="text-gray-500">{{ Number(row.meta) ? numeroS10(row.meta, 2) : '' }}</span></template></el-table-column>
-        <el-table-column label="Hoy" width="110" align="right">
+        <el-table-column prop="unidad" width="70"><template #header><FiltroColumna v-bind="encabezado('unidad')" @update:model-value="(v) => filtrar('unidad', v)" /></template></el-table-column>
+        <el-table-column width="90" align="right"><template #header><FiltroColumna v-bind="encabezado('metrado')" @update:model-value="(v) => filtrar('metrado', v)" /></template><template #default="{ row }">{{ numeroS10(row.metrado, 4) }}</template></el-table-column>
+        <el-table-column width="95" align="right"><template #header><FiltroColumna v-bind="encabezado('anterior')" @update:model-value="(v) => filtrar('anterior', v)" /></template><template #default="{ row }">{{ numeroS10(row.anterior, 4) }}</template></el-table-column>
+        <el-table-column v-if="edita" label="Meta del día" width="70" align="right"><template #default="{ row }"><span class="text-gray-500">{{ Number(row.meta) ? numeroS10(row.meta, 2) : '' }}</span></template></el-table-column>
+        <el-table-column label="Hoy" width="95" align="right">
           <template #default="{ row }">
             <el-input v-if="edita" v-model="escrito[row.id].metrado" size="small" inputmode="decimal" maxlength="14" class="derecha" :class="{ 'con-error': errores[row.id] }" :data-hoy="row.item" @input="delete errores[row.id]" @keydown.enter="abrirConsumo(row)" />
             <b v-else>{{ row.hoy === null ? '' : numeroS10(row.hoy, 4) }}</b>
@@ -316,9 +334,9 @@ onBeforeRouteLeave(salir)
             <el-button v-if="tieneConsumo(row)" size="small" :type="!edita ? '' : erroresHoras[row.id] || erroresInsumos[row.id] ? 'danger' : faltanEn(row) ? 'warning' : 'success'" plain :data-consumo="row.item" @click="abrirConsumo(row)">{{ !edita ? 'Ver' : faltanEn(row) ? `Faltan ${faltanEn(row)}` : row.recursos.length + obligatorios(row).length ? 'Completo' : 'Agregar' }}</el-button>
           </template>
         </el-table-column>
-        <el-table-column label="Acumulado" width="90" align="right"><template #default="{ row }">{{ numeroS10(cuenta(row).acumulado, 4) }}</template></el-table-column>
-        <el-table-column label="% avance" width="85" align="right"><template #default="{ row }">{{ numeroS10(cuenta(row).avance) }} %</template></el-table-column>
-        <el-table-column label="Saldo" width="90" align="right"><template #default="{ row }"><span :class="{ 'text-amber-600 dark:text-amber-400': cuenta(row).saldo < 0 }">{{ numeroS10(cuenta(row).saldo, 4) }}</span></template></el-table-column>
+        <el-table-column label="Acumulado" width="85" align="right"><template #default="{ row }">{{ numeroS10(cuenta(row).acumulado, 4) }}</template></el-table-column>
+        <el-table-column label="% avance" width="75" align="right"><template #default="{ row }">{{ numeroS10(cuenta(row).avance) }} %</template></el-table-column>
+        <el-table-column label="Saldo" width="70" align="right"><template #default="{ row }"><span :class="{ 'text-amber-600 dark:text-amber-400': cuenta(row).saldo < 0 }">{{ numeroS10(cuenta(row).saldo, 4) }}</span></template></el-table-column>
         <template #empty>{{ filtrado ? 'Ninguna partida con ese filtro.' : r ? 'Sin metrados' : 'No hay partidas programadas para este día.' }}</template>
       </el-table>
       <div v-if="hoja === 'metrados' && edita && otras.length" class="mt-3 flex flex-wrap items-center gap-2 text-sm">
