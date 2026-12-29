@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, FolderAdd, Edit, Delete } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
 import { obrasCentros, verCentros, guardarCentro, eliminarCentro } from '@/api/centrosAdicionales'
+import { numeroS10 } from '@/utils/presupuesto'
 import { useVentanaConCambios } from '@/composables/useVentanaConCambios'
 
 /**
@@ -12,6 +13,7 @@ import { useVentanaConCambios } from '@/composables/useVentanaConCambios'
  * lo eligen al pedir; si falta uno, llaman para que lo cree aquí.
  */
 const obras = ref([])
+const unidades = ref([])
 const obraId = ref(null)
 const centros = ref([])
 const cargando = ref(true)
@@ -26,7 +28,9 @@ const { marcar, alCerrar } = useVentanaConCambios(() => form.value)
 
 onMounted(async () => {
   try {
-    obras.value = (await obrasCentros()).obras
+    const r = await obrasCentros()
+    obras.value = r.obras
+    unidades.value = r.unidades
     if (obras.value.length === 1) {
       obraId.value = obras.value[0].id
       await cargar()
@@ -61,8 +65,8 @@ function abrir(centro, es_titulo = false) {
   errores.value = {}
   const grupo = es_titulo ? '' : grupos.value.at(-1)?.item || ''
   form.value = centro
-    ? { item: centro.item, descripcion: centro.descripcion, unidad: centro.unidad || '', centro_costo: centro.centro_costo || '', es_titulo: centro.es_titulo, activo: centro.activo }
-    : { grupo, item: siguiente(grupo), descripcion: '', unidad: '', centro_costo: '', es_titulo, activo: true }
+    ? { item: centro.item, descripcion: centro.descripcion, cantidad: centro.cantidad ? String(Number(centro.cantidad)) : '', unidad: centro.unidad || '', centro_costo: centro.centro_costo || '', es_titulo: centro.es_titulo, activo: centro.activo }
+    : { grupo, item: siguiente(grupo), descripcion: '', cantidad: '', unidad: '', centro_costo: '', es_titulo, activo: true }
   marcar()
   editando.value = true
 }
@@ -122,7 +126,8 @@ async function quitar(c) {
       <el-table v-loading="cargando" :data="centros" row-key="id" border size="small" empty-text="Este cuadro todavía está vacío" :row-class-name="({ row }) => (row.es_titulo ? 'font-semibold bg-gray-50 dark:bg-gray-800' : '')" data-tabla-centros>
         <el-table-column label="Ítem" prop="item" width="90" />
         <el-table-column label="Descripción" min-width="260"><template #default="{ row }"><span :class="{ 'pl-4': !row.es_titulo, 'text-gray-400': !row.activo }">{{ row.descripcion }}</span></template></el-table-column>
-        <el-table-column label="Unidad" prop="unidad" width="100" />
+        <el-table-column label="Cantidad" width="110" align="right"><template #default="{ row }">{{ numeroS10(row.cantidad, 4) }}</template></el-table-column>
+        <el-table-column label="Unidad de medida" prop="unidad" width="140" />
         <el-table-column label="Centro de costo" prop="centro_costo" width="150" />
         <el-table-column label="Pedidos" width="90" align="right"><template #default="{ row }">{{ row.es_titulo ? '' : row.pedidos }}</template></el-table-column>
         <el-table-column label="Se puede elegir" width="125" align="center"><template #default="{ row }"><el-switch v-if="!row.es_titulo" :model-value="row.activo" size="small" :aria-label="`Se puede elegir ${row.descripcion}`" @change="activar(row)" /></template></el-table-column>
@@ -147,8 +152,13 @@ async function quitar(c) {
         <el-form-item label="Ítem" :error="errores.item"><el-input v-model="form.item" maxlength="20" class="!w-40" data-campo-centro="item" @input="(v) => (form.item = v.toUpperCase())" /></el-form-item>
         <el-form-item label="Descripción" :error="errores.descripcion"><el-input v-model="form.descripcion" maxlength="300" data-campo-centro="descripcion" @input="(v) => (form.descripcion = v.toUpperCase())" /></el-form-item>
         <div v-if="!form.es_titulo" class="grid grid-cols-2 gap-4">
-          <el-form-item label="Unidad (opcional)" :error="errores.unidad"><el-input v-model="form.unidad" maxlength="20" placeholder="Ej.: UND" data-campo-centro="unidad" @input="(v) => (form.unidad = v.toUpperCase())" /></el-form-item>
-          <el-form-item label="Centro de costo (opcional)" :error="errores.centro_costo"><el-input v-model="form.centro_costo" maxlength="50" placeholder="Vacío: se usa el ítem" data-campo-centro="centro_costo" @input="(v) => (form.centro_costo = v.toUpperCase())" /></el-form-item>
+          <el-form-item label="Cantidad (opcional)" :error="errores.cantidad"><el-input v-model="form.cantidad" inputmode="decimal" maxlength="13" placeholder="Ej.: 2" data-campo-centro="cantidad" @input="(v) => (form.cantidad = v.replace(',', '.').replace(/[^\d.]/g, ''))" /></el-form-item>
+          <el-form-item label="Unidad de medida (opcional)" :error="errores.unidad">
+            <el-select v-model="form.unidad" filterable clearable placeholder="Elige" class="w-full" data-campo-centro="unidad" @clear="form.unidad = ''">
+              <el-option v-for="u in unidades" :key="u.abreviatura" :value="u.abreviatura" :label="`${u.nombre} (${u.abreviatura})`" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="Centro de costo (opcional)" class="col-span-2" :error="errores.centro_costo"><el-input v-model="form.centro_costo" maxlength="50" placeholder="Vacío: se usa el ítem" data-campo-centro="centro_costo" @input="(v) => (form.centro_costo = v.toUpperCase())" /></el-form-item>
         </div>
       </el-form>
       <template #footer>

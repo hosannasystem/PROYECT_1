@@ -8,7 +8,9 @@ use App\Models\Presupuesto;
 use App\Models\PresupuestoCentro;
 use App\Services\AprobacionPrecios;
 use App\Services\CentrosAdicionales;
+use App\Models\UnidadMedida;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 /** «Centros de costo adicionales»: el administrador corporativo escribe, por obra, los de lo que no está en el presupuesto. */
 class CentroAdicionalController extends Controller
@@ -16,9 +18,11 @@ class CentroAdicionalController extends Controller
     /** Las obras con presupuesto. */
     public function obras(Request $request)
     {
-        $obras = Presupuesto::where('empresa_id', $this->quien($request)->empresa_id)->with('proyecto:id,codigo,nombre')->get()->sortBy('proyecto.codigo')->values();
+        $empresa = $this->quien($request)->empresa_id;
+        $obras = Presupuesto::where('empresa_id', $empresa)->with('proyecto:id,codigo,nombre')->get()->sortBy('proyecto.codigo')->values();
 
-        return response()->json(['obras' => $obras->map(fn (Presupuesto $p) => ['id' => $p->id, 'codigo' => $p->proyecto->codigo, 'nombre' => $p->proyecto->nombre, 'conforme' => $p->esConforme()])]);
+        return response()->json(['obras' => $obras->map(fn (Presupuesto $p) => ['id' => $p->id, 'codigo' => $p->proyecto->codigo, 'nombre' => $p->proyecto->nombre, 'conforme' => $p->esConforme()]),
+            'unidades' => UnidadMedida::where('empresa_id', $empresa)->where('activo', true)->orderBy('nombre')->get(['nombre', 'abreviatura'])]);
     }
 
     public function index(Request $request, Presupuesto $presupuesto)
@@ -35,11 +39,12 @@ class CentroAdicionalController extends Controller
             'item' => ['required', 'string', 'max:20'],
             'es_titulo' => ['nullable', 'boolean'],
             'descripcion' => ['required', 'string', 'max:300'],
-            'unidad' => ['nullable', 'string', 'max:20'],
+            'cantidad' => ['nullable', 'numeric', 'gt:0', 'max:999999999', 'decimal:0,3'],
+            'unidad' => ['nullable', 'string', Rule::exists('unidades_medida', 'abreviatura')->where('empresa_id', $quien->empresa_id)],
             'centro_costo' => ['nullable', 'string', 'max:50'],
             'activo' => ['nullable', 'boolean'],
         ], ['item.required' => 'Escribe el ítem.', 'item.max' => 'El ítem puede tener como máximo 20 letras.', 'descripcion.required' => 'Escribe la descripción.', 'descripcion.max' => 'La descripción puede tener como máximo 300 letras.',
-            'unidad.max' => 'La unidad puede tener como máximo 20 letras.', 'centro_costo.max' => 'El centro de costo puede tener como máximo 50 letras.']);
+            'cantidad.*' => 'Escribe una cantidad mayor que cero, con 3 decimales como máximo.', 'unidad.*' => 'Elige la unidad de medida de la lista.', 'centro_costo.max' => 'El centro de costo puede tener como máximo 50 letras.']);
         CentrosAdicionales::guardar($quien, $presupuesto, $centro, $datos);
 
         return $this->index($request, $presupuesto);

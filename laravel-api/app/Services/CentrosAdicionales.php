@@ -27,7 +27,7 @@ class CentrosAdicionales
         $usos = RequerimientoItem::where('sin_presupuesto_id', $p->id)->groupBy('centro_adicional_id')->selectRaw('centro_adicional_id, COUNT(*) AS n')->pluck('n', 'centro_adicional_id');
 
         return self::ordenar(PresupuestoCentro::where('presupuesto_id', $p->id)->get())
-            ->map(fn (PresupuestoCentro $c) => $c->only(['id', 'item', 'es_titulo', 'descripcion', 'unidad', 'centro_costo', 'activo']) + ['pedidos' => (int) ($usos[$c->id] ?? 0)]);
+            ->map(fn (PresupuestoCentro $c) => $c->only(['id', 'item', 'es_titulo', 'descripcion', 'cantidad', 'unidad', 'centro_costo', 'activo']) + ['pedidos' => (int) ($usos[$c->id] ?? 0)]);
     }
 
     public static function guardar(Empleado $quien, Presupuesto $p, ?PresupuestoCentro $centro, array $d): void
@@ -51,6 +51,7 @@ class CentrosAdicionales
             }
             ($centro ?? new PresupuestoCentro)->forceFill([
                 'presupuesto_id' => $p->id, 'item' => $item, 'es_titulo' => $titulo, 'descripcion' => $limpio($d['descripcion']),
+                'cantidad' => $titulo ? null : ($d['cantidad'] ?? null),
                 'unidad' => $titulo ? null : $limpio($d['unidad'] ?? null), 'centro_costo' => $titulo ? null : $limpio($d['centro_costo'] ?? null),
                 'activo' => $titulo || ($d['activo'] ?? true), 'actualizado_nombre' => mb_strtoupper($quien->nombre_completo),
             ])->save();
