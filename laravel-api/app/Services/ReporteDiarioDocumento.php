@@ -71,6 +71,7 @@ class ReporteDiarioDocumento
             'staff' => self::staff($proyecto, $fecha), 'indirecta' => self::INDIRECTA,
             'mano_obra' => self::horas($r, 'mano_obra'), 'equipos' => self::horas($r, 'equipo'),
             'partidas' => self::partidas($proyecto, collect($dia['partidas'])->whereNotNull('hoy')->keyBy('id')),
+            'personal' => PersonalReporteDiario::delDia($r),
             'consumo' => ConsumoReporteDiario::delDia($proyecto, $r),
             'fotos' => DB::table('reporte_diario_fotos')->where('reporte_diario_id', $r->id)->orderBy('id')->get(['titulo', 'ruta'])->all(),
             'aviso_fotos' => $r->estado === ReporteDiario::APROBADO && $r->correo_en ? "Las fotos se enviaron por correo a {$r->correos} el {$r->correo_en->timezone('America/Lima')->format('d/m/Y H:i')}; no se guardan en el sistema." : null,
@@ -272,7 +273,7 @@ class ReporteDiarioDocumento
             $f++;
         }
 
-        // 6.3 y 6.4
+        // 6.3 a 6.5
         $f++;
         self::titulo($h, $f++, "6.3. INSUMOS CONSUMIDOS (entregado, consumido total y saldo en campo hasta el {$d['fecha']})");
         $f = self::filas($h, $f, ['B' => 'PARTIDA', 'C:G' => 'INSUMO', 'H:I' => 'Und', 'J:K' => 'Según APU', 'L' => 'Consumido hoy', 'M' => 'Diferencia', 'N' => 'Entregado con vales', 'O' => 'Consumido total', 'P' => 'Saldo en campo'],
@@ -280,6 +281,10 @@ class ReporteDiarioDocumento
         $f++;
         self::titulo($h, $f++, '6.4. HERRAMIENTAS MANUALES');
         $f = self::filas($h, $f, ['B' => 'PARTIDA', 'C:N' => 'HERRAMIENTA', 'O:P' => 'Cantidad'], array_map(fn ($x) => [$x['item'], $x['nombre'], $x['cantidad']], $d['consumo']['herramientas']), 2, 'Sin herramientas');
+
+        $f++;
+        self::titulo($h, $f++, '6.5. PERSONAL POR PARTIDA');
+        $f = self::filas($h, $f, ['B' => 'PARTIDA', 'C:E' => 'CARGO', 'F:N' => 'NOMBRE', 'O:P' => 'Horas'], array_map(fn ($x) => array_values($x), $d['personal']), 3, 'Sin nombres');
 
         // 7 a 11
         foreach ($d['comentarios'] as $i => $c) {
@@ -393,6 +398,15 @@ class ReporteDiarioDocumento
             foreach (array_values($x) as $i => $v) {
                 self::pon($h, Coordinate::stringFromColumnIndex($i + 1).$f, $v);
             }
+        }
+        $h = $libro->createSheet()->setTitle('Personal');
+        $f = self::encabezado($h, 'PERSONAL POR PARTIDA EN EL MES', $sub, ['NOMBRE' => 45, 'CARGO' => 16, 'PARTIDA' => 14, 'DESCRIPCIÓN' => 60, 'DÍAS' => 9, 'HORAS' => 12]);
+        foreach (PersonalReporteDiario::delMes($delMes->pluck('id')) as $x) {
+            $f++;
+            foreach ([$x->nombre, $x->cargo, $x->item, $x->partida, (int) $x->dias, (float) $x->horas] as $i => $v) {
+                self::pon($h, Coordinate::stringFromColumnIndex($i + 1).$f, $v);
+            }
+            $h->getStyle("F$f")->getNumberFormat()->setFormatCode('#,##0.00');
         }
         foreach ($libro->getAllSheets() as $h) {
             $h->freezePane('A7');

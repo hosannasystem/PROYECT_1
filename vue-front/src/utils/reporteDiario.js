@@ -33,6 +33,25 @@ export function horasEscritas(v) {
   return t === '' ? null : /^\d{1,5}(\.\d{1,2})?$/.test(t) ? Number(t) : NaN
 }
 
+/** Horas de una persona en una partida: null si está vacío, NaN si no es válido (más de 0 y hasta 24). */
+export function horasPersona(v) {
+  const n = horasEscritas(v)
+  return n === null || (n > 0 && n <= 24) ? n : NaN
+}
+/** Lo que hay que avisar de cada trabajador según su tareo de ese día. gente: [{ trabajador_id, horas }] de todas las partidas. */
+export function avisosPersonal(lista, gente) {
+  const van = {}
+  for (const g of gente) van[g.trabajador_id] = (van[g.trabajador_id] || 0) + (horasPersona(g.horas) || 0)
+  const avisos = {}
+  for (const t of lista) {
+    if (!(t.id in van)) continue
+    const total = Math.round((van[t.id] + Number(t.otras_horas)) * 100) / 100
+    if (t.tareo && !t.tareo.asistio) avisos[t.id] = `En el tareo de este día figura «${t.tareo.letra}».`
+    else if (total > (t.tareo ? Number(t.tareo.horas) : 24)) avisos[t.id] = `Suma ${total} horas en el día${t.tareo ? ` y su tareo tiene ${Number(t.tareo.horas)}` : ''}.`
+  }
+  return avisos
+}
+
 export const tresDecimales = (n) => Math.round(n * 1000) / 1000
 /** Cantidad consumida escrita: null si está vacía, NaN si no es válida. */
 export function insumoEscrito(v) {

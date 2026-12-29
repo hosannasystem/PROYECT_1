@@ -2,7 +2,8 @@
 import { computed } from 'vue'
 import { Delete } from '@element-plus/icons-vue'
 import { numeroS10 } from '@/utils/presupuesto'
-import { horasApu, horasEscritas } from '@/utils/reporteDiario'
+import { horasApu, horasEscritas, horasPersona } from '@/utils/reporteDiario'
+import PersonalReporte from './PersonalReporte.vue'
 
 /** Horas de cada partida con metrado hoy: a la izquierda las del APU para ese metrado, a la derecha las reales. */
 const props = defineProps({
@@ -11,6 +12,8 @@ const props = defineProps({
   edita: { type: Boolean, default: false },
   sola: { type: Boolean, default: false }, // en la ventana de una partida: sin su nombre ni el total del día
   otros: { type: Array, default: () => [] },
+  personal: { type: Array, default: () => [] }, // los trabajadores de la obra
+  avisos: { type: Object, default: () => ({}) },
   errores: { type: Object, default: () => ({}) },
 })
 const TIPOS = { mano_obra: 'Mano de obra', equipo: 'Equipo' }
@@ -27,11 +30,20 @@ const filas = computed(() => props.partidas.flatMap((p) => {
 const juntar = ({ row, columnIndex }) => (columnIndex > 0 || props.sola ? undefined : row.primera ? [row.alto, 1] : [0, 0])
 const porAgregar = (p) => props.otros.filter((o) => ![...p.recursos, ...props.escrito[p.id].otros].some((r) => r.clave === o.clave))
 function agregar(p, clave) {
+  props.escrito[p.id].personal[clave] = []
   props.escrito[p.id].otros.push(props.otros.find((o) => o.clave === clave))
 }
 function quitar(p, clave) {
   props.escrito[p.id].otros = props.escrito[p.id].otros.filter((o) => o.clave !== clave)
   delete props.escrito[p.id].horas[clave]
+  delete props.escrito[p.id].personal[clave]
+}
+const gente = (f) => (props.edita ? props.escrito[f.partida.id].personal[f.clave] || [] : f.partida.personal.filter((x) => x.clave === f.clave))
+/** Con nombres, las horas del cargo son la suma de las suyas. */
+function sumar(f) {
+  const horas = gente(f).map((g) => horasPersona(g.horas)).filter((h) => h > 0)
+  props.escrito[f.partida.id].horas[f.clave] = horas.length ? String(Math.round(horas.reduce((s, h) => s + h, 0) * 100) / 100) : ''
+  delete props.errores[f.partida.id]
 }
 /** El total del día de cada cargo y equipo. */
 const totales = computed(() => {
@@ -75,6 +87,7 @@ const demas = (f) => f.reales > f.apu
             {{ row.descripcion }}
             <span class="text-xs text-gray-500">{{ TIPOS[row.tipo] }}</span>
             <el-button v-if="row.agregado" link type="danger" size="small" :icon="Delete" class="ml-1" aria-label="Quitar" @click="quitar(row.partida, row.clave)" />
+            <PersonalReporte v-if="row.tipo === 'mano_obra' && (edita || gente(row).length)" :gente="gente(row)" :cargo="row.descripcion" :lista="personal" :avisos="avisos" :edita="edita" @cambio="sumar(row)" />
           </template>
         </template>
       </el-table-column>
@@ -85,6 +98,7 @@ const demas = (f) => f.reales > f.apu
       <el-table-column label="Horas reales" width="125" align="right">
         <template #default="{ row }">
           <template v-if="row.agregar" />
+          <b v-else-if="edita && row.tipo === 'mano_obra' && gente(row).length" title="La suma de las horas de su personal" :data-suma="`${row.partida.item} ${row.descripcion}`">{{ numeroS10(row.reales) }}</b>
           <el-input v-else-if="edita" v-model="escrito[row.partida.id].horas[row.clave]" size="small" inputmode="decimal" maxlength="8" class="derecha" :class="{ 'con-error': Number.isNaN(row.reales) }" :data-real="`${row.partida.item} ${row.descripcion}`" @input="delete errores[row.partida.id]" />
           <b v-else>{{ numeroS10(row.reales) }}</b>
         </template>

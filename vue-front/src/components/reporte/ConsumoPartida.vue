@@ -13,6 +13,8 @@ defineProps({
   escrito: { type: Object, required: true }, // el de DiaReporte
   edita: { type: Boolean, default: false },
   otros: { type: Array, default: () => [] },
+  personal: { type: Array, default: () => [] },
+  avisos: { type: Object, default: () => ({}) },
   otrosInsumos: { type: Array, default: () => [] },
   errores: { type: Object, default: () => ({}) },
   erroresInsumos: { type: Object, default: () => ({}) }, // de insumos y herramientas
@@ -30,9 +32,9 @@ const visible = defineModel({ type: Boolean, default: false })
       <div v-if="erroresInsumos[partida.id]" class="mb-2 text-sm text-red-600 dark:text-red-400" data-error-insumos>{{ erroresInsumos[partida.id] }}</div>
       <InsumosReporte :partida="partida" :escrito="escrito[partida.id]" :edita="edita" :otros="otrosInsumos" @cambio="delete erroresInsumos[partida.id]" />
       <h3 class="mb-1 mt-4 text-sm font-semibold">Mano de obra y equipos</h3>
-      <p v-if="edita" class="mb-2 text-sm text-gray-600 dark:text-gray-300">Escribe las horas que de verdad se trabajaron. Si un cargo o equipo no trabajó, escribe 0.</p>
+      <p v-if="edita" class="mb-2 text-sm text-gray-600 dark:text-gray-300">Escribe las horas que de verdad se trabajaron. Si un cargo o equipo no trabajó, escribe 0. Si agregas los nombres, las horas se suman solas.</p>
       <div v-if="errores[partida.id]" class="mb-2 text-sm text-red-600 dark:text-red-400" data-error-consumo>{{ errores[partida.id] }}</div>
-      <HorasReporte :partidas="[partida]" :escrito="escrito" :edita="edita" :otros="otros" :errores="errores" sola />
+      <HorasReporte :partidas="[partida]" :escrito="escrito" :edita="edita" :otros="otros" :personal="personal" :avisos="avisos" :errores="errores" sola />
       <h3 class="mb-1 mt-4 text-sm font-semibold">Herramientas manuales</h3>
       <p v-if="edita" class="mb-2 text-sm text-gray-600 dark:text-gray-300">Son opcionales: el nombre y cuántas se usaron.</p>
       <HerramientasReporte :partida="partida" :escrito="escrito[partida.id]" :edita="edita" @cambio="delete erroresInsumos[partida.id]" />

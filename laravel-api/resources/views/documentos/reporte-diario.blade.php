@@ -152,6 +152,18 @@
     </tbody>
 </table>
 
+<h2 class="sep">6.5. PERSONAL POR PARTIDA</h2>
+<table class="t">
+    <thead><tr><th style="width: 9%;">PARTIDA</th><th style="width: 20%;">CARGO</th><th>NOMBRE</th><th style="width: 12%;">Horas</th></tr></thead>
+    <tbody>
+    @forelse ($personal as $x)
+        <tr><td>{{ $x['item'] }}</td><td>{{ $x['cargo'] }}</td><td>{{ $x['nombre'] }}</td><td class="d">{{ $n($x['horas']) }}</td></tr>
+    @empty
+        <tr><td colspan="4" class="c">Sin nombres</td></tr>
+    @endforelse
+    </tbody>
+</table>
+
 @foreach ($comentarios as $i => $c)
     <h2 class="sep">{{ $i + 7 }}. COMENTARIOS DE {{ mb_strtoupper($c['titulo']) }}</h2>
     <div class="com">{{ $c['texto'] }}</div>

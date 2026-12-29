@@ -13,7 +13,7 @@ import HorasReporte from './HorasReporte.vue'
 import ConsumoPartida from './ConsumoPartida.vue'
 import FotosReporte from './FotosReporte.vue'
 import ComentariosReporte from './ComentariosReporte.vue'
-import { ESTADOS_REPORTE, fechaConDia, fechaHora, avanceDe, metradoEscrito } from '@/utils/reporteDiario'
+import { ESTADOS_REPORTE, fechaConDia, fechaHora, avanceDe, metradoEscrito, avisosPersonal } from '@/utils/reporteDiario'
 import { useAuthStore } from '@/stores/AuthStore'
 
 /** El reporte de un día: las partidas que tocan, su metrado de hoy y la revisión de Control de proyecto. */
@@ -30,7 +30,7 @@ const cargando = ref(true)
 const ocupado = ref(false)
 const bajando = ref(null) // pdf | excel
 const escrito = reactive({}) // id de la partida => { metrado, motivo, horas: { [clave]: texto }, otros: [recurso agregado],
-// insumos: { [clave]: texto }, otrosInsumos: [insumo agregado], herramientas: [{ nombre, cantidad }] }
+// personal: { [clave del cargo]: [{ trabajador_id, nombre, horas }] }, insumos: { [clave]: texto }, otrosInsumos: [insumo agregado], herramientas: [{ nombre, cantidad }] }
 const errores = ref({}) // id de la partida => mensaje
 const erroresHoras = ref({})
 const erroresInsumos = ref({})
@@ -102,7 +102,9 @@ function abrirConsumo(p) {
   consumo.value = p
   verConsumo.value = true
 }
-const foto = () => JSON.stringify(Object.entries(escrito).filter(([, x]) => String(x.metrado).trim() !== '').map(([id, x]) => [id, x.metrado, x.motivo, Object.entries(x.horas).filter(([, h]) => !vacio(h)), Object.entries(x.insumos).filter(([, n]) => !vacio(n)), x.herramientas.filter((h) => !vacio(h.nombre) || !vacio(h.cantidad))]))
+/** Avisos del personal: sus horas de todas las partidas contra su tareo. */
+const avisos = computed(() => avisosPersonal(datos.value?.personal || [], conMetrado.value.flatMap((p) => (edita.value ? Object.values(escrito[p.id].personal).flat() : p.personal))))
+const foto = () => JSON.stringify(Object.entries(escrito).filter(([, x]) => String(x.metrado).trim() !== '').map(([id, x]) => [id, x.metrado, x.motivo, Object.entries(x.horas).filter(([, h]) => !vacio(h)), Object.entries(x.personal).filter(([, g]) => g.length), Object.entries(x.insumos).filter(([, n]) => !vacio(n)), x.herramientas.filter((h) => !vacio(h.nombre) || !vacio(h.cantidad))]))
 const sucio = () => (edita.value && foto() !== guardado) || !!cuadroComentarios.value?.sucio()
 const sinComentar = computed(() => (datos.value?.comentarios || []).filter((x) => !x.texto).map((x) => x.titulo))
 
@@ -121,6 +123,7 @@ function poner(d) {
     metrado: limpio(p.hoy), motivo: p.motivo || '',
     horas: Object.fromEntries(p.horas.map((h) => [h.clave, limpio(h.reales)])),
     otros: p.horas.filter((h) => !p.recursos.some((x) => x.clave === h.clave)),
+    personal: Object.fromEntries([...p.recursos, ...p.horas].map((h) => [h.clave, p.personal.filter((x) => x.clave === h.clave).map((x) => ({ trabajador_id: x.trabajador_id, nombre: x.nombre, horas: limpio(x.horas) }))])),
     insumos: Object.fromEntries(p.insumos.map((x) => [x.clave, limpio(x.cantidad)])),
     otrosInsumos: p.insumos.filter((x) => !p.insumos_partida.some((y) => y.clave === x.clave)),
     herramientas: p.herramientas.map((h) => ({ nombre: h.nombre, cantidad: limpio(h.cantidad) })),
@@ -173,6 +176,7 @@ async function guardar(enviar) {
   }
   if (enviar && !(await preguntar('Control de proyecto lo revisará y ya no lo podrás cambiar, salvo que lo observe. ¿Enviar el reporte?', 'Enviar'))) return
   const lista = conValor.map(([id, x]) => ({ partida_id: Number(id), metrado: String(x.metrado).trim(), motivo: x.motivo, horas: Object.entries(x.horas).map(([clave, horas]) => ({ clave, horas: String(horas).trim() })),
+    personal: Object.entries(x.personal).flatMap(([clave, g]) => g.map((t) => ({ clave, trabajador_id: t.trabajador_id, horas: String(t.horas).trim() }))),
     insumos: Object.entries(x.insumos).map(([clave, cantidad]) => ({ clave, cantidad: String(cantidad).trim() })), herramientas: x.herramientas }))
   const e = await hacer(() => guardarReporte(props.proyecto.id, props.fecha, lista, r.value?.cambios ?? 0, enviar), enviar ? 'Reporte enviado a Control de proyecto.' : 'Guardado.')
   if (e === true) return
@@ -301,7 +305,7 @@ onBeforeRouteLeave(salir)
 
       <FotosReporte v-if="vioFotos" v-show="hoja === 'fotos'" ref="cuadroFotos" :quien="quien" :proyecto-id="proyecto.id" :fecha="fecha" :fotos="datos.fotos" :max="datos.max_fotos" :cambios="r?.cambios ?? 0" :edita="edita" :correos="r?.correos ?? ''" :correo-en="r?.correo_en ?? ''" @cambio="anexos" />
       <ComentariosReporte v-show="hoja === 'comentarios'" ref="cuadroComentarios" :proyecto-id="proyecto.id" :fecha="fecha" :comentarios="datos.comentarios" @cambio="anexos" />
-      <HorasReporte v-if="hoja === 'horas'" :partidas="conHoras" :escrito="escrito" :edita="edita" :otros="datos.otros_recursos" :errores="erroresHoras" />
+      <HorasReporte v-if="hoja === 'horas'" :partidas="conHoras" :escrito="escrito" :edita="edita" :otros="datos.otros_recursos" :personal="datos.personal" :avisos="avisos" :errores="erroresHoras" />
       <el-table v-show="hoja === 'metrados'" :data="visibles" row-key="id" border size="small" max-height="62vh" data-partidas>
         <el-table-column min-width="110" show-overflow-tooltip><template #header><FiltroColumna v-bind="encabezado('grupo')" @update:model-value="(v) => filtrar('grupo', v)" /></template><template #default="{ row }">{{ row.grupo }}</template></el-table-column>
         <el-table-column prop="item" width="90"><template #header><FiltroColumna v-bind="encabezado('item')" @update:model-value="(v) => filtrar('item', v)" /></template></el-table-column>
@@ -345,7 +349,7 @@ onBeforeRouteLeave(salir)
           <el-option v-for="p in otras" :key="p.id" :value="p.id" :label="`${p.item} ${p.descripcion}`" />
         </el-select>
       </div>
-      <ConsumoPartida v-model="verConsumo" :partida="consumo" :escrito="escrito" :edita="edita" :otros="datos.otros_recursos" :errores="erroresHoras" :otros-insumos="datos.otros_insumos" :errores-insumos="erroresInsumos" />
+      <ConsumoPartida v-model="verConsumo" :partida="consumo" :escrito="escrito" :edita="edita" :otros="datos.otros_recursos" :errores="erroresHoras" :personal="datos.personal" :avisos="avisos" :otros-insumos="datos.otros_insumos" :errores-insumos="erroresInsumos" />
     </template>
   </div>
 </template>
