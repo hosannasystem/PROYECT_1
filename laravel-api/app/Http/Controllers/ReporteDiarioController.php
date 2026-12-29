@@ -8,6 +8,7 @@ use App\Models\Empleado;
 use App\Models\Presupuesto;
 use App\Models\Proyecto;
 use App\Services\PanelReporteDiario;
+use App\Services\ReporteDiarioDocumento;
 use App\Services\ReportesDiarios;
 use Illuminate\Http\Request;
 
@@ -76,6 +77,35 @@ class ReporteDiarioController extends Controller
             : ReportesDiarios::observar($quien, $proyecto, $fecha, (int) $data['cambios'], $data['observacion'] ?? null);
 
         return $this->dia($request, $proyecto, $fecha);
+    }
+
+    // ───────────────────────── Descargar ─────────────────────────
+
+    public function pdf(Request $request, Proyecto $proyecto, string $fecha)
+    {
+        $this->revisarAcceso($request, $proyecto);
+
+        return self::descarga(ReporteDiarioDocumento::pdf($proyecto, self::fecha($fecha)), 'application/pdf');
+    }
+
+    public function excel(Request $request, Proyecto $proyecto, string $fecha)
+    {
+        $this->revisarAcceso($request, $proyecto);
+
+        return self::descarga(ReporteDiarioDocumento::excel($proyecto, self::fecha($fecha)));
+    }
+
+    public function excelMes(Request $request, Proyecto $proyecto)
+    {
+        $this->revisarAcceso($request, $proyecto);
+        $request->validate(['mes' => ['required', 'date_format:Y-m']], ['mes.*' => 'Elige el mes.']);
+
+        return self::descarga(ReporteDiarioDocumento::excelMes($proyecto, $request->input('mes')));
+    }
+
+    private static function descarga(array $archivo, string $tipo = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    {
+        return response($archivo['contenido'], 200, ['Content-Type' => $tipo, 'Content-Disposition' => 'attachment; filename="'.$archivo['nombre'].'"', 'Cache-Control' => 'no-store']);
     }
 
     // ───────────────────────── Fotos y comentarios ─────────────────────────

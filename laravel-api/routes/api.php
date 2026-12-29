@@ -927,6 +927,9 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/reportes
     Route::get('/opciones', [ReporteDiarioController::class, 'opciones']);
     Route::get('/{proyecto}', [ReporteDiarioController::class, 'mes'])->whereNumber('proyecto');
     Route::get('/{proyecto}/{fecha}', [ReporteDiarioController::class, 'show'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}');
+    Route::get('/{proyecto}/{fecha}/pdf', [ReporteDiarioController::class, 'pdf'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}');
+    Route::get('/{proyecto}/{fecha}/excel', [ReporteDiarioController::class, 'excel'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}');
+    Route::get('/{proyecto}/resumen/excel', [ReporteDiarioController::class, 'excelMes'])->whereNumber('proyecto');
     Route::get('/{proyecto}/{fecha}/fotos/{foto}', [ReporteDiarioController::class, 'foto'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}')->whereNumber('foto');
     Route::put('/{proyecto}/{fecha}', [ReporteDiarioController::class, 'guardar'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}');
     Route::delete('/{proyecto}/{fecha}', [ReporteDiarioController::class, 'eliminar'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}');
@@ -940,6 +943,9 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administ
     Route::get('/opciones', [ReporteDiarioController::class, 'opciones']);
     Route::get('/{proyecto}', [ReporteDiarioController::class, 'mes'])->whereNumber('proyecto');
     Route::get('/{proyecto}/{fecha}', [ReporteDiarioController::class, 'show'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}');
+    Route::get('/{proyecto}/{fecha}/pdf', [ReporteDiarioController::class, 'pdf'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}');
+    Route::get('/{proyecto}/{fecha}/excel', [ReporteDiarioController::class, 'excel'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}');
+    Route::get('/{proyecto}/resumen/excel', [ReporteDiarioController::class, 'excelMes'])->whereNumber('proyecto');
     Route::get('/{proyecto}/{fecha}/fotos/{foto}', [ReporteDiarioController::class, 'foto'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}')->whereNumber('foto');
 });
 

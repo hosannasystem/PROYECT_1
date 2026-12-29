@@ -1,9 +1,10 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { EditPen, View } from '@element-plus/icons-vue'
+import { Download, EditPen, View } from '@element-plus/icons-vue'
 import DiaReporte from './DiaReporte.vue'
-import { opcionesReportes, mesReportes } from '@/api/reportesDiarios'
+import { opcionesReportes, mesReportes, descargarResumenMes } from '@/api/reportesDiarios'
+import { descargarArchivo } from '@/utils/descargarArchivo'
 import { nombreProyecto } from '@/utils/presupuesto'
 import { ESTADOS_REPORTE, fechaConDia } from '@/utils/reporteDiario'
 
@@ -16,6 +17,7 @@ const mes = ref('')
 const datos = ref(null)
 const dia = ref(null)
 const cargando = ref(false)
+const bajando = ref(false)
 const proyecto = computed(() => proyectos.value.find((p) => p.id === proyectoId.value))
 const deHoy = computed(() => datos.value?.dias.find((d) => d.fecha === hoy.value))
 
@@ -51,6 +53,16 @@ async function cargar() {
     cargando.value = false
   }
 }
+async function descargarMes() {
+  bajando.value = true
+  try {
+    descargarArchivo(await descargarResumenMes(props.quien, proyectoId.value, mes.value), `reporte-diario-${proyecto.value.codigo}-resumen-${mes.value}.xlsx`)
+  } catch {
+    ElMessage.error('No se pudo descargar. Inténtalo otra vez.')
+  } finally {
+    bajando.value = false
+  }
+}
 function volver() {
   dia.value = null
   cargar()
@@ -75,6 +87,7 @@ function volver() {
         <div class="mb-3 flex flex-wrap items-center gap-3">
           <el-date-picker v-model="mes" type="month" value-format="YYYY-MM" format="MMMM YYYY" :clearable="false" class="!w-48" data-mes @change="cargar" />
           <el-button v-if="mes === hoy.slice(0, 7) && datos.inicio <= hoy" type="primary" :icon="deHoy?.estado ? View : EditPen" data-boton="hoy" @click="dia = hoy">Reporte de hoy</el-button>
+          <el-button class="!ml-0" :icon="Download" :loading="bajando" data-boton="resumen" @click="descargarMes">Resumen del mes (Excel)</el-button>
         </div>
         <el-table :data="datos.dias" border size="small" class="cursor-pointer" data-dias @row-click="(r) => (dia = r.fecha)">
           <el-table-column label="Día" min-width="190"><template #default="{ row }">{{ fechaConDia(row.fecha) }}</template></el-table-column>

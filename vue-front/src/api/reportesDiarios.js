@@ -57,3 +57,13 @@ export function quitarFoto(proyectoId, fecha, id, cambios) {
 export function comentarReporte(proyectoId, fecha, area, texto) {
   return request({ url: `/empleado/reportes-diarios/${proyectoId}/${fecha}/comentarios`, method: 'put', data: { area, texto } })
 }
+
+/** formato: 'pdf' | 'excel' (Blob, el reporte guardado de ese día). */
+export function descargarReporte(quien, proyectoId, fecha, formato) {
+  return request({ url: `/${quien}/reportes-diarios/${proyectoId}/${fecha}/${formato}`, method: 'get', responseType: 'blob', timeout: 120000 })
+}
+
+/** Partidas ejecutadas, metrado por día y horas del mes, en Excel (solo reportes aprobados). */
+export function descargarResumenMes(quien, proyectoId, mes) {
+  return request({ url: `/${quien}/reportes-diarios/${proyectoId}/resumen/excel`, method: 'get', params: { mes }, responseType: 'blob', timeout: 120000 })
+}

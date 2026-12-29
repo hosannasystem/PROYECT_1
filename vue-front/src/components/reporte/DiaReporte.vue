@@ -2,8 +2,9 @@
 import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, Check, Promotion, Delete, CircleCheck, ChatLineSquare } from '@element-plus/icons-vue'
-import { verReporte, guardarReporte, eliminarReporte, revisarReporte } from '@/api/reportesDiarios'
+import { ArrowLeft, Download, Check, Promotion, Delete, CircleCheck, ChatLineSquare } from '@element-plus/icons-vue'
+import { verReporte, guardarReporte, eliminarReporte, revisarReporte, descargarReporte } from '@/api/reportesDiarios'
+import { descargarArchivo } from '@/utils/descargarArchivo'
 import { numeroS10, nombreProyecto } from '@/utils/presupuesto'
 import { fechaCorta } from '@/utils/cronograma'
 import HorasReporte from './HorasReporte.vue'
@@ -24,6 +25,7 @@ const datos = ref(null)
 const falla = ref('')
 const cargando = ref(true)
 const ocupado = ref(false)
+const bajando = ref(null) // pdf | excel
 const escrito = reactive({}) // id de la partida => { metrado, motivo, horas: { [clave]: texto }, otros: [recurso agregado] }
 const errores = ref({}) // id de la partida => mensaje
 const erroresHoras = ref({})
@@ -162,6 +164,18 @@ async function observar() {
   }
   hacer(() => revisarReporte(props.proyecto.id, props.fecha, r.value.cambios, false, texto), 'Reporte observado: Producción lo corregirá.')
 }
+async function descargar(formato) {
+  if (sucio()) ElMessage.warning('El documento sale con lo último que guardaste.')
+  bajando.value = formato
+  try {
+    await cuadroFotos.value?.listo()
+    descargarArchivo(await descargarReporte(props.quien, props.proyecto.id, props.fecha, formato), `reporte-diario-${props.proyecto.codigo}-${props.fecha}.${formato === 'pdf' ? 'pdf' : 'xlsx'}`)
+  } catch {
+    ElMessage.error('No se pudo descargar. Inténtalo otra vez.')
+  } finally {
+    bajando.value = null
+  }
+}
 const salir = async () => !sucio() || (await preguntar('Tienes cambios sin guardar y se perderán. ¿Salir igual?', 'Salir'))
 async function volver() {
   if (await salir()) {
@@ -177,6 +191,10 @@ onBeforeRouteLeave(salir)
       <el-button :icon="ArrowLeft" data-boton="volver" @click="volver">Días</el-button>
       <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Reporte del {{ fechaConDia(fecha) }}</h2>
       <el-tag v-if="datos" :type="r ? ESTADOS_REPORTE[r.estado].tipo : 'info'" data-estado>{{ r ? ESTADOS_REPORTE[r.estado].texto : 'Sin reporte' }}</el-tag>
+      <div v-if="r" class="ml-auto flex gap-2">
+        <el-button :icon="Download" :loading="bajando === 'pdf'" :disabled="!!bajando" data-boton="pdf" @click="descargar('pdf')">PDF</el-button>
+        <el-button class="!ml-0" :icon="Download" :loading="bajando === 'excel'" :disabled="!!bajando" data-boton="excel" @click="descargar('excel')">Excel</el-button>
+      </div>
     </div>
     <el-alert v-if="falla" type="warning" show-icon :closable="false" :title="falla" data-falla />
     <template v-if="datos">
