@@ -396,6 +396,13 @@ export default [
     meta: { actor: 'empleado', perfil: 've_presupuesto' },
   },
   {
+    // «Resumen de metrados»: lo ejecutado en cada valorización; las abre Control de proyecto.
+    path: '/empleado/resumen-metrados',
+    name: 'empleado-resumen-metrados',
+    component: () => import('@/views/empleado/ResumenMetrados.vue'),
+    meta: { actor: 'empleado', perfil: 've_presupuesto' },
+  },
+  {
     // «Control del gasto»: solo el administrador corporativo (muestra precios).
     path: '/empleado/control-gasto',
     name: 'empleado-control-gasto',

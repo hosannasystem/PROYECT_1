@@ -78,6 +78,7 @@ use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\PreciosCotizarController;
 use App\Http\Controllers\PreciosProveedorController;
 use App\Http\Controllers\CronogramaController;
+use App\Http\Controllers\ValorizacionController;
 use App\Http\Controllers\ReporteDiarioController;
 use App\Http\Controllers\PresupuestoController;
 use App\Http\Controllers\ProveedorController;
@@ -923,6 +924,12 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/cronogra
     Route::post('/{proyecto}/conformidad', [CronogramaController::class, 'conformar'])->whereNumber('proyecto');
     Route::delete('/{proyecto}', [CronogramaController::class, 'eliminar'])->whereNumber('proyecto');
 });
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/valorizaciones')->group(function () {
+    Route::get('/{proyecto}', [ValorizacionController::class, 'show'])->whereNumber('proyecto');
+    Route::post('/{proyecto}', [ValorizacionController::class, 'guardar'])->whereNumber('proyecto');
+    Route::put('/{proyecto}/{valorizacion}', [ValorizacionController::class, 'guardar'])->whereNumber(['proyecto', 'valorizacion']);
+    Route::delete('/{proyecto}/{valorizacion}', [ValorizacionController::class, 'quitar'])->whereNumber(['proyecto', 'valorizacion']);
+});
 
 // «Reporte diario»: Producción lo llena, Control de proyecto lo revisa; el residente y el gerente solo ven.
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/reportes-diarios')->group(function () {
@@ -1018,6 +1025,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/control-
     Route::get('/{proyecto}/horas', [ControlGastoController::class, 'horas'])->whereNumber('proyecto');
 });
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->get('staff/cronogramas/{proyecto}', [CronogramaController::class, 'show'])->whereNumber('proyecto');
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->get('staff/valorizaciones/{proyecto}', [ValorizacionController::class, 'show'])->whereNumber('proyecto');
 
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->prefix('staff/presupuestos')->group(function () {
     Route::get('/opciones', [PresupuestoController::class, 'opciones']);

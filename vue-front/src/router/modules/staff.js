@@ -125,6 +125,12 @@ export default [
     meta: { actor: 'staff', permission: 'proyectos.administrar' },
   },
   {
+    path: '/staff/resumen-metrados',
+    name: 'staff-resumen-metrados',
+    component: () => import('@/views/staff/ResumenMetrados.vue'),
+    meta: { actor: 'staff', permission: 'proyectos.administrar' },
+  },
+  {
     path: '/staff/control-gasto',
     name: 'staff-control-gasto',
     component: () => import('@/views/staff/ControlGasto.vue'),
