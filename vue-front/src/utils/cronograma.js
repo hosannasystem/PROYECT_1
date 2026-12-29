@@ -49,6 +49,32 @@ export function curvaS(totales, subtotal) {
 }
 
 /**
+ * El avance real para la curva S, con los reportes aprobados: { corte, dias: [{ fecha, acumulado, acumulado_monto }], en(fecha) }.
+ * corte: el último día con reporte. null si no hay ninguno. avance: { dias: [{ fecha, monto a costo directo }] }.
+ */
+export function curvaReal(avance, resumen) {
+  const total = centimos(resumen.costo_directo)
+  if (!avance?.dias.length || !total) return null
+  let va = 0
+  const dias = avance.dias.map((d) => {
+    va += centimos(d.monto)
+    return { fecha: d.fecha, acumulado: (va * 100) / total, acumulado_monto: Math.round((centimos(resumen.subtotal) * va) / total) / 100 }
+  })
+  const en = (fecha) => dias.findLast((d) => d.fecha <= fecha) || { acumulado: 0, acumulado_monto: 0 }
+  return { corte: dias.at(-1).fecha, dias, en }
+}
+/** El % programado al terminar ese día: dentro de un periodo, en proporción a sus días. curva: de curvaS(). */
+export function programadoAl(curva, periodos, fecha) {
+  let antes = 0
+  for (const [i, p] of periodos.entries()) {
+    if (fecha < p.desde) return antes
+    if (fecha < p.hasta) return antes + ((curva[i].acumulado - antes) * (diasEntre(p.desde, fecha) + 1)) / (diasEntre(p.desde, p.hasta) + 1)
+    antes = curva[i].acumulado
+  }
+  return antes
+}
+
+/**
  * El pie del cronograma, igual que el del Excel: gastos generales, utilidad y
  * otros se reparten en cada periodo en proporción al costo directo; el IGV y el
  * valor total son solo de la obra entera. resumen: el pie del presupuesto.

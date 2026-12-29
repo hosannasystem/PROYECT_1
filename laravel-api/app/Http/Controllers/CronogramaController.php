@@ -8,6 +8,7 @@ use App\Models\Empleado;
 use App\Models\Presupuesto;
 use App\Models\PresupuestoPartida;
 use App\Models\Proyecto;
+use App\Services\AvanceReal;
 use App\Services\CronogramaExcel;
 use App\Services\CronogramaModelo;
 use App\Services\CronogramaPantalla;
@@ -177,6 +178,7 @@ class CronogramaController extends Controller
         $periodos = $c ? $c->periodos->map(fn ($p) => ['desde' => $p->desde->toDateString(), 'hasta' => $p->hasta->toDateString()])->all() : [];
         $dias = $c ? Cronograma::diasDeTrabajo($c->empresa_id, $periodos, $c->dias_laborables) : [];
         $programado = $c?->programado();
+        $partidas = $c ? $presupuesto->partidas()->get() : collect();
 
         return [
             'proyecto' => PresupuestoController::proyecto($proyecto, $proyecto->proyecto_padre_id ? Proyecto::whereKey($proyecto->proyecto_padre_id)->value('codigo') : null),
@@ -197,8 +199,10 @@ class CronogramaController extends Controller
             // Para la curva S: costo directo + gastos generales + utilidad, sin IGV.
             'resumen' => $c ? $presupuesto->resumen() : null,
             'periodos' => array_map(fn ($p, $n) => $p + ['dias' => $n], $periodos, $dias),
-            'filas' => $c ? $presupuesto->partidas()->get()->map(fn (PresupuestoPartida $p) => $p->only(['id', 'item', 'nivel', 'es_titulo', 'descripcion', 'unidad', 'metrado', 'parcial', 'valoriza'])
-                + ['programado' => (object) ($programado[$p->id] ?? collect())->all()]) : [],
+            // Lo de los reportes diarios aprobados, a costo directo.
+            'avance' => $c ? AvanceReal::de($proyecto, $partidas) : null,
+            'filas' => $partidas->map(fn (PresupuestoPartida $p) => $p->only(['id', 'item', 'nivel', 'es_titulo', 'descripcion', 'unidad', 'metrado', 'parcial', 'valoriza'])
+                + ['programado' => (object) ($programado[$p->id] ?? collect())->all()]),
             'puede_editar' => $request->user() instanceof CuentaEmpleado && Presupuesto::editor($request->user(), $proyecto) !== null,
             'puede_conformar' => $this->residente($request, $proyecto) !== null,
         ];
