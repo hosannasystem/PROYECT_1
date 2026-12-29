@@ -50,7 +50,7 @@ class ConsumoReporteDiario
 
             return $insumos->union($vales->map($fuera))->union($dias->map($fuera))->map(fn (array $x, string $clave) => $x + [
                 'obligatorio' => $x['en_apu'] && ! $x['reemplazado'],
-                'entregado' => $vales[$clave]->cantidad ?? '0.000', 'otros_dias' => bcadd($dias[$clave]->otros ?? '0', '0', 3),
+                'entregado' => $vales[$clave]->cantidad ?? '0.000', 'vales' => collect($vales[$clave]->vales ?? [])->map(fn ($c, $n) => ['numero' => (string) $n, 'cantidad' => $c])->values()->all(), 'otros_dias' => bcadd($dias[$clave]->otros ?? '0', '0', 3),
             ]);
         });
     }
@@ -95,8 +95,8 @@ class ConsumoReporteDiario
         $entregada = $hasta === null ? DB::raw('i.cantidad_entregada')
             : DB::raw('(SELECT COALESCE(SUM(di.cantidad), 0) FROM vale_salida_despacho_items di JOIN vale_salida_despachos de ON de.id = di.vale_salida_despacho_id WHERE di.vale_salida_item_id = i.id AND de.fecha <= '.DB::getPdo()->quote($hasta).')');
         $items = DB::table('vale_salida_items as i')->join('vales_salida as v', 'v.id', '=', 'i.vale_salida_id')->join('unidades_medida as u', 'u.id', '=', 'i.unidad_medida_id')
-            ->where('v.proyecto_id', $proyecto->id)->where('v.tipo', ValeSalida::NO_RETORNABLE)->whereNotNull('i.presupuesto_partida_id')->where($entregada, '>', 0)->orderBy('i.id')
-            ->get(['i.presupuesto_partida_id as partida', 'i.requerimiento_item_id', 'i.descripcion', DB::raw($entregada->getValue(DB::getQueryGrammar()).' AS cantidad_entregada'), 'u.id as unidad_id', 'u.nombre as unidad']);
+            ->where('v.proyecto_id', $proyecto->id)->where('v.tipo', ValeSalida::NO_RETORNABLE)->whereNotNull('i.presupuesto_partida_id')->where($entregada, '>', 0)->orderBy('v.anio')->orderBy('v.correlativo')->orderBy('i.id')
+            ->get(['v.correlativo', 'v.anio', 'i.presupuesto_partida_id as partida', 'i.requerimiento_item_id', 'i.descripcion', DB::raw($entregada->getValue(DB::getQueryGrammar()).' AS cantidad_entregada'), 'u.id as unidad_id', 'u.nombre as unidad']);
         if ($items->isEmpty()) {
             return collect();
         }
@@ -110,8 +110,14 @@ class ConsumoReporteDiario
             $x = $c ? null : ($delApu[$i->partida] ?? collect())->first(fn ($x) => ApuComplemento::clave($x['descripcion'], '') === ApuComplemento::clave($i->descripcion, '')
                 && PedidoPorPartida::unidad($unidades, $x['unidad'])?->id === $i->unidad_id);
             $clave = $c->insumo_clave ?? $x['clave'] ?? ApuComplemento::clave($i->descripcion, $i->unidad);
-            $van[$i->partida][$clave] ??= (object) ['clave' => $clave, 'descripcion' => $c->insumo ?? $x['descripcion'] ?? $i->descripcion, 'unidad' => $c->insumo_unidad ?? $x['unidad'] ?? $i->unidad, 'cantidad' => '0.000'];
-            $van[$i->partida][$clave]->cantidad = bcadd($van[$i->partida][$clave]->cantidad, Apu::redondear(bcmul($i->cantidad_entregada, $c->equivale ?? '1', 9), 3), 3);
+            $van[$i->partida][$clave] ??= (object) ['clave' => $clave, 'descripcion' => $c->insumo ?? $x['descripcion'] ?? $i->descripcion, 'unidad' => $c->insumo_unidad ?? $x['unidad'] ?? $i->unidad, 'cantidad' => '0.000', 'vales' => []];
+            $esta = $van[$i->partida][$clave];
+            $cantidad = Apu::redondear(bcmul($i->cantidad_entregada, $c->equivale ?? '1', 9), 3);
+            $esta->cantidad = bcadd($esta->cantidad, $cantidad, 3);
+            // De qué vales salió, en la unidad del insumo.
+            if ($numero = (new ValeSalida)->forceFill(['correlativo' => $i->correlativo, 'anio' => $i->anio])->numero) {
+                $esta->vales[$numero] = bcadd($esta->vales[$numero] ?? '0', $cantidad, 3);
+            }
         }
 
         return collect($van)->map(fn ($x) => collect($x));

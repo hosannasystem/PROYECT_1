@@ -43,6 +43,9 @@ function agrupar(todas) {
     return [{ ...(todas.find((x) => x.clave === m.clave) || { ...m, soloCantidad: true }), maestro: true }, ...suyos(m)]
   })
 }
+/** Los últimos vales; el resto, al pasar el mouse. */
+const VALES = 3
+const textoVale = (v, row) => (row.vales.length > 1 ? `${v.numero}: ${numeroS10(v.cantidad, 4)}` : v.numero)
 const porAgregar = computed(() => props.otros.filter((o) => !filas.value.some((f) => f.clave === o.clave)))
 function agregar(clave) {
   props.escrito.otrosInsumos.push(props.otros.find((o) => o.clave === clave))
@@ -82,6 +85,17 @@ function quitar(clave) {
       </template>
     </el-table-column>
     <el-table-column label="Entregado con vales" width="105" align="right"><template #default="{ row }">{{ row.agregar || row.soloCantidad ? '' : numeroS10(row.entregado, 4) }}</template></el-table-column>
+    <el-table-column label="N.° de vale" width="115">
+      <template #default="{ row }">
+        <div v-if="!row.agregar && !row.soloCantidad && row.vales?.length" class="text-xs" :data-vales="row.descripcion">
+          <div v-for="v in row.vales.slice(-VALES)" :key="v.numero">{{ textoVale(v, row) }}</div>
+          <el-tooltip v-if="row.vales.length > VALES" placement="top">
+            <template #content><div v-for="v in row.vales" :key="v.numero">{{ textoVale(v, row) }}</div></template>
+            <span class="text-gray-500 underline decoration-dotted">y {{ row.vales.length - VALES }} más</span>
+          </el-tooltip>
+        </div>
+      </template>
+    </el-table-column>
     <el-table-column label="Consumido total" width="100" align="right"><template #default="{ row }">{{ row.agregar || row.soloCantidad ? '' : numeroS10(row.total, 4) }}</template></el-table-column>
     <el-table-column label="Saldo en campo" width="90" align="right">
       <template #default="{ row }"><b v-if="!row.agregar && !row.soloCantidad" :class="{ 'text-amber-600 dark:text-amber-400': row.saldo < 0 }" :data-saldo="row.descripcion">{{ numeroS10(row.saldo, 4) }}</b></template>
