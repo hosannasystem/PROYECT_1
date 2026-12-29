@@ -120,6 +120,7 @@
             </tr>
         @endforeach
     </table>
+    @if ($aviso_fotos && ! array_filter(array_column($fotos, 'imagen')))<div class="com c" style="min-height: 0;">{{ $aviso_fotos }}</div>@endif
 @else
     <div class="com c" style="min-height: 0;">Sin fotos</div>
 @endif

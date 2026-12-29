@@ -32,6 +32,8 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
  * - Mano de obra y equipos: las horas del APU y las reales del propio reporte.
  * - Lo que el sistema no lleva (mano de obra indirecta, vehículos de staff,
  *   horas inoperativas y stand by) sale con guion, para completarlo a mano.
+ * - Fotos: solo salen antes de aprobar y en el PDF que va por correo; después
+ *   se borran del servidor y queda su título.
  * - Firmas: el nombre de cada área de la obra, con espacio para firmar.
  */
 class ReporteDiarioDocumento
@@ -68,6 +70,7 @@ class ReporteDiarioDocumento
             'mano_obra' => self::horas($r, 'mano_obra'), 'equipos' => self::horas($r, 'equipo'),
             'partidas' => self::partidas($proyecto, collect($dia['partidas'])->whereNotNull('hoy')->keyBy('id')),
             'fotos' => DB::table('reporte_diario_fotos')->where('reporte_diario_id', $r->id)->orderBy('id')->get(['titulo', 'ruta'])->all(),
+            'aviso_fotos' => $r->estado === ReporteDiario::APROBADO && $r->correo_en ? "Las fotos se enviaron por correo a {$r->correos} el {$r->correo_en->timezone('America/Lima')->format('d/m/Y H:i')}; no se guardan en el sistema." : null,
             'comentarios' => [...array_map(fn ($c) => ['titulo' => $c['titulo'], 'texto' => $c['texto'], 'autor' => $c['autor']], $dia['comentarios']), ['titulo' => 'Supervisión', 'texto' => null, 'autor' => null]],
             'firmas' => self::firmas($proyecto),
         ];
@@ -169,7 +172,7 @@ class ReporteDiarioDocumento
     public static function html(Proyecto $proyecto, string $fecha): string
     {
         $d = self::datos($proyecto, $fecha);
-        $d['fotos'] = array_map(fn ($f) => ['titulo' => $f->titulo, 'imagen' => ($x = Storage::disk('local')->get($f->ruta)) ? 'data:image/jpeg;base64,'.base64_encode($x) : null], $d['fotos']);
+        $d['fotos'] = array_map(fn ($f) => ['titulo' => $f->titulo, 'imagen' => $f->ruta && ($x = Storage::disk('local')->get($f->ruta)) ? 'data:image/jpeg;base64,'.base64_encode($x) : null], $d['fotos']);
 
         return view('documentos.reporte-diario', $d + ['logo' => ReporteListadoPdf::logoEnLinea($d['empresa']), 'n' => self::numero(...)])->render();
     }
@@ -245,13 +248,13 @@ class ReporteDiarioDocumento
         $f += 2;
         self::titulo($h, $f++, '6.2. PANEL FOTOGRÁFICO');
         foreach (array_chunk($d['fotos'], 3) as $k => $tres) {
-            $h->getRowDimension($f)->setRowHeight(232);
+            $h->getRowDimension($f)->setRowHeight(array_filter(array_column($tres, 'ruta')) ? 232 : 15);
             foreach (['B:E' => 466, 'F:L' => 452, 'M:P' => 416] as $c => $ancho) { // ancho en píxeles, para centrar la foto
                 $i = ['B' => 0, 'F' => 1, 'M' => 2][$c[0]];
                 $x = $tres[$i] ?? null;
                 self::pon($h, self::rango($c, $f), '');
                 self::pon($h, self::rango($c, $f + 1), $x ? 'Figura N° '.($k * 3 + $i + 1).': '.($x->titulo ?? 'sin título') : '', centro: true);
-                if ($x && Storage::disk('local')->exists($x->ruta)) {
+                if ($x?->ruta && Storage::disk('local')->exists($x->ruta)) {
                     $img = (new Drawing)->setPath(Storage::disk('local')->path($x->ruta))->setCoordinates($c[0].$f)->setOffsetY(5);
                     $img->setResizeProportional(true)->setWidthAndHeight(400, 296);
                     self::centrar($h, $img, $c[0], intdiv($ancho - $img->getWidth(), 2));
@@ -261,8 +264,8 @@ class ReporteDiarioDocumento
             $h->getRowDimension($f + 1)->setRowHeight(42);
             $f += 2;
         }
-        if (! $d['fotos']) {
-            self::pon($h, "B$f:P$f", 'Sin fotos', centro: true);
+        if (! $d['fotos'] || $d['aviso_fotos']) {
+            self::pon($h, "B$f:P$f", $d['fotos'] ? $d['aviso_fotos'] : 'Sin fotos', centro: true);
             $f++;
         }
 

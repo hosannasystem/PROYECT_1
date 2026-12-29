@@ -32,3 +32,6 @@ export function horasEscritas(v) {
   const t = String(v ?? '').trim()
   return t === '' ? null : /^\d{1,5}(\.\d{1,2})?$/.test(t) ? Number(t) : NaN
 }
+
+/** «29/12/2026 14:05», en hora de Perú. */
+export const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZone: 'America/Lima', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '') : '')

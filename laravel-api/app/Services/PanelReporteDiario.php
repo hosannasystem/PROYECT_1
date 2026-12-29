@@ -17,7 +17,9 @@ use Illuminate\Validation\ValidationException;
  * Las fotos y los comentarios del «Reporte diario».
  *
  * - Fotos: las sube Producción mientras el reporte está abierto, ya achicadas
- *   por la pantalla. Quedan en el disco privado: solo se ven por el sistema.
+ *   por la pantalla. Están en el disco privado solo hasta que el reporte se
+ *   aprueba: ahí viajan en el PDF por correo y del servidor se borran (queda el
+ *   título, con «ruta» en NULL).
  * - Comentarios: uno por área y día. Cada área escribe el suyo, también antes de
  *   que Producción empiece, hasta que el reporte se aprueba. El de supervisión
  *   (el cliente) se llena a mano en el PDF.
@@ -36,10 +38,10 @@ class PanelReporteDiario
 
     // ───────────────────────── Fotos ─────────────────────────
 
-    /** @return list<array{id: int, titulo: ?string}> */
+    /** @return list<array{id: int, titulo: ?string, enviada: bool}> «enviada»: ya no está aquí, viajó en el correo */
     public static function fotos(?ReporteDiario $r): array
     {
-        return $r ? DB::table('reporte_diario_fotos')->where('reporte_diario_id', $r->id)->orderBy('id')->get(['id', 'titulo'])->map(fn ($f) => (array) $f)->all() : [];
+        return $r ? DB::table('reporte_diario_fotos')->where('reporte_diario_id', $r->id)->orderBy('id')->get(['id', 'titulo', 'ruta'])->map(fn ($f) => ['id' => $f->id, 'titulo' => $f->titulo, 'enviada' => $f->ruta === null])->all() : [];
     }
 
     /** El JPEG de una foto de ese día. */
@@ -103,7 +105,25 @@ class PanelReporteDiario
     /** @return list<string> los archivos de un reporte, para borrarlos cuando se borre */
     public static function archivos(ReporteDiario $r): array
     {
-        return DB::table('reporte_diario_fotos')->where('reporte_diario_id', $r->id)->pluck('ruta')->all();
+        return DB::table('reporte_diario_fotos')->where('reporte_diario_id', $r->id)->whereNotNull('ruta')->pluck('ruta')->all();
+    }
+
+    /** @param  list<string>  $rutas */
+    public static function faltaArchivo(array $rutas): bool
+    {
+        return collect($rutas)->contains(fn ($r) => ! Storage::disk(self::DISCO)->exists($r));
+    }
+
+    /** Las fotos ya viajaron en el correo: queda su título. */
+    public static function soloTitulos(ReporteDiario $r): void
+    {
+        DB::table('reporte_diario_fotos')->where('reporte_diario_id', $r->id)->update(['ruta' => null, 'updated_at' => now()]);
+    }
+
+    /** Se va a corregir un reporte ya enviado por correo: Producción sube sus fotos otra vez. */
+    public static function quitarEnviadas(ReporteDiario $r): void
+    {
+        DB::table('reporte_diario_fotos')->where('reporte_diario_id', $r->id)->whereNull('ruta')->delete();
     }
 
     /** @param  list<string>  $rutas */

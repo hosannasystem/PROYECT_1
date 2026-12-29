@@ -13,6 +13,7 @@ use App\Models\Presupuesto;
 use App\Models\PresupuestoPartida;
 use App\Models\Proyecto;
 use App\Models\ReporteDiario;
+use App\Models\ReporteDiarioCorreo;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
@@ -32,6 +33,9 @@ use Illuminate\Validation\ValidationException;
  * - Control de proyecto (o el administrador corporativo) lo aprueba u observa.
  *   Se aprueban en orden de fecha: así el «metrado anterior» de uno aprobado ya
  *   no cambia. Para corregir uno aprobado se observa el último.
+ * - Al aprobar, el PDF con las fotos se manda a los correos de la obra que
+ *   registró el gerente y las fotos se borran del servidor. Si el correo no
+ *   sale, no se aprueba ni se borra nada.
  * - El residente y el gerente solo ven. Calidad y SSOMA entran para comentar;
  *   las fotos y los comentarios están en PanelReporteDiario.
  */
@@ -186,8 +190,8 @@ class ReportesDiarios
             'fecha' => $fecha,
             'se_trabaja' => Cronograma::diasDeTrabajo($proyecto->empresa_id, [['desde' => $fecha, 'hasta' => $fecha]], $cronograma->dias_laborables)[0] === 1,
             'periodo' => $actual === false ? null : $periodos[$actual] + ['numero' => $actual + 1, 'dias' => $dias],
-            'reporte' => $reporte ? $reporte->only(['id', 'estado', 'cambios', 'llenado_nombre', 'enviado_nombre', 'revisado_nombre', 'observacion'])
-                + ['enviado_en' => $reporte->enviado_en?->toIso8601String(), 'revisado_en' => $reporte->revisado_en?->toIso8601String()] : null,
+            'reporte' => $reporte ? $reporte->only(['id', 'estado', 'cambios', 'llenado_nombre', 'enviado_nombre', 'revisado_nombre', 'observacion', 'correos'])
+                + ['enviado_en' => $reporte->enviado_en?->toIso8601String(), 'revisado_en' => $reporte->revisado_en?->toIso8601String(), 'correo_en' => $reporte->correo_en?->toIso8601String()] : null,
             // Hay uno posterior ya aprobado: este día quedó cerrado.
             'cerrado' => self::aprobadoDespues($proyecto, $fecha),
             'partidas' => $partidas,
@@ -270,7 +274,8 @@ class ReportesDiarios
 
     public static function aprobar(Empleado $quien, Proyecto $proyecto, string $fecha, int $cambios): void
     {
-        self::conReporte($proyecto, $fecha, $cambios, function (?ReporteDiario $r) use ($quien, $proyecto, $fecha) {
+        $enviadas = [];
+        self::conReporte($proyecto, $fecha, $cambios, function (?ReporteDiario $r) use ($quien, $proyecto, $fecha, &$enviadas) {
             self::exigirEstado($r, [ReporteDiario::ENVIADO]);
             $antes = ReporteDiario::where('proyecto_id', $proyecto->id)->whereDate('fecha', '<', $fecha)->where('estado', '<>', ReporteDiario::APROBADO)->orderBy('fecha')->first();
             if ($antes) {
@@ -284,7 +289,40 @@ class ReportesDiarios
                 throw ValidationException::withMessages(['reporte' => collect($e->errors())->flatten()->first().' Obsérvalo para que Producción lo complete.']);
             }
             $r->forceFill(['estado' => ReporteDiario::APROBADO, 'revisado_por' => $quien->id, 'revisado_nombre' => mb_strtoupper($quien->nombre_completo), 'revisado_en' => now(), 'cambios' => $r->cambios + 1])->save();
+            $enviadas = self::mandar($proyecto, $r);
         });
+        PanelReporteDiario::borrarArchivos($enviadas); // ya viajaron en el correo
+    }
+
+    /**
+     * Manda el PDF a los correos de la obra y deja las fotos solo con su
+     * título. Sin correos registrados solo pasa un reporte sin fotos.
+     *
+     * @return list<string> los archivos de las fotos, por borrar
+     */
+    private static function mandar(Proyecto $proyecto, ReporteDiario $r): array
+    {
+        $fotos = PanelReporteDiario::archivos($r);
+        if (PanelReporteDiario::faltaArchivo($fotos)) {
+            throw ValidationException::withMessages(['reporte' => 'No se encuentra el archivo de una foto. Obsérvalo para que Producción la suba otra vez.']);
+        }
+        $correos = ReporteDiarioCorreo::de($proyecto);
+        if (! $correos) {
+            if ($fotos) {
+                throw ValidationException::withMessages(['correo' => 'El gerente aún no registró los correos de esta obra (en «Reporte diario», botón «Correos»): sin ellos las fotos se perderían.']);
+            }
+
+            return [];
+        }
+        $corregido = $r->correo_en !== null;
+        $r->forceFill(['correos' => implode(', ', $correos), 'correo_en' => now()])->save();
+        $motivo = app(CorreoEmpresa::class)->enviarReporteDiario($proyecto, $r, $correos, ReporteDiarioDocumento::pdf($proyecto, $r->fecha->toDateString()), count($fotos), $corregido);
+        if ($motivo !== null) {
+            throw ValidationException::withMessages(['correo' => "No se aprobó porque no salió el correo: $motivo"]);
+        }
+        PanelReporteDiario::soloTitulos($r);
+
+        return $fotos;
     }
 
     /** Lo devuelve a Producción con lo que debe corregir. También el último aprobado. */
@@ -299,6 +337,7 @@ class ReportesDiarios
             if (self::aprobadoDespues($proyecto, $fecha)) {
                 throw ValidationException::withMessages(['reporte' => 'Ya hay un reporte aprobado de un día posterior: primero observa ese.']);
             }
+            PanelReporteDiario::quitarEnviadas($r);
             $r->forceFill(['estado' => ReporteDiario::OBSERVADO, 'observacion' => $observacion, 'revisado_por' => $quien->id, 'revisado_nombre' => mb_strtoupper($quien->nombre_completo), 'revisado_en' => now(), 'cambios' => $r->cambios + 1])->save();
         });
     }

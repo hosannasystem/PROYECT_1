@@ -947,6 +947,8 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administ
     Route::get('/{proyecto}/{fecha}/excel', [ReporteDiarioController::class, 'excel'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}');
     Route::get('/{proyecto}/resumen/excel', [ReporteDiarioController::class, 'excelMes'])->whereNumber('proyecto');
     Route::get('/{proyecto}/{fecha}/fotos/{foto}', [ReporteDiarioController::class, 'foto'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}')->whereNumber('foto');
+    Route::get('/{proyecto}/correos', [ReporteDiarioController::class, 'correos'])->whereNumber('proyecto');
+    Route::put('/{proyecto}/correos', [ReporteDiarioController::class, 'guardarCorreos'])->whereNumber('proyecto');
 });
 
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/presupuestos')->group(function () {

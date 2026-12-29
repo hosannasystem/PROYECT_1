@@ -5,8 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\Cronograma;
 use App\Models\CuentaEmpleado;
 use App\Models\Empleado;
+use App\Models\Empresa;
 use App\Models\Presupuesto;
 use App\Models\Proyecto;
+use App\Models\ReporteDiarioCorreo;
 use App\Services\PanelReporteDiario;
 use App\Services\ReporteDiarioDocumento;
 use App\Services\ReportesDiarios;
@@ -108,6 +110,26 @@ class ReporteDiarioController extends Controller
         return response($archivo['contenido'], 200, ['Content-Type' => $tipo, 'Content-Disposition' => 'attachment; filename="'.$archivo['nombre'].'"', 'Cache-Control' => 'no-store']);
     }
 
+    // ───────────────────────── Correos de la obra (gerente) ─────────────────────────
+
+    public function correos(Request $request, Proyecto $proyecto)
+    {
+        $this->revisarAcceso($request, $proyecto);
+
+        return response()->json(['correos' => ReporteDiarioCorreo::propios($proyecto->id), 'max' => ReporteDiarioCorreo::MAX,
+            'del_principal' => $proyecto->proyecto_padre_id ? ReporteDiarioCorreo::propios($proyecto->proyecto_padre_id) : [],
+            'envio_listo' => Empresa::findOrFail($proyecto->empresa_id)->tieneCorreoEnvio()]);
+    }
+
+    public function guardarCorreos(Request $request, Proyecto $proyecto)
+    {
+        $this->revisarAcceso($request, $proyecto);
+        $request->validate(['correos' => ['present', 'array', 'max:20']]);
+        ReporteDiarioCorreo::registrar($request->user(), $proyecto, $request->input('correos'));
+
+        return $this->correos($request, $proyecto);
+    }
+
     // ───────────────────────── Fotos y comentarios ─────────────────────────
 
     public function foto(Request $request, Proyecto $proyecto, string $fecha, int $foto)
@@ -162,7 +184,8 @@ class ReporteDiarioController extends Controller
 
         return response()->json(ReportesDiarios::dia($proyecto, $fecha, $actor instanceof CuentaEmpleado ? $actor : null) + [
             'puede_llenar' => $llena !== null, 'puede_enviar' => $llena !== null && ! $llena->digitador,
-            'puede_revisar' => $actor instanceof CuentaEmpleado && Presupuesto::editor($actor, $proyecto) !== null,
+            'puede_revisar' => $revisa = $actor instanceof CuentaEmpleado && Presupuesto::editor($actor, $proyecto) !== null,
+            'correos_obra' => $revisa ? ReporteDiarioCorreo::de($proyecto) : [], // a dónde irá al aprobarlo
         ]);
     }
 

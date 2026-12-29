@@ -29,7 +29,16 @@ export function eliminarReporte(proyectoId, fecha, cambios) {
 }
 
 export function revisarReporte(proyectoId, fecha, cambios, aprobar, observacion = null) {
-  return request({ url: `/empleado/reportes-diarios/${proyectoId}/${fecha}/revision`, method: 'post', data: { cambios, aprobar, observacion } })
+  return request({ url: `/empleado/reportes-diarios/${proyectoId}/${fecha}/revision`, method: 'post', data: { cambios, aprobar, observacion }, timeout: 120000 }) // al aprobar arma el PDF y lo manda por correo
+}
+
+/** Los correos que reciben el PDF de la obra (gerente): { correos, max, del_principal, envio_listo } */
+export function correosReporte(proyectoId) {
+  return request({ url: `/staff/reportes-diarios/${proyectoId}/correos`, method: 'get' })
+}
+
+export function guardarCorreosReporte(proyectoId, correos) {
+  return request({ url: `/staff/reportes-diarios/${proyectoId}/correos`, method: 'put', data: { correos } })
 }
 
 // Fotos (Producción) y comentarios (cada área el suyo). Todos devuelven el día como quedó, igual que verReporte.

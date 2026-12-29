@@ -26,7 +26,7 @@ class ReporteDiario extends Model
 
     protected function casts(): array
     {
-        return ['fecha' => 'date:Y-m-d', 'cambios' => 'integer', 'enviado_en' => 'datetime', 'revisado_en' => 'datetime'];
+        return ['fecha' => 'date:Y-m-d', 'cambios' => 'integer', 'enviado_en' => 'datetime', 'revisado_en' => 'datetime', 'correo_en' => 'datetime'];
     }
 
     public function proyecto(): BelongsTo

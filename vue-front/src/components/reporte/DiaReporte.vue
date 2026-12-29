@@ -10,7 +10,7 @@ import { fechaCorta } from '@/utils/cronograma'
 import HorasReporte from './HorasReporte.vue'
 import FotosReporte from './FotosReporte.vue'
 import ComentariosReporte from './ComentariosReporte.vue'
-import { ESTADOS_REPORTE, fechaConDia, avanceDe, metradoEscrito } from '@/utils/reporteDiario'
+import { ESTADOS_REPORTE, fechaConDia, fechaHora, avanceDe, metradoEscrito } from '@/utils/reporteDiario'
 import { useAuthStore } from '@/stores/AuthStore'
 
 /** El reporte de un día: las partidas que tocan, su metrado de hoy y la revisión de Control de proyecto. */
@@ -151,12 +151,12 @@ async function aprobar() {
     hoja.value = 'comentarios'
     return ElMessage.warning('Guarda primero tu comentario: después de aprobar ya no se podrá escribir.')
   }
-  if (await preguntar(`Estos metrados quedan como avance de la obra.${sinComentar.value.length ? ` Falta el comentario de: ${sinComentar.value.join(', ')}. Después de aprobar ya no se podrá escribir.` : ''} ¿Aprobar el reporte?`, 'Aprobar', sinComentar.value.length ? 'warning' : 'success')) hacer(() => revisarReporte(props.proyecto.id, props.fecha, r.value.cambios, true), 'Reporte aprobado.')
+  if (await preguntar(`Estos metrados quedan como avance de la obra.${sinComentar.value.length ? ` Falta el comentario de: ${sinComentar.value.join(', ')}. Después de aprobar ya no se podrá escribir.` : ''}${datos.value.correos_obra.length ? ` El PDF se enviará a: ${datos.value.correos_obra.join(', ')}${datos.value.fotos.length ? ', y las fotos se borrarán del sistema' : ''}.` : ''} ¿Aprobar el reporte?`, 'Aprobar', sinComentar.value.length ? 'warning' : 'success')) hacer(() => revisarReporte(props.proyecto.id, props.fecha, r.value.cambios, true), 'Reporte aprobado.')
 }
 async function observar() {
   let texto
   try {
-    texto = (await ElMessageBox.prompt('Vuelve a Producción para que lo corrija. ¿Qué debe corregir?', 'Observar', {
+    texto = (await ElMessageBox.prompt(`Vuelve a Producción para que lo corrija.${datos.value.fotos.some((f) => f.enviada) ? ' Las fotos ya se enviaron por correo: tendrá que subirlas otra vez.' : ''} ¿Qué debe corregir?`, 'Observar', {
       confirmButtonText: 'Observar', cancelButtonText: 'Volver', inputType: 'textarea', inputValidator: (v) => (v || '').trim() !== '' || 'Escribe qué debe corregir.',
     })).value
   } catch {
@@ -202,6 +202,7 @@ onBeforeRouteLeave(salir)
         <span>Obra: <b>{{ nombreProyecto(proyecto) }}</b></span>
         <span v-if="datos.periodo">Periodo {{ datos.periodo.numero }}: <b>{{ fechaCorta(datos.periodo.desde, false) }} - {{ fechaCorta(datos.periodo.hasta, false) }}</b> ({{ datos.periodo.dias }} días de trabajo)</span>
         <span v-else>Este día no está dentro de ningún periodo del cronograma.</span>
+        <span v-if="r?.estado === 'aprobado' && r.correos" class="text-gray-500" data-correo-enviado>Enviado por correo a {{ r.correos }} el {{ fechaHora(r.correo_en) }}</span>
         <span v-if="r?.enviado_nombre" class="text-gray-500">Lo envió {{ r.enviado_nombre }}<template v-if="r.revisado_nombre"> · Lo revisó {{ r.revisado_nombre }}</template></span>
       </div>
       <el-alert v-if="r?.estado === 'observado'" class="!mb-3" type="error" show-icon :closable="false" title="Control de proyecto lo observó:" data-observacion><p class="whitespace-pre-line">{{ r.observacion }}</p></el-alert>
@@ -231,7 +232,7 @@ onBeforeRouteLeave(salir)
         </el-radio-group>
       </div>
 
-      <FotosReporte v-if="vioFotos" v-show="hoja === 'fotos'" ref="cuadroFotos" :quien="quien" :proyecto-id="proyecto.id" :fecha="fecha" :fotos="datos.fotos" :max="datos.max_fotos" :cambios="r?.cambios ?? 0" :edita="edita" @cambio="anexos" />
+      <FotosReporte v-if="vioFotos" v-show="hoja === 'fotos'" ref="cuadroFotos" :quien="quien" :proyecto-id="proyecto.id" :fecha="fecha" :fotos="datos.fotos" :max="datos.max_fotos" :cambios="r?.cambios ?? 0" :edita="edita" :correos="r?.correos ?? ''" :correo-en="r?.correo_en ?? ''" @cambio="anexos" />
       <ComentariosReporte v-show="hoja === 'comentarios'" ref="cuadroComentarios" :proyecto-id="proyecto.id" :fecha="fecha" :comentarios="datos.comentarios" @cambio="anexos" />
       <HorasReporte v-if="hoja === 'horas'" :partidas="conHoras" :escrito="escrito" :edita="edita" :otros="datos.otros_recursos" :errores="erroresHoras" />
       <el-table v-show="hoja === 'metrados'" :data="visibles" row-key="id" border size="small" max-height="62vh" data-partidas>

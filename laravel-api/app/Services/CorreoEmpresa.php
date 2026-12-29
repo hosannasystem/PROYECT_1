@@ -8,6 +8,7 @@ use App\Mail\GuiaAlmacenMail;
 use App\Mail\OrdenProveedorMail;
 use App\Mail\PruebaCorreoEnvioMail;
 use App\Mail\ReingresoProveedorMail;
+use App\Mail\ReporteDiarioMail;
 use App\Mail\RequerimientoProveedorMail;
 use App\Models\Comprobante;
 use App\Models\CorreoRecepcion;
@@ -15,7 +16,9 @@ use App\Models\Empresa;
 use App\Models\EnvioAlmacen;
 use App\Models\EquipoActa;
 use App\Models\Orden;
+use App\Models\Proyecto;
 use App\Models\ReingresoAlmacen;
+use App\Models\ReporteDiario;
 use App\Models\RequerimientoEnvio;
 use Illuminate\Contracts\Mail\Mailer;
 use Illuminate\Support\Facades\Log;
@@ -252,6 +255,28 @@ class CorreoEmpresa
         }
         try {
             $this->mailer($empresa)->to($a->enviado_correo)->send(new ActaEquipoMail($empresa, $a, $pdf, $fotos));
+
+            return null;
+        } catch (Throwable $e) {
+            return $this->motivo($e, $empresa);
+        }
+    }
+
+    /**
+     * El reporte diario aprobado, con sus fotos, a los correos de la obra (un
+     * solo envío para todos). Devuelve null si salió o el motivo si no.
+     *
+     * @param  list<string>  $correos
+     * @param  array{nombre: string, contenido: string}  $pdf
+     */
+    public function enviarReporteDiario(Proyecto $proyecto, ReporteDiario $r, array $correos, array $pdf, int $fotos, bool $corregido): ?string
+    {
+        $empresa = Empresa::findOrFail($proyecto->empresa_id);
+        if (! $empresa->tieneCorreoEnvio()) {
+            return 'El gerente aún no configuró el «Correo de envío» de la empresa.';
+        }
+        try {
+            $this->mailer($empresa)->to($correos)->send(new ReporteDiarioMail($empresa, $proyecto, $r, $pdf, $fotos, $corregido));
 
             return null;
         } catch (Throwable $e) {

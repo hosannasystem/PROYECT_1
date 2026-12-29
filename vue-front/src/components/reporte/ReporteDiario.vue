@@ -1,8 +1,9 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Download, EditPen, View } from '@element-plus/icons-vue'
+import { Download, EditPen, Message, View } from '@element-plus/icons-vue'
 import DiaReporte from './DiaReporte.vue'
+import CorreosReporte from './CorreosReporte.vue'
 import { opcionesReportes, mesReportes, descargarResumenMes } from '@/api/reportesDiarios'
 import { descargarArchivo } from '@/utils/descargarArchivo'
 import { nombreProyecto } from '@/utils/presupuesto'
@@ -18,6 +19,7 @@ const datos = ref(null)
 const dia = ref(null)
 const cargando = ref(false)
 const bajando = ref(false)
+const correos = ref(false)
 const proyecto = computed(() => proyectos.value.find((p) => p.id === proyectoId.value))
 const deHoy = computed(() => datos.value?.dias.find((d) => d.fecha === hoy.value))
 
@@ -77,10 +79,14 @@ function volver() {
         <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Reporte diario</h2>
         <p class="text-sm text-gray-500 dark:text-gray-400">Lo que se hizo cada día según el cronograma. Lo llena Producción y lo revisa Control de proyecto.</p>
       </div>
+      <div class="flex max-w-full flex-wrap items-center gap-2">
+      <el-button v-if="quien === 'staff' && proyecto" :icon="Message" data-boton="correos" @click="correos = true">Correos</el-button>
       <el-select v-model="proyectoId" filterable placeholder="Elige la obra" class="!w-96 max-w-full" data-proyecto @change="cargar">
         <el-option v-for="p in proyectos" :key="p.id" :value="p.id" :label="nombreProyecto(p)" />
       </el-select>
+      </div>
     </div>
+    <CorreosReporte v-if="quien === 'staff' && proyecto" v-model="correos" :proyecto-id="proyecto.id" :obra="nombreProyecto(proyecto)" />
     <template v-if="proyecto">
       <el-alert v-if="!proyecto.listo" type="warning" show-icon :closable="false" title="Esta obra todavía no tiene un cronograma conforme: primero Control de proyecto lo sube y el residente le da su conformidad." data-sin-cronograma />
       <template v-else-if="datos">
