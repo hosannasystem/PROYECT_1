@@ -79,6 +79,7 @@ const filaDeServidor = (i) => ({
   _key: siguiente++,
   cantidad: cantidadTexto(i.cantidad),
   observaciones: i.observaciones || '',
+  presupuesto_partida_id: i.partida_pedida && !i.presupuesto_partida_id ? OTRO_FIN : i.presupuesto_partida_id,
   motivo_partida: i.motivo_partida || '',
   responsables: (i.responsables || []).map((r) => ({ ...r, persona: r.es_staff ? `e${r.empleado_id}` : `t${r.trabajador_id}`, cantidad: cantidadTexto(r.cantidad) })),
 })
@@ -97,7 +98,8 @@ function agregarResponsable(row) {
 }
 const datosDe = (f) => disponibles.value.length ? porClave.value[claveFila(f)] : null
 
-// ── Partida ── La pone el requerimiento; solo se elige si se pidió para varias, para ninguna o se cambia.
+// ── Partida ── La pone el requerimiento; solo se elige si se pidió para varias, para ninguna o se cambia (a otra o a OTRO_FIN).
+const OTRO_FIN = 'otro'
 const porPartida = computed(() => Object.fromEntries(partidas.value.map((p) => [p.id, p])))
 const pedidas = (row) => (datosDe(row)?.requerimientos.find((r) => r.id === row.requerimiento_item_id)?.partidas || [])
   .filter((p) => porPartida.value[p.id]).map((p) => ({ ...porPartida.value[p.id], pedido: p.cantidad }))
@@ -217,7 +219,8 @@ function datosParaApi() {
       ubicacion: f.ubicacion,
       codigo_inventario: f.codigo_inventario,
       requerimiento_item_id: f.requerimiento_item_id,
-      presupuesto_partida_id: f.presupuesto_partida_id || null,
+      presupuesto_partida_id: f.presupuesto_partida_id === OTRO_FIN ? null : f.presupuesto_partida_id || null,
+      otro_fin: f.presupuesto_partida_id === OTRO_FIN,
       motivo_partida: otraPartida(f) ? f.motivo_partida : null,
       cantidad: String(f.cantidad).trim(),
       observaciones: f.observaciones,
@@ -228,7 +231,7 @@ function datosParaApi() {
 
 async function enviar(solicitar) {
   if (!filas.value.length) return ElMessage.warning('Agrega al menos un material del stock.')
-  const sinElegir = filas.value.flatMap((f, i) => (f._cambiar && !f.presupuesto_partida_id && pedidas(f).length ? [[`items.${i}.presupuesto_partida_id`, 'Elige la otra partida o vuelve a la del requerimiento.']] : []))
+  const sinElegir = filas.value.flatMap((f, i) => (f._cambiar && !f.presupuesto_partida_id && pedidas(f).length ? [[`items.${i}.presupuesto_partida_id`, 'Elige otra partida u «Otro fin», o vuelve a la del requerimiento.']] : []))
   if (sinElegir.length) {
     errores.value = Object.fromEntries(sinElegir)
     return ElMessage.error('Revisa los ítems marcados en rojo.')
@@ -446,11 +449,12 @@ onMounted(cargar)
                     <span class="text-xs text-gray-400 ml-2">se pidió {{ cantidadTexto(p.pedido) }}</span>
                   </el-option>
                 </el-select>
-                <el-button size="small" link type="primary" :data-cambiar-partida="$index" @click="cambiarPartida(row)">Usar en otra partida</el-button>
+                <el-button size="small" link type="primary" :data-cambiar-partida="$index" @click="cambiarPartida(row)">Usar en otra partida u otro fin</el-button>
                 <div v-if="err($index, 'presupuesto_partida_id')" class="msg-error">{{ err($index, 'presupuesto_partida_id') }}</div>
               </template>
               <template v-else-if="editable">
-                <el-select v-model="row.presupuesto_partida_id" filterable clearable :disabled="!conPresupuesto" :placeholder="conPresupuesto ? (pedidas(row).length ? 'Elige la otra partida' : 'Sin partida (uso general)') : sinConformidad ? 'Falta la conformidad del presupuesto' : 'La obra no tiene presupuesto'" class="w-full" :class="{ 'con-error': err($index, 'presupuesto_partida_id') }" :data-partida="$index">
+                <el-select v-model="row.presupuesto_partida_id" filterable clearable :disabled="!conPresupuesto" :placeholder="conPresupuesto ? (pedidas(row).length ? 'Elige otra partida u otro fin' : 'Sin partida (uso general)') : sinConformidad ? 'Falta la conformidad del presupuesto' : 'La obra no tiene presupuesto'" class="w-full" :class="{ 'con-error': err($index, 'presupuesto_partida_id') }" :data-partida="$index">
+                  <el-option v-if="pedidas(row).length" :value="OTRO_FIN" label="Otro fin (no es para una partida)" data-opcion-otro-fin />
                   <el-option v-for="p in partidas" :key="p.id" :value="p.id" :label="etiquetaPartida(p)">
                     <span>{{ etiquetaPartida(p) }}</span>
                     <span class="text-xs text-gray-400 ml-2">{{ p.unidad }} {{ cantidadTexto(p.metrado) }}</span>
@@ -458,7 +462,7 @@ onMounted(cargar)
                 </el-select>
                 <div v-if="err($index, 'presupuesto_partida_id')" class="msg-error">{{ err($index, 'presupuesto_partida_id') }}</div>
                 <template v-if="pedidas(row).length">
-                  <el-input v-if="otraPartida(row)" v-model="row.motivo_partida" class="mt-1" maxlength="300" placeholder="¿Por qué se usará en otra partida?" :class="{ 'con-error': err($index, 'motivo_partida') }" :data-motivo-partida="$index" />
+                  <el-input v-if="otraPartida(row)" v-model="row.motivo_partida" class="mt-1" maxlength="300" :placeholder="row.presupuesto_partida_id === OTRO_FIN ? '¿Para qué se usará?' : '¿Por qué se usará en otra partida?'" :class="{ 'con-error': err($index, 'motivo_partida') }" :data-motivo-partida="$index" />
                   <div v-if="err($index, 'motivo_partida')" class="msg-error">{{ err($index, 'motivo_partida') }}</div>
                   <div class="text-xs text-gray-500">Se pidió para {{ pedidas(row).map((p) => p.item).join(', ') }} <el-button size="small" link type="primary" :data-volver-partida="$index" @click="volverPartida(row)">Volver a esa</el-button></div>
                 </template>

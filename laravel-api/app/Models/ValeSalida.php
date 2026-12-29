@@ -352,8 +352,8 @@ class ValeSalida extends Model
      * $datos: tipo, fecha_devolucion (retornable), observaciones, items: [{
      * material_id, descripcion, unidad_medida_id, area_id (de la fila del
      * stock), ubicacion, codigo_inventario, requerimiento_item_id,
-     * presupuesto_partida_id, motivo_partida (si no es la que pidió el
-     * requerimiento), cantidad, observaciones, responsables (retornable):
+     * presupuesto_partida_id, otro_fin (true: no es para ninguna partida),
+     * motivo_partida (si no es la que pidió el requerimiento), cantidad, observaciones, responsables (retornable):
      * [{ trabajador_id o empleado_id (staff), cantidad }] }]. Errores con claves «items.N.campo».
      */
     public static function guardar(?self $vale, Empleado $lugar, Almacen $almacen, array $datos, bool $solicitar): self
@@ -485,7 +485,7 @@ class ValeSalida extends Model
      * Revisa los ítems. Siempre: la fila del stock (su área), el ítem del
      * requerimiento, la partida y la cantidad. Al solicitar, además: que
      * haya disponible, que no pase lo que falta pedir del requerimiento y
-     * el motivo si el material se usará en otra partida que la que se pidió.
+     * el motivo si el material se usará en otra partida que la que se pidió, o para otro fin.
      * La partida la pone el requerimiento (si se pidió para varias, se elige);
      * lo que no se pidió para ninguna puede ir sin partida.
      *
@@ -574,16 +574,19 @@ class ValeSalida extends Model
                 continue;
             }
             $pedidas = collect($req['partidas'] ?? [])->map(fn ($p) => $partidas->get($p['id']))->reject(fn ($p) => $p === null || $p->es_titulo);
-            $partida ??= $pedidas->count() === 1 ? $pedidas->first() : null;
-            if ($solicitar && $partida === null && $pedidas->isNotEmpty()) {
+            $otroFin = ! empty($it['otro_fin']) && $partida === null && $pedidas->isNotEmpty();
+            if (! $otroFin) {
+                $partida ??= $pedidas->count() === 1 ? $pedidas->first() : null;
+            }
+            if ($solicitar && ! $otroFin && $partida === null && $pedidas->isNotEmpty()) {
                 $errores[$k.'presupuesto_partida_id'] = "Ítem $n: se pidió para varias partidas: elige en cuál se usará.";
 
                 continue;
             }
-            $cambia = $partida !== null && $pedidas->isNotEmpty() && ! $pedidas->contains('id', $partida->id);
+            $cambia = $otroFin || ($partida !== null && $pedidas->isNotEmpty() && ! $pedidas->contains('id', $partida->id));
             $motivo = $cambia ? self::mayus($it['motivo_partida'] ?? null) : null;
             if ($cambia && (($motivo === null && $solicitar) || mb_strlen((string) $motivo) > 300)) {
-                $errores[$k.'motivo_partida'] = "Ítem $n: escribe por qué se usará en otra partida (hasta 300 letras).";
+                $errores[$k.'motivo_partida'] = "Ítem $n: escribe ".($otroFin ? 'para qué se usará' : 'por qué se usará en otra partida').' (hasta 300 letras).';
 
                 continue;
             }
@@ -661,9 +664,9 @@ class ValeSalida extends Model
                     }
                 }
             }
-            $firma = json_encode([$clave, $reqId, $partida?->id]);
+            $firma = json_encode([$clave, $reqId, $partida?->id, $otroFin]);
             if (isset($vistas[$firma])) {
-                $errores[$k.'fila'] = "Ítem $n: ya está en el ítem {$vistas[$firma]}".($partida ? ' con la misma partida.' : '.');
+                $errores[$k.'fila'] = "Ítem $n: ya está en el ítem {$vistas[$firma]}".($partida ? ' con la misma partida.' : ($otroFin ? ' para otro fin.' : '.'));
 
                 continue;
             }

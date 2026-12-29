@@ -85,7 +85,7 @@ class ValeConsultaController extends Controller
                 $v->autorizado_nombre, self::fecha($v->fecha_devolucion), $i->item, $i->material?->codigo, $i->descripcion,
                 $i->unidadMedida?->abreviatura ?? $i->unidadMedida?->nombre, $i->codigo_inventario, $i->ubicacion,
                 $i->requerimientoItem ? $i->requerimientoItem->requerimiento?->numero.' (ÍTEM '.$i->requerimientoItem->item.')' : null,
-                $i->partida_item ? $i->partida_item.' '.$i->partida_descripcion : 'SIN PARTIDA', $i->centro_costo, $i->partida_pedida, $i->motivo_partida,
+                $i->partida_item ? $i->partida_item.' '.$i->partida_descripcion : ($i->partida_pedida ? 'OTRO FIN' : 'SIN PARTIDA'), $i->centro_costo, $i->partida_pedida, $i->motivo_partida,
                 (float) $i->cantidad, (float) $i->cantidad_entregada, max(0, (float) $i->cantidad - (float) $i->cantidad_entregada),
                 $i->responsables->map(fn ($r) => $r->trabajador_codigo.' '.$r->trabajador_nombre.': '.self::numero($r->cantidad_entregada).' de '.self::numero($r->cantidad))->implode(', ') ?: null,
                 $i->reposicion_de_id ? 'SÍ' : null, $salidas ?: null, $motivo,
@@ -235,7 +235,7 @@ class ValeConsultaController extends Controller
     {
         $q->when($request->query('estado'), fn ($w, $e) => $w->where('estado', $e))
             ->when($request->query('tipo'), fn ($w, $t) => $w->where('tipo', $t))
-            // Con algún material sin partida, o usado en otra partida que la que se pidió.
+            // Con algún material sin partida, o usado en otra partida que la que se pidió o para otro fin.
             ->when($request->query('partida'), fn ($w, $p) => $w->whereHas('items', fn ($i) => $p === 'sin' ? $i->whereNull('presupuesto_partida_id') : $i->whereNotNull('partida_pedida')))
             ->when($request->query('desde'), fn ($w, $d) => $w->whereRaw("(solicitado_en AT TIME ZONE 'UTC' AT TIME ZONE 'America/Lima')::date >= ?", [$d]))
             ->when($request->query('hasta'), fn ($w, $d) => $w->whereRaw("(solicitado_en AT TIME ZONE 'UTC' AT TIME ZONE 'America/Lima')::date <= ?", [$d]));
