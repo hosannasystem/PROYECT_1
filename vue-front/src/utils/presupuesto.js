@@ -33,6 +33,8 @@ export const GRUPOS_COSTO = [
   { valor: 'material', texto: 'Insumos materiales' },
   { valor: 'herramienta', texto: 'Herramientas manuales' },
 ]
+/** Suma montos en céntimos exactos. */
+export const sumarMontos = (montos) => montos.reduce((s, m) => s + Math.round(Number(m || 0) * 100), 0) / 100
 /** «Subcontratos», de la clave de un recurso del APU («subcontrato|FLETE|GLOBAL»). */
 export const grupoDeRecurso = (clave) => GRUPOS_COSTO.find((g) => g.valor === clave?.split('|')[0])?.texto || ''
 

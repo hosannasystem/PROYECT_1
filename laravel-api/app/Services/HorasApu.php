@@ -67,29 +67,29 @@ class HorasApu
     }
 
     /**
-     * Las horas de una partida según los reportes diarios aprobados: sirven para controlar la partida, y no se suman a
-     * las de toda la obra, que son las mismas del tareo y los partes.
+     * Las horas de cada partida según los reportes diarios aprobados. Son las mismas del tareo y los partes, vistas por
+     * partida: no se suman a las de toda la obra.
      *
-     * @return Collection<string, Collection<int, object>> por clave del recurso: {tipo, descripcion, unidad, fecha, horas, cuadrilla}
+     * @return Collection<int, Collection<string, Collection<int, object>>> por partida y clave del recurso: {tipo, descripcion, unidad, fecha, horas, cuadrilla}
      */
-    public static function deLosReportes(Proyecto $proyecto, int $partida): Collection
+    public static function deLosReportes(Proyecto $proyecto): Collection
     {
         return DB::table('reporte_diario_horas as h')->join('reportes_diarios as r', 'r.id', '=', 'h.reporte_diario_id')
-            ->where('r.proyecto_id', $proyecto->id)->where('r.estado', ReporteDiario::APROBADO)->where('h.presupuesto_partida_id', $partida)->where('h.horas', '>', 0)
+            ->where('r.proyecto_id', $proyecto->id)->where('r.estado', ReporteDiario::APROBADO)->where('h.horas', '>', 0)
             ->orderBy('r.fecha')->orderBy('h.orden')
-            ->get(['h.clave', 'h.tipo', 'h.descripcion', 'h.unidad', DB::raw('r.fecha::text AS fecha'), 'h.horas', 'h.cuadrilla_real as cuadrilla'])->groupBy('clave');
+            ->get(['h.presupuesto_partida_id as partida', 'h.clave', 'h.tipo', 'h.descripcion', 'h.unidad', DB::raw('r.fecha::text AS fecha'), 'h.horas', 'h.cuadrilla_real as cuadrilla'])->groupBy(['partida', 'clave']);
     }
 
-    /** Lo que se cambió en la pestaña «Horas» para el cargo o equipo de ese nombre. */
-    public static function costoCambiado(Presupuesto $p, string $grupo, string $nombre): ?string
+    /** Los costos por hora que se cambiaron en la pestaña «Horas». @return Collection<string, string> por «grupo|nombre» */
+    public static function costosCambiados(Presupuesto $p): Collection
     {
-        return PresupuestoHora::where('presupuesto_id', $p->id)->where('tipo', array_search($grupo, self::TIPOS, true))->where('clave', HorasTym::clave($nombre))->where('no_cuenta', false)->value('costo');
+        return PresupuestoHora::where('presupuesto_id', $p->id)->where('no_cuenta', false)->whereNotNull('costo')->get()->mapWithKeys(fn ($h) => [self::TIPOS[$h->tipo].'|'.$h->clave => $h->costo]);
     }
 
-    /** El precio por hora de un recurso en los demás APUs, para el que se agregó a una partida que no lo tiene. */
-    public static function precioEnLaObra(Collection $recursos, string $grupo, string $clave): ?string
+    /** El precio por hora de cada recurso en toda la obra, para el que se agregó a una partida que no lo tiene. @return Collection<string, string> por clave */
+    public static function preciosDeLaObra(Collection $recursos): Collection
     {
-        return self::enHoras($recursos, array_search($grupo, self::TIPOS, true))[$clave]['precio'] ?? null;
+        return collect(array_keys(self::TIPOS))->flatMap(fn (string $tipo) => self::enHoras($recursos, $tipo)->map(fn ($r) => $r['precio']));
     }
 
     /** Los recursos de ese tipo que se miden en horas, sumados en toda la obra. @return Collection<string, array<string, mixed>> por clave */

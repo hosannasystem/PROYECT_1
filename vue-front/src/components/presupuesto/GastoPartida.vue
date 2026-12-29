@@ -2,7 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { verGastoPartida } from '@/api/controlGasto'
-import { numeroS10, simboloMoneda, GRUPOS_COSTO } from '@/utils/presupuesto'
+import { numeroS10, simboloMoneda, sumarMontos, GRUPOS_COSTO } from '@/utils/presupuesto'
 import { fechaCorta } from '@/utils/cronograma'
 import ComprasGasto from './ComprasGasto.vue'
 
@@ -32,6 +32,20 @@ const detallesComprados = (row) => (row.detalle ? [] : datos.value.insumos.filte
 /** Un detalle no lleva precio ni saldo propios: su precio sale en la fila de su material. Solo si ese material ya no está en la lista se muestran en la suya. */
 const enSuMaterial = (row) => row.detalle && datos.value.insumos.some((x) => !x.detalle && x.insumo === row.detalle_de)
 const pasaPrecio = (row, x) => row.precio_apu !== null && x.unidad === row.unidad && Number(x.precio_compra) > Number(row.precio_apu)
+const MONTOS = ['presupuestado', 'gastado', 'en_tramite', 'saldo']
+/** La fila de total de un cuadro; su saldo cuenta también lo comprado como detalle. De la mano de obra, además las horas. */
+const pie = (filas) => ({ columns }) => {
+  const t = Object.fromEntries(MONTOS.map((c) => [c, sumarMontos(filas.map((f) => f[c]))]))
+  t.saldo = sumarMontos([t.presupuestado, -t.gastado, -t.en_tramite])
+  if (filas.every((f) => f.tipo === 'mano_obra' && f.horas)) Object.assign(t, { previstas: sumarMontos(filas.map((f) => f.cantidad)), reales: sumarMontos(filas.map((f) => f.horas.reales)) })
+  return columns.map((c) => (['Insumo', 'Recurso'].includes(c.label) ? 'Total' : c.columnKey in t ? numeroS10(t[c.columnKey]) : ''))
+}
+/** Lo de los grupos marcados: lo mismo que su fila en la lista de partidas. */
+const total = computed(() => {
+  const suyos = props.grupos.map((g) => datos.value?.grupos[g]).filter(Boolean)
+  return Object.fromEntries(MONTOS.map((c) => [c, sumarMontos(suyos.map((x) => x[c]))]))
+})
+const TOTALES = { presupuestado: 'Presupuestado', gastado: 'Gastado', en_tramite: 'En trámite', saldo: 'Saldo' }
 const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
 </script>
 
@@ -41,7 +55,7 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
       <template v-if="datos">
         <template v-if="conMateriales">
         <h4 class="mb-1 font-semibold">Insumos materiales</h4>
-        <el-table :data="datos.insumos" border size="small" row-key="insumo" empty-text="Sin insumos materiales" data-tabla-gasto-insumos>
+        <el-table :data="datos.insumos" border size="small" row-key="insumo" empty-text="Sin insumos materiales" show-summary :summary-method="pie(datos.insumos)" data-tabla-gasto-insumos>
           <el-table-column type="expand">
             <template #default="{ row }">
               <div class="space-y-2 px-4 py-2">
@@ -69,10 +83,10 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="Presupuestado" width="115" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestado) }}</template></el-table-column>
-          <el-table-column label="Gastado" width="105" align="right"><template #default="{ row }"><span :data-gastado="row.insumo">{{ numeroS10(row.gastado) }}</span></template></el-table-column>
-          <el-table-column label="En trámite" width="105" align="right"><template #default="{ row }">{{ numeroS10(row.en_tramite) }}</template></el-table-column>
-          <el-table-column label="Saldo" width="105" align="right">
+          <el-table-column label="Presupuestado" column-key="presupuestado" width="115" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestado) }}</template></el-table-column>
+          <el-table-column label="Gastado" column-key="gastado" width="105" align="right"><template #default="{ row }"><span :data-gastado="row.insumo">{{ numeroS10(row.gastado) }}</span></template></el-table-column>
+          <el-table-column label="En trámite" column-key="en_tramite" width="105" align="right"><template #default="{ row }">{{ numeroS10(row.en_tramite) }}</template></el-table-column>
+          <el-table-column label="Saldo" column-key="saldo" width="105" align="right">
             <template #default="{ row }"><b v-if="!enSuMaterial(row)" :class="{ 'text-red-600': row.pasa_costo }" data-saldo-insumo>{{ numeroS10(row.saldo) }}</b><div v-if="row.sin_cambio" class="text-xs text-red-600">falta tipo de cambio</div></template>
           </el-table-column>
         </el-table>
@@ -80,9 +94,9 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
         </template>
         <section v-for="s in secciones" :key="s.valor" class="mt-4" :data-seccion-gasto="s.valor">
           <h4 class="font-semibold">{{ s.texto }}</h4>
-          <p v-if="s.valor === 'mano_obra'" class="mb-1 text-xs text-gray-500">Horas de los reportes diarios aprobados. En el total de la obra se cuentan las del tareo (pestaña «Horas (HH y HM)»), para no sumarlas dos veces.</p>
-          <p v-else-if="s.valor === 'equipo'" class="mb-1 text-xs text-gray-500">Horas de los reportes diarios aprobados. El equipo alquilado se cuenta por su orden, no por sus horas. En el total de la obra, los propios van por sus partes (pestaña «Horas (HH y HM)»).</p>
-          <el-table :data="s.filas" border size="small" row-key="clave" :data-tabla-recursos="s.valor">
+          <p v-if="s.valor === 'mano_obra'" class="mb-1 text-xs text-gray-500">Horas de los reportes diarios aprobados. Son las mismas del tareo, vistas por partida: en el total de la obra no se cuentan dos veces.</p>
+          <p v-else-if="s.valor === 'equipo'" class="mb-1 text-xs text-gray-500">Horas de los reportes diarios aprobados. El equipo alquilado se cuenta por su orden, no por sus horas.</p>
+          <el-table :data="s.filas" border size="small" row-key="clave" show-summary :summary-method="pie(s.filas)" :data-tabla-recursos="s.valor">
             <el-table-column type="expand">
               <template #default="{ row }">
                 <div class="space-y-2 px-4 py-2">
@@ -99,13 +113,13 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
               </template>
             </el-table-column>
             <el-table-column label="Recurso" min-width="220"><template #default="{ row }">{{ row.descripcion }} <span v-if="row.porcentaje === null" class="text-gray-500">({{ row.unidad }})</span><div v-if="row.quitado" class="text-xs text-gray-500">Ya no está en el APU</div><div v-else-if="row.agregado" class="text-xs text-gray-500">Agregado en el reporte diario: no está en el APU</div></template></el-table-column>
-            <el-table-column label="Previsto" :width="s.valor === 'mano_obra' ? 110 : 190" align="right"><template #default="{ row }">{{ row.porcentaje === null ? numeroS10(row.cantidad, 4) : `${numeroS10(row.porcentaje, 2)} % de la mano de obra` }}</template></el-table-column>
-            <el-table-column v-if="s.porHoras" label="Horas reales" width="110" align="right"><template #default="{ row }"><span v-if="row.horas" :class="{ 'text-red-600 font-semibold': row.horas.pasa }" :data-horas-reales="row.descripcion">{{ numeroS10(row.horas.reales) }}</span></template></el-table-column>
+            <el-table-column label="Previsto" column-key="previstas" :width="s.valor === 'mano_obra' ? 110 : 190" align="right"><template #default="{ row }">{{ row.porcentaje === null ? numeroS10(row.cantidad, 4) : `${numeroS10(row.porcentaje, 2)} % de la mano de obra` }}</template></el-table-column>
+            <el-table-column v-if="s.porHoras" label="Horas reales" column-key="reales" width="110" align="right"><template #default="{ row }"><span v-if="row.horas" :class="{ 'text-red-600 font-semibold': row.horas.pasa }" :data-horas-reales="row.descripcion">{{ numeroS10(row.horas.reales) }}</span></template></el-table-column>
             <el-table-column label="Precio APU" width="120" align="right"><template #default="{ row }">{{ row.porcentaje === null ? numeroS10(row.precio, 4) : '' }}</template></el-table-column>
-            <el-table-column label="Presupuestado" width="115" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestado) }}</template></el-table-column>
-            <el-table-column label="Gastado" width="105" align="right"><template #default="{ row }"><span :data-gastado="row.descripcion">{{ numeroS10(row.gastado) }}</span></template></el-table-column>
-            <el-table-column v-if="s.valor !== 'mano_obra'" label="En trámite" width="105" align="right"><template #default="{ row }">{{ numeroS10(row.en_tramite) }}</template></el-table-column>
-            <el-table-column label="Saldo" width="105" align="right">
+            <el-table-column label="Presupuestado" column-key="presupuestado" width="115" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestado) }}</template></el-table-column>
+            <el-table-column label="Gastado" column-key="gastado" width="105" align="right"><template #default="{ row }"><span :data-gastado="row.descripcion">{{ numeroS10(row.gastado) }}</span></template></el-table-column>
+            <el-table-column v-if="s.valor !== 'mano_obra'" label="En trámite" column-key="en_tramite" width="105" align="right"><template #default="{ row }">{{ numeroS10(row.en_tramite) }}</template></el-table-column>
+            <el-table-column label="Saldo" column-key="saldo" width="105" align="right">
               <template #default="{ row }"><b :class="{ 'text-red-600': row.pasa_costo }" :data-saldo-recurso="row.descripcion">{{ numeroS10(row.saldo) }}</b><div v-if="row.sin_cambio" class="text-xs text-red-600">falta tipo de cambio</div></template>
             </el-table-column>
           </el-table>
@@ -114,6 +128,10 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
           <h4 class="mb-1 mt-4 font-semibold">Pedido para esta partida, fuera de presupuesto</h4>
           <ComprasGasto :compras="fuera" :moneda="datos.moneda" />
         </template>
+        <div class="mt-4 flex flex-wrap items-baseline justify-end gap-x-6 gap-y-1 rounded-lg bg-gray-50 px-4 py-2 dark:bg-gray-800" data-total-partida>
+          <b class="mr-auto">Total de la partida</b>
+          <span v-for="(texto, c) in TOTALES" :key="c">{{ texto }}: <b :class="{ 'text-red-600': c === 'saldo' && total.saldo < 0 }">{{ dinero(total[c]) }}</b></span>
+        </div>
       </template>
     </div>
   </el-dialog>

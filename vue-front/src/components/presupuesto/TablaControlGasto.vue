@@ -7,12 +7,12 @@ import ControlGastosGenerales from './ControlGastosGenerales.vue'
 import HorasTym from './HorasTym.vue'
 import HorasApu from './HorasApu.vue'
 import { opcionesControlGasto, verControlGasto } from '@/api/controlGasto'
-import { numeroS10, simboloMoneda, nombreProyecto, GRUPOS_COSTO } from '@/utils/presupuesto'
+import { numeroS10, simboloMoneda, nombreProyecto, sumarMontos as sumar, GRUPOS_COSTO } from '@/utils/presupuesto'
 
 /**
  * «Control del gasto» (gerente y administrador corporativo): el costo directo de los APUs
  * contra las órdenes de compra, por partida y para los grupos marcados. La mano de
- * obra y los equipos propios se suman por sus horas en toda la obra (otra pestaña). Al tocar una partida se ve cada
+ * obra y los equipos propios van por sus horas: en cada partida, las de sus reportes diarios; en el total, las de toda la obra. Al tocar una partida se ve cada
  * insumo con sus pedidos y órdenes. En otras pestañas, los gastos generales y lo que se compró fuera del presupuesto. Un
  * presupuesto TYM no tiene APUs: su costo directo se ve por monto.
  */
@@ -64,7 +64,6 @@ async function recargar() {
 }
 const conMovimiento = (p) => p.gastado || p.en_tramite || p.pasa_cantidad || p.fuera || p.sin_cambio
 const marcado = (g) => grupos.value.includes(g)
-const sumar = (montos) => montos.reduce((s, m) => s + Math.round(Number(m || 0) * 100), 0) / 100
 const presupuestoDe = (g) => sumar((datos.value?.partidas || []).map((p) => p.grupos[g]?.presupuestado))
 const MONTOS = ['presupuestado', 'gastado', 'en_tramite', 'saldo']
 /** Cada partida con solo los grupos marcados. */
@@ -78,29 +77,34 @@ const porGrupos = computed(() => (datos.value?.partidas || []).filter((p) => gru
   }
 }))
 const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
-/** Lo que cuestan las horas de los grupos marcados: es de toda la obra, no de una partida. */
-const HORAS = { mano_obra: { gasto_de: 'Mano de obra', faltan: ['cargo del tareo', 'cargos del tareo'] }, equipo: { gasto_de: 'Equipos propios', faltan: ['equipo de los partes', 'equipos de los partes'] } }
-const horas = computed(() => Object.entries(datos.value?.horas || {}).filter(([g]) => marcado(g)).map(([g, h]) => ({ ...h, ...HORAS[g], grupo: g })))
-const gastoHoras = computed(() => sumar(horas.value.map((h) => h.gasto)))
+/** Lo que cuestan las horas de los grupos marcados en toda la obra. Las de los reportes diarios ya están en sus partidas: son parte de las del tareo, no otras. */
+const HORAS = { mano_obra: { gasto_de: 'Mano de obra', segun: 'el tareo', faltan: ['cargo del tareo', 'cargos del tareo'] }, equipo: { gasto_de: 'Equipos propios', segun: 'los partes de equipos', faltan: ['equipo de los partes', 'equipos de los partes'] } }
+const horas = computed(() => Object.entries(datos.value?.horas || {}).filter(([g]) => marcado(g)).map(([g, h]) => ({ ...h, ...HORAS[g], grupo: g, sin_partida: Math.max(0, sumar([h.gasto, -h.en_partidas])) })))
+/** Lo que falta sumar a las partidas para tener todas las horas de la obra. */
+const sinPartida = computed(() => sumar(horas.value.map((h) => h.sin_partida)))
+const conHoras = computed(() => horas.value.some((h) => Number(h.gasto) || Number(h.en_partidas)))
 /** Los grupos marcados sin órdenes ni horas: su saldo es todo lo presupuestado. */
 const sinGasto = computed(() => GRUPOS_COSTO.filter((g) => marcado(g.valor) && presupuestoDe(g.valor) && !Number(datos.value.horas[g.valor]?.gasto) && !datos.value.partidas.some((p) => Number(p.grupos[g.valor]?.gastado) || Number(p.grupos[g.valor]?.en_tramite))).map((g) => g.texto))
 const avisosGasto = computed(() => [
   sinGasto.value.length && `${sinGasto.value.join(', ')}: todavía sin gasto registrado. Su saldo es todo lo presupuestado.`,
-  ...horas.value.filter((h) => Number(h.gasto)).map((h) => `${h.gasto_de}: ${dinero(h.gasto)} por sus horas en toda la obra. Está en el total, no en cada partida: al abrir una partida se ven las de sus reportes diarios.`),
+  ...horas.value.filter((h) => h.sin_partida).map((h) => `${h.gasto_de}: ${h.segun} suma ${dinero(h.gasto)}. ${dinero(h.en_partidas)} ya están en sus partidas, por los reportes diarios aprobados; los otros ${dinero(h.sin_partida)} están solo en el total de arriba.`.replace('equipos suma ', 'equipos suman ')),
+  ...horas.value.filter((h) => sumar([h.en_partidas, -h.gasto]) > 0).map((h) => `${h.gasto_de}: los reportes diarios aprobados suman ${dinero(h.en_partidas)} y ${h.segun}, ${dinero(h.gasto)}. Revisa si falta llenar algo; el total lleva lo de los reportes.`),
   ...horas.value.filter((h) => h.sin_enlazar).map((h) => `Falta decir a qué recurso ${h.sin_enlazar === 1 ? 'va' : 'van'} ${h.sin_enlazar} ${h.faltan[h.sin_enlazar === 1 ? 0 : 1]}: sus horas no se suman.`),
 ].filter(Boolean))
 const filas = computed(() => porGrupos.value.filter((p) => !soloMovidas.value || conMovimiento(p)))
 const tarjetas = computed(() => {
   const t = Object.fromEntries(MONTOS.map((c) => [c, sumar(porGrupos.value.map((p) => p[c]))]))
-  t.gastado = sumar([t.gastado, gastoHoras.value])
-  t.saldo = sumar([t.saldo, -gastoHoras.value])
+  t.gastado = sumar([t.gastado, sinPartida.value])
+  t.saldo = sumar([t.saldo, -sinPartida.value])
   return [
     { clave: 'presupuestado', texto: 'Presupuestado', valor: t.presupuestado },
-    { clave: 'gastado', texto: gastoHoras.value ? 'Gastado (órdenes aprobadas y horas)' : 'Gastado (órdenes aprobadas)', valor: t.gastado },
+    { clave: 'gastado', texto: conHoras.value ? 'Gastado (órdenes aprobadas y horas)' : 'Gastado (órdenes aprobadas)', valor: t.gastado },
     { clave: 'en_tramite', texto: 'En trámite (por aprobar o recibido sin orden)', valor: t.en_tramite },
     { clave: 'saldo', texto: 'Saldo', valor: t.saldo, rojo: Number(t.saldo) < 0 },
   ]
 })
+/** El total de las partidas que se ven. */
+const pie = ({ columns }) => columns.map((c) => (c.property === 'item' ? 'Total' : c.label === 'Partida' ? `${filas.value.length} ${filas.value.length === 1 ? 'partida' : 'partidas'}` : MONTOS.includes(c.columnKey) ? numeroS10(sumar(filas.value.map((p) => p[c.columnKey]))) : ''))
 function abrir(p) {
   abierta.value = p
   viendo.value = true
@@ -148,7 +152,7 @@ function abrir(p) {
           <el-alert v-if="porGrupos.some((p) => p.sin_cambio)" class="!mb-3" type="warning" show-icon :closable="false" data-aviso="sin-cambio"
             title="Hay compras en otra moneda que no se sumaron porque falta el tipo de cambio de su fecha. Pide a Contabilidad o Logística que lo registre." />
           <el-checkbox v-model="soloMovidas" class="mb-1" data-solo-movidas>Ver solo las partidas con pedidos o gasto</el-checkbox>
-          <el-table :data="filas" border size="small" max-height="62vh" row-class-name="cursor-pointer" :empty-text="grupos.length ? 'No hay partidas para mostrar' : 'Marca al menos un grupo'" data-tabla-gasto @row-click="abrir">
+          <el-table :data="filas" border size="small" max-height="62vh" row-class-name="cursor-pointer" :empty-text="grupos.length ? 'No hay partidas para mostrar' : 'Marca al menos un grupo'" show-summary :summary-method="pie" data-tabla-gasto @row-click="abrir">
             <el-table-column label="Ítem" prop="item" width="100" />
             <el-table-column label="Partida" min-width="240">
               <template #default="{ row }">
@@ -163,10 +167,10 @@ function abrir(p) {
               </template>
             </el-table-column>
             <el-table-column label="Metrado" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.metrado, 4) }} {{ row.unidad }}</template></el-table-column>
-            <el-table-column label="Presupuestado" width="130" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestado) }}</template></el-table-column>
-            <el-table-column label="Gastado" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.gastado) }}</template></el-table-column>
-            <el-table-column label="En trámite" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.en_tramite) }}</template></el-table-column>
-            <el-table-column label="Saldo" width="120" align="right"><template #default="{ row }"><b :class="{ 'text-red-600': Number(row.saldo) < 0 }">{{ numeroS10(row.saldo) }}</b></template></el-table-column>
+            <el-table-column label="Presupuestado" column-key="presupuestado" width="130" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestado) }}</template></el-table-column>
+            <el-table-column label="Gastado" column-key="gastado" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.gastado) }}</template></el-table-column>
+            <el-table-column label="En trámite" column-key="en_tramite" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.en_tramite) }}</template></el-table-column>
+            <el-table-column label="Saldo" column-key="saldo" width="120" align="right"><template #default="{ row }"><b :class="{ 'text-red-600': Number(row.saldo) < 0 }">{{ numeroS10(row.saldo) }}</b></template></el-table-column>
             <el-table-column width="80" align="center"><template #default="{ row }"><el-button link type="primary" size="small" :data-ver-gasto="row.item" @click.stop="abrir(row)">Ver</el-button></template></el-table-column>
           </el-table>
         </template>

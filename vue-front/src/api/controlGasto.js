@@ -8,7 +8,7 @@ export function opcionesControlGasto(quien) {
   return request({ url: `${base(quien)}/opciones`, method: 'get' })
 }
 
-/** { moneda, horas: { mano_obra, equipo: { gasto, sin_enlazar } }, partidas: [{ id, item, …, grupos: { material: { presupuestado, gastado, en_tramite, saldo, sin_cambio, pasa_costo, pasa_cantidad, fuera }, … } }], sin_partida: { gastado, en_tramite, compras }, fuera: { utilidad: { prevista, usada, queda }, compras: [{ descripcion, centro, ordenes, monto, decision }] } } */
+/** { moneda, horas: { mano_obra, equipo: { gasto, en_partidas: lo de los reportes diarios, sin_enlazar } }, partidas: [{ id, item, …, grupos: { material: { presupuestado, gastado, gasto_horas: ya está en gastado, en_tramite, saldo, sin_cambio, pasa_costo, pasa_cantidad, fuera }, … } }], sin_partida: { gastado, en_tramite, compras }, fuera: { utilidad: { prevista, usada, queda }, compras: [{ descripcion, centro, ordenes, monto, decision }] } } */
 export function verControlGasto(quien, proyectoId) {
   return request({ url: `${base(quien)}/${proyectoId}`, method: 'get', timeout: 60000 })
 }
@@ -23,7 +23,7 @@ export function guardarHorasApu(proyectoId, filas) {
   return request({ url: `${base('empleado')}/${proyectoId}/horas`, method: 'put', data: { filas } })
 }
 
-/** { moneda, partida, insumos: [{ insumo, necesita, costo_apu, complemento, pedido, gastado, saldo, compras… }], fuera: [compras],
+/** { moneda, partida, grupos: como en verControlGasto, insumos: [{ insumo, necesita, costo_apu, complemento, pedido, gastado, saldo, compras… }], fuera: [compras],
  *   recursos: [{ clave, tipo, …, horas: solo lo que va por horas, de los reportes diarios aprobados: { reales, pasa, costo, cambiado, con_orden, dias: [{ fecha, horas, cuadrilla }] } }] } */
 export function verGastoPartida(quien, proyectoId, partidaId) {
   return request({ url: `${base(quien)}/${proyectoId}/partidas/${partidaId}`, method: 'get' })

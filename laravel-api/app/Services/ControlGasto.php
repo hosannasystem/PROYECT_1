@@ -26,8 +26,8 @@ use Illuminate\Support\Facades\DB;
  * APUs contra lo que dicen las órdenes, por partida y por insumo.
  * - Los materiales se comparan por insumo; los subcontratos, los equipos alquilados y las
  *   herramientas, por monto. La mano de obra y los equipos propios, por sus horas en toda la
- *   obra (HorasApu): el tareo no dice de qué partida son. Al abrir una partida se ven las de
- *   sus reportes diarios aprobados, que no se suman a ese total: son las mismas.
+ *   obra (HorasApu): el tareo no dice de qué partida son. Cada partida lleva las de sus
+ *   reportes diarios aprobados, que no se suman a las de la obra: son las mismas.
  * - Gastado: órdenes aprobadas o enviadas al proveedor. En trámite: las que
  *   todavía están en borrador, por aprobar o rechazadas, y lo que el almacén
  *   ya recibió y todavía no tiene orden (al precio acordado).
@@ -48,6 +48,13 @@ class ControlGasto
 
     /** Lo recibido sin orden, por producto del requerimiento (se lee una sola vez). */
     private ?Collection $recibidos = null;
+
+    /** Las horas de los reportes diarios, los costos por hora cambiados y los precios por hora de la obra (HorasApu; se leen una sola vez). */
+    private ?Collection $reportadas = null;
+
+    private ?Collection $costos = null;
+
+    private ?Collection $precios = null;
 
     private ?Collection $fuera = null;
 
@@ -86,20 +93,9 @@ class ControlGasto
             $suyas = $lineas[$p->id] ?? collect();
             $insumos = $this->insumosDe($p, $complementos[$p->id] ?? collect(), $suyas);
             $presupuestado = $this->sumar($insumos, 'costo_apu');
-            $deGrupo = $suyas->groupBy(fn ($l) => self::grupoDe($l));
             $recursos = $this->recursosDe($p, $presupuestado, $suyas);
             $todos->push(...$recursos);
-            $recursos = collect($recursos)->groupBy('tipo');
-            $grupos = $recursos->keys()->concat($deGrupo->keys())->when($insumos, fn ($g) => $g->push('material'))->unique()->mapWithKeys(function (string $g) use ($p, $presupuestado, $insumos, $recursos, $deGrupo) {
-                $filas = $g === 'material' ? collect($insumos) : $recursos[$g] ?? collect();
-                $lineas = $deGrupo[$g] ?? collect();
-
-                return [$g => $this->saldo($g === 'material' ? $presupuestado : $this->sumar($filas, 'presupuestado'), $lineas) + [
-                    'pasa_costo' => $filas->contains('pasa_costo', true),
-                    'pasa_cantidad' => $filas->contains('pasa_cantidad', true),
-                    'fuera' => $lineas->filter(fn ($l) => self::esFuera($l))->count(),
-                ]];
-            });
+            $grupos = $this->grupos($insumos, $this->conHoras($p, $recursos), $suyas);
 
             // Sueltos van los de los materiales, como en `total`.
             $material = $grupos['material'] ?? $this->saldo('0.00', collect()) + ['pasa_costo' => false, 'pasa_cantidad' => false, 'fuera' => 0];
@@ -109,8 +105,34 @@ class ControlGasto
 
         $horas = HorasApu::ver($this->proyecto, $this->presupuesto, $todos);
 
-        return $comun + ['horas' => collect(HorasApu::TIPOS)->mapWithKeys(fn (string $grupo, string $tipo) => [$grupo => ['gasto' => $horas[$tipo]['total']['gasto'], 'sin_enlazar' => $horas[$tipo]['sin_enlazar']->count()]]),
+        return $comun + ['horas' => collect(HorasApu::TIPOS)->mapWithKeys(fn (string $grupo, string $tipo) => [$grupo => ['gasto' => $horas[$tipo]['total']['gasto'], 'en_partidas' => $this->sumar($filas->map(fn ($f) => $f['grupos'][$grupo] ?? null)->filter(), 'gasto_horas'), 'sin_enlazar' => $horas[$tipo]['sin_enlazar']->count()]]),
             'partidas' => $filas, 'total' => $this->conTotal($filas)['total']];
+    }
+
+    /**
+     * Lo de cada grupo del costo directo en una partida: órdenes y horas de sus reportes diarios (`gasto_horas`, que ya está en `gastado`).
+     *
+     * @param  list<array<string, mixed>>  $insumos
+     * @param  list<array<string, mixed>>  $recursos  con sus horas
+     * @return Collection<string, array<string, mixed>>
+     */
+    private function grupos(array $insumos, array $recursos, Collection $lineas): Collection
+    {
+        $deGrupo = $lineas->groupBy(fn ($l) => self::grupoDe($l));
+        $recursos = collect($recursos)->groupBy('tipo');
+
+        return $recursos->keys()->concat($deGrupo->keys())->when($insumos, fn ($g) => $g->push('material'))->unique()->mapWithKeys(function (string $g) use ($insumos, $recursos, $deGrupo) {
+            $filas = $g === 'material' ? collect($insumos) : $recursos[$g] ?? collect();
+            $lineas = $deGrupo[$g] ?? collect();
+            $saldo = $this->saldo($this->sumar($filas, $g === 'material' ? 'costo_apu' : 'presupuestado'), $lineas);
+            $horas = $this->sumar($filas->pluck('horas')->filter(), 'gasto');
+
+            return [$g => array_merge($saldo, ['gastado' => bcadd($saldo['gastado'], $horas, 2), 'saldo' => bcsub($saldo['saldo'], $horas, 2), 'gasto_horas' => $horas,
+                'pasa_costo' => $filas->contains('pasa_costo', true),
+                'pasa_cantidad' => $filas->contains('pasa_cantidad', true),
+                'fuera' => $lineas->filter(fn ($l) => self::esFuera($l))->count(),
+            ])];
+        });
     }
 
     /**
@@ -263,10 +285,13 @@ class ControlGasto
         $lineas = $this->lineas(fn ($q) => $q->where('c.presupuesto_partida_id', $p->id));
         $insumos = $this->insumosDe($p, ApuComplemento::where('presupuesto_partida_id', $p->id)->orderBy('orden')->get(), $lineas);
 
+        $recursos = $this->conHoras($p, $this->recursosDe($p, $this->sumar($insumos, 'costo_apu'), $lineas));
+
         return [
             'moneda' => $this->presupuesto->moneda,
             'partida' => $this->filaPartida($p),
-            'recursos' => array_map(fn ($x) => $this->conCompras($x), $this->conHoras($p, $this->recursosDe($p, $this->sumar($insumos, 'costo_apu'), $lineas))),
+            'grupos' => $this->grupos($insumos, $recursos, $lineas),
+            'recursos' => array_map(fn ($x) => $this->conCompras($x), $recursos),
             'insumos' => array_map(fn ($x) => $this->conCompras($x), $insumos),
             'fuera' => $lineas->filter(fn ($l) => self::esFuera($l))->map(fn ($l) => $this->lineaVista($l) + ['grupo' => self::grupoDe($l)])->values(),
         ];
@@ -280,7 +305,9 @@ class ControlGasto
      */
     private function conHoras(PresupuestoPartida $p, array $recursos): array
     {
-        $horas = HorasApu::deLosReportes($this->proyecto, $p->id);
+        $this->reportadas ??= HorasApu::deLosReportes($this->proyecto);
+        $this->costos ??= HorasApu::costosCambiados($this->presupuesto);
+        $horas = $this->reportadas[$p->id] ?? collect();
         $filas = collect($recursos)->keyBy('clave');
         // Lo que se agregó en el reporte sin estar en el APU de esta partida.
         $filas = $filas->union($horas->diffKeys($filas)->map(fn ($hs, string $clave) => ['clave' => $clave, 'tipo' => $hs[0]->tipo, 'descripcion' => $hs[0]->descripcion, 'unidad' => $hs[0]->unidad,
@@ -292,14 +319,14 @@ class ControlGasto
             }
             $suyas = $horas[$clave] ?? collect();
             $reales = $suyas->reduce(fn ($s, $h) => bcadd($s, $h->horas, 2), '0.00');
-            $cambiado = HorasApu::costoCambiado($this->presupuesto, $x['tipo'], $x['descripcion']);
-            $costo = $cambiado ?? ($x['precio'] !== null ? Apu::redondear($x['precio'], 2) : ($suyas->isEmpty() ? null : HorasApu::precioEnLaObra($this->recursosDeLaObra(), $x['tipo'], $clave)));
+            $cambiado = $this->costos[$x['tipo'].'|'.HorasTym::clave($x['descripcion'])] ?? null;
+            $costo = $cambiado ?? ($x['precio'] !== null ? Apu::redondear($x['precio'], 2) : ($suyas->isEmpty() ? null : ($this->precios ??= HorasApu::preciosDeLaObra($this->recursosDeLaObra()))[$clave] ?? null));
             $conOrden = $x['compras']->contains(fn ($l) => $l->monto !== null);
             $gasto = $costo === null || $conOrden ? '0.00' : Apu::redondear(bcmul($reales, $costo, 8), 2);
             $saldo = bcsub($x['saldo'], $gasto, 2);
 
             return array_merge($x, ['gastado' => bcadd($x['gastado'], $gasto, 2), 'saldo' => $saldo, 'pasa_costo' => bccomp($saldo, '0', 2) < 0,
-                'horas' => ['reales' => $reales, 'pasa' => bccomp($reales, $x['cantidad'], 2) > 0, 'costo' => $costo, 'cambiado' => $cambiado !== null, 'con_orden' => $conOrden,
+                'horas' => ['reales' => $reales, 'gasto' => $gasto, 'pasa' => bccomp($reales, $x['cantidad'], 2) > 0, 'costo' => $costo, 'cambiado' => $cambiado !== null, 'con_orden' => $conOrden,
                     'dias' => $suyas->map(fn ($h) => ['fecha' => $h->fecha, 'horas' => $h->horas, 'cuadrilla' => $h->cuadrilla])->values()]]);
         })->values()->all();
     }
