@@ -14,7 +14,7 @@ const props = defineProps({
 const emit = defineEmits(['cambio'])
 
 const suyo = computed(() => new Map(props.partida.insumos_partida.map((x) => [x.clave, x])))
-/** Al llenar, el que se compra por sus detalles solo sale si se entregó o se usó con su propio nombre. */
+/** El insumo maestro (el que se compra por sus detalles) solo se llena si se entregó o se usó con su propio nombre. */
 const delApu = computed(() => props.partida.insumos_partida.filter((x) => !x.reemplazado || Number(x.entregado) || Number(x.otros_dias) || x.clave in props.escrito.insumos))
 const filas = computed(() => {
   const base = props.edita
@@ -26,8 +26,23 @@ const filas = computed(() => {
     const total = tresDecimales(Number(x.otros_dias || 0) + (x.hoy || 0))
     return { ...x, entregado, total, saldo: tresDecimales(entregado - total) }
   })
-  return props.edita ? [...todas, { agregar: true, clave: '+' }] : todas
+  const conMaestros = agrupar(todas)
+  return props.edita ? [...conMaestros, { agregar: true, clave: '+' }] : conMaestros
 })
+/** Cada maestro encima de sus detalles; si no se llena, sale solo con su cantidad del APU. */
+function agrupar(todas) {
+  const maestros = props.partida.insumos_partida.filter((x) => x.reemplazado && todas.some((f) => f.detalle_de === x.descripcion))
+  const suyos = (m) => todas.filter((f) => f.detalle_de === m.descripcion)
+  const deMaestro = (f) => maestros.find((m) => m.clave === f.clave || m.descripcion === f.detalle_de)
+  const van = new Set()
+  return todas.flatMap((f) => {
+    const m = deMaestro(f)
+    if (!m) return [f]
+    if (van.has(m.clave)) return []
+    van.add(m.clave)
+    return [{ ...(todas.find((x) => x.clave === m.clave) || { ...m, soloCantidad: true }), maestro: true }, ...suyos(m)]
+  })
+}
 const porAgregar = computed(() => props.otros.filter((o) => !filas.value.some((f) => f.clave === o.clave)))
 function agregar(clave) {
   props.escrito.otrosInsumos.push(props.otros.find((o) => o.clave === clave))
@@ -47,9 +62,11 @@ function quitar(clave) {
           <el-option v-for="o in porAgregar" :key="o.clave" :value="o.clave" :label="`${o.descripcion} (${o.unidad})`" />
         </el-select>
         <template v-else>
-          {{ row.descripcion }}
-          <span v-if="row.detalle_de" class="text-xs text-gray-500">para {{ row.detalle_de }}</span>
-          <span v-else-if="!row.en_apu" class="text-xs text-gray-500">fuera del APU</span>
+          <b v-if="row.maestro" :data-maestro="row.descripcion">{{ row.descripcion }}</b>
+          <span v-else :class="{ 'pl-4': row.detalle_de }">{{ row.descripcion }}</span>
+          <span v-if="row.maestro" class="ml-1 text-xs text-gray-500">insumo maestro<template v-if="row.soloCantidad">: se llena en sus detalles</template></span>
+          <span v-else-if="row.detalle_de" class="ml-1 text-xs text-gray-500">para {{ row.detalle_de }}</span>
+          <span v-else-if="!row.en_apu" class="ml-1 text-xs text-gray-500">fuera del APU</span>
           <el-button v-if="row.agregado" link type="danger" size="small" :icon="Delete" class="ml-1" aria-label="Quitar" @click="quitar(row.clave)" />
           <div v-if="row.saldo < 0" class="text-xs text-amber-600 dark:text-amber-400" :data-de-mas="row.descripcion">Se consumió {{ numeroS10(-row.saldo, 4) }} más de lo entregado con vales.</div>
         </template>
@@ -59,15 +76,15 @@ function quitar(clave) {
     <el-table-column :label="`APU total (${numeroS10(partida.metrado, 4)} ${partida.unidad})`" width="100" align="right"><template #default="{ row }"><span v-if="!row.agregar" :data-apu-total="row.descripcion">{{ row.apu_partida ? numeroS10(row.apu_partida, 4) : '-' }}</span></template></el-table-column>
     <el-table-column label="Consumido hoy" width="105" align="right">
       <template #default="{ row }">
-        <template v-if="row.agregar" />
+        <template v-if="row.agregar || row.soloCantidad" />
         <el-input v-else-if="edita" v-model="escrito.insumos[row.clave]" size="small" inputmode="decimal" maxlength="13" class="derecha" :class="{ 'con-error': Number.isNaN(row.hoy) }" :data-insumo="row.descripcion" @input="emit('cambio')" />
         <b v-else>{{ numeroS10(row.hoy, 4) }}</b>
       </template>
     </el-table-column>
-    <el-table-column label="Entregado con vales" width="105" align="right"><template #default="{ row }">{{ row.agregar ? '' : numeroS10(row.entregado, 4) }}</template></el-table-column>
-    <el-table-column label="Consumido total" width="100" align="right"><template #default="{ row }">{{ row.agregar ? '' : numeroS10(row.total, 4) }}</template></el-table-column>
+    <el-table-column label="Entregado con vales" width="105" align="right"><template #default="{ row }">{{ row.agregar || row.soloCantidad ? '' : numeroS10(row.entregado, 4) }}</template></el-table-column>
+    <el-table-column label="Consumido total" width="100" align="right"><template #default="{ row }">{{ row.agregar || row.soloCantidad ? '' : numeroS10(row.total, 4) }}</template></el-table-column>
     <el-table-column label="Saldo en campo" width="90" align="right">
-      <template #default="{ row }"><b v-if="!row.agregar" :class="{ 'text-amber-600 dark:text-amber-400': row.saldo < 0 }" :data-saldo="row.descripcion">{{ numeroS10(row.saldo, 4) }}</b></template>
+      <template #default="{ row }"><b v-if="!row.agregar && !row.soloCantidad" :class="{ 'text-amber-600 dark:text-amber-400': row.saldo < 0 }" :data-saldo="row.descripcion">{{ numeroS10(row.saldo, 4) }}</b></template>
     </el-table-column>
     <template #empty>No se escribieron insumos.</template>
   </el-table>
