@@ -418,6 +418,7 @@ class ReportesDiarios
         return ($p->apu?->recursos ?? collect())->filter(fn (ApuRecurso $r) => in_array($r->tipo, ['mano_obra', 'equipo'], true) && Apu::enHoras($r->unidad))
             ->sortBy(fn (ApuRecurso $r) => $r->tipo === 'mano_obra' ? 0 : 1)->groupBy(fn (ApuRecurso $r) => PedidoPorPartida::claveRecurso($r))
             ->map(fn (Collection $rs, string $clave) => ['clave' => $clave, 'tipo' => $rs[0]->tipo, 'descripcion' => $rs[0]->descripcion, 'unidad' => $rs[0]->unidad,
+                'cuadrilla' => $rs->whereNotNull('cuadrilla')->isEmpty() ? null : $rs->reduce(fn ($s, $r) => bcadd($s, $r->cuadrilla ?? '0', 4), '0'),
                 'cantidad' => $rs->reduce(fn ($s, $r) => bcadd($s, $r->cantidad, 8), '0')]); // horas por unidad de metrado
     }
 
@@ -425,7 +426,7 @@ class ReportesDiarios
     private static function otrosRecursos(Collection $partidas): Collection
     {
         return collect(self::CARGOS)->mapWithKeys(fn ($c) => [$k = 'mano_obra|'.ApuComplemento::clave($c, 'HH') => ['clave' => $k, 'tipo' => 'mano_obra', 'descripcion' => $c, 'unidad' => 'HH']])
-            ->union($partidas->flatMap(fn ($p) => self::recursos($p))->map(fn ($r) => Arr::except($r, 'cantidad'))->sortBy([['tipo', 'desc'], ['descripcion', 'asc']])->keyBy('clave'));
+            ->union($partidas->flatMap(fn ($p) => self::recursos($p))->map(fn ($r) => Arr::except($r, ['cantidad', 'cuadrilla']))->sortBy([['tipo', 'desc'], ['descripcion', 'asc']])->keyBy('clave'));
     }
 
     /** Las horas reales de una partida. @return array{0: list<array<string, mixed>>, 1: ?string} las filas y el error */
