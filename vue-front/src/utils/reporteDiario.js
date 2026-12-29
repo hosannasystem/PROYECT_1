@@ -33,5 +33,14 @@ export function horasEscritas(v) {
   return t === '' ? null : /^\d{1,5}(\.\d{1,2})?$/.test(t) ? Number(t) : NaN
 }
 
+export const tresDecimales = (n) => Math.round(n * 1000) / 1000
+/** Lo que da el APU de un insumo para ese metrado, con 4 decimales; null si el APU no lo dice (un detalle o algo agregado). */
+export const insumoApu = (insumo, metrado) => (insumo.cantidad === null ? null : cuatro(Number(insumo.cantidad) * (metradoEscrito(metrado) || 0) + 1e-9))
+/** Cantidad consumida escrita: null si está vacía, NaN si no es válida. */
+export function insumoEscrito(v) {
+  const t = String(v ?? '').trim()
+  return t === '' ? null : /^\d{1,9}(\.\d{1,3})?$/.test(t) ? Number(t) : NaN
+}
+
 /** «29/12/2026 14:05», en hora de Perú. */
 export const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZone: 'America/Lima', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '') : '')

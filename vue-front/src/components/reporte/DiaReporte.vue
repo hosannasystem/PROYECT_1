@@ -27,9 +27,11 @@ const falla = ref('')
 const cargando = ref(true)
 const ocupado = ref(false)
 const bajando = ref(null) // pdf | excel
-const escrito = reactive({}) // id de la partida => { metrado, motivo, horas: { [clave]: texto }, otros: [recurso agregado] }
+const escrito = reactive({}) // id de la partida => { metrado, motivo, horas: { [clave]: texto }, otros: [recurso agregado],
+// insumos: { [clave]: texto }, otrosInsumos: [insumo agregado], herramientas: [{ nombre, cantidad }] }
 const errores = ref({}) // id de la partida => mensaje
 const erroresHoras = ref({})
+const erroresInsumos = ref({})
 const hoja = ref('metrados') // metrados | horas | fotos | comentarios
 const cuadroComentarios = ref(null)
 const cuadroFotos = ref(null)
@@ -71,16 +73,19 @@ const cuantas = (tipo) => filas.value.filter((p) => p.tipo === tipo).length
 const otras = computed(() => (datos.value?.partidas || []).filter((p) => !filas.value.includes(p)))
 const conMetrado = computed(() => (datos.value?.partidas || []).filter((p) => (edita.value ? metradoEscrito(escrito[p.id]?.metrado) > 0 : p.hoy !== null)))
 const conHoras = computed(() => (edita.value ? conMetrado.value : conMetrado.value.filter((p) => p.horas.length)))
+const vacio = (v) => !String(v ?? '').trim()
 /** Cargos y equipos del APU sin horas escritas. */
-const faltanEn = (p) => p.recursos.filter((x) => !String(escrito[p.id].horas[x.clave] ?? '').trim()).length
-const porLlenar = computed(() => (edita.value ? conMetrado.value.reduce((n, p) => n + faltanEn(p), 0) : 0))
-const tieneConsumo = (p) => (edita.value ? metradoEscrito(escrito[p.id]?.metrado) > 0 : p.horas.length > 0)
+const faltanHoras = (p) => p.recursos.filter((x) => vacio(escrito[p.id].horas[x.clave])).length
+const obligatorios = (p) => p.insumos_partida.filter((x) => x.obligatorio)
+const faltanEn = (p) => faltanHoras(p) + obligatorios(p).filter((x) => vacio(escrito[p.id].insumos[x.clave])).length
+const porLlenar = computed(() => (edita.value ? conMetrado.value.reduce((n, p) => n + faltanHoras(p), 0) : 0))
+const tieneConsumo = (p) => (edita.value ? metradoEscrito(escrito[p.id]?.metrado) > 0 : p.horas.length + p.insumos.length + p.herramientas.length > 0)
 function abrirConsumo(p) {
   if (!tieneConsumo(p)) return
   consumo.value = p
   verConsumo.value = true
 }
-const foto = () => JSON.stringify(Object.entries(escrito).filter(([, x]) => String(x.metrado).trim() !== '').map(([id, x]) => [id, x.metrado, x.motivo, Object.entries(x.horas).filter(([, h]) => String(h).trim() !== '')]))
+const foto = () => JSON.stringify(Object.entries(escrito).filter(([, x]) => String(x.metrado).trim() !== '').map(([id, x]) => [id, x.metrado, x.motivo, Object.entries(x.horas).filter(([, h]) => !vacio(h)), Object.entries(x.insumos).filter(([, n]) => !vacio(n)), x.herramientas.filter((h) => !vacio(h.nombre) || !vacio(h.cantidad))]))
 const sucio = () => (edita.value && foto() !== guardado) || !!cuadroComentarios.value?.sucio()
 const sinComentar = computed(() => (datos.value?.comentarios || []).filter((x) => !x.texto).map((x) => x.titulo))
 
@@ -91,6 +96,7 @@ function poner(d) {
   datos.value = d
   errores.value = {}
   erroresHoras.value = {}
+  erroresInsumos.value = {}
   agregadas.value = []
   mostrar.value = 'todas'
   Object.keys(escrito).forEach((k) => delete escrito[k])
@@ -98,6 +104,9 @@ function poner(d) {
     metrado: limpio(p.hoy), motivo: p.motivo || '',
     horas: Object.fromEntries(p.horas.map((h) => [h.clave, limpio(h.reales)])),
     otros: p.horas.filter((h) => !p.recursos.some((x) => x.clave === h.clave)),
+    insumos: Object.fromEntries(p.insumos.map((x) => [x.clave, limpio(x.cantidad)])),
+    otrosInsumos: p.insumos.filter((x) => !p.insumos_partida.some((y) => y.clave === x.clave)),
+    herramientas: p.herramientas.map((h) => ({ nombre: h.nombre, cantidad: limpio(h.cantidad) })),
   }))
   guardado = foto()
 }
@@ -146,20 +155,26 @@ async function guardar(enviar) {
     return ElMessage.error('Hay metrados mal escritos.')
   }
   if (enviar && !(await preguntar('Control de proyecto lo revisará y ya no lo podrás cambiar, salvo que lo observe. ¿Enviar el reporte?', 'Enviar'))) return
-  const lista = conValor.map(([id, x]) => ({ partida_id: Number(id), metrado: String(x.metrado).trim(), motivo: x.motivo, horas: Object.entries(x.horas).map(([clave, horas]) => ({ clave, horas: String(horas).trim() })) }))
+  const lista = conValor.map(([id, x]) => ({ partida_id: Number(id), metrado: String(x.metrado).trim(), motivo: x.motivo, horas: Object.entries(x.horas).map(([clave, horas]) => ({ clave, horas: String(horas).trim() })),
+    insumos: Object.entries(x.insumos).map(([clave, cantidad]) => ({ clave, cantidad: String(cantidad).trim() })), herramientas: x.herramientas }))
   const e = await hacer(() => guardarReporte(props.proyecto.id, props.fecha, lista, r.value?.cambios ?? 0, enviar), enviar ? 'Reporte enviado a Control de proyecto.' : 'Guardado.')
   if (e === true) return
   errores.value = {}
   erroresHoras.value = {}
+  erroresInsumos.value = {}
   for (const [clave, m] of Object.entries(e?.response?.data?.errors || {})) {
-    const n = clave.match(/^filas\.(\d+)\.(horas)?/)
-    if (n) (n[2] ? erroresHoras : errores).value[lista[n[1]].partida_id] = m[0]
+    const n = clave.match(/^filas\.(\d+)\.(horas|insumos)?/)
+    if (n) ({ horas: erroresHoras, insumos: erroresInsumos }[n[2]] || errores).value[lista[n[1]].partida_id] = m[0]
   }
   if (Object.keys(errores.value).length) {
     sinFiltros()
     hoja.value = 'metrados'
   } else if (Object.keys(erroresHoras.value).length) hoja.value = 'horas'
-  else if (e?.response?.data?.errors?.fotos) hoja.value = 'fotos'
+  else if (Object.keys(erroresInsumos.value).length) {
+    sinFiltros()
+    hoja.value = 'metrados'
+    abrirConsumo(datos.value.partidas.find((p) => erroresInsumos.value[p.id]))
+  } else if (e?.response?.data?.errors?.fotos) hoja.value = 'fotos'
 }
 async function preguntar(texto, boton, tipo = 'warning') {
   try {
@@ -298,7 +313,7 @@ onBeforeRouteLeave(salir)
         </el-table-column>
         <el-table-column label="Consumo" width="98" align="center">
           <template #default="{ row }">
-            <el-button v-if="tieneConsumo(row)" size="small" :type="!edita ? '' : erroresHoras[row.id] ? 'danger' : faltanEn(row) ? 'warning' : 'success'" plain :data-consumo="row.item" @click="abrirConsumo(row)">{{ !edita ? 'Ver' : faltanEn(row) ? `Faltan ${faltanEn(row)}` : row.recursos.length ? 'Completo' : 'Agregar' }}</el-button>
+            <el-button v-if="tieneConsumo(row)" size="small" :type="!edita ? '' : erroresHoras[row.id] || erroresInsumos[row.id] ? 'danger' : faltanEn(row) ? 'warning' : 'success'" plain :data-consumo="row.item" @click="abrirConsumo(row)">{{ !edita ? 'Ver' : faltanEn(row) ? `Faltan ${faltanEn(row)}` : row.recursos.length + obligatorios(row).length ? 'Completo' : 'Agregar' }}</el-button>
           </template>
         </el-table-column>
         <el-table-column label="Acumulado" width="90" align="right"><template #default="{ row }">{{ numeroS10(cuenta(row).acumulado, 4) }}</template></el-table-column>
@@ -312,7 +327,7 @@ onBeforeRouteLeave(salir)
           <el-option v-for="p in otras" :key="p.id" :value="p.id" :label="`${p.item} ${p.descripcion}`" />
         </el-select>
       </div>
-      <ConsumoPartida v-model="verConsumo" :partida="consumo" :escrito="escrito" :edita="edita" :otros="datos.otros_recursos" :errores="erroresHoras" />
+      <ConsumoPartida v-model="verConsumo" :partida="consumo" :escrito="escrito" :edita="edita" :otros="datos.otros_recursos" :errores="erroresHoras" :otros-insumos="datos.otros_insumos" :errores-insumos="erroresInsumos" />
     </template>
   </div>
 </template>

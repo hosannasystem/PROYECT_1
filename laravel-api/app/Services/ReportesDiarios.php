@@ -28,7 +28,8 @@ use Illuminate\Validation\ValidationException;
  *   las atrasadas, y puede agregar otra del presupuesto. No ve montos.
  * - Por cada partida con metrado escribe también las horas reales de cada cargo
  *   y equipo; al lado ve las que da el APU para ese metrado. Puede agregar uno
- *   que el APU no tenga.
+ *   que el APU no tenga. Lo mismo con los insumos y herramientas: ver
+ *   ConsumoReporteDiario.
  * - Pasar del metrado del presupuesto se permite, con su motivo.
  * - Control de proyecto (o el administrador corporativo) lo aprueba u observa.
  *   Se aprueban en orden de fecha: así el «metrado anterior» de uno aprobado ya
@@ -154,6 +155,7 @@ class ReportesDiarios
         $reporte = ReporteDiario::where('proyecto_id', $proyecto->id)->whereDate('fecha', $fecha)->first();
         $hoy = $reporte ? DB::table('reporte_diario_partidas')->where('reporte_diario_id', $reporte->id)->get()->keyBy('presupuesto_partida_id') : collect();
         $horas = $reporte ? DB::table('reporte_diario_horas')->where('reporte_diario_id', $reporte->id)->orderBy('orden')->get()->groupBy('presupuesto_partida_id') : collect();
+        $consumo = $reporte ? DB::table('reporte_diario_insumos')->where('reporte_diario_id', $reporte->id)->orderBy('orden')->get()->groupBy('presupuesto_partida_id') : collect();
         $antes = self::anterior($proyecto, $fecha);
         $periodos = $cronograma->periodos->map(fn ($p) => ['desde' => $p->desde->toDateString(), 'hasta' => $p->hasta->toDateString()])->all();
         $actual = collect($periodos)->search(fn ($p) => $p['desde'] <= $fecha && $fecha <= $p['hasta']);
@@ -163,6 +165,7 @@ class ReportesDiarios
         $grupo = null;
         $partidas = [];
         $todas = Cronograma::presupuesto($proyecto)->partidas()->with('apu.recursos')->orderBy('orden')->get();
+        $insumos = ConsumoReporteDiario::insumos($proyecto, $todas, $reporte);
         foreach ($todas as $p) {
             if ($p->nivel === 1) {
                 $grupo = "{$p->item}. {$p->descripcion}";
@@ -183,7 +186,8 @@ class ReportesDiarios
                 'anterior' => $hecho, 'hoy' => $hoy[$p->id]->metrado ?? null, 'motivo' => $hoy[$p->id]->motivo ?? null,
                 'recursos' => self::recursos($p)->values(),
                 'horas' => ($horas[$p->id] ?? collect())->map(fn ($h) => ['clave' => $h->clave, 'tipo' => $h->tipo, 'descripcion' => $h->descripcion, 'unidad' => $h->unidad, 'apu' => $h->horas_apu, 'reales' => $h->horas])->values(),
-            ];
+                'insumos_partida' => $insumos[$p->id]->values(),
+            ] + ConsumoReporteDiario::vista($consumo[$p->id] ?? collect());
         }
 
         return [
@@ -199,6 +203,7 @@ class ReportesDiarios
             'max_fotos' => PanelReporteDiario::MAX_FOTOS,
             'comentarios' => PanelReporteDiario::comentarios($proyecto, $fecha, $cuenta),
             'otros_recursos' => self::otrosRecursos($todas)->values(),
+            'otros_insumos' => ConsumoReporteDiario::otros($todas)->values(),
         ];
     }
 
@@ -215,9 +220,10 @@ class ReportesDiarios
             throw ValidationException::withMessages(['reporte' => 'Como digitador puedes guardar; lo envía tu jefe de Producción.']);
         }
         self::conAbierto($quien, $proyecto, $fecha, $cambios, function (ReporteDiario $r) use ($quien, $proyecto, $fecha, $filas, $enviar) {
-            $limpias = self::revisarFilas($proyecto, $fecha, $filas, $enviar, true);
+            $limpias = self::revisarFilas($proyecto, $fecha, $filas, $enviar, $r);
             $horas = collect($limpias)->flatMap(fn ($f) => $f['horas']);
-            $limpias = array_map(fn ($f) => Arr::except($f, 'horas'), $limpias);
+            $insumos = collect($limpias)->flatMap(fn ($f) => $f['insumos']);
+            $limpias = array_map(fn ($f) => Arr::except($f, ['horas', 'insumos']), $limpias);
             if ($enviar) {
                 PanelReporteDiario::exigirTitulos($r);
                 $r->forceFill(['estado' => ReporteDiario::ENVIADO, 'enviado_por' => $quien->id, 'enviado_nombre' => mb_strtoupper($quien->nombre_completo), 'enviado_en' => now(),
@@ -229,6 +235,9 @@ class ReportesDiarios
             }
             foreach ($horas->map(fn ($h) => $h + ['reporte_diario_id' => $r->id])->chunk(1000) as $grupo) {
                 DB::table('reporte_diario_horas')->insert($grupo->values()->all());
+            }
+            foreach ($insumos->map(fn ($x) => $x + ['reporte_diario_id' => $r->id])->chunk(1000) as $grupo) {
+                DB::table('reporte_diario_insumos')->insert($grupo->values()->all());
             }
         });
     }
@@ -446,15 +455,17 @@ class ReportesDiarios
 
     /**
      * Las filas con metrado, limpias. El motivo solo queda si pasa del
-     * presupuesto; se exige al enviar, igual que las horas reales (con
-     * $conHoras). Errores: «filas.{i}.metrado|motivo|horas».
+     * presupuesto; se exige al enviar, igual que las horas reales y los insumos
+     * (con $llenando, el reporte que se guarda). Errores: «filas.{i}.metrado|motivo|horas|insumos».
      *
-     * @return list<array{presupuesto_partida_id: int, metrado: string, motivo: ?string, horas: list<array<string, mixed>>}>
+     * @return list<array{presupuesto_partida_id: int, metrado: string, motivo: ?string, horas: list<array<string, mixed>>, insumos: list<array<string, mixed>>}>
      */
-    private static function revisarFilas(Proyecto $proyecto, string $fecha, array $filas, bool $enviar, bool $conHoras = false): array
+    private static function revisarFilas(Proyecto $proyecto, string $fecha, array $filas, bool $enviar, ?ReporteDiario $llenando = null): array
     {
         $partidas = Cronograma::presupuesto($proyecto)->partidas()->where('es_titulo', false)->whereNotNull('metrado')->with('apu.recursos')->orderBy('orden')->get()->keyBy('id');
-        $otros = $conHoras ? self::otrosRecursos($partidas) : collect();
+        $otros = $llenando ? self::otrosRecursos($partidas) : collect();
+        $insumos = $llenando ? ConsumoReporteDiario::insumos($proyecto, $partidas, $llenando) : collect();
+        $otrosInsumos = $llenando ? ConsumoReporteDiario::otros($partidas) : collect();
         $antes = self::anterior($proyecto, $fecha);
         [$errores, $limpias] = [[], []];
         foreach ($filas as $i => $f) {
@@ -486,11 +497,15 @@ class ReportesDiarios
             if ($pasa && $enviar && $motivo === '') {
                 $errores["filas.$i.motivo"] = "{$p->item}: pasa del metrado del presupuesto, escribe el motivo.";
             }
-            $limpias[$p->id] = ['presupuesto_partida_id' => $p->id, 'metrado' => $m, 'motivo' => $pasa && $motivo !== '' ? $motivo : null, 'horas' => []];
-            if ($conHoras) {
+            $limpias[$p->id] = ['presupuesto_partida_id' => $p->id, 'metrado' => $m, 'motivo' => $pasa && $motivo !== '' ? $motivo : null, 'horas' => [], 'insumos' => []];
+            if ($llenando) {
                 [$limpias[$p->id]['horas'], $error] = self::revisarHoras($p, $m, $f['horas'] ?? [], $otros, $enviar);
                 if ($error !== null) {
                     $errores["filas.$i.horas"] = "{$p->item}: $error";
+                }
+                [$limpias[$p->id]['insumos'], $error] = ConsumoReporteDiario::revisar($p, $m, $f['insumos'] ?? [], $f['herramientas'] ?? [], $insumos[$p->id], $otrosInsumos, $enviar);
+                if ($error !== null) {
+                    $errores["filas.$i.insumos"] = "{$p->item}: $error";
                 }
             }
         }

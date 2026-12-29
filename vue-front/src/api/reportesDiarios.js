@@ -13,13 +13,15 @@ export function mesReportes(quien, proyectoId, mes) {
 }
 
 /** { fecha, se_trabaja, periodo, reporte: { estado, cambios, … } | null, cerrado, partidas: [{ id, grupo, item, …, tipo, programado, meta, anterior, hoy, motivo,
- *   recursos: [{ clave, tipo, descripcion, unidad, cantidad: horas por unidad }] del APU, horas: [{ clave, …, apu, reales }] }], otros_recursos (para agregar),
+ *   recursos: [{ clave, tipo, descripcion, unidad, cantidad: horas por unidad }] del APU, horas: [{ clave, …, apu, reales }],
+ *   insumos_partida: [{ clave, descripcion, unidad, cantidad: por unidad de metrado | null, detalle_de, reemplazado, en_apu, obligatorio, entregado, otros_dias }],
+ *   insumos: [{ clave, descripcion, unidad, apu, cantidad }], herramientas: [{ nombre, cantidad }] }], otros_recursos y otros_insumos (para agregar),
  *   fotos: [{ id, titulo }], max_fotos, comentarios: [{ area, titulo, texto, autor, puede }], puede_llenar, puede_enviar, puede_revisar } */
 export function verReporte(quien, proyectoId, fecha) {
   return request({ url: `/${quien}/reportes-diarios/${proyectoId}/${fecha}`, method: 'get' })
 }
 
-/** filas: [{ partida_id, metrado, motivo, horas: [{ clave, horas }] }]. cambios: el del reporte que se tenía en pantalla (0 si no había). */
+/** filas: [{ partida_id, metrado, motivo, horas: [{ clave, horas }], insumos: [{ clave, cantidad }], herramientas: [{ nombre, cantidad }] }]. cambios: el del reporte que se tenía en pantalla (0 si no había). */
 export function guardarReporte(proyectoId, fecha, filas, cambios, enviar) {
   return request({ url: `/empleado/reportes-diarios/${proyectoId}/${fecha}`, method: 'put', data: { filas, cambios, enviar } })
 }
