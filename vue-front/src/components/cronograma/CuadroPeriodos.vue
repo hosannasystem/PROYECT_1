@@ -1,17 +1,18 @@
 <script setup>
 import { computed } from 'vue'
 import { numeroS10, claseNivel, simboloMoneda } from '@/utils/presupuesto'
-import { fechaCorta, totalesPorPeriodo, sumasDeTitulos } from '@/utils/cronograma'
+import { fechaCorta, totalesPorPeriodo, sumasDeTitulos, pieCronograma } from '@/utils/cronograma'
 
 /** El cronograma: una fila por partida y una columna por periodo, en soles, metrado o %. */
 const props = defineProps({
   filas: { type: Array, required: true },
   periodos: { type: Array, required: true },
+  resumen: { type: Object, required: true }, // el pie del presupuesto
   ver: { type: String, default: 'monto' }, // monto | metrado | porcentaje
   moneda: { type: String, default: 'PEN' },
-  alto: { type: String, default: '60vh' },
+  alto: { type: String, default: '78vh' },
 })
-const totales = computed(() => totalesPorPeriodo(props.filas, props.periodos))
+const lineas = computed(() => pieCronograma(totalesPorPeriodo(props.filas, props.periodos), props.resumen))
 const titulos = computed(() => sumasDeTitulos(props.filas, props.periodos))
 const pct = (n) => `${numeroS10(n)} %`
 
@@ -28,9 +29,9 @@ function celda(f, i) {
 /** Pie de la tabla: siempre en la moneda y en %, porque los metrados no se suman. */
 function pie({ columns }) {
   const primera = columns.length - props.periodos.length
-  const linea = (campo, n) => columns.map((_, c) => (c >= primera ? n(totales.value[c - primera][campo]) : ''))
-  const [m, p, a] = [linea('monto', numeroS10), linea('parcial', pct), linea('acumulado', pct)]
-  return columns.map((_, c) => (c === 1 ? ['Costo directo', 'Avance del periodo', 'Avance acumulado'] : [m[c], p[c], a[c]]).join('\n'))
+  const valor = (l, n) => (n === null || n === undefined ? '\u00a0' : // un espacio fijo: la línea vacía ocupa su sitio
+    l.pct ? pct(n) : numeroS10(n))
+  return columns.map((_, c) => lineas.value.map((l) => (c === 1 ? l.texto : c === primera - 1 ? valor(l, l.total) : c >= primera ? valor(l, l.periodos[c - primera]) : '\u00a0')).join('\n'))
 }
 </script>
 
@@ -58,5 +59,8 @@ function pie({ columns }) {
 .cuadro-periodos :deep(.el-table__footer .cell) {
   white-space: pre-line;
   font-weight: 600;
+}
+.cuadro-periodos :deep(.el-table__footer td) {
+  vertical-align: top;
 }
 </style>

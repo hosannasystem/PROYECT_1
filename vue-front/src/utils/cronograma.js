@@ -35,6 +35,31 @@ export function curvaS(totales, subtotal) {
   })
 }
 
+/**
+ * El pie del cronograma, igual que el del Excel: gastos generales, utilidad y
+ * otros se reparten en cada periodo en proporción al costo directo; el IGV y el
+ * valor total son solo de la obra entera. resumen: el pie del presupuesto.
+ * @returns {{ texto: string, total: number|null, periodos: number[], pct?: boolean }[]}
+ */
+export function pieCronograma(totales, resumen) {
+  const curva = curvaS(totales, resumen.subtotal)
+  const reparte = (monto) => curvaS(totales, monto).map((t) => t.valorizado)
+  const conPct = (texto, p) => (p === null || p === undefined ? texto : `${texto} (${Number(p).toFixed(2)} %)`)
+  const fila = (texto, monto) => ({ texto, total: monto === null ? null : Number(monto), periodos: Number(monto) ? reparte(monto) : [] })
+  return [
+    fila('Costo directo', resumen.costo_directo),
+    fila(conPct('Gastos generales', resumen.gastos_generales === null ? null : resumen.gastos_porcentaje), resumen.gastos_generales),
+    fila(conPct('Utilidad', resumen.utilidad_porcentaje), resumen.utilidad),
+    fila('Otros', resumen.otros_costos),
+    fila('Costo total (sin IGV)', resumen.subtotal),
+    { texto: 'IGV (18 %)', total: Number(resumen.igv), periodos: [] },
+    { texto: 'Valor total', total: Number(resumen.total), periodos: [] },
+    { texto: 'Avance parcial (%) del periodo', total: curva.length ? 100 : null, periodos: curva.map((t) => t.parcial), pct: true },
+    { texto: 'Avance acumulado (%)', total: null, periodos: curva.map((t) => t.acumulado), pct: true },
+    { texto: 'Valorizado acumulado', total: null, periodos: curva.map((t) => t.acumulado_monto) },
+  ]
+}
+
 /** Los títulos llevan la suma de sus partidas: item => [monto de cada periodo]. */
 export function sumasDeTitulos(filas, periodos) {
   const sumas = new Map(filas.filter((f) => f.es_titulo).map((f) => [f.item, periodos.map(() => 0)]))

@@ -109,7 +109,7 @@ const eliminar = () => hacer('Se borra este borrador. ¿Continuar?', 'Eliminar',
           </el-select>
           <span>Del <b>{{ fechaCorta(datos.periodos[0].desde) }}</b> al <b>{{ fechaCorta(datos.periodos.at(-1).hasta) }}</b></span>
           <span>Se trabaja: {{ textoDias(c.dias_laborables) }}</span>
-          <span>Total: <b>{{ simboloMoneda(datos.moneda) }} {{ numeroS10(c.total) }}</b></span>
+          <span>Costo directo: <b>{{ simboloMoneda(datos.moneda) }} {{ numeroS10(c.total) }}</b></span>
           <span class="text-gray-500">Lo subió {{ c.subido_nombre }}, {{ fechaHora(c.subido_en) }}<template v-if="c.conforme_en"> · Conforme: {{ c.conforme_nombre }}, {{ fechaHora(c.conforme_en) }}</template></span>
         </div>
         <p v-if="c?.motivo" class="mb-3 text-sm" data-motivo-version>Motivo de la reprogramación: <b>{{ c.motivo }}</b></p>
@@ -132,7 +132,7 @@ const eliminar = () => hacer('Se borra este borrador. ¿Continuar?', 'Eliminar',
           </el-radio-group>
         </div>
         <CurvaS v-if="c && vista === 'curva'" :filas="datos.filas" :periodos="datos.periodos" :resumen="datos.resumen" :moneda="datos.moneda" />
-        <CuadroPeriodos v-else-if="c" :key="c.id" :filas="datos.filas" :periodos="datos.periodos" :ver="ver" :moneda="datos.moneda" />
+        <CuadroPeriodos v-else-if="c" :key="c.id" :filas="datos.filas" :periodos="datos.periodos" :resumen="datos.resumen" :ver="ver" :moneda="datos.moneda" />
         <el-empty v-else description="Esta obra todavía no tiene cronograma" />
       </template>
       <ImportarCronograma v-model="subiendo" :proyecto="datos.proyecto" :moneda="datos.moneda" :dias="c?.dias_laborables" :reemplaza="!!c && !c.conforme_en" :reprograma="!!vigente" :motivo="c && !c.conforme_en ? c.motivo || '' : ''" @guardado="(r) => (datos = r)" />
