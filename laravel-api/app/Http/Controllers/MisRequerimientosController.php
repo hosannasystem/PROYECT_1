@@ -12,7 +12,9 @@ use App\Models\RequerimientoAprobacion;
 use App\Models\RequerimientoBorrador;
 use App\Models\TipoRequerimiento;
 use App\Models\UnidadMedida;
+use App\Services\AprobacionPrecios;
 use App\Services\BuscadorMateriales;
+use App\Services\CentrosAdicionales;
 use App\Services\PedidoPorGasto;
 use App\Services\PedidoPorPartida;
 use App\Services\RequerimientoPdf;
@@ -80,6 +82,8 @@ class MisRequerimientosController extends Controller
             'estados' => collect(Requerimiento::ESTADOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             'hoy' => now(Requerimiento::ZONA)->toDateString(),
             'maximo_items' => self::MAXIMO_ITEMS,
+            // A quién llamar si falta un centro de costo.
+            'administradores' => AprobacionPrecios::administradoresCorporativos($empresaId)->orderBy('id')->pluck('nombre_completo')->map(fn ($n) => mb_strtoupper($n))->unique()->values(),
         ]);
     }
 
@@ -101,6 +105,12 @@ class MisRequerimientosController extends Controller
     public function gastos(Request $request)
     {
         return response()->json(['data' => PedidoPorGasto::gastos($this->lugar($request))]);
+    }
+
+    /** Los centros de costo adicionales: lo que no está en el presupuesto. */
+    public function centros(Request $request)
+    {
+        return response()->json(['data' => CentrosAdicionales::paraPedir($this->lugar($request))]);
     }
 
     /** Los insumos de una partida (o su complemento): previsto, ya pedido y lo que queda; y sus subcontratos, equipos y herramientas. Solo cantidades. */
@@ -174,6 +184,7 @@ class MisRequerimientosController extends Controller
             'items.*.fase_proyecto_id' => ['nullable', 'integer'],
             'items.*.presupuesto_partida_id' => ['nullable', 'integer'],
             'items.*.presupuesto_gasto_id' => ['nullable', 'integer'],
+            'items.*.centro_adicional_id' => ['nullable', 'integer'],
             'items.*.insumo_clave' => ['nullable', 'string', 'max:330'],
             'items.*.compra_clave' => ['nullable', 'string', 'max:330'],
             'items.*.recurso_clave' => ['nullable', 'string', 'max:345'],
@@ -331,7 +342,8 @@ class MisRequerimientosController extends Controller
      * - de un subcontrato, equipo o herramienta del APU: solo se anota a cuál va
      *   (se controla por monto); sin unidad, va con la del APU;
      * - para varias partidas (`partes`): cada una se revisa igual y queda en `repartos`;
-     * - con $obligaCargo, cada uno se carga a una partida o a un gasto general.
+     * - con $obligaCargo, cada uno se carga a una partida, a un gasto general o,
+     *   si no está en el presupuesto, a un centro de costo adicional.
      */
     public function validarItems(int $empresaId, string $clase, array $items, Empleado $lugar, bool $obligaCargo): array
     {
@@ -344,6 +356,7 @@ class MisRequerimientosController extends Controller
 
         $usaPartidas = PedidoPorPartida::usa($lugar);
         $gastos = PedidoPorGasto::validos($lugar, collect($items)->pluck('presupuesto_gasto_id')->filter()->unique()->values());
+        $centros = CentrosAdicionales::validos($lugar, collect($items)->pluck('centro_adicional_id')->filter()->unique()->values());
         $partidas = $recursos = $tym = $numeros = [];
         foreach (collect($items)->flatMap(fn ($x) => [$x, ...($x['partes'] ?? [])])->pluck('presupuesto_partida_id')->filter()->unique() as $id) {
             $p = $usaPartidas ? PedidoPorPartida::partida($lugar, (int) $id) : null;
@@ -389,14 +402,21 @@ class MisRequerimientosController extends Controller
             ];
             $partes = $item['partes'] ?? [];
             $gasto = (int) ($item['presupuesto_gasto_id'] ?? 0);
-            if (($gasto && ! empty($item['presupuesto_partida_id'])) || ($partes && ($gasto || ! empty($item['presupuesto_partida_id'])))) {
+            $centro = (int) ($item['centro_adicional_id'] ?? 0);
+            if ($centro && ($gasto || $partes || ! empty($item['presupuesto_partida_id']))) {
+                $errores["items.$i.cargo"] = ['Elige un centro de costo adicional o algo del presupuesto, no los dos.'];
+            } elseif ($centro && ! $centros->has($centro)) {
+                $errores["items.$i.cargo"] = ['Ese centro de costo ya no se puede elegir desde este lugar: elige otro.'];
+            } elseif ($centro) {
+                $fila = ['sin_presupuesto_id' => $centros[$centro], 'centro_adicional_id' => $centro, 'fuera_presupuesto' => true] + $fila;
+            } elseif (($gasto && ! empty($item['presupuesto_partida_id'])) || ($partes && ($gasto || ! empty($item['presupuesto_partida_id'])))) {
                 $errores["items.$i.cargo"] = ['Elige una partida o un gasto general, no los dos.'];
             } elseif ($gasto && ! $gastos->contains($gasto)) {
                 $errores["items.$i.cargo"] = ['Ese gasto general ya no se puede elegir desde este lugar: elige otro.'];
             } elseif ($gasto) {
                 $fila['presupuesto_gasto_id'] = $gasto;
             } elseif ($obligaCargo && ! $partes && empty($item['presupuesto_partida_id'])) {
-                $errores["items.$i.cargo"] = ['Elige a qué se carga: '.($usaPartidas ? 'una partida'.(PedidoPorGasto::usa($lugar) ? ' o un gasto general.' : '.') : 'un gasto general.')];
+                $errores["items.$i.cargo"] = ['Elige a qué se carga: '.(implode(' o ', array_filter([$usaPartidas ? 'una partida' : null, PedidoPorGasto::usa($lugar) ? 'un gasto general' : null])) ?: 'un centro de costo').'.'];
             }
             $compra = null; // la fila del APU o de su complemento con que se pide
             if (! empty($item['presupuesto_partida_id'])) {

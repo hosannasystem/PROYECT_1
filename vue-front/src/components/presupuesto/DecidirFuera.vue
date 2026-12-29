@@ -1,0 +1,114 @@
+<script setup>
+import { ref, computed, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { destinosFuera, decidirFuera } from '@/api/fueraPresupuesto'
+import { numeroS10, simboloMoneda } from '@/utils/presupuesto'
+
+/** De dónde sale el dinero de una o varias compras (de la misma obra) que no están en el presupuesto. */
+const props = defineProps({ compras: { type: Array, required: true } })
+const emit = defineEmits(['guardado'])
+const visible = defineModel({ type: Boolean, default: false })
+const destinos = ref(null)
+const destino = ref('')
+const destinoId = ref(null)
+const nota = ref('')
+const guardando = ref(false)
+const errores = ref({})
+
+watch(visible, async (v) => {
+  if (!v) return
+  const una = props.compras.length === 1 ? props.compras[0].decision : null
+  destinos.value = null
+  errores.value = {}
+  destino.value = una?.destino || ''
+  destinoId.value = una?.destino_id ?? null
+  nota.value = una?.nota || ''
+  try {
+    destinos.value = await destinosFuera(props.compras[0].presupuesto_id)
+  } catch (e) {
+    visible.value = false
+    ElMessage.error(e?.response?.data?.message || 'No se pudieron cargar los saldos.')
+  }
+})
+function cambiarDestino() {
+  destinoId.value = null
+  errores.value = {}
+}
+const cent = (v) => Math.round(Number(v || 0) * 100)
+const total = computed(() => props.compras.reduce((s, c) => s + cent(c.monto), 0) / 100)
+const dinero = (v) => `${simboloMoneda(props.compras[0]?.moneda)} ${numeroS10(v)}`
+const lista = computed(() => (destino.value === 'partida' ? destinos.value?.partidas : destinos.value?.gastos) || [])
+const elegido = computed(() => (destino.value === 'utilidad' ? null : lista.value.find((x) => x.id === destinoId.value)))
+/** Lo que ya salía de ahí no se descuenta dos veces. */
+const yaSale = computed(() => props.compras.filter((c) => c.decision?.destino === destino.value && (destino.value === 'utilidad' || c.decision.destino_id === destinoId.value)).reduce((s, c) => s + cent(c.monto), 0))
+const antes = computed(() => {
+  const saldo = destino.value === 'utilidad' ? destinos.value?.utilidad.queda : elegido.value?.saldo
+  return saldo === undefined ? null : (cent(saldo) + yaSale.value) / 100
+})
+const queda = computed(() => (antes.value === null ? null : (cent(antes.value) - cent(total.value)) / 100))
+const sinGastar = computed(() => destino.value === 'partida' && elegido.value && !cent(elegido.value.gastado) && !cent(elegido.value.en_tramite))
+const noAlcanza = computed(() => destino.value === 'partida' && queda.value !== null && queda.value < 0)
+
+async function guardar() {
+  errores.value = {
+    ...(!destino.value ? { destino: 'Elige de dónde sale.' } : {}),
+    ...(['partida', 'gasto'].includes(destino.value) && !destinoId.value ? { destino_id: destino.value === 'partida' ? 'Elige la partida.' : 'Elige el gasto general.' } : {}),
+    ...(destino.value === 'partida' && !nota.value.trim() ? { nota: 'Escribe por qué le sobra a esa partida.' } : {}),
+  }
+  if (Object.keys(errores.value).length) return
+  guardando.value = true
+  try {
+    const r = await decidirFuera(props.compras[0].presupuesto_id, { items: props.compras.map((c) => c.id), destino: destino.value, destino_id: destinoId.value, nota: nota.value || null })
+    ElMessage.success('Decisión guardada.')
+    visible.value = false
+    emit('guardado', r)
+  } catch (e) {
+    const lista = e?.response?.data?.errors || {}
+    errores.value = Object.fromEntries(Object.entries(lista).map(([k, v]) => [k.split('.')[0], v[0]]))
+    ElMessage.error(Object.values(errores.value)[0] || e?.response?.data?.message || 'No se pudo guardar.')
+  } finally {
+    guardando.value = false
+  }
+}
+</script>
+
+<template>
+  <el-dialog v-model="visible" title="¿De dónde sale este gasto?" width="min(680px, 96vw)" top="6vh" data-decidir-fuera>
+    <div v-loading="!destinos" class="min-h-40 space-y-4">
+      <div class="rounded-lg bg-gray-50 px-3 py-2 dark:bg-gray-800">
+        <div v-for="c in compras" :key="c.id" class="flex justify-between gap-3"><span>{{ c.descripcion }}</span><span>{{ c.monto === null ? 'Falta tipo de cambio' : dinero(c.monto) }}</span></div>
+        <div v-if="compras.length > 1" class="mt-1 flex justify-between gap-3 border-t pt-1 font-semibold"><span>Total</span><span>{{ dinero(total) }}</span></div>
+      </div>
+      <template v-if="destinos">
+        <el-radio-group v-model="destino" class="!flex !flex-col !items-start gap-2" @change="cambiarDestino">
+          <el-radio value="utilidad" class="!mr-0" data-destino="utilidad">De la <b>utilidad</b> <span class="text-gray-500">· quedan {{ dinero(destinos.utilidad.queda) }}</span></el-radio>
+          <el-radio value="partida" class="!mr-0" data-destino="partida">Del <b>saldo de una partida</b> <span class="text-gray-500">· solo si ya terminó y le sobró</span></el-radio>
+          <el-radio value="gasto" class="!mr-0" data-destino="gasto">De un <b>gasto general</b> <span class="text-gray-500">· si sí corresponde a uno</span></el-radio>
+        </el-radio-group>
+        <div v-if="errores.destino" class="text-xs text-red-600">{{ errores.destino }}</div>
+        <div v-if="destino === 'partida' || destino === 'gasto'">
+          <el-select v-model="destinoId" filterable :placeholder="destino === 'partida' ? 'Elige la partida' : 'Elige el gasto general'" class="w-full" data-elegir-destino @change="delete errores.destino_id">
+            <el-option v-for="x in lista" :key="x.id" :value="x.id" :label="`${x.item} ${x.descripcion}`">
+              <div class="flex justify-between gap-4"><span class="truncate">{{ x.item }} {{ x.descripcion }}</span><span class="text-gray-500">saldo {{ numeroS10(x.saldo) }}</span></div>
+            </el-option>
+          </el-select>
+          <div v-if="errores.destino_id" class="mt-1 text-xs text-red-600">{{ errores.destino_id }}</div>
+        </div>
+        <div v-if="queda !== null" class="rounded-lg border border-gray-200 px-3 py-2 dark:border-gray-700" data-queda>
+          Queda ahora {{ dinero(antes) }}. Después de esto: <b :class="{ 'text-red-600': queda < 0 }">{{ dinero(queda) }}</b>
+        </div>
+        <el-alert v-if="noAlcanza" type="error" show-icon :closable="false" title="A esa partida no le alcanza el saldo: elige otra o cárgalo a la utilidad." data-aviso-no-alcanza />
+        <el-alert v-else-if="sinGastar" type="warning" show-icon :closable="false" title="Esta partida todavía no tiene ningún gasto: su saldo puede hacer falta cuando se ejecute." data-aviso-sin-gastar />
+        <div v-if="destino">
+          <div class="mb-1 text-sm">{{ destino === 'partida' ? '¿Por qué le sobra a esa partida?' : 'Nota (opcional)' }}</div>
+          <el-input v-model="nota" type="textarea" autosize maxlength="300" data-nota-fuera @input="(v) => { nota = v.toUpperCase(); delete errores.nota }" />
+          <div v-if="errores.nota" class="mt-1 text-xs text-red-600">{{ errores.nota }}</div>
+        </div>
+      </template>
+    </div>
+    <template #footer>
+      <el-button @click="visible = false">Cancelar</el-button>
+      <el-button type="primary" :loading="guardando" :disabled="!destinos || noAlcanza" data-guardar-fuera @click="guardar">Guardar decisión</el-button>
+    </template>
+  </el-dialog>
+</template>

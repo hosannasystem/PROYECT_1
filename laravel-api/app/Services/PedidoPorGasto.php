@@ -27,12 +27,13 @@ class PedidoPorGasto
 
     /**
      * ¿Debe cargar cada ítem a una partida o a un gasto? Sí, si en su obra hay
-     * a qué. El administrador corporativo también pide para la oficina: para él
+     * a qué: las demás áreas, desde que la obra tiene centros de costo
+     * adicionales. El administrador corporativo también pide para la oficina: para él
      * solo es obligatorio en alimentación y hospedaje (tipos restringidos).
      */
     public static function obliga(Empleado $lugar, bool $restringido): bool
     {
-        return ($restringido || ! self::esAdministradorCorporativo($lugar)) && (PedidoPorPartida::usa($lugar) || self::usa($lugar));
+        return ($restringido || ! self::esAdministradorCorporativo($lugar)) && (PedidoPorPartida::usa($lugar) || self::usa($lugar) || CentrosAdicionales::hay($lugar));
     }
 
     /**

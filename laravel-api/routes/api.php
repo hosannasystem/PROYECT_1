@@ -36,6 +36,8 @@ use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\EngraseEquipoController;
 use App\Http\Controllers\EnlaceProveedorController;
 use App\Http\Controllers\EnvioAlmacenController;
+use App\Http\Controllers\CentroAdicionalController;
+use App\Http\Controllers\FueraPresupuestoController;
 use App\Http\Controllers\EnvioRequerimientoController;
 use App\Http\Controllers\EquipoController;
 use App\Http\Controllers\EquipoFlujoController;
@@ -552,6 +554,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/mis-requ
     Route::get('/materiales', [MisRequerimientosController::class, 'materiales']);
     Route::get('/partidas', [MisRequerimientosController::class, 'partidas']);
     Route::get('/gastos', [MisRequerimientosController::class, 'gastos']);
+    Route::get('/centros', [MisRequerimientosController::class, 'centros']);
     Route::get('/partidas/{partida}', [MisRequerimientosController::class, 'insumos'])->whereNumber('partida');
     Route::get('/', [MisRequerimientosController::class, 'index']);
     Route::post('/', [MisRequerimientosController::class, 'store']);
@@ -954,6 +957,18 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administ
     Route::get('/{proyecto}', [ControlGastoController::class, 'show'])->whereNumber('proyecto');
     Route::get('/{proyecto}/partidas/{partida}', [ControlGastoController::class, 'partida'])->whereNumber(['proyecto', 'partida']);
     Route::get('/{proyecto}/horas', [ControlGastoController::class, 'horas'])->whereNumber('proyecto');
+});
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/centros-adicionales')->group(function () {
+    Route::get('/', [CentroAdicionalController::class, 'obras']);
+    Route::get('/{presupuesto}', [CentroAdicionalController::class, 'index'])->whereNumber('presupuesto');
+    Route::post('/{presupuesto}', [CentroAdicionalController::class, 'guardar'])->whereNumber('presupuesto');
+    Route::put('/{presupuesto}/{centro}', [CentroAdicionalController::class, 'guardar'])->whereNumber(['presupuesto', 'centro']);
+    Route::delete('/{presupuesto}/{centro}', [CentroAdicionalController::class, 'eliminar'])->whereNumber(['presupuesto', 'centro']);
+});
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/fuera-presupuesto')->group(function () {
+    Route::get('/', [FueraPresupuestoController::class, 'index']);
+    Route::get('/{presupuesto}/destinos', [FueraPresupuestoController::class, 'destinos'])->whereNumber('presupuesto');
+    Route::post('/{presupuesto}/decidir', [FueraPresupuestoController::class, 'decidir'])->whereNumber('presupuesto');
 });
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/control-gasto')->group(function () {
     Route::put('/{proyecto}/horas', [ControlGastoController::class, 'guardarHoras'])->whereNumber('proyecto');

@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Fila del detalle de un requerimiento. Si viene del catálogo guarda el
@@ -22,6 +23,8 @@ class RequerimientoItem extends Model
         'centro_costo', 'observaciones', 'fase_proyecto_id',
         // De qué partida e insumo del presupuesto es (App\Services\PedidoPorPartida).
         'presupuesto_partida_id', 'presupuesto_gasto_id', 'insumo_clave', 'insumo', 'insumo_unidad', 'compra_clave', 'equivale', 'excede', 'fuera_presupuesto', 'recurso_clave', 'recurso',
+        // No está en ese presupuesto: va a uno de sus centros de costo adicionales.
+        'sin_presupuesto_id', 'centro_adicional_id',
     ];
 
     protected function casts(): array
@@ -34,6 +37,8 @@ class RequerimientoItem extends Model
             'cantidad' => 'decimal:3',
             'presupuesto_partida_id' => 'integer',
             'presupuesto_gasto_id' => 'integer',
+            'sin_presupuesto_id' => 'integer',
+            'centro_adicional_id' => 'integer',
             'equivale' => 'decimal:6',
             'excede' => 'decimal:4',
             'fuera_presupuesto' => 'boolean',
@@ -66,6 +71,12 @@ class RequerimientoItem extends Model
         return $this->belongsTo(PresupuestoGasto::class, 'presupuesto_gasto_id');
     }
 
+    /** El centro de costo adicional, si no está en el presupuesto. */
+    public function centroAdicional(): BelongsTo
+    {
+        return $this->belongsTo(PresupuestoCentro::class, 'centro_adicional_id');
+    }
+
     public function partida(): BelongsTo
     {
         return $this->belongsTo(PresupuestoPartida::class, 'presupuesto_partida_id');
@@ -77,16 +88,17 @@ class RequerimientoItem extends Model
         return $this->hasMany(RequerimientoItemReparto::class)->orderBy('id');
     }
 
-    /** Las de esa lista que ya tienen requerimientos (también los anulados). @return Collection<int, int> ids */
+    /** Las de esa lista que ya tienen requerimientos (también los anulados) o compras de fuera del presupuesto. @return Collection<int, int> ids */
     public static function partidasUsadas(iterable $partidas): Collection
     {
         return self::whereIn('presupuesto_partida_id', $partidas)->distinct()->pluck('presupuesto_partida_id')
-            ->merge(RequerimientoItemReparto::whereIn('presupuesto_partida_id', $partidas)->distinct()->pluck('presupuesto_partida_id'))->unique()->values();
+            ->merge(RequerimientoItemReparto::whereIn('presupuesto_partida_id', $partidas)->distinct()->pluck('presupuesto_partida_id'))
+            ->merge(DB::table('fuera_presupuesto_decisiones')->whereIn('presupuesto_partida_id', $partidas)->distinct()->pluck('presupuesto_partida_id'))->unique()->values();
     }
 
     /**
      * Lo que va en CENTRO DE COSTO, una línea por dato: lo escrito a mano y la
-     * partida o el gasto general. El código del proyecto se agrega en la
+     * partida, el gasto general o el centro adicional. El código del proyecto se agrega en la
      * partida solo si el requerimiento no es de un proyecto. Si se reparte entre
      * varias, solo sus números: también lo lee el proveedor. Con $cantidades
      * (nunca para él), cuánto va a cada una.
@@ -118,6 +130,9 @@ class RequerimientoItem extends Model
         }
         if ($g = $this->gasto) {
             $lineas[] = implode(' · ', array_filter(["Gasto general {$g->item} {$g->descripcion}", $g->presupuesto?->proyecto?->codigo]));
+        }
+        if ($c = $this->centroAdicional) {
+            $lineas[] = implode(' · ', array_filter(["Centro {$c->item} {$c->descripcion}", $deProyecto ? null : $c->presupuesto?->proyecto?->codigo]));
         }
 
         return $lineas;

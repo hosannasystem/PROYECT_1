@@ -16,6 +16,8 @@ use App\Models\PresupuestoGasto;
 use App\Models\PresupuestoPartida;
 use App\Models\Proyecto;
 use App\Models\TipoCambio;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -46,6 +48,8 @@ class ControlGasto
     /** Lo recibido sin orden, por producto del requerimiento (se lee una sola vez). */
     private ?Collection $recibidos = null;
 
+    private ?Collection $fuera = null;
+
     private function __construct(private readonly Presupuesto $presupuesto, private readonly Proyecto $proyecto) {}
 
     public static function de(Proyecto $proyecto): ?self
@@ -58,9 +62,11 @@ class ControlGasto
     /** Totales de los materiales, una fila por partida con APU (`grupos`: lo de cada sección), y lo comprado para la obra sin partida. */
     public function resumen(): array
     {
-        $sinPartida = $this->lineas(fn ($q) => $q->whereNull('c.presupuesto_partida_id')->whereNull('c.presupuesto_gasto_id')->where('r.proyecto_id', $this->proyecto->id))
-            ->filter(fn ($l) => $l->orden_id !== null || $l->recibido !== null)->values();
+        // Lo que no quedó en una partida ni en un gasto general: sin decidir o pagado con la utilidad.
+        $sinPartida = $this->lineasFuera()->filter(fn ($l) => $l->presupuesto_partida_id === null && $l->presupuesto_gasto_id === null)->values();
+        $fuera = $this->fuera(true);
         $comun = [
+            'fuera' => ['utilidad' => $this->utilidad($fuera), 'compras' => $fuera->sortByDesc('fecha')->values()],
             'moneda' => $this->presupuesto->moneda,
             'tym' => $this->presupuesto->esTym(),
             'gastos_generales' => $this->porMonto($this->presupuesto->gastos()->get(), 'presupuesto_gasto_id'),
@@ -137,6 +143,83 @@ class ControlGasto
             'no_se_compran' => $aparte->values()->map(fn ($g) => $vista($g) + ['presupuestado' => $g->parcial]),
             'no_se_compran_total' => $this->sumar($aparte, 'parcial'),
         ];
+    }
+
+    /**
+     * Lo comprado sin estar en el presupuesto, con lo que se decidió: una fila
+     * por producto pedido. Solo se decide si su orden ya se mandó a aprobar; con
+     * $todas, también lo que sigue en borrador o llegó al almacén sin orden.
+     */
+    public function fuera(bool $todas = false): Collection
+    {
+        $lineas = $this->lineasFuera()->when(! $todas, fn ($c) => $c->whereIn('orden_estado', FueraPresupuesto::ORDENES));
+
+        return $lineas->groupBy('id')->map(function (Collection $ls, int $id) {
+            $l = $ls[0];
+
+            return [
+                'id' => $id, 'requerimiento' => self::numeroRequerimiento($l), 'fecha' => $l->fecha, 'area' => $l->area_nombre, 'solicitante' => $l->solicitante_nombre,
+                'descripcion' => $l->descripcion, 'unidad' => $l->unidad, 'centro' => $l->centro,
+                'cantidad' => $ls->reduce(fn ($s, $x) => bcadd($s, $x->orden_cantidad, 3), '0'),
+                'ordenes' => $ls->map(fn ($x) => $this->lineaVista($x)['orden'])->filter()->values(),
+                'guias' => $ls->pluck('recibido')->filter()->values(), // recibido sin orden
+                // Lo que falta para poder decidir.
+                'espera' => match (true) {
+                    $l->decision_id !== null => null,
+                    ! $this->presupuesto->esConforme() => 'conformidad',
+                    $ls->whereIn('orden_estado', FueraPresupuesto::ORDENES)->isEmpty() => 'orden',
+                    default => null,
+                },
+                'monto' => $ls->contains('monto', null) ? null : $ls->reduce(fn ($s, $x) => bcadd($s, $x->monto, 2), '0.00'),
+                'detenida' => $l->decision_id === null && $ls->contains('orden_estado', Orden::POR_APROBAR),
+                'decision' => $this->decision($l),
+            ];
+        })->values();
+    }
+
+    /** Lo de fuera del presupuesto que ya tiene orden o llegó al almacén (se lee una sola vez). */
+    private function lineasFuera(): Collection
+    {
+        return $this->fuera ??= $this->lineas(fn ($q) => $q->where(fn ($w) => $w->where('d.presupuesto_id', $this->presupuesto->id)
+            ->orWhere(fn ($x) => $x->whereNull('d.id')->whereNull('c.presupuesto_partida_id')->whereNull('c.presupuesto_gasto_id')
+                // Lo pedido fuera del presupuesto dice de qué obra es; lo demás, la del requerimiento.
+                ->where(fn ($y) => $y->where('c.sin_presupuesto_id', $this->presupuesto->id)->orWhere(fn ($z) => $z->whereNull('c.sin_presupuesto_id')->where('r.proyecto_id', $this->proyecto->id))))))
+            ->filter(fn ($l) => $l->orden_id !== null || $l->recibido !== null)->values();
+    }
+
+    private function decision(object $l): ?array
+    {
+        if ($l->decision_id === null) {
+            return null;
+        }
+
+        return ['destino' => $l->destino, 'destino_id' => $l->destino_partida_id ?? $l->destino_gasto_id, 'nota' => $l->decision_nota, 'nombre' => $l->decidido_nombre, 'en' => Carbon::parse($l->decidido_en)->toIso8601String(),
+            'texto' => match ($l->destino) {
+                'partida' => "Partida {$l->destino_partida}", 'gasto' => "Gasto general {$l->destino_gasto}", default => 'Utilidad',
+            }];
+    }
+
+    /** De dónde puede salir lo que no está en el presupuesto, con lo que queda en cada parte. */
+    public function destinos(): array
+    {
+        $r = $this->resumen();
+        $campos = ['id', 'item', 'descripcion', 'presupuestado', 'gastado', 'en_tramite', 'saldo'];
+        $partidas = $this->esTym() ? $r['costo_directo']['filas'] : $r['partidas']->map(fn ($p) => array_merge($p, array_map(fn ($c) => $this->sumar($p['grupos'], $c), array_combine($c = ['presupuestado', 'gastado', 'en_tramite', 'saldo'], $c))));
+
+        return [
+            'utilidad' => $r['fuera']['utilidad'],
+            'partidas' => $partidas->filter(fn ($p) => $p['valoriza'])->map(fn ($p) => Arr::only($p, $campos))->values(),
+            'gastos' => $r['gastos_generales']['filas']->map(fn ($g) => Arr::only($g, $campos))->values(),
+        ];
+    }
+
+    /** La utilidad prevista y lo que queda después de lo que se decidió pagar con ella. */
+    public function utilidad(?Collection $fuera = null): array
+    {
+        $prevista = $this->presupuesto->resumen()['utilidad'];
+        $usada = ($fuera ?? $this->fuera(true))->filter(fn ($f) => ($f['decision']['destino'] ?? null) === 'utilidad')->reduce(fn ($s, $f) => bcadd($s, $f['monto'] ?? '0', 2), '0.00');
+
+        return ['prevista' => $prevista, 'usada' => $usada, 'queda' => bcsub($prevista, $usada, 2)];
     }
 
     private function conTotal(Collection $filas): array
@@ -320,9 +403,11 @@ class ControlGasto
             ->leftJoin('orden_items as oi', fn ($j) => $j->on('oi.requerimiento_item_id', '=', 'i.id')->where('oi.vigente', true))
             ->leftJoin('ordenes as o', 'o.id', '=', 'oi.orden_id')->leftJoin('tipos_orden as t', 't.id', '=', 'o.tipo_orden_id')
             ->leftJoin('monedas as m', 'm.id', '=', 'o.moneda_id')->leftJoin('proveedores as pr', 'pr.id', '=', 'o.proveedor_id')
+            ->leftJoin('fuera_presupuesto_decisiones as d', 'd.id', '=', 'c.decision_id')->leftJoin('presupuesto_centros as ce', 'ce.id', '=', 'i.centro_adicional_id')->leftJoin('presupuesto_partidas as dp', 'dp.id', '=', 'd.presupuesto_partida_id')->leftJoin('presupuesto_gastos as dg', 'dg.id', '=', 'd.presupuesto_gasto_id')
             ->where('r.empresa_id', $this->proyecto->empresa_id)->whereNotIn('r.estado', PedidoPorPartida::NO_CUENTAN)->where($filtro)
             ->orderBy('r.fecha')->orderBy('i.id')->orderBy('c.reparto_id')->orderBy('oi.id')
-            ->get(['i.id', 'c.reparto_id', 'c.presupuesto_partida_id', 'c.presupuesto_gasto_id', 'c.insumo_clave', 'c.insumo', 'c.insumo_unidad', 'c.equivale', 'c.recurso_clave', 'c.recurso', 'r.clase', 'i.descripcion', 'c.cantidad', 'c.necesita', 'c.antes', 'i.cantidad as item_cantidad', 'u.abreviatura as unidad',
+            ->get(['i.id', 'c.reparto_id', 'c.presupuesto_partida_id', 'c.presupuesto_gasto_id', 'c.insumo_clave', 'c.insumo', 'c.insumo_unidad', 'c.equivale', 'c.recurso_clave', 'c.recurso', 'r.clase', 'i.descripcion', DB::raw("ce.item || ' ' || ce.descripcion AS centro"), 'c.decision_id', 'd.destino', 'd.nota as decision_nota', 'd.decidido_nombre', 'd.created_at as decidido_en', 'd.presupuesto_partida_id as destino_partida_id', 'd.presupuesto_gasto_id as destino_gasto_id',
+                DB::raw("dp.item || ' ' || dp.descripcion AS destino_partida"), DB::raw("dg.item || ' ' || dg.descripcion AS destino_gasto"), 'c.cantidad', 'c.necesita', 'c.antes', 'i.cantidad as item_cantidad', 'u.abreviatura as unidad',
                 'r.correlativo', 'r.codigo_area', 'r.anio', 'r.fecha', 'r.area_nombre', 'r.solicitante_nombre',
                 'oi.cantidad as orden_cantidad', 'oi.precio', 'oi.total', 'o.id as orden_id', 'o.correlativo as orden_correlativo', 'o.anio as orden_anio', 'o.fecha as orden_fecha',
                 'o.estado as orden_estado', 'o.incluye_igv', 't.abreviatura as orden_tipo', 'm.codigo as moneda', 'pr.razon_social as proveedor'])
@@ -405,6 +490,8 @@ class ControlGasto
             'requerimiento' => self::numeroRequerimiento($l),
             'fecha' => $l->fecha, 'area' => $l->area_nombre, 'solicitante' => $l->solicitante_nombre,
             'descripcion' => $l->descripcion, 'unidad' => $l->unidad, 'cantidad' => $l->orden_cantidad ?? $l->cantidad,
+            'centro' => $l->centro, // el adicional, si no estaba en el presupuesto
+            'sale_de' => $this->decision($l)['texto'] ?? null, // lo que decidió el administrador corporativo
             // Si es para varias partidas, `cantidad` y `monto` son solo lo de esta, de tantos.
             'de' => $l->de,
             'orden' => $l->orden_id === null ? null : [

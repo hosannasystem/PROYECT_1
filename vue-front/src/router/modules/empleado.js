@@ -389,6 +389,20 @@ export default [
     meta: { actor: 'empleado', perfil: 've_control_gasto' },
   },
   {
+    // «Centros de costo adicionales»: los escribe el administrador corporativo.
+    path: '/empleado/centros-adicionales',
+    name: 'empleado-centros-adicionales',
+    component: () => import('@/views/empleado/CentrosAdicionales.vue'),
+    meta: { actor: 'empleado', perfil: 've_control_gasto' },
+  },
+  {
+    // «Fuera de presupuesto»: el administrador corporativo decide de dónde sale cada compra.
+    path: '/empleado/fuera-presupuesto',
+    name: 'empleado-fuera-presupuesto',
+    component: () => import('@/views/empleado/FueraPresupuesto.vue'),
+    meta: { actor: 'empleado', perfil: 've_control_gasto' },
+  },
+  {
     // «Movimiento entre almacenes» solo para ver (residente y administradores).
     path: '/empleado/traslados-consulta',
     name: 'empleado-traslados-consulta',

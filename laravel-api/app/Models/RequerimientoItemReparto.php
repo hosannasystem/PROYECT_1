@@ -32,17 +32,19 @@ class RequerimientoItemReparto extends Model
 
     /**
      * A qué se carga cada ítem: una fila por ítem o, si está repartido, una por
-     * partida. `antes` es lo que suman las partes anteriores (ver `parte`).
+     * partida. Lo que no estaba en el presupuesto va a donde decidió el
+     * administrador corporativo (FueraPresupuesto). `antes` es lo que suman las partes anteriores (ver `parte`).
      */
     public static function cargas(): Builder
     {
         $columnas = ['presupuesto_partida_id', 'insumo_clave', 'insumo', 'insumo_unidad', 'compra_clave', 'equivale', 'recurso_clave', 'recurso', 'cantidad'];
 
-        return DB::table('requerimiento_items as x')
+        return DB::table('requerimiento_items as x')->leftJoin('fuera_presupuesto_decisiones as d', fn ($j) => $j->on('d.requerimiento_item_id', '=', 'x.id')->where('d.vigente', true))
             ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('requerimiento_item_repartos as y')->whereColumn('y.requerimiento_item_id', 'x.id'))
-            ->select(['x.id as requerimiento_item_id', DB::raw('NULL::bigint AS reparto_id'), 'x.presupuesto_gasto_id', ...array_map(fn ($c) => "x.$c", $columnas), 'x.cantidad as necesita', DB::raw('0::numeric AS antes')])
+            ->select(['x.id as requerimiento_item_id', DB::raw('NULL::bigint AS reparto_id'), DB::raw('COALESCE(x.presupuesto_gasto_id, d.presupuesto_gasto_id) AS presupuesto_gasto_id'), 'x.sin_presupuesto_id', 'd.id as decision_id',
+                DB::raw('COALESCE(x.presupuesto_partida_id, d.presupuesto_partida_id) AS presupuesto_partida_id'), ...array_map(fn ($c) => "x.$c", array_slice($columnas, 1)), 'x.cantidad as necesita', DB::raw('0::numeric AS antes')])
             ->unionAll(DB::table('requerimiento_item_repartos as p')
-                ->select(['p.requerimiento_item_id', 'p.id as reparto_id', DB::raw('NULL::bigint AS presupuesto_gasto_id'), ...array_map(fn ($c) => "p.$c", $columnas), 'p.necesita',
+                ->select(['p.requerimiento_item_id', 'p.id as reparto_id', DB::raw('NULL::bigint AS presupuesto_gasto_id'), DB::raw('NULL::bigint AS sin_presupuesto_id'), DB::raw('NULL::bigint AS decision_id'), ...array_map(fn ($c) => "p.$c", $columnas), 'p.necesita',
                     DB::raw('(SELECT COALESCE(SUM(z.cantidad), 0) FROM requerimiento_item_repartos z WHERE z.requerimiento_item_id = p.requerimiento_item_id AND z.id < p.id) AS antes')]));
     }
 
