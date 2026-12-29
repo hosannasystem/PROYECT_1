@@ -288,6 +288,15 @@ class ValeSalidaController extends Controller
         ]);
     }
 
+    /** PDF A5 del vale como se pidió, desde que se solicita. */
+    public function pdfPedido(Request $request, ValeSalida $vale, ValeSalidaPdf $pdf)
+    {
+        $this->verificarArea($this->cuenta($request), $vale);
+        abort_if($vale->estado === ValeSalida::BORRADOR, 404);
+
+        return $pdf->generar($vale);
+    }
+
     /** PDF A5 de una salida (entrega) del vale, para el área que lo pidió. */
     public function pdf(Request $request, ValeSalida $vale, int $numero, ValeSalidaPdf $pdf)
     {

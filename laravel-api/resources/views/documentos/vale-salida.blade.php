@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
     <meta charset="utf-8">
-    <title>Vale de salida {{ $vale->numero }} · Salida {{ $despacho->numero }}</title>
+    <title>Vale de salida {{ $vale->numero }}{{ $despacho ? ' · Salida '.$despacho->numero : '' }}</title>
     <style>
         @page { margin: 18px 20px 28px 20px; }
         body { font-family: 'DejaVu Sans', sans-serif; font-size: 7.5px; color: #111827; }
@@ -53,7 +53,7 @@
             <td class="titulo" style="width: 40%;">
                 <h1>VALE DE SALIDA</h1>
                 <div class="tipo">{{ $vale->tipo === 'retornable' ? 'RETORNABLE' : 'NO RETORNABLE' }}</div>
-                <div style="margin-top: 2px;">SALIDA N.° {{ $despacho->numero }}</div>
+                @if ($despacho)<div style="margin-top: 2px;">SALIDA N.° {{ $despacho->numero }}</div>@endif
             </td>
             <td style="width: 30%;">
                 <table class="control">
@@ -76,7 +76,7 @@
             <td class="et">SOLICITADO</td><td>{{ $solicitado?->format('d/m/Y H:i') }}</td>
         </tr>
         <tr>
-            <td class="et">FECHA DE SALIDA</td><td>{{ $despacho->fecha->format('d/m/Y') }}</td>
+            <td class="et">FECHA DE SALIDA</td><td>{{ $despacho?->fecha->format('d/m/Y') ?? '—' }}</td>
             <td class="et">ESTADO</td><td>{{ \App\Models\ValeSalida::ESTADOS[$vale->estado] ?? $vale->estado }}</td>
         </tr>
         @if ($vale->tipo === 'retornable')
@@ -95,7 +95,7 @@
                 <th style="width: 6%;">U.M.</th>
                 <th style="width: 21%;">PARTIDA / CENTRO DE COSTO</th>
                 <th style="width: 10%;">PEDIDO</th>
-                <th style="width: 10%;">ENTREGA</th>
+                <th style="width: 10%;">{{ $despacho ? 'ENTREGA' : 'ENTREGADO' }}</th>
                 <th style="width: 10%;">FALTA</th>
             </tr>
         </thead>
@@ -140,7 +140,10 @@
     @if ($vale->observaciones)
         <div class="obs"><strong>Observaciones del vale:</strong> {{ $vale->observaciones }}</div>
     @endif
-    @if ($despacho->observaciones)
+    @if ($m = $despacho ? null : ($vale->motivo_rechazo ?? $vale->motivo_anulacion ?? $vale->motivo_cierre))
+        <div class="obs"><strong>{{ \App\Models\ValeSalida::ESTADOS[$vale->estado] ?? $vale->estado }}:</strong> {{ $m }}</div>
+    @endif
+    @if ($despacho?->observaciones)
         <div class="obs"><strong>Observaciones del almacén:</strong> {{ $despacho->observaciones }}</div>
     @endif
 
@@ -157,12 +160,12 @@
                 @if ($autorizado)<div class="gris">{{ $autorizado->format('d/m/Y H:i') }}</div>@endif
             </td>
             <td>
-                <div class="nombre">{{ $despacho->empleado_nombre }}</div>
+                <div class="nombre">{{ $despacho?->empleado_nombre }}</div>
                 <div class="linea">ENTREGADO POR (ALMACÉN)</div>
                 <div class="gris">{{ $entregado?->format('d/m/Y H:i') }}</div>
             </td>
             <td>
-                <div class="nombre">{{ $despacho->recibe_nombre }}</div>
+                <div class="nombre">{{ $despacho?->recibe_nombre }}</div>
                 <div class="linea">RECIBIDO POR</div>
             </td>
         </tr>

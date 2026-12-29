@@ -1047,6 +1047,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/vales-sa
     Route::put('/{vale}', [ValeSalidaController::class, 'update'])->whereNumber('vale');
     Route::delete('/{vale}', [ValeSalidaController::class, 'destroy'])->whereNumber('vale');
     Route::post('/{vale}/anular', [ValeSalidaController::class, 'anular'])->whereNumber('vale');
+    Route::get('/{vale}/pdf', [ValeSalidaController::class, 'pdfPedido'])->whereNumber('vale');
     Route::get('/{vale}/salidas/{numero}/pdf', [ValeSalidaController::class, 'pdf'])->whereNumber(['vale', 'numero']);
 });
 
