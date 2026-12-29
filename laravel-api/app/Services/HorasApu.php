@@ -8,6 +8,7 @@ use App\Models\EquipoParte;
 use App\Models\Presupuesto;
 use App\Models\PresupuestoHora;
 use App\Models\Proyecto;
+use App\Models\ReporteDiario;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -63,6 +64,32 @@ class HorasApu
                     'recurso_clave' => $recurso, 'no_cuenta' => $noCuenta, 'costo' => $costo, 'actualizado_nombre' => $quien->nombre_completo])->save();
             }
         });
+    }
+
+    /**
+     * Las horas de una partida según los reportes diarios aprobados: sirven para controlar la partida, y no se suman a
+     * las de toda la obra, que son las mismas del tareo y los partes.
+     *
+     * @return Collection<string, Collection<int, object>> por clave del recurso: {tipo, descripcion, unidad, fecha, horas, cuadrilla}
+     */
+    public static function deLosReportes(Proyecto $proyecto, int $partida): Collection
+    {
+        return DB::table('reporte_diario_horas as h')->join('reportes_diarios as r', 'r.id', '=', 'h.reporte_diario_id')
+            ->where('r.proyecto_id', $proyecto->id)->where('r.estado', ReporteDiario::APROBADO)->where('h.presupuesto_partida_id', $partida)->where('h.horas', '>', 0)
+            ->orderBy('r.fecha')->orderBy('h.orden')
+            ->get(['h.clave', 'h.tipo', 'h.descripcion', 'h.unidad', DB::raw('r.fecha::text AS fecha'), 'h.horas', 'h.cuadrilla_real as cuadrilla'])->groupBy('clave');
+    }
+
+    /** Lo que se cambió en la pestaña «Horas» para el cargo o equipo de ese nombre. */
+    public static function costoCambiado(Presupuesto $p, string $grupo, string $nombre): ?string
+    {
+        return PresupuestoHora::where('presupuesto_id', $p->id)->where('tipo', array_search($grupo, self::TIPOS, true))->where('clave', HorasTym::clave($nombre))->where('no_cuenta', false)->value('costo');
+    }
+
+    /** El precio por hora de un recurso en los demás APUs, para el que se agregó a una partida que no lo tiene. */
+    public static function precioEnLaObra(Collection $recursos, string $grupo, string $clave): ?string
+    {
+        return self::enHoras($recursos, array_search($grupo, self::TIPOS, true))[$clave]['precio'] ?? null;
     }
 
     /** Los recursos de ese tipo que se miden en horas, sumados en toda la obra. @return Collection<string, array<string, mixed>> por clave */

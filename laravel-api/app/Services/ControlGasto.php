@@ -26,7 +26,8 @@ use Illuminate\Support\Facades\DB;
  * APUs contra lo que dicen las órdenes, por partida y por insumo.
  * - Los materiales se comparan por insumo; los subcontratos, los equipos alquilados y las
  *   herramientas, por monto. La mano de obra y los equipos propios, por sus horas en toda la
- *   obra (HorasApu): no se sabe de qué partida son.
+ *   obra (HorasApu): el tareo no dice de qué partida son. Al abrir una partida se ven las de
+ *   sus reportes diarios aprobados, que no se suman a ese total: son las mismas.
  * - Gastado: órdenes aprobadas o enviadas al proveedor. En trámite: las que
  *   todavía están en borrador, por aprobar o rechazadas, y lo que el almacén
  *   ya recibió y todavía no tiene orden (al precio acordado).
@@ -265,10 +266,42 @@ class ControlGasto
         return [
             'moneda' => $this->presupuesto->moneda,
             'partida' => $this->filaPartida($p),
-            'recursos' => array_map(fn ($x) => $this->conCompras($x), $this->recursosDe($p, $this->sumar($insumos, 'costo_apu'), $lineas)),
+            'recursos' => array_map(fn ($x) => $this->conCompras($x), $this->conHoras($p, $this->recursosDe($p, $this->sumar($insumos, 'costo_apu'), $lineas))),
             'insumos' => array_map(fn ($x) => $this->conCompras($x), $insumos),
             'fuera' => $lineas->filter(fn ($l) => self::esFuera($l))->map(fn ($l) => $this->lineaVista($l) + ['grupo' => self::grupoDe($l)])->values(),
         ];
+    }
+
+    /**
+     * La mano de obra y los equipos con sus horas de los reportes diarios aprobados y lo que cuestan. El equipo con
+     * una orden (alquilado) ya cuesta por ella: sus horas se ven y no se cobran otra vez.
+     *
+     * @param  list<array<string, mixed>>  $recursos
+     */
+    private function conHoras(PresupuestoPartida $p, array $recursos): array
+    {
+        $horas = HorasApu::deLosReportes($this->proyecto, $p->id);
+        $filas = collect($recursos)->keyBy('clave');
+        // Lo que se agregó en el reporte sin estar en el APU de esta partida.
+        $filas = $filas->union($horas->diffKeys($filas)->map(fn ($hs, string $clave) => ['clave' => $clave, 'tipo' => $hs[0]->tipo, 'descripcion' => $hs[0]->descripcion, 'unidad' => $hs[0]->unidad,
+            'porcentaje' => null, 'cantidad' => '0.0000', 'precio' => null, 'quitado' => false, 'agregado' => true, 'compras' => collect()] + $this->saldo('0.00', collect())));
+
+        return $filas->map(function (array $x, string $clave) use ($horas) {
+            if (! in_array($x['tipo'], HorasApu::TIPOS, true) || $x['porcentaje'] !== null || ! Apu::enHoras($x['unidad'] ?? '')) {
+                return $x;
+            }
+            $suyas = $horas[$clave] ?? collect();
+            $reales = $suyas->reduce(fn ($s, $h) => bcadd($s, $h->horas, 2), '0.00');
+            $cambiado = HorasApu::costoCambiado($this->presupuesto, $x['tipo'], $x['descripcion']);
+            $costo = $cambiado ?? ($x['precio'] !== null ? Apu::redondear($x['precio'], 2) : ($suyas->isEmpty() ? null : HorasApu::precioEnLaObra($this->recursosDeLaObra(), $x['tipo'], $clave)));
+            $conOrden = $x['compras']->contains(fn ($l) => $l->monto !== null);
+            $gasto = $costo === null || $conOrden ? '0.00' : Apu::redondear(bcmul($reales, $costo, 8), 2);
+            $saldo = bcsub($x['saldo'], $gasto, 2);
+
+            return array_merge($x, ['gastado' => bcadd($x['gastado'], $gasto, 2), 'saldo' => $saldo, 'pasa_costo' => bccomp($saldo, '0', 2) < 0,
+                'horas' => ['reales' => $reales, 'pasa' => bccomp($reales, $x['cantidad'], 2) > 0, 'costo' => $costo, 'cambiado' => $cambiado !== null, 'con_orden' => $conOrden,
+                    'dias' => $suyas->map(fn ($h) => ['fecha' => $h->fecha, 'horas' => $h->horas, 'cuadrilla' => $h->cuadrilla])->values()]]);
+        })->values()->all();
     }
 
     private function conCompras(array $x): array

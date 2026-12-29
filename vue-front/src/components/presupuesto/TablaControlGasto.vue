@@ -86,7 +86,7 @@ const gastoHoras = computed(() => sumar(horas.value.map((h) => h.gasto)))
 const sinGasto = computed(() => GRUPOS_COSTO.filter((g) => marcado(g.valor) && presupuestoDe(g.valor) && !Number(datos.value.horas[g.valor]?.gasto) && !datos.value.partidas.some((p) => Number(p.grupos[g.valor]?.gastado) || Number(p.grupos[g.valor]?.en_tramite))).map((g) => g.texto))
 const avisosGasto = computed(() => [
   sinGasto.value.length && `${sinGasto.value.join(', ')}: todavía sin gasto registrado. Su saldo es todo lo presupuestado.`,
-  ...horas.value.filter((h) => Number(h.gasto)).map((h) => `${h.gasto_de}: ${dinero(h.gasto)} por sus horas en toda la obra. Está en el total, no en cada partida.`),
+  ...horas.value.filter((h) => Number(h.gasto)).map((h) => `${h.gasto_de}: ${dinero(h.gasto)} por sus horas en toda la obra. Está en el total, no en cada partida: al abrir una partida se ven las de sus reportes diarios.`),
   ...horas.value.filter((h) => h.sin_enlazar).map((h) => `Falta decir a qué recurso ${h.sin_enlazar === 1 ? 'va' : 'van'} ${h.sin_enlazar} ${h.faltan[h.sin_enlazar === 1 ? 0 : 1]}: sus horas no se suman.`),
 ].filter(Boolean))
 const filas = computed(() => porGrupos.value.filter((p) => !soloMovidas.value || conMovimiento(p)))

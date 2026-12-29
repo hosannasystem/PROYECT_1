@@ -3,9 +3,10 @@ import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { verGastoPartida } from '@/api/controlGasto'
 import { numeroS10, simboloMoneda, GRUPOS_COSTO } from '@/utils/presupuesto'
+import { fechaCorta } from '@/utils/cronograma'
 import ComprasGasto from './ComprasGasto.vue'
 
-/** Una partida del control del gasto, con los grupos marcados: cada insumo, su complemento, lo pedido y sus órdenes; y los demás recursos del APU, por monto. */
+/** Una partida del control del gasto, con los grupos marcados: cada insumo, su complemento, lo pedido y sus órdenes; y los demás recursos del APU, por monto; los que van por horas, con las de sus reportes diarios. */
 const props = defineProps({ quien: { type: String, default: 'empleado' }, proyectoId: { type: Number, default: null }, partida: { type: Object, default: null }, grupos: { type: Array, required: true } })
 const visible = defineModel({ type: Boolean, default: false })
 const datos = ref(null)
@@ -25,7 +26,7 @@ watch(visible, async (v) => {
 })
 const conMateriales = computed(() => props.grupos.includes('material') && !!datos.value?.insumos.length)
 const fuera = computed(() => (datos.value?.fuera || []).filter((l) => props.grupos.includes(l.grupo)))
-const secciones = computed(() => GRUPOS_COSTO.filter((g) => props.grupos.includes(g.valor)).map((g) => ({ ...g, filas: (datos.value?.recursos || []).filter((r) => r.tipo === g.valor) })).filter((s) => s.filas.length))
+const secciones = computed(() => GRUPOS_COSTO.filter((g) => props.grupos.includes(g.valor)).map((g) => ({ ...g, filas: (datos.value?.recursos || []).filter((r) => r.tipo === g.valor) })).map((s) => ({ ...s, porHoras: s.filas.some((r) => r.horas) })).filter((s) => s.filas.length))
 /** Los detalles de un material que ya se compraron: el original no se pide, así que su precio de compra es el de ellos. */
 const detallesComprados = (row) => (row.detalle ? [] : datos.value.insumos.filter((x) => x.detalle && x.detalle_de === row.insumo && x.precio_compra !== null))
 /** Un detalle no lleva precio ni saldo propios: su precio sale en la fila de su material. Solo si ese material ya no está en la lista se muestran en la suya. */
@@ -79,28 +80,34 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
         </template>
         <section v-for="s in secciones" :key="s.valor" class="mt-4" :data-seccion-gasto="s.valor">
           <h4 class="font-semibold">{{ s.texto }}</h4>
-          <p v-if="s.valor === 'mano_obra'" class="mb-1 text-xs text-gray-500">Sus horas reales son de toda la obra: están en la pestaña «Horas (HH y HM)».</p>
-          <p v-else-if="s.valor === 'equipo'" class="mb-1 text-xs text-gray-500">Aquí, los alquilados con una orden. Las horas de los propios son de toda la obra: están en la pestaña «Horas (HH y HM)».</p>
+          <p v-if="s.valor === 'mano_obra'" class="mb-1 text-xs text-gray-500">Horas de los reportes diarios aprobados. En el total de la obra se cuentan las del tareo (pestaña «Horas (HH y HM)»), para no sumarlas dos veces.</p>
+          <p v-else-if="s.valor === 'equipo'" class="mb-1 text-xs text-gray-500">Horas de los reportes diarios aprobados. El equipo alquilado se cuenta por su orden, no por sus horas. En el total de la obra, los propios van por sus partes (pestaña «Horas (HH y HM)»).</p>
           <el-table :data="s.filas" border size="small" row-key="clave" :data-tabla-recursos="s.valor">
-            <el-table-column v-if="s.valor !== 'mano_obra'" type="expand">
+            <el-table-column type="expand">
               <template #default="{ row }">
-                <div class="px-4 py-2">
+                <div class="space-y-2 px-4 py-2">
+                  <div v-if="row.horas" :data-dias-horas="row.descripcion">
+                    <template v-if="row.horas.dias.length">
+                      <p class="mb-1"><b>Horas de los reportes diarios</b><template v-if="row.horas.con_orden">: no se cobran aquí, porque su costo ya está en su orden</template><template v-else-if="row.horas.costo !== null">, a {{ dinero(row.horas.costo) }} cada una{{ row.horas.cambiado ? ' (costo cambiado en la pestaña «Horas»)' : '' }}</template><template v-else>: no tiene precio en ningún APU, así que no se suma su costo</template></p>
+                      <ul class="list-disc pl-5"><li v-for="d in row.horas.dias" :key="d.fecha">{{ fechaCorta(d.fecha) }}: <b>{{ numeroS10(d.horas) }}</b> {{ row.unidad }}{{ d.cuadrilla ? ` · ${d.cuadrilla} ${d.cuadrilla === 1 ? 'persona' : 'personas'}` : '' }}</li></ul>
+                    </template>
+                    <div v-else class="text-gray-500">Todavía no hay horas en reportes diarios aprobados.</div>
+                  </div>
                   <ComprasGasto v-if="row.compras.length" :compras="row.compras" :moneda="datos.moneda" />
-                  <div v-else class="text-gray-500">Todavía nadie lo pidió.</div>
+                  <div v-else-if="!row.horas" class="text-gray-500">Todavía nadie lo pidió.</div>
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="Recurso" min-width="220"><template #default="{ row }">{{ row.descripcion }} <span v-if="row.porcentaje === null" class="text-gray-500">({{ row.unidad }})</span><div v-if="row.quitado" class="text-xs text-gray-500">Ya no está en el APU</div></template></el-table-column>
-            <el-table-column label="Previsto" width="190" align="right"><template #default="{ row }">{{ row.porcentaje === null ? numeroS10(row.cantidad, 4) : `${numeroS10(row.porcentaje, 2)} % de la mano de obra` }}</template></el-table-column>
+            <el-table-column label="Recurso" min-width="220"><template #default="{ row }">{{ row.descripcion }} <span v-if="row.porcentaje === null" class="text-gray-500">({{ row.unidad }})</span><div v-if="row.quitado" class="text-xs text-gray-500">Ya no está en el APU</div><div v-else-if="row.agregado" class="text-xs text-gray-500">Agregado en el reporte diario: no está en el APU</div></template></el-table-column>
+            <el-table-column label="Previsto" :width="s.valor === 'mano_obra' ? 110 : 190" align="right"><template #default="{ row }">{{ row.porcentaje === null ? numeroS10(row.cantidad, 4) : `${numeroS10(row.porcentaje, 2)} % de la mano de obra` }}</template></el-table-column>
+            <el-table-column v-if="s.porHoras" label="Horas reales" width="110" align="right"><template #default="{ row }"><span v-if="row.horas" :class="{ 'text-red-600 font-semibold': row.horas.pasa }" :data-horas-reales="row.descripcion">{{ numeroS10(row.horas.reales) }}</span></template></el-table-column>
             <el-table-column label="Precio APU" width="120" align="right"><template #default="{ row }">{{ row.porcentaje === null ? numeroS10(row.precio, 4) : '' }}</template></el-table-column>
             <el-table-column label="Presupuestado" width="115" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestado) }}</template></el-table-column>
-            <template v-if="s.valor !== 'mano_obra'">
-              <el-table-column label="Gastado" width="105" align="right"><template #default="{ row }">{{ numeroS10(row.gastado) }}</template></el-table-column>
-              <el-table-column label="En trámite" width="105" align="right"><template #default="{ row }">{{ numeroS10(row.en_tramite) }}</template></el-table-column>
-              <el-table-column label="Saldo" width="105" align="right">
-                <template #default="{ row }"><b :class="{ 'text-red-600': row.pasa_costo }">{{ numeroS10(row.saldo) }}</b><div v-if="row.sin_cambio" class="text-xs text-red-600">falta tipo de cambio</div></template>
-              </el-table-column>
-            </template>
+            <el-table-column label="Gastado" width="105" align="right"><template #default="{ row }"><span :data-gastado="row.descripcion">{{ numeroS10(row.gastado) }}</span></template></el-table-column>
+            <el-table-column v-if="s.valor !== 'mano_obra'" label="En trámite" width="105" align="right"><template #default="{ row }">{{ numeroS10(row.en_tramite) }}</template></el-table-column>
+            <el-table-column label="Saldo" width="105" align="right">
+              <template #default="{ row }"><b :class="{ 'text-red-600': row.pasa_costo }" :data-saldo-recurso="row.descripcion">{{ numeroS10(row.saldo) }}</b><div v-if="row.sin_cambio" class="text-xs text-red-600">falta tipo de cambio</div></template>
+            </el-table-column>
           </el-table>
         </section>
         <template v-if="fuera.length">
