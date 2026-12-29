@@ -159,7 +159,8 @@ class ControlGasto
 
             return [
                 'id' => $id, 'requerimiento' => self::numeroRequerimiento($l), 'fecha' => $l->fecha, 'area' => $l->area_nombre, 'solicitante' => $l->solicitante_nombre,
-                'descripcion' => $l->descripcion, 'unidad' => $l->unidad, 'centro' => $l->centro,
+                'descripcion' => $l->descripcion, 'unidad' => $l->unidad, 'centro' => $l->centro, 'centro_id' => $l->centro_id,
+                'centro_del_area' => $l->centro_adicional_id !== null, // lo eligió quien lo pidió
                 'cantidad' => $ls->reduce(fn ($s, $x) => bcadd($s, $x->orden_cantidad, 3), '0'),
                 'ordenes' => $ls->map(fn ($x) => $this->lineaVista($x)['orden'])->filter()->values(),
                 'guias' => $ls->pluck('recibido')->filter()->values(), // recibido sin orden
@@ -403,10 +404,10 @@ class ControlGasto
             ->leftJoin('orden_items as oi', fn ($j) => $j->on('oi.requerimiento_item_id', '=', 'i.id')->where('oi.vigente', true))
             ->leftJoin('ordenes as o', 'o.id', '=', 'oi.orden_id')->leftJoin('tipos_orden as t', 't.id', '=', 'o.tipo_orden_id')
             ->leftJoin('monedas as m', 'm.id', '=', 'o.moneda_id')->leftJoin('proveedores as pr', 'pr.id', '=', 'o.proveedor_id')
-            ->leftJoin('fuera_presupuesto_decisiones as d', 'd.id', '=', 'c.decision_id')->leftJoin('presupuesto_centros as ce', 'ce.id', '=', 'i.centro_adicional_id')->leftJoin('presupuesto_partidas as dp', 'dp.id', '=', 'd.presupuesto_partida_id')->leftJoin('presupuesto_gastos as dg', 'dg.id', '=', 'd.presupuesto_gasto_id')
+            ->leftJoin('fuera_presupuesto_decisiones as d', 'd.id', '=', 'c.decision_id')->leftJoin('presupuesto_centros as ce', 'ce.id', '=', DB::raw('COALESCE(d.presupuesto_centro_id, i.centro_adicional_id)'))->leftJoin('presupuesto_partidas as dp', 'dp.id', '=', 'd.presupuesto_partida_id')->leftJoin('presupuesto_gastos as dg', 'dg.id', '=', 'd.presupuesto_gasto_id')
             ->where('r.empresa_id', $this->proyecto->empresa_id)->whereNotIn('r.estado', PedidoPorPartida::NO_CUENTAN)->where($filtro)
             ->orderBy('r.fecha')->orderBy('i.id')->orderBy('c.reparto_id')->orderBy('oi.id')
-            ->get(['i.id', 'c.reparto_id', 'c.presupuesto_partida_id', 'c.presupuesto_gasto_id', 'c.insumo_clave', 'c.insumo', 'c.insumo_unidad', 'c.equivale', 'c.recurso_clave', 'c.recurso', 'r.clase', 'i.descripcion', DB::raw("ce.item || ' ' || ce.descripcion AS centro"), 'c.decision_id', 'd.destino', 'd.nota as decision_nota', 'd.decidido_nombre', 'd.created_at as decidido_en', 'd.presupuesto_partida_id as destino_partida_id', 'd.presupuesto_gasto_id as destino_gasto_id',
+            ->get(['i.id', 'c.reparto_id', 'c.presupuesto_partida_id', 'c.presupuesto_gasto_id', 'c.insumo_clave', 'c.insumo', 'c.insumo_unidad', 'c.equivale', 'c.recurso_clave', 'c.recurso', 'r.clase', 'i.descripcion', DB::raw("ce.item || ' ' || ce.descripcion AS centro"), 'ce.id as centro_id', 'i.centro_adicional_id', 'c.decision_id', 'd.destino', 'd.nota as decision_nota', 'd.decidido_nombre', 'd.created_at as decidido_en', 'd.presupuesto_partida_id as destino_partida_id', 'd.presupuesto_gasto_id as destino_gasto_id',
                 DB::raw("dp.item || ' ' || dp.descripcion AS destino_partida"), DB::raw("dg.item || ' ' || dg.descripcion AS destino_gasto"), 'c.cantidad', 'c.necesita', 'c.antes', 'i.cantidad as item_cantidad', 'u.abreviatura as unidad',
                 'r.correlativo', 'r.codigo_area', 'r.anio', 'r.fecha', 'r.area_nombre', 'r.solicitante_nombre',
                 'oi.cantidad as orden_cantidad', 'oi.precio', 'oi.total', 'o.id as orden_id', 'o.correlativo as orden_correlativo', 'o.anio as orden_anio', 'o.fecha as orden_fecha',

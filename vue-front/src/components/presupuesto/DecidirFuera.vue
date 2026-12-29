@@ -12,9 +12,14 @@ const destinos = ref(null)
 const destino = ref('')
 const destinoId = ref(null)
 const nota = ref('')
+const centroId = ref(null) // centro de costo adicional: qué se compró
+const cambioCentro = ref(false)
 const guardando = ref(false)
 const errores = ref({})
 
+/** Se marcaron compras de centros distintos: si no se elige uno, cada una conserva el suyo. */
+const variosCentros = computed(() => new Set(props.compras.map((c) => c.centro_id)).size > 1)
+const centros = computed(() => (destinos.value?.centros || []).filter((c) => c.activo || c.id === centroId.value))
 watch(visible, async (v) => {
   if (!v) return
   const una = props.compras.length === 1 ? props.compras[0].decision : null
@@ -23,6 +28,8 @@ watch(visible, async (v) => {
   destino.value = una?.destino || ''
   destinoId.value = una?.destino_id ?? null
   nota.value = una?.nota || ''
+  cambioCentro.value = false
+  centroId.value = variosCentros.value ? null : props.compras[0].centro_id
   try {
     destinos.value = await destinosFuera(props.compras[0].presupuesto_id)
   } catch (e) {
@@ -58,7 +65,7 @@ async function guardar() {
   if (Object.keys(errores.value).length) return
   guardando.value = true
   try {
-    const r = await decidirFuera(props.compras[0].presupuesto_id, { items: props.compras.map((c) => c.id), destino: destino.value, destino_id: destinoId.value, nota: nota.value || null })
+    const r = await decidirFuera(props.compras[0].presupuesto_id, { items: props.compras.map((c) => c.id), destino: destino.value, destino_id: destinoId.value, nota: nota.value || null, ...(cambioCentro.value ? { centro_id: centroId.value || null } : {}) })
     ElMessage.success('Decisión guardada.')
     visible.value = false
     emit('guardado', r)
@@ -80,6 +87,15 @@ async function guardar() {
         <div v-if="compras.length > 1" class="mt-1 flex justify-between gap-3 border-t pt-1 font-semibold"><span>Total</span><span>{{ dinero(total) }}</span></div>
       </div>
       <template v-if="destinos">
+        <div>
+          <div class="mb-1 text-sm">Centro de costo adicional <span class="text-gray-500">· qué se compró{{ compras.some((c) => c.centro_del_area) ? '' : ' (opcional)' }}</span></div>
+          <el-select v-model="centroId" filterable :clearable="!compras.some((c) => c.centro_del_area)" :placeholder="variosCentros ? 'Cada compra conserva el suyo' : 'Elige el centro'" no-data-text="Esta obra todavía no tiene centros" class="w-full" data-elegir-centro @change="() => { cambioCentro = true; delete errores.centro_id }">
+            <el-option v-for="c in centros" :key="c.id" :value="c.id" :label="`${c.item} ${c.descripcion}`" />
+          </el-select>
+          <div v-if="errores.centro_id" class="mt-1 text-xs text-red-600">{{ errores.centro_id }}</div>
+          <div v-else class="mt-1 text-xs text-gray-500">¿No está? Créalo en «Centros de costo adicionales» y vuelve a abrir esta ventana.</div>
+        </div>
+        <div class="text-sm">¿De dónde sale el dinero?</div>
         <el-radio-group v-model="destino" class="!flex !flex-col !items-start gap-2" @change="cambiarDestino">
           <el-radio value="utilidad" class="!mr-0" data-destino="utilidad">De la <b>utilidad</b> <span class="text-gray-500">· quedan {{ dinero(destinos.utilidad.queda) }}</span></el-radio>
           <el-radio value="partida" class="!mr-0" data-destino="partida">Del <b>saldo de una partida</b> <span class="text-gray-500">· solo si ya terminó y le sobró</span></el-radio>

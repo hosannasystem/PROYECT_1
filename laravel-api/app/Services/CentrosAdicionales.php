@@ -24,7 +24,10 @@ class CentrosAdicionales
     /** El cuadro de una obra, en el orden de sus ítems. */
     public static function cuadro(Presupuesto $p): Collection
     {
-        $usos = RequerimientoItem::where('sin_presupuesto_id', $p->id)->groupBy('centro_adicional_id')->selectRaw('centro_adicional_id, COUNT(*) AS n')->pluck('n', 'centro_adicional_id');
+        // Los que eligió el área y los que puso el administrador al decidir.
+        $usos = DB::table('requerimiento_items as i')->leftJoin('fuera_presupuesto_decisiones as d', fn ($j) => $j->on('d.requerimiento_item_id', '=', 'i.id')->where('d.vigente', true))
+            ->where(fn ($q) => $q->where('i.sin_presupuesto_id', $p->id)->orWhere('d.presupuesto_id', $p->id))
+            ->selectRaw('COALESCE(d.presupuesto_centro_id, i.centro_adicional_id) AS centro, COUNT(*) AS n')->groupBy('centro')->pluck('n', 'centro');
 
         return self::ordenar(PresupuestoCentro::where('presupuesto_id', $p->id)->get())
             ->map(fn (PresupuestoCentro $c) => $c->only(['id', 'item', 'es_titulo', 'descripcion', 'cantidad', 'unidad', 'centro_costo', 'activo']) + ['pedidos' => (int) ($usos[$c->id] ?? 0)]);
@@ -60,8 +63,8 @@ class CentrosAdicionales
 
     public static function eliminar(PresupuestoCentro $centro): void
     {
-        if ($centro->es_titulo ? self::debajo($centro)->exists() : RequerimientoItem::where('centro_adicional_id', $centro->id)->exists()) {
-            throw ValidationException::withMessages(['centro' => [$centro->es_titulo ? 'Ese grupo tiene centros debajo: primero quítalos.' : 'Ese centro ya tiene pedidos: no se puede eliminar. Desactívalo y ya no se podrá elegir.']]);
+        if ($centro->es_titulo ? self::debajo($centro)->exists() : RequerimientoItem::where('centro_adicional_id', $centro->id)->exists() || DB::table('fuera_presupuesto_decisiones')->where('presupuesto_centro_id', $centro->id)->exists()) {
+            throw ValidationException::withMessages(['centro' => [$centro->es_titulo ? 'Ese grupo tiene centros debajo: primero quítalos.' : 'Ese centro ya se usó en pedidos o decisiones: no se puede eliminar. Desactívalo y ya no se podrá elegir.']]);
         }
         $centro->delete();
     }
