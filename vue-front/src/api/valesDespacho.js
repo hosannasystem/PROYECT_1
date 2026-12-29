@@ -29,6 +29,11 @@ export function cerrarSaldoVale(id, motivo) {
   return request({ url: `${B}/${id}/cerrar`, method: 'post', data: { motivo } })
 }
 
+/** PDF A5 del vale como se pidió. */
+export function pdfValeDespacho(id) {
+  return request({ url: `${B}/${id}/pdf`, method: 'get', responseType: 'blob', timeout: 60000 })
+}
+
 export function pdfSalidaDespacho(id, numero) {
   return request({ url: `${B}/${id}/salidas/${numero}/pdf`, method: 'get', responseType: 'blob', timeout: 60000 })
 }

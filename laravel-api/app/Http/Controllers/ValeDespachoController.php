@@ -145,6 +145,14 @@ class ValeDespachoController extends Controller
         return response()->json(['message' => "Vale {$vale->numero} cerrado: lo que faltaba ya no se entregará.", 'data' => $this->detalle($vale->fresh())]);
     }
 
+    /** PDF A5 del vale como se pidió. */
+    public function pdfPedido(Request $request, ValeSalida $vale, ValeSalidaPdf $pdf)
+    {
+        $this->almacenDe($request, $vale);
+
+        return $pdf->generar($vale);
+    }
+
     public function pdf(Request $request, ValeSalida $vale, int $numero, ValeSalidaPdf $pdf)
     {
         $this->almacenDe($request, $vale);

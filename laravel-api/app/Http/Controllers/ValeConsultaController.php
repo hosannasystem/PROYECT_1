@@ -93,6 +93,14 @@ class ValeConsultaController extends Controller
         }, ['A', 'L', 'M', 'P']);
     }
 
+    /** PDF de un vale de salida que ve, como se pidió. */
+    public function pedidoPdf(Request $request, ValeSalida $vale, ValeSalidaPdf $pdf)
+    {
+        abort_unless($this->consultaSalidas($request)->whereKey($vale->id)->exists(), 404);
+
+        return $pdf->generar($vale);
+    }
+
     /** PDF de la salida N de un vale de salida que ve. */
     public function salidaPdf(Request $request, ValeSalida $vale, int $numero, ValeSalidaPdf $pdf)
     {

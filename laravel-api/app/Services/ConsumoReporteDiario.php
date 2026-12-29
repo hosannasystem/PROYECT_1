@@ -123,6 +123,12 @@ class ConsumoReporteDiario
         return collect($van)->map(fn ($x) => collect($x));
     }
 
+    /** Los vales de un insumo, uno por línea; con su cantidad si son varios. @param  list<array{numero: string, cantidad: string}>  $vales */
+    private static function textoVales(array $vales): string
+    {
+        return implode("\n", array_map(fn ($v) => $v['numero'].(count($vales) > 1 ? ': '.(float) $v['cantidad'] : ''), $vales));
+    }
+
     /**
      * Lo del día para el PDF y el Excel, con el saldo en campo a esa fecha.
      *
@@ -140,7 +146,7 @@ class ConsumoReporteDiario
                 $c = $cuadro[$x->partida][$x->clave];
                 $total = bcadd($c['otros_dias'], $x->cantidad, 3);
 
-                return ['item' => $x->item, 'descripcion' => $x->descripcion, 'unidad' => $x->unidad, 'apu' => $x->cantidad_apu, 'cantidad' => $x->cantidad,
+                return ['item' => $x->item, 'descripcion' => $x->descripcion, 'vales' => self::textoVales($c['vales']), 'unidad' => $x->unidad, 'apu' => $x->cantidad_apu, 'cantidad' => $x->cantidad,
                     'diferencia' => $x->cantidad_apu === null ? null : bcsub($x->cantidad, $x->cantidad_apu, 4), 'entregado' => $c['entregado'], 'total' => $total, 'saldo' => bcsub($c['entregado'], $total, 3)];
             })->values()->all(),
             'herramientas' => $herramientas->map(fn ($x) => ['item' => $x->item, 'nombre' => $x->descripcion, 'cantidad' => $x->cantidad])->values()->all(),

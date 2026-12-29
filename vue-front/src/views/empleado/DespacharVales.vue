@@ -4,8 +4,9 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { View, Check, CircleClose, Lock, Search } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
 import PartidaVale from '@/components/vales/PartidaVale.vue'
+import PdfVale from '@/components/vales/PdfVale.vue'
 import EntregasVale from '@/components/vales/EntregasVale.vue'
-import { opcionesDespacho, listarDespacho, verDespacho, despacharVale, rechazarEnAlmacen, cerrarSaldoVale, pdfSalidaDespacho } from '@/api/valesDespacho'
+import { opcionesDespacho, listarDespacho, verDespacho, despacharVale, rechazarEnAlmacen, cerrarSaldoVale, pdfValeDespacho, pdfSalidaDespacho } from '@/api/valesDespacho'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { fechaCorta } from '@/utils/requerimiento'
 import { ESTADO_TIPO, cantidadTexto } from '@/utils/vale'
@@ -293,6 +294,7 @@ onMounted(async () => {
       <template #footer>
         <el-button @click="abierto = null">Cerrar</el-button>
         <template v-if="abierto">
+          <PdfVale :numero="abierto.numero" :pedir-pdf="() => pdfValeDespacho(abierto.id)" />
           <el-button v-if="abierto.puede.rechazar" type="danger" plain :icon="CircleClose" :loading="trabajando" data-boton="rechazar" @click="rechazar">Rechazar</el-button>
           <el-button v-if="abierto.puede.cerrar" type="warning" plain :icon="Lock" :loading="trabajando" data-boton="cerrar-saldo" @click="cerrar">Cerrar lo que falta</el-button>
           <el-button v-if="abierto.puede.despachar" type="success" :icon="Check" :loading="trabajando" :disabled="totalEntrega <= 0" data-boton="entregar" @click="despachar">Entregar</el-button>

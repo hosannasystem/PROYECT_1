@@ -18,6 +18,11 @@ export function excelConsultaVales(quien, clase, params) {
   return request({ url: `${base(quien)}/${clase}/excel`, method: 'get', params, responseType: 'blob', timeout: 120000 })
 }
 
+/** PDF A5 del vale de salida como se pidió. */
+export function pdfValeConsulta(quien, id) {
+  return request({ url: `${base(quien)}/salidas/${id}/pdf`, method: 'get', responseType: 'blob', timeout: 60000 })
+}
+
 export function pdfSalidaConsulta(quien, id, numero) {
   return request({ url: `${base(quien)}/salidas/${id}/salidas/${numero}/pdf`, method: 'get', responseType: 'blob', timeout: 60000 })
 }

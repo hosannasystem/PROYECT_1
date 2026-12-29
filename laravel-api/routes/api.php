@@ -1059,6 +1059,7 @@ foreach ([['empleado/vales-consulta', ['auth:sanctum', 'actor:empleado']], ['sta
         Route::get('/opciones', [ValeConsultaController::class, 'opciones']);
         Route::get('/salidas', [ValeConsultaController::class, 'salidas']);
         Route::get('/salidas/excel', [ValeConsultaController::class, 'salidasExcel']);
+        Route::get('/salidas/{vale}/pdf', [ValeConsultaController::class, 'pedidoPdf'])->whereNumber('vale');
         Route::get('/salidas/{vale}/salidas/{numero}/pdf', [ValeConsultaController::class, 'salidaPdf'])->whereNumber(['vale', 'numero']);
         Route::get('/entradas', [ValeConsultaController::class, 'entradas']);
         Route::get('/entradas/excel', [ValeConsultaController::class, 'entradasExcel']);
@@ -1077,6 +1078,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:almacen'])->prefix(
     Route::post('/{vale}/despachar', [ValeDespachoController::class, 'despachar'])->whereNumber('vale');
     Route::post('/{vale}/rechazar', [ValeDespachoController::class, 'rechazar'])->whereNumber('vale');
     Route::post('/{vale}/cerrar', [ValeDespachoController::class, 'cerrar'])->whereNumber('vale');
+    Route::get('/{vale}/pdf', [ValeDespachoController::class, 'pdfPedido'])->whereNumber('vale');
     Route::get('/{vale}/salidas/{numero}/pdf', [ValeDespachoController::class, 'pdf'])->whereNumber(['vale', 'numero']);
 });
 // «Kardex de EPP»: lo llena el responsable del almacén de la obra (AccesoKardexEpp).

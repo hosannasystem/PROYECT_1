@@ -3,13 +3,14 @@ import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search, Download, Printer } from '@element-plus/icons-vue'
 import { useDebounceFn } from '@vueuse/core'
-import { opcionesConsultaVales, listarConsultaVales, excelConsultaVales, pdfSalidaConsulta, pdfEntradaConsulta, porDevolverConsulta } from '@/api/valesConsulta'
+import { opcionesConsultaVales, listarConsultaVales, excelConsultaVales, pdfValeConsulta, pdfSalidaConsulta, pdfEntradaConsulta, porDevolverConsulta } from '@/api/valesConsulta'
 import { fechaCorta } from '@/utils/requerimiento'
 import { descargarArchivo } from '@/utils/descargarArchivo'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { ESTADO_TIPO, ESTADO_ENTRADA_TIPO, CONDICION_TIPO, cantidadTexto } from '@/utils/vale'
 import EntregasVale from '@/components/vales/EntregasVale.vue'
 import PartidaVale from '@/components/vales/PartidaVale.vue'
+import PdfVale from '@/components/vales/PdfVale.vue'
 import HerramientasPorDevolver from '@/components/vales/HerramientasPorDevolver.vue'
 
 /**
@@ -201,6 +202,9 @@ onMounted(async () => {
         <el-table-column label="Devolver el" width="95"><template #default="{ row: v }">{{ fechaCorta(v.fecha_devolucion) }}</template></el-table-column>
         <el-table-column label="Ítems" prop="items_count" width="60" align="center" />
         <el-table-column label="Salidas" prop="despachos_count" width="70" align="center" />
+        <el-table-column label="" width="110" align="center">
+          <template #default="{ row: v }"><PdfVale size="small" :numero="v.numero" :pedir-pdf="() => pdfValeConsulta(quien, v.id)" :data-pdf-vale="v.numero" /></template>
+        </el-table-column>
       </el-table>
       <div v-if="listas.salidas.total > porPagina" class="mt-3 flex justify-end">
         <el-pagination v-model:current-page="listas.salidas.pagina" :page-size="porPagina" :total="listas.salidas.total" layout="prev, pager, next" @current-change="cargar('salidas')" />

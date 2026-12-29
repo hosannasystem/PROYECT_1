@@ -128,14 +128,14 @@
 <h2 class="sep">6.3. INSUMOS CONSUMIDOS (entregado, consumido total y saldo en campo hasta el {{ $fecha }})</h2>
 <table class="t">
     <thead><tr>
-        <th style="width: 9%;">PARTIDA</th><th>INSUMO</th><th style="width: 7%;">Und</th><th style="width: 9%;">Según APU</th><th style="width: 9%;">Consumido hoy</th><th style="width: 9%;">Diferencia</th>
+        <th style="width: 9%;">PARTIDA</th><th>INSUMO</th><th style="width: 11%;">N.° de vale</th><th style="width: 7%;">Und</th><th style="width: 9%;">Según APU</th><th style="width: 9%;">Consumido hoy</th><th style="width: 9%;">Diferencia</th>
         <th style="width: 9%;">Entregado con vales</th><th style="width: 9%;">Consumido total</th><th style="width: 9%;">Saldo en campo</th>
     </tr></thead>
     <tbody>
     @forelse ($consumo['insumos'] as $x)
-        <tr><td>{{ $x['item'] }}</td><td>{{ $x['descripcion'] }}</td><td class="c">{{ $x['unidad'] }}</td><td class="d">{{ $x['apu'] === null ? '-' : $n($x['apu']) }}</td><td class="d"><b>{{ $n($x['cantidad']) }}</b></td><td class="d">{{ $x['diferencia'] === null ? '-' : $n($x['diferencia']) }}</td><td class="d">{{ $n($x['entregado']) }}</td><td class="d">{{ $n($x['total']) }}</td><td class="d"><b>{{ $n($x['saldo']) }}</b></td></tr>
+        <tr><td>{{ $x['item'] }}</td><td>{{ $x['descripcion'] }}</td><td>{!! nl2br(e($x['vales'])) !!}</td><td class="c">{{ $x['unidad'] }}</td><td class="d">{{ $x['apu'] === null ? '-' : $n($x['apu']) }}</td><td class="d"><b>{{ $n($x['cantidad']) }}</b></td><td class="d">{{ $x['diferencia'] === null ? '-' : $n($x['diferencia']) }}</td><td class="d">{{ $n($x['entregado']) }}</td><td class="d">{{ $n($x['total']) }}</td><td class="d"><b>{{ $n($x['saldo']) }}</b></td></tr>
     @empty
-        <tr><td colspan="9" class="c">Sin insumos</td></tr>
+        <tr><td colspan="10" class="c">Sin insumos</td></tr>
     @endforelse
     </tbody>
 </table>

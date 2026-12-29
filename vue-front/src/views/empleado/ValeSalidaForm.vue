@@ -2,14 +2,14 @@
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Delete, Back, Document, Check, CircleClose, Search, Printer } from '@element-plus/icons-vue'
+import { Plus, Delete, Back, Document, Check, CircleClose, Search } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
 import { opcionesVales, disponiblesVale, verVale, crearVale, guardarVale, borrarVale, anularVale, pdfVale, pdfSalidaVale } from '@/api/valesSalida'
 import EntregasVale from '@/components/vales/EntregasVale.vue'
 import PartidaVale from '@/components/vales/PartidaVale.vue'
+import PdfVale from '@/components/vales/PdfVale.vue'
 import { claveFila, ESTADO_TIPO, cantidadTexto, etiquetaPartida } from '@/utils/vale'
 import { fechaCorta } from '@/utils/requerimiento'
-import { abrirPdf } from '@/utils/abrirPdf'
 
 /**
  * Vale de salida del área: NO RETORNABLE (se consume) o RETORNABLE
@@ -290,18 +290,6 @@ async function borrar() {
   }
 }
 
-const abriendoPdf = ref(false)
-async function verPdf() {
-  abriendoPdf.value = true
-  try {
-    await abrirPdf(() => pdfVale(vale.value.id), `vale-salida-${vale.value.numero}.pdf`)
-  } catch {
-    ElMessage.error('No se pudo abrir el PDF.')
-  } finally {
-    abriendoPdf.value = false
-  }
-}
-
 async function anular() {
   let motivo
   try {
@@ -344,7 +332,7 @@ onMounted(cargar)
       </div>
       <div class="flex-1" />
       <el-tag v-if="vale" :type="ESTADO_TIPO[vale.estado]" data-estado-vale>{{ vale.estado_texto }}</el-tag>
-      <el-button v-if="vale?.numero" type="primary" plain :icon="Printer" :loading="abriendoPdf" data-boton="ver-pdf" @click="verPdf">Ver PDF</el-button>
+      <PdfVale v-if="vale?.numero" :numero="vale.numero" :pedir-pdf="() => pdfVale(vale.id)" />
       <el-button :icon="Back" @click="router.push({ name: 'empleado-vales-salida' })">Vales de salida</el-button>
     </div>
 

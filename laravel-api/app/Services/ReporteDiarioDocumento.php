@@ -276,8 +276,8 @@ class ReporteDiarioDocumento
         // 6.3 a 6.5
         $f++;
         self::titulo($h, $f++, "6.3. INSUMOS CONSUMIDOS (entregado, consumido total y saldo en campo hasta el {$d['fecha']})");
-        $f = self::filas($h, $f, ['B' => 'PARTIDA', 'C:G' => 'INSUMO', 'H:I' => 'Und', 'J:K' => 'Según APU', 'L' => 'Consumido hoy', 'M' => 'Diferencia', 'N' => 'Entregado con vales', 'O' => 'Consumido total', 'P' => 'Saldo en campo'],
-            array_map(fn ($x) => [$x['item'], $x['descripcion'], $x['unidad'], $x['apu'], $x['cantidad'], $x['diferencia'], $x['entregado'], $x['total'], $x['saldo']], $d['consumo']['insumos']), 3, 'Sin insumos');
+        $f = self::filas($h, $f, ['B' => 'PARTIDA', 'C:E' => 'INSUMO', 'F:G' => 'N.° de vale', 'H:I' => 'Und', 'J:K' => 'Según APU', 'L' => 'Consumido hoy', 'M' => 'Diferencia', 'N' => 'Entregado con vales', 'O' => 'Consumido total', 'P' => 'Saldo en campo'],
+            array_map(fn ($x) => [$x['item'], $x['descripcion'], $x['vales'], $x['unidad'], $x['apu'], $x['cantidad'], $x['diferencia'], $x['entregado'], $x['total'], $x['saldo']], $d['consumo']['insumos']), 4, 'Sin insumos');
         $f++;
         self::titulo($h, $f++, '6.4. HERRAMIENTAS MANUALES');
         $f = self::filas($h, $f, ['B' => 'PARTIDA', 'C:N' => 'HERRAMIENTA', 'O:P' => 'Cantidad'], array_map(fn ($x) => [$x['item'], $x['nombre'], $x['cantidad']], $d['consumo']['herramientas']), 2, 'Sin herramientas');
@@ -455,7 +455,7 @@ class ReporteDiarioDocumento
                     $h->getStyle(self::rango($c, $f))->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
                 }
             }
-            $h->getRowDimension($f++)->setRowHeight(14 * max(1, (int) ceil(mb_strlen($x[1]) / 70)));
+            $h->getRowDimension($f++)->setRowHeight(min(409, 14 * max((int) ceil(mb_strlen($x[1]) / 70), ...array_map(fn ($t) => 1 + substr_count((string) $t, "\n"), $x))));
         }
         if (! $filas) {
             self::pon($h, "B$f:P$f", $vacio, centro: true);
