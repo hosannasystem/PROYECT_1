@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Area;
 use App\Models\CuentaEmpleado;
 use App\Models\Empleado;
 use App\Models\Presupuesto;
@@ -22,6 +23,7 @@ class CentroAdicionalController extends Controller
         $obras = Presupuesto::where('empresa_id', $empresa)->with('proyecto:id,codigo,nombre')->get()->sortBy('proyecto.codigo')->values();
 
         return response()->json(['obras' => $obras->map(fn (Presupuesto $p) => ['id' => $p->id, 'codigo' => $p->proyecto->codigo, 'nombre' => $p->proyecto->nombre, 'conforme' => $p->esConforme()]),
+            'areas' => Area::where('empresa_id', $empresa)->where('tipo', Area::TIPO_PROYECTO)->orderBy('nombre')->get(['id', 'nombre', 'activo']),
             'unidades' => UnidadMedida::where('empresa_id', $empresa)->where('activo', true)->orderBy('nombre')->get(['nombre', 'abreviatura'])]);
     }
 
@@ -43,8 +45,10 @@ class CentroAdicionalController extends Controller
             'unidad' => ['nullable', 'string', Rule::exists('unidades_medida', 'abreviatura')->where('empresa_id', $quien->empresa_id)],
             'centro_costo' => ['nullable', 'string', 'max:50'],
             'activo' => ['nullable', 'boolean'],
+            'areas' => ['sometimes', 'nullable', 'array'],
+            'areas.*' => ['integer', 'distinct', Rule::exists('areas', 'id')->where('empresa_id', $quien->empresa_id)->where('tipo', Area::TIPO_PROYECTO)],
         ], ['item.required' => 'Escribe el ítem.', 'item.max' => 'El ítem puede tener como máximo 20 letras.', 'descripcion.required' => 'Escribe la descripción.', 'descripcion.max' => 'La descripción puede tener como máximo 300 letras.',
-            'cantidad.*' => 'Escribe una cantidad mayor que cero, con 3 decimales como máximo.', 'unidad.*' => 'Elige la unidad de medida de la lista.', 'centro_costo.max' => 'El centro de costo puede tener como máximo 50 letras.']);
+            'cantidad.*' => 'Escribe una cantidad mayor que cero, con 3 decimales como máximo.', 'unidad.*' => 'Elige la unidad de medida de la lista.', 'areas.*' => 'Elige las áreas de la lista.', 'centro_costo.max' => 'El centro de costo puede tener como máximo 50 letras.']);
         CentrosAdicionales::guardar($quien, $presupuesto, $centro, $datos);
 
         return $this->index($request, $presupuesto);

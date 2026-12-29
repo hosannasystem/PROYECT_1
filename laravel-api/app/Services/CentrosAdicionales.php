@@ -16,7 +16,8 @@ use Illuminate\Validation\ValidationException;
 /**
  * Centros de costo de lo que no está en el presupuesto, parecidos a él pero sin
  * precios. Los escribe el administrador corporativo, por obra. Las áreas de la
- * obra los eligen al pedir; si falta uno, lo llaman para que lo cree. De dónde
+ * obra los eligen al pedir; si falta uno, lo llaman para que lo cree.
+ * Cada centro puede ser solo de algunas áreas; sin ninguna, es de todas. De dónde
  * sale el dinero se decide después, con el monto de la orden (FueraPresupuesto).
  */
 class CentrosAdicionales
@@ -29,8 +30,8 @@ class CentrosAdicionales
             ->where(fn ($q) => $q->where('i.sin_presupuesto_id', $p->id)->orWhere('d.presupuesto_id', $p->id))
             ->selectRaw('COALESCE(d.presupuesto_centro_id, i.centro_adicional_id) AS centro, COUNT(*) AS n')->groupBy('centro')->pluck('n', 'centro');
 
-        return self::ordenar(PresupuestoCentro::where('presupuesto_id', $p->id)->get())
-            ->map(fn (PresupuestoCentro $c) => $c->only(['id', 'item', 'es_titulo', 'descripcion', 'cantidad', 'unidad', 'centro_costo', 'activo']) + ['pedidos' => (int) ($usos[$c->id] ?? 0)]);
+        return self::ordenar(PresupuestoCentro::where('presupuesto_id', $p->id)->with('areas:id')->get())
+            ->map(fn (PresupuestoCentro $c) => $c->only(['id', 'item', 'es_titulo', 'descripcion', 'cantidad', 'unidad', 'centro_costo', 'activo']) + ['pedidos' => (int) ($usos[$c->id] ?? 0), 'areas' => $c->areas->pluck('id')->all()]);
     }
 
     public static function guardar(Empleado $quien, Presupuesto $p, ?PresupuestoCentro $centro, array $d): void
@@ -52,12 +53,16 @@ class CentrosAdicionales
             if ($centro?->es_titulo && $centro->item !== $item && self::debajo($centro)->exists()) {
                 throw ValidationException::withMessages(['item' => ['Este grupo ya tiene centros debajo: su ítem no se cambia.']]);
             }
-            ($centro ?? new PresupuestoCentro)->forceFill([
+            $guardado = $centro ?? new PresupuestoCentro;
+            $guardado->forceFill([
                 'presupuesto_id' => $p->id, 'item' => $item, 'es_titulo' => $titulo, 'descripcion' => $limpio($d['descripcion']),
                 'cantidad' => $titulo ? null : ($d['cantidad'] ?? null),
                 'unidad' => $titulo ? null : $limpio($d['unidad'] ?? null), 'centro_costo' => $titulo ? null : $limpio($d['centro_costo'] ?? null),
                 'activo' => $titulo || ($d['activo'] ?? true), 'actualizado_nombre' => mb_strtoupper($quien->nombre_completo),
             ])->save();
+            if (! $titulo && array_key_exists('areas', $d)) {
+                $guardado->areas()->sync($d['areas'] ?? []);
+            }
         });
     }
 
@@ -80,6 +85,12 @@ class CentrosAdicionales
         return self::consulta($lugar)?->exists() ?? false;
     }
 
+    /** ¿Su obra tiene centros, pero ninguno de su área? No está obligada a elegir uno: debe coordinarlo con el administrador corporativo. */
+    public static function soloDeOtras(Empleado $lugar): bool
+    {
+        return ! self::hay($lugar) && (self::consulta($lugar, false)?->exists() ?? false);
+    }
+
     /** Los que se pueden elegir desde ese lugar. @return Collection<int, array<string, mixed>> */
     public static function paraPedir(Empleado $lugar): Collection
     {
@@ -100,8 +111,8 @@ class CentrosAdicionales
         return $ids->isEmpty() ? collect() : (self::consulta($lugar)?->whereIn('id', $ids)->pluck('presupuesto_id', 'id') ?? collect());
     }
 
-    /** Activos, de presupuestos conformes: cualquier área de la obra, los de su obra y sus adicionales; el administrador corporativo, los de todas. */
-    private static function consulta(Empleado $lugar): ?Builder
+    /** Activos, de presupuestos conformes: cualquier área de la obra, los de su obra y sus adicionales que sean para ella; el residente, todos los de su obra; el administrador corporativo, los de todas. */
+    private static function consulta(Empleado $lugar, bool $deSuArea = true): ?Builder
     {
         $corporativo = PedidoPorGasto::esAdministradorCorporativo($lugar);
         if (! $corporativo && ($lugar->proyecto_id === null || $lugar->area?->tipo !== Area::TIPO_PROYECTO)) {
@@ -109,6 +120,7 @@ class CentrosAdicionales
         }
 
         return PresupuestoCentro::where('es_titulo', false)->where('activo', true)
+            ->when($deSuArea && ! $corporativo && $lugar->area->nombre !== AccesoTareo::AREA_RESIDENTE, fn ($q) => $q->where(fn ($w) => $w->whereDoesntHave('areas')->orWhereHas('areas', fn ($a) => $a->whereKey($lugar->area_id))))
             ->whereHas('presupuesto', fn ($q) => $q->where('empresa_id', $lugar->empresa_id)->whereNotNull('base_fijada_en')
                 ->when(! $corporativo, fn ($q) => $q->where(fn ($w) => $w->where('proyecto_id', $lugar->proyecto_id)
                     ->orWhereIn('proyecto_id', Proyecto::where('proyecto_padre_id', $lugar->proyecto_id)->select('id')))));
