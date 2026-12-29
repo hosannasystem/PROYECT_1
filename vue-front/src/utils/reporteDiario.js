@@ -33,6 +33,14 @@ export function horasEscritas(v) {
   return t === '' ? null : /^\d{1,5}(\.\d{1,2})?$/.test(t) ? Number(t) : NaN
 }
 
+/** Cuántas personas trabajaron: null si está vacío (o 0), NaN si no es un entero. */
+export function cuadrillaEscrita(v) {
+  const t = String(v ?? '').trim()
+  return t === '' || t === '0' ? null : /^[1-9]\d{0,2}$/.test(t) ? Number(t) : NaN
+}
+/** Las personas de más que en la cuadrilla del APU; 0 si no hay o no se sabe. */
+export const refuerzoDe = (real, apu) => (real > 0 && apu !== null && apu !== undefined ? Math.max(0, real - Math.ceil(Number(apu))) : 0)
+
 /** Horas de una persona en una partida: null si está vacío, NaN si no es válido (más de 0 y hasta 24). */
 export function horasPersona(v) {
   const n = horasEscritas(v)

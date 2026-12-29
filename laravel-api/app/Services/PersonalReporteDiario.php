@@ -89,6 +89,15 @@ class PersonalReporteDiario
             ->get(['p.item', 'h.descripcion as cargo', 'x.nombre', 'x.horas'])->map(fn ($x) => (array) $x)->all();
     }
 
+    /** La cuadrilla real de cada cargo, al lado de la del APU. @return list<array{item: string, cargo: string, apu: ?string, real: int, refuerzo: ?int, horas: string, motivo: ?string}> */
+    public static function cuadrillas(ReporteDiario $r): array
+    {
+        return DB::table('reporte_diario_horas as h')->join('presupuesto_partidas as p', 'p.id', '=', 'h.presupuesto_partida_id')->where('h.reporte_diario_id', $r->id)->whereNotNull('h.cuadrilla_real')
+            ->orderBy('p.orden')->orderBy('h.orden')->get(['p.item', 'h.descripcion', 'h.cuadrilla_apu', 'h.cuadrilla_real', 'h.horas', 'h.motivo_refuerzo'])
+            ->map(fn ($x) => ['item' => $x->item, 'cargo' => $x->descripcion, 'apu' => $x->cuadrilla_apu, 'real' => $x->cuadrilla_real,
+                'refuerzo' => ReportesDiarios::refuerzo($x->cuadrilla_real, $x->cuadrilla_apu), 'horas' => $x->horas, 'motivo' => $x->motivo_refuerzo])->all();
+    }
+
     /** Días y horas de cada uno por partida. @param  Collection<int, int>  $reportes */
     public static function delMes(Collection $reportes): Collection
     {

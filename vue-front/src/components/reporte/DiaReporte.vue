@@ -29,7 +29,7 @@ const falla = ref('')
 const cargando = ref(true)
 const ocupado = ref(false)
 const bajando = ref(null) // pdf | excel
-const escrito = reactive({}) // id de la partida => { metrado, motivo, horas: { [clave]: texto }, otros: [recurso agregado],
+const escrito = reactive({}) // id de la partida => { metrado, motivo, horas, cuadrilla y refuerzo (su motivo): { [clave]: texto }, otros: [recurso agregado],
 // personal: { [clave del cargo]: [{ trabajador_id, nombre, horas }] }, insumos: { [clave]: texto }, otrosInsumos: [insumo agregado], herramientas: [{ nombre, cantidad }] }
 const errores = ref({}) // id de la partida => mensaje
 const erroresHoras = ref({})
@@ -104,7 +104,7 @@ function abrirConsumo(p) {
 }
 /** Avisos del personal: sus horas de todas las partidas contra su tareo. */
 const avisos = computed(() => avisosPersonal(datos.value?.personal || [], conMetrado.value.flatMap((p) => (edita.value ? Object.values(escrito[p.id].personal).flat() : p.personal))))
-const foto = () => JSON.stringify(Object.entries(escrito).filter(([, x]) => String(x.metrado).trim() !== '').map(([id, x]) => [id, x.metrado, x.motivo, Object.entries(x.horas).filter(([, h]) => !vacio(h)), Object.entries(x.personal).filter(([, g]) => g.length), Object.entries(x.insumos).filter(([, n]) => !vacio(n)), x.herramientas.filter((h) => !vacio(h.nombre) || !vacio(h.cantidad))]))
+const foto = () => JSON.stringify(Object.entries(escrito).filter(([, x]) => String(x.metrado).trim() !== '').map(([id, x]) => [id, x.metrado, x.motivo, ...[x.horas, x.cuadrilla, x.refuerzo].map((y) => Object.entries(y).filter(([, h]) => !vacio(h))), Object.entries(x.personal).filter(([, g]) => g.length), Object.entries(x.insumos).filter(([, n]) => !vacio(n)), x.herramientas.filter((h) => !vacio(h.nombre) || !vacio(h.cantidad))]))
 const sucio = () => (edita.value && foto() !== guardado) || !!cuadroComentarios.value?.sucio()
 const sinComentar = computed(() => (datos.value?.comentarios || []).filter((x) => !x.texto).map((x) => x.titulo))
 
@@ -122,6 +122,8 @@ function poner(d) {
   d.partidas.forEach((p) => (escrito[p.id] = {
     metrado: limpio(p.hoy), motivo: p.motivo || '',
     horas: Object.fromEntries(p.horas.map((h) => [h.clave, limpio(h.reales)])),
+    cuadrilla: Object.fromEntries(p.horas.map((h) => [h.clave, limpio(h.cuadrilla_real)])),
+    refuerzo: Object.fromEntries(p.horas.map((h) => [h.clave, h.motivo_refuerzo || ''])),
     otros: p.horas.filter((h) => !p.recursos.some((x) => x.clave === h.clave)),
     personal: Object.fromEntries([...p.recursos, ...p.horas].map((h) => [h.clave, p.personal.filter((x) => x.clave === h.clave).map((x) => ({ trabajador_id: x.trabajador_id, nombre: x.nombre, horas: limpio(x.horas) }))])),
     insumos: Object.fromEntries(p.insumos.map((x) => [x.clave, limpio(x.cantidad)])),
@@ -175,7 +177,7 @@ async function guardar(enviar) {
     return ElMessage.error('Hay metrados mal escritos.')
   }
   if (enviar && !(await preguntar('Control de proyecto lo revisará y ya no lo podrás cambiar, salvo que lo observe. ¿Enviar el reporte?', 'Enviar'))) return
-  const lista = conValor.map(([id, x]) => ({ partida_id: Number(id), metrado: String(x.metrado).trim(), motivo: x.motivo, horas: Object.entries(x.horas).map(([clave, horas]) => ({ clave, horas: String(horas).trim() })),
+  const lista = conValor.map(([id, x]) => ({ partida_id: Number(id), metrado: String(x.metrado).trim(), motivo: x.motivo, horas: [...new Set([...Object.keys(x.horas), ...Object.keys(x.cuadrilla)])].map((clave) => ({ clave, horas: String(x.horas[clave] ?? '').trim(), cuadrilla: String(x.cuadrilla[clave] ?? '').trim(), motivo: (x.refuerzo[clave] || '').trim() })),
     personal: Object.entries(x.personal).flatMap(([clave, g]) => g.map((t) => ({ clave, trabajador_id: t.trabajador_id, horas: String(t.horas).trim() }))),
     insumos: Object.entries(x.insumos).map(([clave, cantidad]) => ({ clave, cantidad: String(cantidad).trim() })), herramientas: x.herramientas }))
   const e = await hacer(() => guardarReporte(props.proyecto.id, props.fecha, lista, r.value?.cambios ?? 0, enviar), enviar ? 'Reporte enviado a Control de proyecto.' : 'Guardado.')

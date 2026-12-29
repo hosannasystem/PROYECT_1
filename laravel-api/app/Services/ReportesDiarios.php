@@ -192,7 +192,8 @@ class ReportesDiarios
                 'programado' => bcadd($enPeriodo, '0', 4), 'meta' => $dias ? bcdiv($enPeriodo, (string) $dias, 4) : null,
                 'anterior' => $hecho, 'hoy' => $hoy[$p->id]->metrado ?? null, 'motivo' => $hoy[$p->id]->motivo ?? null,
                 'recursos' => self::recursos($p)->values(),
-                'horas' => ($horas[$p->id] ?? collect())->map(fn ($h) => ['clave' => $h->clave, 'tipo' => $h->tipo, 'descripcion' => $h->descripcion, 'unidad' => $h->unidad, 'apu' => $h->horas_apu, 'reales' => $h->horas])->values(),
+                'horas' => ($horas[$p->id] ?? collect())->map(fn ($h) => ['clave' => $h->clave, 'tipo' => $h->tipo, 'descripcion' => $h->descripcion, 'unidad' => $h->unidad, 'apu' => $h->horas_apu, 'reales' => $h->horas,
+                    'cuadrilla' => $h->cuadrilla_apu, 'cuadrilla_real' => $h->cuadrilla_real, 'motivo_refuerzo' => $h->motivo_refuerzo])->values(),
                 'personal' => ($personal[$p->id] ?? collect())->map(fn ($x) => ['clave' => $x->clave, 'trabajador_id' => $x->trabajador_id, 'nombre' => $x->nombre, 'horas' => $x->horas])->values(),
                 'insumos_partida' => $insumos[$p->id]->values(),
             ] + ConsumoReporteDiario::vista($consumo[$p->id] ?? collect());
@@ -436,7 +437,13 @@ class ReportesDiarios
             ->union($partidas->flatMap(fn ($p) => self::recursos($p))->map(fn ($r) => Arr::except($r, ['cantidad', 'cuadrilla']))->sortBy([['tipo', 'desc'], ['descripcion', 'asc']])->keyBy('clave'));
     }
 
-    /** Las horas reales de una partida. @return array{0: list<array<string, mixed>>, 1: ?string} las filas y el error */
+    /** Cuántas personas trabajaron de más que en la cuadrilla del APU (0,5 de una persona cuenta como una); null si no se sabe. */
+    public static function refuerzo(int|string|null $real, ?string $apu): ?int
+    {
+        return $real === null || $apu === null ? null : max(0, (int) $real - (int) ceil((float) $apu));
+    }
+
+    /** Las horas reales de una partida, con su cuadrilla real (opcional). @return array{0: list<array<string, mixed>>, 1: ?string} las filas y el error */
     private static function revisarHoras(PresupuestoPartida $p, string $metrado, mixed $horas, Collection $otros, bool $enviar): array
     {
         $delApu = self::recursos($p);
@@ -444,17 +451,29 @@ class ReportesDiarios
         foreach (is_array($horas) ? $horas : [] as $h) {
             $clave = is_array($h) && is_string($h['clave'] ?? null) ? $h['clave'] : '';
             $n = is_array($h) && is_scalar($h['horas'] ?? null) ? trim((string) $h['horas']) : '';
-            if ($n === '') {
+            $r = $delApu[$clave] ?? $otros[$clave] ?? null;
+            $cuadrilla = is_array($h) && is_scalar($h['cuadrilla'] ?? null) ? trim((string) $h['cuadrilla']) : '';
+            $cuadrilla = ($r['tipo'] ?? null) !== 'mano_obra' || $cuadrilla === '0' ? '' : $cuadrilla;
+            if ($n === '' && $cuadrilla === '') {
                 continue;
             }
-            $r = $delApu[$clave] ?? $otros[$clave] ?? null;
             if (! $r || isset($filas[$clave])) {
                 return [[], 'hay un cargo o equipo que ya no está en los APUs. Vuelve a cargar la página.'];
             }
-            if (! preg_match('/^\d{1,5}(\.\d{1,2})?$/', $n)) {
+            if ($n !== '' && ! preg_match('/^\d{1,5}(\.\d{1,2})?$/', $n)) {
                 return [[], "las horas de {$r['descripcion']} deben ser un número, con 2 decimales como máximo."];
             }
-            $filas[$clave] = $n;
+            $motivo = is_array($h) && is_scalar($h['motivo'] ?? null) ? trim((string) $h['motivo']) : '';
+            if ($cuadrilla !== '' && ! preg_match('/^[1-9]\d{0,2}$/D', $cuadrilla)) {
+                return [[], "la cuadrilla real de {$r['descripcion']} es cuántas personas trabajaron: un número entero, hasta 999."];
+            }
+            if ($cuadrilla !== '' && (float) $n <= 0) {
+                return [[], "{$r['descripcion']} tiene cuadrilla real: escribe también sus horas."];
+            }
+            if (mb_strlen($motivo) > 200) {
+                return [[], "el motivo del refuerzo de {$r['descripcion']} puede tener hasta 200 letras."];
+            }
+            $filas[$clave] = ['horas' => $n, 'cuadrilla_real' => $cuadrilla === '' ? null : (int) $cuadrilla, 'motivo' => $motivo];
         }
         $faltan = $delApu->reject(fn ($r, $clave) => isset($filas[$clave]))->pluck('descripcion');
         if ($enviar && $faltan->isNotEmpty()) {
@@ -463,7 +482,9 @@ class ReportesDiarios
 
         return [$delApu->union($otros)->intersectByKeys($filas)->map(fn ($r, $clave) => [
             'presupuesto_partida_id' => $p->id, 'clave' => $clave, 'tipo' => $r['tipo'], 'descripcion' => $r['descripcion'], 'unidad' => $r['unidad'],
-            'horas_apu' => Apu::redondear(bcmul($delApu[$clave]['cantidad'] ?? '0', $metrado, 12), 2), 'horas' => $filas[$clave],
+            'horas_apu' => Apu::redondear(bcmul($delApu[$clave]['cantidad'] ?? '0', $metrado, 12), 2), 'horas' => $filas[$clave]['horas'],
+            'cuadrilla_apu' => $c = isset($delApu[$clave]) ? $delApu[$clave]['cuadrilla'] : '0', 'cuadrilla_real' => $real = $filas[$clave]['cuadrilla_real'],
+            'motivo_refuerzo' => self::refuerzo($real, $c) && $filas[$clave]['motivo'] !== '' ? $filas[$clave]['motivo'] : null,
         ])->values()->map(fn ($r, $i) => $r + ['orden' => $i + 1])->all(), null];
     }
 
@@ -514,11 +535,12 @@ class ReportesDiarios
             }
             $limpias[$p->id] = ['presupuesto_partida_id' => $p->id, 'metrado' => $m, 'motivo' => $pasa && $motivo !== '' ? $motivo : null, 'horas' => [], 'personal' => [], 'insumos' => []];
             if ($llenando) {
-                // Con nombres, las horas del cargo son la suma de las suyas.
+                // Con nombres, las horas del cargo son la suma de las suyas y su cuadrilla real, cuántos son.
                 [$limpias[$p->id]['personal'], $suma, $error] = PersonalReporteDiario::revisar($p->id, $f['personal'] ?? [], self::recursos($p)->union($otros), $gente);
                 if ($error === null) {
-                    $horas = collect(is_array($f['horas'] ?? null) ? $f['horas'] : [])->reject(fn ($h) => is_array($h) && is_string($h['clave'] ?? null) && isset($suma[$h['clave']]))
-                        ->concat(collect($suma)->map(fn ($n, $clave) => ['clave' => $clave, 'horas' => $n])->values())->all();
+                    [$conNombres, $horas] = collect(is_array($f['horas'] ?? null) ? $f['horas'] : [])->partition(fn ($h) => is_array($h) && is_string($h['clave'] ?? null) && isset($suma[$h['clave']]));
+                    $cuantos = collect($limpias[$p->id]['personal'])->countBy('clave');
+                    $horas = $horas->concat(collect($suma)->map(fn ($n, $clave) => ['clave' => $clave, 'horas' => $n, 'cuadrilla' => $cuantos[$clave], 'motivo' => $conNombres->firstWhere('clave', $clave)['motivo'] ?? null])->values())->all();
                     [$limpias[$p->id]['horas'], $error] = self::revisarHoras($p, $m, $horas, $otros, $enviar);
                 }
                 if ($error !== null) {

@@ -71,7 +71,7 @@ class ReporteDiarioDocumento
             'staff' => self::staff($proyecto, $fecha), 'indirecta' => self::INDIRECTA,
             'mano_obra' => self::horas($r, 'mano_obra'), 'equipos' => self::horas($r, 'equipo'),
             'partidas' => self::partidas($proyecto, collect($dia['partidas'])->whereNotNull('hoy')->keyBy('id')),
-            'personal' => PersonalReporteDiario::delDia($r),
+            'personal' => PersonalReporteDiario::delDia($r), 'cuadrillas' => PersonalReporteDiario::cuadrillas($r),
             'consumo' => ConsumoReporteDiario::delDia($proyecto, $r),
             'fotos' => DB::table('reporte_diario_fotos')->where('reporte_diario_id', $r->id)->orderBy('id')->get(['titulo', 'ruta'])->all(),
             'aviso_fotos' => $r->estado === ReporteDiario::APROBADO && $r->correo_en ? "Las fotos se enviaron por correo a {$r->correos} el {$r->correo_en->timezone('America/Lima')->format('d/m/Y H:i')}; no se guardan en el sistema." : null,
@@ -273,7 +273,7 @@ class ReporteDiarioDocumento
             $f++;
         }
 
-        // 6.3 a 6.5
+        // 6.3 a 6.6
         $f++;
         self::titulo($h, $f++, "6.3. INSUMOS CONSUMIDOS (entregado, consumido total y saldo en campo hasta el {$d['fecha']})");
         $f = self::filas($h, $f, ['B' => 'PARTIDA', 'C:E' => 'INSUMO', 'F:G' => 'N.° de vale', 'H:I' => 'Und', 'J:K' => 'Según APU', 'L' => 'Consumido hoy', 'M' => 'Diferencia', 'N' => 'Entregado con vales', 'O' => 'Consumido total', 'P' => 'Saldo en campo'],
@@ -285,6 +285,11 @@ class ReporteDiarioDocumento
         $f++;
         self::titulo($h, $f++, '6.5. PERSONAL POR PARTIDA');
         $f = self::filas($h, $f, ['B' => 'PARTIDA', 'C:E' => 'CARGO', 'F:N' => 'NOMBRE', 'O:P' => 'Horas'], array_map(fn ($x) => array_values($x), $d['personal']), 3, 'Sin nombres');
+
+        $f++;
+        self::titulo($h, $f++, '6.6. CUADRILLA POR PARTIDA');
+        $f = self::filas($h, $f, ['B' => 'PARTIDA', 'C:E' => 'CARGO', 'F:K' => 'MOTIVO DEL REFUERZO', 'L' => 'Cuadrilla APU', 'M' => 'Cuadrilla real', 'N' => 'Refuerzo', 'O:P' => 'HH reales'],
+            array_map(fn ($x) => [$x['item'], $x['cargo'], $x['motivo'] ?? '', $x['apu'], $x['real'], $x['refuerzo'], $x['horas']], $d['cuadrillas']), 3, 'Sin cuadrilla real');
 
         // 7 a 11
         foreach ($d['comentarios'] as $i => $c) {

@@ -164,6 +164,18 @@
     </tbody>
 </table>
 
+<h2 class="sep">6.6. CUADRILLA POR PARTIDA</h2>
+<table class="t">
+    <thead><tr><th style="width: 9%;">PARTIDA</th><th style="width: 20%;">CARGO</th><th>MOTIVO DEL REFUERZO</th><th style="width: 10%;">Cuadrilla APU</th><th style="width: 10%;">Cuadrilla real</th><th style="width: 10%;">Refuerzo</th><th style="width: 12%;">HH reales</th></tr></thead>
+    <tbody>
+    @forelse ($cuadrillas as $x)
+        <tr><td>{{ $x['item'] }}</td><td>{{ $x['cargo'] }}</td><td>{{ $x['motivo'] }}</td><td class="d">{{ $x['apu'] === null ? '-' : $n($x['apu']) }}</td><td class="d"><b>{{ $x['real'] }}</b></td><td class="d">{{ $x['refuerzo'] === null ? '-' : $x['refuerzo'] }}</td><td class="d">{{ $n($x['horas']) }}</td></tr>
+    @empty
+        <tr><td colspan="7" class="c">Sin cuadrilla real</td></tr>
+    @endforelse
+    </tbody>
+</table>
+
 @foreach ($comentarios as $i => $c)
     <h2 class="sep">{{ $i + 7 }}. COMENTARIOS DE {{ mb_strtoupper($c['titulo']) }}</h2>
     <div class="com">{{ $c['texto'] }}</div>

@@ -2,13 +2,13 @@
 import { computed } from 'vue'
 import { Delete } from '@element-plus/icons-vue'
 import { numeroS10 } from '@/utils/presupuesto'
-import { horasApu, horasEscritas, horasPersona } from '@/utils/reporteDiario'
+import { horasApu, horasEscritas, horasPersona, cuadrillaEscrita, refuerzoDe } from '@/utils/reporteDiario'
 import PersonalReporte from './PersonalReporte.vue'
 
 /** Horas de cada partida con metrado hoy: a la izquierda las del APU para ese metrado, a la derecha las reales. */
 const props = defineProps({
   partidas: { type: Array, required: true },
-  escrito: { type: Object, required: true }, // el de DiaReporte: aquí se escriben .horas y .otros
+  escrito: { type: Object, required: true }, // el de DiaReporte: aquí se escriben .horas, .cuadrilla, .refuerzo y .otros
   edita: { type: Boolean, default: false },
   sola: { type: Boolean, default: false }, // en la ventana de una partida: sin su nombre ni el total del día
   otros: { type: Array, default: () => [] },
@@ -35,7 +35,7 @@ function agregar(p, clave) {
 }
 function quitar(p, clave) {
   props.escrito[p.id].otros = props.escrito[p.id].otros.filter((o) => o.clave !== clave)
-  delete props.escrito[p.id].horas[clave]
+  for (const c of ['horas', 'cuadrilla', 'refuerzo']) delete props.escrito[p.id][c][clave]
   delete props.escrito[p.id].personal[clave]
 }
 const gente = (f) => (props.edita ? props.escrito[f.partida.id].personal[f.clave] || [] : f.partida.personal.filter((x) => x.clave === f.clave))
@@ -45,6 +45,11 @@ function sumar(f) {
   props.escrito[f.partida.id].horas[f.clave] = horas.length ? String(Math.round(horas.reduce((s, h) => s + h, 0) * 100) / 100) : ''
   delete props.errores[f.partida.id]
 }
+/** Cuántas personas trabajaron: las de los nombres o, si no hay, lo escrito. */
+const cuadrillaReal = (f) => (!props.edita ? f.cuadrilla_real : gente(f).length || cuadrillaEscrita(props.escrito[f.partida.id].cuadrilla[f.clave]))
+/** La del APU; 0 si el cargo no está en él. Al mirar, la que tenía al guardar. */
+const cuadrillaApu = (f) => (!props.edita ? f.cuadrilla : enApu(f) ? enApu(f).cuadrilla : 0)
+const refuerzo = (f) => (f.agregar || f.tipo !== 'mano_obra' ? 0 : refuerzoDe(cuadrillaReal(f), cuadrillaApu(f)))
 /** El total del día de cada cargo y equipo. */
 const totales = computed(() => {
   const t = new Map()
@@ -88,11 +93,24 @@ const demas = (f) => f.reales > f.apu
             <span class="text-xs text-gray-500">{{ TIPOS[row.tipo] }}</span>
             <el-button v-if="row.agregado" link type="danger" size="small" :icon="Delete" class="ml-1" aria-label="Quitar" @click="quitar(row.partida, row.clave)" />
             <PersonalReporte v-if="row.tipo === 'mano_obra' && (edita || gente(row).length)" :gente="gente(row)" :cargo="row.descripcion" :lista="personal" :avisos="avisos" :edita="edita" @cambio="sumar(row)" />
+            <template v-if="refuerzo(row)">
+              <el-input v-if="edita" v-model="escrito[row.partida.id].refuerzo[row.clave]" size="small" maxlength="200" placeholder="Motivo del refuerzo (opcional)" class="mt-1 max-w-80" :data-motivo-refuerzo="row.descripcion" @input="delete errores[row.partida.id]" />
+              <div v-else-if="row.motivo_refuerzo" class="text-xs text-gray-500" :data-motivo-refuerzo="row.descripcion">Refuerzo: {{ row.motivo_refuerzo }}</div>
+            </template>
           </template>
         </template>
       </el-table-column>
       <el-table-column label="Und." width="55"><template #default="{ row }">{{ row.unidad }}</template></el-table-column>
-      <el-table-column label="Cuadrilla" width="90" align="right"><template #default="{ row }"><span v-if="!row.agregar" :data-cuadrilla="row.descripcion">{{ numeroS10(enApu(row)?.cuadrilla) || '-' }}</span></template></el-table-column>
+      <el-table-column label="Cuadrilla APU" width="85" align="right"><template #default="{ row }"><span v-if="!row.agregar" :data-cuadrilla="row.descripcion">{{ numeroS10(enApu(row)?.cuadrilla) || '-' }}</span></template></el-table-column>
+      <el-table-column label="Cuadrilla real" width="105" align="right">
+        <template #default="{ row }">
+          <template v-if="!row.agregar && row.tipo === 'mano_obra'">
+            <b v-if="!edita || gente(row).length" title="Cuántas personas trabajaron" :data-cuadrilla-real="row.descripcion">{{ cuadrillaReal(row) ?? '' }}</b>
+            <el-input v-else v-model="escrito[row.partida.id].cuadrilla[row.clave]" size="small" inputmode="numeric" maxlength="3" class="derecha" :class="{ 'con-error': Number.isNaN(cuadrillaReal(row)) }" :aria-label="`Cuadrilla real de ${row.descripcion}`" :data-cuadrilla-real="row.descripcion" @input="delete errores[row.partida.id]" />
+            <div v-if="refuerzo(row)" class="text-xs text-amber-600 dark:text-amber-400" :data-refuerzo="row.descripcion">+{{ refuerzo(row) }} de refuerzo</div>
+          </template>
+        </template>
+      </el-table-column>
       <el-table-column :label="sola ? `APU total (${numeroS10(partidas[0].metrado, 4)} ${partidas[0].unidad})` : 'APU total de la partida'" width="125" align="right"><template #default="{ row }"><span v-if="!row.agregar" :data-horas-total="row.descripcion">{{ delTotal(row) }}</span></template></el-table-column>
       <el-table-column v-if="!sola" label="APU de hoy" width="105" align="right"><template #default="{ row }">{{ row.agregar ? '' : numeroS10(row.apu) }}</template></el-table-column>
       <el-table-column label="Horas reales" width="125" align="right">
