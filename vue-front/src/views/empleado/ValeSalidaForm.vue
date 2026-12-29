@@ -552,7 +552,7 @@ onMounted(cargar)
             <div v-if="errorRetiro[claveFila(row)]" class="msg-error text-left" :data-error-retiro="row.descripcion">{{ errorRetiro[claveFila(row)] }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="" width="110" align="center">
+        <el-table-column label="" width="125" align="center">
           <template #default="{ row }">
             <el-button size="small" type="primary" :data-agregar="row.descripcion" @click="agregar(row)">{{ yaAgregado(row) ? `Agregar otro` : 'Agregar' }}</el-button>
           </template>
@@ -564,3 +564,10 @@ onMounted(cargar)
     </el-dialog>
   </EmpleadoLayout>
 </template>
+
+<style scoped>
+.msg-error { font-size: 12px; line-height: 1.35; color: var(--el-color-danger); }
+.con-error :deep(.el-input__wrapper),
+.con-error :deep(.el-select__wrapper),
+.con-error:deep(.el-input__wrapper) { box-shadow: 0 0 0 1px var(--el-color-danger) inset; }
+</style>
