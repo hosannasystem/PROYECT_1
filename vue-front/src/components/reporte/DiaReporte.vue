@@ -2,12 +2,13 @@
 import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, Download, Check, Promotion, Delete, CircleCheck, ChatLineSquare } from '@element-plus/icons-vue'
+import { ArrowLeft, Download, Check, Promotion, Delete, CircleCheck, ChatLineSquare, Search } from '@element-plus/icons-vue'
 import { verReporte, guardarReporte, eliminarReporte, revisarReporte, descargarReporte } from '@/api/reportesDiarios'
 import { descargarArchivo } from '@/utils/descargarArchivo'
 import { numeroS10, nombreProyecto } from '@/utils/presupuesto'
 import { fechaCorta } from '@/utils/cronograma'
 import HorasReporte from './HorasReporte.vue'
+import ConsumoPartida from './ConsumoPartida.vue'
 import FotosReporte from './FotosReporte.vue'
 import ComentariosReporte from './ComentariosReporte.vue'
 import { ESTADOS_REPORTE, fechaConDia, fechaHora, avanceDe, metradoEscrito } from '@/utils/reporteDiario'
@@ -36,7 +37,13 @@ const vioFotos = ref(false) // se cargan recién al abrir su hoja
 watch(hoja, (h) => { if (h === 'fotos') vioFotos.value = true })
 const agregadas = ref([])
 const porAgregar = ref(null)
-const mostrar = ref('todas')
+const mostrar = ref('todas') // todas | programada | atrasada | escritas
+const grupo = ref('')
+const buscar = ref('')
+const escritas = ref([]) // las que tenían metrado al elegir ese filtro: no desaparecen al borrarlo para corregir
+watch(mostrar, (m) => { if (m === 'escritas') escritas.value = conMetrado.value.map((p) => p.id) })
+const consumo = ref(null) // la partida de la ventana
+const verConsumo = ref(false)
 let guardado = ''
 
 const r = computed(() => datos.value?.reporte)
@@ -48,12 +55,31 @@ const filas = computed(() => {
   if (!edita.value && r.value) return ps.filter((p) => p.hoy !== null)
   return ps.filter((p) => p.tipo || p.hoy !== null || agregadas.value.includes(p.id))
 })
-const visibles = computed(() => (mostrar.value === 'todas' ? filas.value : filas.value.filter((p) => p.tipo === mostrar.value)))
+const grupos = computed(() => [...new Set(filas.value.map((p) => p.grupo))])
+const comparable = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
+const visibles = computed(() => {
+  const t = comparable(buscar.value.trim())
+  return filas.value.filter((p) => (mostrar.value === 'todas' || (mostrar.value === 'escritas' ? escritas.value.includes(p.id) : p.tipo === mostrar.value))
+    && (!grupo.value || p.grupo === grupo.value) && (!t || comparable(`${p.item} ${p.descripcion}`).includes(t)))
+})
+const filtrado = computed(() => mostrar.value !== 'todas' || !!grupo.value || !!buscar.value.trim())
+function sinFiltros() {
+  mostrar.value = 'todas'
+  grupo.value = buscar.value = ''
+}
 const cuantas = (tipo) => filas.value.filter((p) => p.tipo === tipo).length
 const otras = computed(() => (datos.value?.partidas || []).filter((p) => !filas.value.includes(p)))
 const conMetrado = computed(() => (datos.value?.partidas || []).filter((p) => (edita.value ? metradoEscrito(escrito[p.id]?.metrado) > 0 : p.hoy !== null)))
 const conHoras = computed(() => (edita.value ? conMetrado.value : conMetrado.value.filter((p) => p.horas.length)))
-const porLlenar = computed(() => (edita.value ? conMetrado.value.reduce((n, p) => n + p.recursos.filter((x) => !String(escrito[p.id].horas[x.clave] ?? '').trim()).length, 0) : 0))
+/** Cargos y equipos del APU sin horas escritas. */
+const faltanEn = (p) => p.recursos.filter((x) => !String(escrito[p.id].horas[x.clave] ?? '').trim()).length
+const porLlenar = computed(() => (edita.value ? conMetrado.value.reduce((n, p) => n + faltanEn(p), 0) : 0))
+const tieneConsumo = (p) => (edita.value ? metradoEscrito(escrito[p.id]?.metrado) > 0 : p.horas.length > 0)
+function abrirConsumo(p) {
+  if (!tieneConsumo(p)) return
+  consumo.value = p
+  verConsumo.value = true
+}
 const foto = () => JSON.stringify(Object.entries(escrito).filter(([, x]) => String(x.metrado).trim() !== '').map(([id, x]) => [id, x.metrado, x.motivo, Object.entries(x.horas).filter(([, h]) => String(h).trim() !== '')]))
 const sucio = () => (edita.value && foto() !== guardado) || !!cuadroComentarios.value?.sucio()
 const sinComentar = computed(() => (datos.value?.comentarios || []).filter((x) => !x.texto).map((x) => x.titulo))
@@ -93,7 +119,7 @@ function anexos(d) {
 function agregar(id) {
   agregadas.value.push(id)
   porAgregar.value = null
-  mostrar.value = 'todas'
+  sinFiltros()
 }
 async function hacer(accion, listo) {
   ocupado.value = true
@@ -115,7 +141,7 @@ async function guardar(enviar) {
   const mal = conValor.filter(([, x]) => Number.isNaN(metradoEscrito(x.metrado)))
   if (mal.length) {
     errores.value = Object.fromEntries(mal.map(([id]) => [id, 'Escribe un número, con punto y hasta 4 decimales.']))
-    mostrar.value = 'todas'
+    sinFiltros()
     hoja.value = 'metrados'
     return ElMessage.error('Hay metrados mal escritos.')
   }
@@ -130,7 +156,7 @@ async function guardar(enviar) {
     if (n) (n[2] ? erroresHoras : errores).value[lista[n[1]].partida_id] = m[0]
   }
   if (Object.keys(errores.value).length) {
-    mostrar.value = 'todas'
+    sinFiltros()
     hoja.value = 'metrados'
   } else if (Object.keys(erroresHoras.value).length) hoja.value = 'horas'
   else if (e?.response?.data?.errors?.fotos) hoja.value = 'fotos'
@@ -225,20 +251,29 @@ onBeforeRouteLeave(salir)
           <el-radio-button value="fotos">Fotos ({{ datos.fotos.length }})</el-radio-button>
           <el-radio-button value="comentarios">Comentarios ({{ datos.comentarios.length - sinComentar.length }})</el-radio-button>
         </el-radio-group>
-        <el-radio-group v-if="hoja === 'metrados' && cuantas('atrasada')" v-model="mostrar" data-mostrar>
+      </div>
+      <div v-if="hoja === 'metrados' && filas.length" class="mb-3 flex flex-wrap items-center gap-2" data-filtros>
+        <el-select v-model="grupo" clearable placeholder="Todos los grupos de partida" class="!w-72 max-w-full" data-filtro-grupo>
+          <el-option v-for="g in grupos" :key="g" :value="g" :label="g" />
+        </el-select>
+        <el-input v-model="buscar" clearable :prefix-icon="Search" placeholder="Buscar partida" class="!w-56" data-filtro-buscar />
+        <el-radio-group v-model="mostrar" data-mostrar>
           <el-radio-button value="todas">Todas ({{ filas.length }})</el-radio-button>
-          <el-radio-button value="programada">Del periodo ({{ cuantas('programada') }})</el-radio-button>
-          <el-radio-button value="atrasada">Atrasadas ({{ cuantas('atrasada') }})</el-radio-button>
+          <el-radio-button v-if="edita" value="programada">Del periodo ({{ cuantas('programada') }})</el-radio-button>
+          <el-radio-button v-if="cuantas('atrasada')" value="atrasada">Atrasadas ({{ cuantas('atrasada') }})</el-radio-button>
+          <el-radio-button v-if="edita" value="escritas">Con metrado ({{ conMetrado.length }})</el-radio-button>
         </el-radio-group>
+        <el-button v-if="filtrado" link type="primary" data-boton="sin-filtros" @click="sinFiltros">Quitar filtros</el-button>
+        <span v-if="filtrado" class="text-sm text-gray-500">Ves {{ visibles.length }} de {{ filas.length }}. Al guardar van todas.</span>
       </div>
 
       <FotosReporte v-if="vioFotos" v-show="hoja === 'fotos'" ref="cuadroFotos" :quien="quien" :proyecto-id="proyecto.id" :fecha="fecha" :fotos="datos.fotos" :max="datos.max_fotos" :cambios="r?.cambios ?? 0" :edita="edita" :correos="r?.correos ?? ''" :correo-en="r?.correo_en ?? ''" @cambio="anexos" />
       <ComentariosReporte v-show="hoja === 'comentarios'" ref="cuadroComentarios" :proyecto-id="proyecto.id" :fecha="fecha" :comentarios="datos.comentarios" @cambio="anexos" />
       <HorasReporte v-if="hoja === 'horas'" :partidas="conHoras" :escrito="escrito" :edita="edita" :otros="datos.otros_recursos" :errores="erroresHoras" />
       <el-table v-show="hoja === 'metrados'" :data="visibles" row-key="id" border size="small" max-height="62vh" data-partidas>
-        <el-table-column label="Grupo de partida" min-width="135" show-overflow-tooltip><template #default="{ row }">{{ row.grupo }}</template></el-table-column>
-        <el-table-column label="Partida" prop="item" width="95" />
-        <el-table-column label="Descripción" min-width="225">
+        <el-table-column label="Grupo de partida" min-width="115" show-overflow-tooltip><template #default="{ row }">{{ row.grupo }}</template></el-table-column>
+        <el-table-column label="Partida" prop="item" width="85" />
+        <el-table-column label="Descripción" min-width="200">
           <template #default="{ row }">
             {{ row.descripcion }}
             <el-tag v-if="row.tipo === 'atrasada'" size="small" type="warning" class="ml-1">Atrasada</el-tag>
@@ -252,19 +287,24 @@ onBeforeRouteLeave(salir)
           </template>
         </el-table-column>
         <el-table-column label="Und." prop="unidad" width="55" />
-        <el-table-column label="Metrado base" width="90" align="right"><template #default="{ row }">{{ numeroS10(row.metrado, 4) }}</template></el-table-column>
-        <el-table-column label="Anterior" width="90" align="right"><template #default="{ row }">{{ numeroS10(row.anterior, 4) }}</template></el-table-column>
+        <el-table-column label="Metrado base" width="80" align="right"><template #default="{ row }">{{ numeroS10(row.metrado, 4) }}</template></el-table-column>
+        <el-table-column label="Anterior" width="80" align="right"><template #default="{ row }">{{ numeroS10(row.anterior, 4) }}</template></el-table-column>
         <el-table-column v-if="edita" label="Meta del día" width="85" align="right"><template #default="{ row }"><span class="text-gray-500">{{ Number(row.meta) ? numeroS10(row.meta, 2) : '' }}</span></template></el-table-column>
-        <el-table-column label="Hoy" width="115" align="right">
+        <el-table-column label="Hoy" width="110" align="right">
           <template #default="{ row }">
-            <el-input v-if="edita" v-model="escrito[row.id].metrado" size="small" inputmode="decimal" maxlength="14" class="derecha" :class="{ 'con-error': errores[row.id] }" :data-hoy="row.item" @input="delete errores[row.id]" />
+            <el-input v-if="edita" v-model="escrito[row.id].metrado" size="small" inputmode="decimal" maxlength="14" class="derecha" :class="{ 'con-error': errores[row.id] }" :data-hoy="row.item" @input="delete errores[row.id]" @keydown.enter="abrirConsumo(row)" />
             <b v-else>{{ row.hoy === null ? '' : numeroS10(row.hoy, 4) }}</b>
           </template>
         </el-table-column>
-        <el-table-column label="Acumulado" width="95" align="right"><template #default="{ row }">{{ numeroS10(cuenta(row).acumulado, 4) }}</template></el-table-column>
+        <el-table-column label="Consumo" width="98" align="center">
+          <template #default="{ row }">
+            <el-button v-if="tieneConsumo(row)" size="small" :type="!edita ? '' : erroresHoras[row.id] ? 'danger' : faltanEn(row) ? 'warning' : 'success'" plain :data-consumo="row.item" @click="abrirConsumo(row)">{{ !edita ? 'Ver' : faltanEn(row) ? `Faltan ${faltanEn(row)}` : row.recursos.length ? 'Completo' : 'Agregar' }}</el-button>
+          </template>
+        </el-table-column>
+        <el-table-column label="Acumulado" width="90" align="right"><template #default="{ row }">{{ numeroS10(cuenta(row).acumulado, 4) }}</template></el-table-column>
         <el-table-column label="% avance" width="85" align="right"><template #default="{ row }">{{ numeroS10(cuenta(row).avance) }} %</template></el-table-column>
         <el-table-column label="Saldo" width="90" align="right"><template #default="{ row }"><span :class="{ 'text-amber-600 dark:text-amber-400': cuenta(row).saldo < 0 }">{{ numeroS10(cuenta(row).saldo, 4) }}</span></template></el-table-column>
-        <template #empty>{{ r ? 'Sin metrados' : 'No hay partidas programadas para este día.' }}</template>
+        <template #empty>{{ filtrado ? 'Ninguna partida con ese filtro.' : r ? 'Sin metrados' : 'No hay partidas programadas para este día.' }}</template>
       </el-table>
       <div v-if="hoja === 'metrados' && edita && otras.length" class="mt-3 flex flex-wrap items-center gap-2 text-sm">
         <span>¿Se hizo otra partida?</span>
@@ -272,6 +312,7 @@ onBeforeRouteLeave(salir)
           <el-option v-for="p in otras" :key="p.id" :value="p.id" :label="`${p.item} ${p.descripcion}`" />
         </el-select>
       </div>
+      <ConsumoPartida v-model="verConsumo" :partida="consumo" :escrito="escrito" :edita="edita" :otros="datos.otros_recursos" :errores="erroresHoras" />
     </template>
   </div>
 </template>

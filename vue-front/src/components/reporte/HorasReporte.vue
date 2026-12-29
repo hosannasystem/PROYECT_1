@@ -9,6 +9,7 @@ const props = defineProps({
   partidas: { type: Array, required: true },
   escrito: { type: Object, required: true }, // el de DiaReporte: aquí se escriben .horas y .otros
   edita: { type: Boolean, default: false },
+  sola: { type: Boolean, default: false }, // en la ventana de una partida: sin su nombre ni el total del día
   otros: { type: Array, default: () => [] },
   errores: { type: Object, default: () => ({}) },
 })
@@ -23,7 +24,7 @@ const filas = computed(() => props.partidas.flatMap((p) => {
   const todas = props.edita ? [...suyas, { agregar: true, clave: '+' }] : suyas
   return todas.map((r, i) => ({ ...r, id: `${p.id} ${r.clave}`, partida: p, primera: i === 0, alto: todas.length }))
 }))
-const juntar = ({ row, columnIndex }) => (columnIndex > 0 ? undefined : row.primera ? [row.alto, 1] : [0, 0])
+const juntar = ({ row, columnIndex }) => (columnIndex > 0 || props.sola ? undefined : row.primera ? [row.alto, 1] : [0, 0])
 const porAgregar = (p) => props.otros.filter((o) => ![...p.recursos, ...props.escrito[p.id].otros].some((r) => r.clave === o.clave))
 function agregar(p, clave) {
   props.escrito[p.id].otros.push(props.otros.find((o) => o.clave === clave))
@@ -50,9 +51,9 @@ const demas = (f) => f.reales > f.apu
 
 <template>
   <div data-horas>
-    <p v-if="edita" class="mb-2 text-sm text-gray-600 dark:text-gray-300">Escribe las horas que de verdad se trabajaron en cada partida. Si un cargo o equipo no trabajó, escribe 0.</p>
+    <p v-if="edita && !sola" class="mb-2 text-sm text-gray-600 dark:text-gray-300">Escribe las horas que de verdad se trabajaron en cada partida. Si un cargo o equipo no trabajó, escribe 0.</p>
     <el-table :data="filas" row-key="id" border size="small" max-height="55vh" :span-method="juntar" data-tabla-horas>
-      <el-table-column label="Partida" min-width="260">
+      <el-table-column v-if="!sola" label="Partida" min-width="260">
         <template #default="{ row }">
           <b>{{ row.partida.item }}</b> {{ row.partida.descripcion }}
           <div class="text-xs text-gray-500">Metrado de hoy: {{ numeroS10(edita ? escrito[row.partida.id].metrado : row.partida.hoy, 4) }} {{ row.partida.unidad }}</div>
@@ -85,7 +86,7 @@ const demas = (f) => f.reales > f.apu
       </el-table-column>
       <template #empty>{{ edita ? 'Primero escribe el metrado de hoy en «Metrados».' : 'Este reporte no tiene horas.' }}</template>
     </el-table>
-    <template v-if="totales.length">
+    <template v-if="totales.length && !sola">
       <h3 class="mb-2 mt-4 text-sm font-semibold">Total del día</h3>
       <el-table :data="totales" row-key="clave" border size="small" class="max-w-2xl" data-total-horas>
         <el-table-column label="Cargo o equipo" min-width="200"><template #default="{ row }">{{ row.descripcion }} <span class="text-xs text-gray-500">{{ TIPOS[row.tipo] }}</span></template></el-table-column>
