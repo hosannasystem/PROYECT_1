@@ -34,8 +34,10 @@ class FueraPresupuestoController extends Controller
             'destino' => ['required', Rule::in(FueraPresupuesto::DESTINOS)],
             'destino_id' => ['nullable', 'integer'],
             'nota' => ['nullable', 'string', 'max:300'],
+            'centro_id' => ['nullable', 'integer'], // sin mandarlo, cada compra conserva el suyo
         ], ['items.*' => 'Elige al menos una compra.', 'destino.*' => 'Elige de dónde sale.', 'nota.max' => 'La nota puede tener como máximo 300 letras.']);
-        FueraPresupuesto::decidir($quien, $presupuesto, $d['items'], $d['destino'], $d['destino'] === 'utilidad' ? null : ($d['destino_id'] ?? null), $d['nota'] ?? null);
+        FueraPresupuesto::decidir($quien, $presupuesto, $d['items'], $d['destino'], $d['destino'] === 'utilidad' ? null : ($d['destino_id'] ?? null), $d['nota'] ?? null,
+            array_key_exists('centro_id', $d) ? $d['centro_id'] : false);
 
         return $this->index($request);
     }

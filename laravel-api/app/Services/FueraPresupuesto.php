@@ -5,8 +5,10 @@ namespace App\Services;
 use App\Models\Empleado;
 use App\Models\Orden;
 use App\Models\Presupuesto;
+use App\Models\PresupuestoCentro;
 use App\Models\Requerimiento;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -65,17 +67,20 @@ class FueraPresupuesto
         $p = self::presupuestos($empresaId)->firstWhere('id', $presupuestoId);
         abort_unless($p, 404, 'Ese presupuesto no existe o todavía no está conforme.');
 
-        return ControlGasto::de($p->proyecto)->destinos();
+        return ControlGasto::de($p->proyecto)->destinos() + ['centros' => CentrosAdicionales::cuadro($p)->where('es_titulo', false)->map(fn ($c) => Arr::only($c, ['id', 'item', 'descripcion', 'activo']))->values()];
     }
 
-    /** @param  list<int>  $ids  de requerimiento_items, todos de la misma obra */
-    public static function decidir(Empleado $quien, int $presupuestoId, array $ids, string $destino, ?int $idDestino, ?string $nota): void
+    /**
+     * @param  list<int>  $ids  de requerimiento_items, todos de la misma obra
+     * @param  int|false|null  $centro  adicional; null = ninguno (queda el que eligió el área) y false = cada compra conserva el suyo
+     */
+    public static function decidir(Empleado $quien, int $presupuestoId, array $ids, string $destino, ?int $idDestino, ?string $nota, int|false|null $centro = false): void
     {
         $nota = mb_strtoupper(preg_replace('/\s+/u', ' ', trim((string) $nota))) ?: null;
         if ($destino === 'partida' && $nota === null) {
             throw ValidationException::withMessages(['nota' => ['Escribe por qué le sobra a esa partida.']]);
         }
-        DB::transaction(function () use ($quien, $presupuestoId, $ids, $destino, $idDestino, $nota) {
+        DB::transaction(function () use ($quien, $presupuestoId, $ids, $destino, $idDestino, $nota, $centro) {
             // Una decisión a la vez por presupuesto: así dos no usan el mismo saldo.
             Presupuesto::where('empresa_id', $quien->empresa_id)->whereKey($presupuestoId)->lockForUpdate()->first();
             $p = self::presupuestos($quien->empresa_id)->firstWhere('id', $presupuestoId);
@@ -84,6 +89,10 @@ class FueraPresupuesto
             $items = $control->fuera()->whereIn('id', $ids);
             if ($items->count() !== count(array_unique($ids))) {
                 throw ValidationException::withMessages(['items' => ['Alguna de esas compras cambió o ya no está fuera del presupuesto: vuelve a cargar la página.']]);
+            }
+            // Uno desactivado solo vale si la compra ya lo tenía.
+            if ($centro && ! PresupuestoCentro::where('presupuesto_id', $presupuestoId)->where('es_titulo', false)->whereKey($centro)->where(fn ($q) => $q->where('activo', true)->orWhereIn('id', $items->pluck('centro_id')->filter()))->exists()) {
+                throw ValidationException::withMessages(['centro_id' => ['Ese centro de costo ya no se puede elegir: elige otro.']]);
             }
             $destinos = $control->destinos();
             $fila = $destino === 'utilidad' ? null : collect($destinos[$destino === 'partida' ? 'partidas' : 'gastos'])->firstWhere('id', $idDestino);
@@ -105,6 +114,7 @@ class FueraPresupuesto
             DB::table('fuera_presupuesto_decisiones')->insert($items->map(fn ($f) => [
                 'requerimiento_item_id' => $f['id'], 'presupuesto_id' => $presupuestoId, 'destino' => $destino,
                 'presupuesto_partida_id' => $destino === 'partida' ? $idDestino : null, 'presupuesto_gasto_id' => $destino === 'gasto' ? $idDestino : null,
+                'presupuesto_centro_id' => $centro === false ? $f['centro_id'] : $centro,
                 'nota' => $nota, 'monto' => $f['monto'], 'saldo_antes' => $saldo,
                 'decidido_por' => $quien->id, 'decidido_nombre' => mb_strtoupper($quien->nombre_completo), 'created_at' => now(),
             ])->values()->all());
