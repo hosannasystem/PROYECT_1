@@ -36,8 +36,8 @@ class CentrosAdicionales
         DB::transaction(function () use ($quien, $p, $centro, $d, $limpio) {
             Presupuesto::whereKey($p->id)->lockForUpdate()->first(); // dos a la vez no repiten el ítem
             $item = $limpio($d['item']);
-            if (! preg_match('/^(?=.*\d)[A-Z]{0,4}\d{0,3}(\.\d{1,3}){0,3}$/', $item)) {
-                throw ValidationException::withMessages(['item' => ['Escribe el ítem como F1 o F1.1.']]);
+            if (! preg_match('/^[\p{L}\d]+([ .\/-]+[\p{L}\d]+)*$/u', (string) $item)) {
+                throw ValidationException::withMessages(['item' => ['El ítem solo lleva letras, números, puntos, guiones o barras, como F1, AD-1 o MOLDES.']]);
             }
             if (PresupuestoCentro::where('presupuesto_id', $p->id)->where('item', $item)->when($centro, fn ($q) => $q->whereKeyNot($centro->id))->exists()) {
                 throw ValidationException::withMessages(['item' => ["El ítem $item ya está en este cuadro."]]);
