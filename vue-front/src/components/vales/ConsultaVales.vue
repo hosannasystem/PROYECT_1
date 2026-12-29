@@ -178,7 +178,10 @@ onMounted(async () => {
           </template>
         </el-table-column>
         <el-table-column label="Número" width="110">
-          <template #default="{ row: v }"><strong :data-vale-salida="v.numero">{{ v.numero }}</strong></template>
+          <template #default="{ row: v }">
+            <strong :data-vale-salida="v.numero">{{ v.numero }}</strong>
+            <div><PdfVale link size="small" :numero="v.numero" :pedir-pdf="() => pdfValeConsulta(quien, v.id)" /></div>
+          </template>
         </el-table-column>
         <el-table-column label="Tipo" width="120">
           <template #default="{ row: v }"><el-tag size="small" :type="v.tipo === 'retornable' ? 'warning' : 'info'" effect="plain">{{ v.tipo === 'retornable' ? 'Retornable' : 'No retornable' }}</el-tag></template>
@@ -202,9 +205,6 @@ onMounted(async () => {
         <el-table-column label="Devolver el" width="95"><template #default="{ row: v }">{{ fechaCorta(v.fecha_devolucion) }}</template></el-table-column>
         <el-table-column label="Ítems" prop="items_count" width="60" align="center" />
         <el-table-column label="Salidas" prop="despachos_count" width="70" align="center" />
-        <el-table-column label="" width="110" align="center">
-          <template #default="{ row: v }"><PdfVale size="small" :numero="v.numero" :pedir-pdf="() => pdfValeConsulta(quien, v.id)" :data-pdf-vale="v.numero" /></template>
-        </el-table-column>
       </el-table>
       <div v-if="listas.salidas.total > porPagina" class="mt-3 flex justify-end">
         <el-pagination v-model:current-page="listas.salidas.pagina" :page-size="porPagina" :total="listas.salidas.total" layout="prev, pager, next" @current-change="cargar('salidas')" />
