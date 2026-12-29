@@ -132,7 +132,7 @@ const eliminar = () => hacer('Se borra este borrador. ¿Continuar?', 'Eliminar',
           </el-radio-group>
         </div>
         <CurvaS v-if="c && vista === 'curva'" :filas="datos.filas" :periodos="datos.periodos" :resumen="datos.resumen" :moneda="datos.moneda" />
-        <CuadroPeriodos v-else-if="c" :filas="datos.filas" :periodos="datos.periodos" :ver="ver" :moneda="datos.moneda" />
+        <CuadroPeriodos v-else-if="c" :key="c.id" :filas="datos.filas" :periodos="datos.periodos" :ver="ver" :moneda="datos.moneda" />
         <el-empty v-else description="Esta obra todavía no tiene cronograma" />
       </template>
       <ImportarCronograma v-model="subiendo" :proyecto="datos.proyecto" :moneda="datos.moneda" :dias="c?.dias_laborables" :reemplaza="!!c && !c.conforme_en" :reprograma="!!vigente" :motivo="c && !c.conforme_en ? c.motivo || '' : ''" @guardado="(r) => (datos = r)" />
