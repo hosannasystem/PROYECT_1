@@ -239,6 +239,35 @@ class OperadoresEquipos
         });
     }
 
+    /**
+     * Producción digita, desde hoy, las horas por día de cada operador al lado
+     * de las de Control de proyecto. Poner horas en una actividad lo manda a
+     * ese frente; los otros frentes que tenía siguen igual.
+     *
+     * @param  mixed  $filas  [{asignacion_id, actividad_id, horas}]
+     */
+    public static function ponerHoras(CuentaEmpleado $quien, Equipo $equipo, mixed $filas): void
+    {
+        if (! is_array($filas) || count($filas) > ActividadesControl::MAX || collect($filas)->contains(fn ($f) => ! is_array($f) || ! is_int($f['asignacion_id'] ?? null) || ! is_int($f['actividad_id'] ?? null))) {
+            self::lanzar(['horas' => 'La lista no es válida. Recarga la página.']);
+        }
+        self::conEquipo($equipo, function (Equipo $equipo) use ($quien, $filas) {
+            $asignaciones = EquipoAsignacion::where('equipo_id', $equipo->id)->whereNull('hasta')->with('frentes')->get()->keyBy('id');
+            $opciones = FrentesOperadores::opciones($equipo)->pluck('id');
+            foreach (collect($filas)->groupBy('asignacion_id') as $id => $suyas) {
+                $a = $asignaciones[$id] ?? null;
+                if (! $a || ! $equipo->activo) {
+                    self::lanzar(['horas' => 'El operador de este equipo cambió. Recarga la página.']);
+                }
+                $tiene = $a->frentes->whereNull('hasta')->whereIn('control_actividad_id', $opciones)->pluck('horas', 'control_actividad_id')->all();
+                // Vacías en una actividad a la que no va: no hay nada que poner.
+                $nuevas = $suyas->filter(fn ($f) => array_key_exists($f['actividad_id'], $tiene) || MasterEquipos::texto($f['horas'] ?? null) !== null)->pluck('horas', 'actividad_id')->all();
+                $horas = array_replace($tiene, $nuevas);
+                FrentesOperadores::poner($quien, $a, array_keys($horas), $horas, ActividadesControl::hoy());
+            }
+        });
+    }
+
     /** Deja el turno sin operador. Si él todavía tiene el equipo, le sigue saliendo para que lo entregue. */
     public static function terminar(CuentaEmpleado $quien, EquipoAsignacion $asignacion, mixed $hasta): void
     {

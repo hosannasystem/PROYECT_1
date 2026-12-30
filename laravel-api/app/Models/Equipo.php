@@ -45,7 +45,7 @@ class Equipo extends Model
     /** Las actividades de control que le asignó Control de proyecto. */
     public function actividadesControl(): BelongsToMany
     {
-        return $this->belongsToMany(ControlActividad::class, 'equipo_control_actividades')->withTimestamps();
+        return $this->belongsToMany(ControlActividad::class, 'equipo_control_actividades')->withPivot('horas')->withTimestamps();
     }
 
     /** Su cronograma de mantenimiento. */

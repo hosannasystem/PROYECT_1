@@ -51,7 +51,9 @@ class FrentesOperadores
         $hoy = ActividadesControl::hoy();
         $p = $a->periodos->first(fn ($p) => $p->desde->toDateString() <= $hoy && ($p->hasta === null || $p->hasta->toDateString() >= $hoy)) ?? $a->periodos->last();
 
-        return ['id' => $a->id, 'codigo' => $a->codigo, 'nombre' => $a->nombre, 'desde' => $p->desde->toDateString(), 'hasta' => $p->hasta?->toDateString(), 'programada' => $p->desde->toDateString() > $hoy];
+        return ['id' => $a->id, 'codigo' => $a->codigo, 'nombre' => $a->nombre, 'desde' => $p->desde->toDateString(), 'hasta' => $p->hasta?->toDateString(), 'programada' => $p->desde->toDateString() > $hoy,
+            // Las que asignó Control de proyecto, si es de un equipo.
+            'horas_control' => isset($a->getRelations()['pivot']->horas) ? (float) $a->getRelations()['pivot']->horas : null];
     }
 
     /** Los que siguen, y si todavía se puede trabajar en ellos. */
@@ -93,7 +95,7 @@ class FrentesOperadores
         if (collect($ids)->contains(fn ($id) => ! $opciones->has($id))) {
             self::error('actividades', 'Una de las actividades ya no se puede elegir para este equipo. Recarga la página.');
         }
-        $horas = self::horas($horas, $ids);
+        $horas = self::leerHoras($horas, $ids);
         $frentes = $a->frentes()->get();
         $ultimo = max($a->desde->toDateString(), $frentes->max(fn ($f) => ($f->hasta ?? $f->desde)->toDateString()) ?? '');
         if ($desde < $ultimo) {
@@ -137,7 +139,7 @@ class FrentesOperadores
     }
 
     /** @return array<int, ?float>|null  por actividad elegida */
-    private static function horas(mixed $horas, array $ids): ?array
+    public static function leerHoras(mixed $horas, array $ids): ?array
     {
         if ($horas === null) {
             return null;

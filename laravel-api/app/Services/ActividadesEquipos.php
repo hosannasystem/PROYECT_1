@@ -17,6 +17,9 @@ use Illuminate\Validation\ValidationException;
  * - Control de proyecto asigna a cada equipo, pesado o liviano, sus
  *   actividades. El operador ve en su parte las de su equipo vigentes ese día;
  *   si ese día no tiene ninguna, ve todas las vigentes del proyecto.
+ * - Control pone cuántas horas por día le asigna al equipo en cada actividad;
+ *   Producción las ve y digita las suyas para cada operador, que son las del
+ *   parte diario (OperadoresEquipos::ponerHoras).
  * - Producción marca cada actividad como realizada o que falta. Es una marca
  *   por actividad (no por equipo) y no la cierra: eso lo decide Control de
  *   proyecto con «Terminar».
@@ -36,22 +39,28 @@ class ActividadesEquipos
     {
         $equipos = Equipo::where('proyecto_id', $proyecto->id)->where('activo', true)->with(['dato', 'actividadesControl:id'])->orderBy('codigo')->get();
         $operadores = EquipoAsignacion::whereIn('equipo_id', $equipos->pluck('id'))->vigentesEn(ActividadesControl::hoy())
-            ->orderBy('turno')->orderBy('id')->get()->groupBy('equipo_id');
+            ->with('frentes')->orderBy('turno')->orderBy('id')->get()->groupBy('equipo_id');
 
         return [
             'equipos' => $equipos->map(fn (Equipo $e) => [
                 'id' => $e->id, 'tipo' => $e->tipo, 'codigo' => $e->codigo, 'descripcion' => PartesEquipos::nombreEquipo($e),
-                'operadores' => ($operadores[$e->id] ?? collect())->map(fn ($a) => ['nombre' => $a->nombre_completo, 'turno' => EquipoAsignacion::TURNOS[$a->turno]])->values(),
+                'operadores' => ($operadores[$e->id] ?? collect())->map(fn ($a) => [
+                    'nombre' => $a->nombre_completo, 'turno' => EquipoAsignacion::TURNOS[$a->turno],
+                    // Terminada (hoy es su último día): ya no se cambia.
+                    'asignacion_id' => $a->hasta ? null : $a->id,
+                    'horas' => (object) $a->frentes->whereNull('hasta')->whereNotNull('control_actividad_id')->pluck('horas', 'control_actividad_id')->all(),
+                ])->values(),
                 'actividades' => $e->actividadesControl->pluck('id'),
+                'horas_control' => (object) $e->actividadesControl->filter(fn ($a) => $a->pivot->horas !== null)->mapWithKeys(fn ($a) => [$a->id => (float) $a->pivot->horas])->all(),
             ]),
         ];
     }
 
-    /** Agrega y quita actividades de un equipo. Lo que no viene no se toca: otra persona pudo cambiarlo. */
-    public static function asignar(CuentaEmpleado $quien, Equipo $equipo, mixed $agregar, mixed $quitar): void
+    /** Agrega y quita actividades de un equipo, y pone sus horas por día ({id: horas}). Lo que no viene no se toca: otra persona pudo cambiarlo. */
+    public static function asignar(CuentaEmpleado $quien, Equipo $equipo, mixed $agregar, mixed $quitar, mixed $horas = null): void
     {
         [$agregar, $quitar] = [self::ids($agregar), self::ids($quitar)];
-        DB::transaction(function () use ($quien, $equipo, $agregar, $quitar) {
+        DB::transaction(function () use ($quien, $equipo, $agregar, $quitar, $horas) {
             Proyecto::whereKey($equipo->proyecto_id)->lockForUpdate()->first();
             if (! $equipo->refresh()->activo) {
                 self::error('Este equipo está desactivado. Recarga la página.');
@@ -69,6 +78,16 @@ class ActividadesEquipos
                 array_diff($agregar, $equipo->actividadesControl()->pluck('control_actividades.id')->all()),
                 ['asignado_nombre' => $quien->nombreCompleto()]
             ));
+            if ($horas !== null) {
+                $tiene = $equipo->actividadesControl()->get()->mapWithKeys(fn ($a) => [$a->id => $a->pivot->horas]);
+                // Se revisan todas juntas: entre todas no pasan de 24 por día.
+                $nuevas = FrentesOperadores::leerHoras(is_array($horas) ? array_replace($tiene->all(), array_intersect_key($horas, $tiene->all())) : $horas, $tiene->keys()->all());
+                foreach ($nuevas as $id => $h) {
+                    if ($h !== ($tiene[$id] === null ? null : (float) $tiene[$id])) {
+                        $equipo->actividadesControl()->updateExistingPivot($id, ['horas' => $h]);
+                    }
+                }
+            }
         });
     }
 

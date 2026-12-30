@@ -289,7 +289,7 @@ const periodo = (p) => (p.hasta ? `${fechaCorta(p.desde)} al ${fechaCorta(p.hast
       <TiemposEquipos v-if="tiempos" :proyecto-id="proyectoId" :tiempos="tiempos.tiempos" :puede-editar="tiempos.puede_editar" @editando="(v) => (editandoTiempos = v)" @guardado="(r) => (tiempos = r)" />
     </div>
     <div v-else-if="paso === 'asignar'" v-loading="!asignados || cargando" class="min-h-40">
-      <AsignarActividades v-if="asignados && datos && !cargando" :proyecto-id="proyectoId" :equipos="asignados.equipos" :grupos="datos.grupos" :puede-editar="asignados.puede_editar" @guardado="(r) => (asignados = r)" />
+      <AsignarActividades v-if="asignados && datos && !cargando" :proyecto-id="proyectoId" :equipos="asignados.equipos" :grupos="datos.grupos" :puede-editar="asignados.puede_editar" :puede-horas="asignados.puede_horas" @guardado="(r) => (asignados = r)" />
     </div>
     <div v-else v-loading="cargando" class="min-h-40">
       <template v-if="datos">

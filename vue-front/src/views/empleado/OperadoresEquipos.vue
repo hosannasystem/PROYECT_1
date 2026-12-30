@@ -154,7 +154,7 @@ async function abrirHistorial(e) {
               <div :data-actividades="row.codigo">
                 <div v-for="a in row.actividades" :key="a.id" class="mb-1">
                   <b>{{ a.codigo }}</b> {{ a.nombre }}
-                  <div class="text-xs" :class="a.programada ? 'text-amber-600' : 'text-gray-500'">{{ a.programada ? 'empieza' : 'desde' }} el {{ fechaCorta(a.desde) }}{{ a.hasta ? ` hasta el ${fechaCorta(a.hasta)}` : '' }}</div>
+                  <div class="text-xs" :class="a.programada ? 'text-amber-600' : 'text-gray-500'">{{ a.programada ? 'empieza' : 'desde' }} el {{ fechaCorta(a.desde) }}{{ a.hasta ? ` hasta el ${fechaCorta(a.hasta)}` : '' }}{{ a.horas_control ? ` · ${a.horas_control} h por día` : '' }}</div>
                 </div>
                 <span v-if="!row.actividades.length" class="text-gray-400">Control de proyecto todavía no designó ninguna</span>
               </div>

@@ -8,6 +8,7 @@ use App\Models\Proyecto;
 use App\Services\ActividadesControl;
 use App\Services\ActividadesEquipos;
 use App\Services\MasterEquipos;
+use App\Services\OperadoresEquipos;
 use Illuminate\Http\Request;
 
 /**
@@ -91,9 +92,20 @@ class ActividadControlController extends Controller
     {
         $this->revisar($request, $proyecto);
         abort_unless($equipo->proyecto_id === $proyecto->id, 404);
-        ActividadesEquipos::asignar($request->user(), $equipo, $request->input('agregar'), $request->input('quitar'));
+        ActividadesEquipos::asignar($request->user(), $equipo, $request->input('agregar'), $request->input('quitar'), $request->input('horas'));
 
         return $this->respuestaEquipos($request, $proyecto, "Actividades de «{$equipo->codigo}» guardadas.");
+    }
+
+    /** Producción (o el jefe de equipos o su asistente): horas por día de cada operador. */
+    public function horas(Request $request, Proyecto $proyecto, Equipo $equipo)
+    {
+        $this->revisarQueVe($request, $proyecto);
+        abort_unless(OperadoresEquipos::asigna($request->user(), $proyecto), 403, 'Estas horas las pone Producción, el jefe de equipos o su asistente.');
+        abort_unless($equipo->proyecto_id === $proyecto->id, 404);
+        OperadoresEquipos::ponerHoras($request->user(), $equipo, $request->input('filas'));
+
+        return $this->respuestaEquipos($request, $proyecto, "Horas de «{$equipo->codigo}» guardadas.");
     }
 
     /** Producción: realizado o falta. */
@@ -124,6 +136,7 @@ class ActividadControlController extends Controller
     {
         return response()->json(($mensaje ? ['message' => $mensaje] : [])
             + ['puede_editar' => ActividadesControl::proyectosQueEdita($request->user())->contains('id', $proyecto->id)]
+            + ['puede_horas' => OperadoresEquipos::asigna($request->user(), $proyecto)]
             + ActividadesEquipos::ver($proyecto));
     }
 

@@ -41,14 +41,19 @@ export function partidasPresupuesto(proyectoId) {
   return request({ url: `${BASE}/${proyectoId}/presupuesto`, method: 'get' })
 }
 
-/** { puede_editar, equipos: [{ id, tipo, codigo, descripcion, operadores: [{ nombre, turno }], actividades: [ids] }] } */
+/** { puede_editar, puede_horas, equipos: [{ id, tipo, codigo, descripcion, operadores: [{ nombre, turno, asignacion_id, horas: { [id]: h } }], actividades: [ids], horas_control: { [id]: h } }] } */
 export function verEquiposActividades(proyectoId) {
   return request({ url: `${BASE}/${proyectoId}/equipos`, method: 'get' })
 }
 
-/** agregar y quitar: ids de actividades. Lo que no viene no se toca. */
-export function asignarActividades(proyectoId, equipoId, agregar, quitar) {
-  return request({ url: `${BASE}/${proyectoId}/equipos/${equipoId}`, method: 'put', data: { agregar, quitar } })
+/** agregar y quitar: ids de actividades; horas: { [id]: horas por día }. Lo que no viene no se toca. */
+export function asignarActividades(proyectoId, equipoId, agregar, quitar, horas) {
+  return request({ url: `${BASE}/${proyectoId}/equipos/${equipoId}`, method: 'put', data: { agregar, quitar, horas } })
+}
+
+/** Producción: horas por día de cada operador. filas: [{ asignacion_id, actividad_id, horas }] */
+export function guardarHorasProduccion(proyectoId, equipoId, filas) {
+  return request({ url: `${BASE}/${proyectoId}/equipos/${equipoId}/horas`, method: 'put', data: { filas } })
 }
 
 /** marca: 'realizado' | 'falta' (solo Producción) */
