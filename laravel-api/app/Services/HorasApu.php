@@ -7,6 +7,7 @@ use App\Models\Empleado;
 use App\Models\EquipoParte;
 use App\Models\Presupuesto;
 use App\Models\PresupuestoHora;
+use App\Models\PresupuestoPartida;
 use App\Models\Proyecto;
 use App\Models\ReporteDiario;
 use Illuminate\Support\Collection;
@@ -21,7 +22,7 @@ use Illuminate\Validation\ValidationException;
  *   costo se cuenta solo si es propio: el alquilado ya cuesta por su orden.
  * - En las quincenas con planilla, la mano de obra cuesta lo pagado y no sus
  *   horas por el precio del APU; en las demás, ese precio la estima.
- * - Cada uno va solo al recurso de su mismo nombre y cuesta lo del APU,
+ * - Cada uno va solo al recurso de su mismo nombre (o al que tiene un detalle con ese nombre) y cuesta lo del APU,
  *   mientras nadie lo cambie. Lo que no tiene recurso se muestra aparte.
  */
 class HorasApu
@@ -97,6 +98,18 @@ class HorasApu
             ->get(['h.presupuesto_partida_id as partida', 'h.clave', 'h.tipo', 'h.descripcion', 'h.unidad', DB::raw('r.fecha::text AS fecha'), 'h.horas', 'h.cuadrilla_real as cuadrilla', 'h.cuadrilla_apu', 'h.motivo_refuerzo as motivo'])->groupBy(['partida', 'clave']);
     }
 
+    /**
+     * De qué recurso es cada detalle de los APUs de esas partidas, para juntar sus horas.
+     *
+     * @param  iterable<int, int>  $partidas
+     * @return Collection<string, string> la descripción del original, por «partida|clave»
+     */
+    public static function originales(iterable $partidas): Collection
+    {
+        return PresupuestoPartida::whereIn('id', $partidas)->whereHas('apu.recursos', fn ($q) => $q->where('detalle', true)->whereIn('tipo', self::TIPOS))->with('apu.recursos')->get()
+            ->flatMap(fn (PresupuestoPartida $p) => PedidoPorPartida::detalles($p)->whereNotNull('de')->mapWithKeys(fn (array $d, string $clave) => ["{$p->id}|$clave" => $d['original']->descripcion])->all());
+    }
+
     /** Los costos por hora que se cambiaron en la pestaña «Horas». @return Collection<string, string> por «grupo|nombre» */
     public static function costosCambiados(Presupuesto $p): Collection
     {
@@ -125,7 +138,7 @@ class HorasApu
             return ['clave' => $clave, 'recurso' => $rs[0]['descripcion'], 'unidad' => $rs[0]['unidad'], 'presupuestadas' => Apu::redondear($horas, 2),
                 // Promedio según las horas de cada partida, a céntimos: 26.5392 es el mismo precio que 26.54.
                 'precio' => Apu::redondear(bccomp($horas, '0', 4) > 0 ? bcdiv($costo, $horas, 10) : $rs[0]['precio'], 2),
-                'monto' => HorasTym::sumar($rs, 'presupuestado')];
+                'monto' => HorasTym::sumar($rs, 'presupuestado'), 'detalles' => $rs->pluck('detalles')->flatten()->unique()->values()->all()];
         });
     }
 
@@ -162,7 +175,8 @@ class HorasApu
 
     private static function comparar(Collection $recursos, Collection $guardado, Collection $horas): array
     {
-        $porNombre = $recursos->reverse()->mapWithKeys(fn ($r) => [HorasTym::clave($r['recurso']) => $r['clave']]);
+        $porNombre = $recursos->reverse()->mapWithKeys(fn ($r) => [HorasTym::clave($r['recurso']) => $r['clave']])
+            ->union($recursos->reverse()->flatMap(fn ($r) => array_fill_keys(array_map(HorasTym::clave(...), $r['detalles']), $r['clave'])));
         $nombres = $recursos->map(fn ($r) => $r['recurso']);
         $quienes = $horas->groupBy('clave')->sortKeys()->map(function (Collection $g, string $clave) use ($guardado, $recursos, $porNombre) {
             $suyo = $guardado->get($clave);

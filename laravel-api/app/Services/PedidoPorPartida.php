@@ -160,21 +160,49 @@ class PedidoPorPartida
     }
 
     /**
+     * Los detalles sin precio del APU que no son materiales y de qué recurso es
+     * cada uno: lo que se pide, compra o trabaja con ellos cuenta en él.
+     *
+     * @return Collection<string, array{tipo: string, descripcion: string, unidad: string, cantidad: string, de: ?string, original: ?ApuRecurso}> por clave
+     */
+    public static function detalles(PresupuestoPartida $partida): Collection
+    {
+        [$detalles, $originales] = ($partida->apu?->recursos ?? collect())->where('tipo', '<>', 'material')->partition('detalle', true);
+        $originales = $originales->keyBy(fn (ApuRecurso $r) => self::claveRecurso($r));
+
+        return $detalles->groupBy(fn (ApuRecurso $r) => self::claveRecurso($r))->diffKeys($originales)->map(function (Collection $rs) use ($originales) {
+            $de = $rs->map(fn (ApuRecurso $r) => $r->tipo.'|'.$r->detalle_de)->first(fn (string $k) => $originales->has($k));
+
+            return $rs[0]->only(['tipo', 'descripcion', 'unidad']) + ['cantidad' => $rs->reduce(fn (string $s, ApuRecurso $r) => bcadd($s, $r->cantidad ?? '0', 4), '0'), 'de' => $de, 'original' => $originales->get($de ?? '')];
+        });
+    }
+
+    /**
      * Los subcontratos, equipos y herramientas del APU, sin precios. Lo que está
-     * en % de la mano de obra no tiene cantidad prevista ni unidad.
+     * en % de la mano de obra no tiene cantidad prevista ni unidad. El que tiene
+     * detalle no se pide (`reemplazado`): se piden sus detalles, que van debajo.
      *
      * @return Collection<string, array<string, mixed>> por clave
      */
     public static function recursos(PresupuestoPartida $partida, Collection $unidades): Collection
     {
-        return ($partida->apu?->recursos ?? collect())->whereIn('tipo', self::POR_MONTO)->where('detalle', false)->sortBy(fn (ApuRecurso $r) => array_search($r->tipo, self::POR_MONTO, true))->groupBy(fn (ApuRecurso $r) => self::claveRecurso($r))
-            ->map(function (Collection $rs, string $clave) use ($partida, $unidades) {
+        $detalles = self::detalles($partida)->whereIn('tipo', self::POR_MONTO);
+        $recursos = ($partida->apu?->recursos ?? collect())->whereIn('tipo', self::POR_MONTO)->where('detalle', false)->groupBy(fn (ApuRecurso $r) => self::claveRecurso($r))
+            ->map(function (Collection $rs, string $clave) use ($partida, $unidades, $detalles) {
                 $porcentaje = Apu::esPorcentaje($rs[0]->unidad);
 
                 return ['clave' => $clave, 'tipo' => $rs[0]->tipo, 'recurso' => $rs[0]->descripcion, 'unidad' => $porcentaje ? null : $rs[0]->unidad,
                     'previsto' => $porcentaje ? null : Apu::redondear(bcmul($rs->reduce(fn (string $s, ApuRecurso $r) => bcadd($s, $r->cantidad, 8), '0'), $partida->metrado ?? '0', 12), 4),
-                    'unidad_medida_id' => $porcentaje ? null : self::unidad($unidades, $rs[0]->unidad)?->id];
+                    'unidad_medida_id' => $porcentaje ? null : self::unidad($unidades, $rs[0]->unidad)?->id,
+                    'detalle' => false, 'detalle_de' => null, 'referencia' => null, 'reemplazado' => $detalles->contains('de', $clave)];
             });
+        $filas = $detalles->map(fn (array $d, string $clave) => ['clave' => $clave, 'tipo' => $d['tipo'], 'recurso' => $d['descripcion'], 'unidad' => $d['unidad'], 'previsto' => null,
+            'unidad_medida_id' => self::unidad($unidades, $d['unidad'])?->id, 'detalle' => true, 'detalle_de' => $d['original']?->descripcion, 'referencia' => bccomp($d['cantidad'], '0', 4) > 0 ? $d['cantidad'] : null, 'reemplazado' => false]);
+        $sueltos = $filas->filter(fn ($f, $clave) => $detalles[$clave]['de'] === null);
+
+        // Cada uno con sus detalles debajo.
+        return $recursos->flatMap(fn (array $r, string $clave) => [$clave => $r] + $filas->filter(fn ($f, $k) => $detalles[$k]['de'] === $clave)->all())->union($sueltos)
+            ->sortBy(fn (array $r) => array_search($r['tipo'], self::POR_MONTO, true));
     }
 
     /** Los recursos de la partida con lo que ya se pidió para cada uno, para no pedirlo dos veces. */

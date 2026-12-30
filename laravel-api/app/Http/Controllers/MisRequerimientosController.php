@@ -381,6 +381,7 @@ class MisRequerimientosController extends Controller
                 ! empty($x['insumo_clave']) && ! empty($x['recurso_clave']) => 'Elige un insumo o un recurso del APU, no los dos.',
                 (! empty($x['insumo_clave']) && ! $compra) || (! empty($x['recurso_clave']) && ! $recurso) => 'El APU de esa partida cambió: quita el ítem y vuelve a elegirlo.',
                 $compra && $insumo['reemplazado'] => "«{$insumo['insumo']}» ahora se pide por su detalle: quita el ítem y elígelo en «Elegir por partida».",
+                $recurso && $recurso['reemplazado'] => "«{$recurso['recurso']}» ahora se pide por su detalle: elige el detalle en «Elegir por partida».",
                 // Lo de una partida que no sale de su APU se permite, pero queda marcado.
                 default => [['presupuesto_partida_id' => $id, 'fuera_presupuesto' => ! $compra && ! $recurso && ! $tym[$id]]
                     + ($recurso ? ['recurso_clave' => $recurso['clave'], 'recurso' => $recurso['recurso']] : [])

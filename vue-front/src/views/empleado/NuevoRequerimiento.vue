@@ -164,7 +164,7 @@ function agregarInsumos(lista, recursos) {
   // En servicios se propone el nombre del recurso; en materiales se elige qué se compra.
   const deRecursos = recursos.map(({ partida, recurso }) => ({
     ...filaNueva(), presupuesto_partida_id: partida.id, _partida: partida, recurso_clave: recurso.clave, centro_costo: partida.centro_costo || '',
-    ...(esMaterial.value ? {} : { modo: 'mano', descripcion: recurso.recurso.toUpperCase(), unidad_medida_id: recurso.unidad_medida_id, cantidad: recurso.previsto && !recurso.pedidos.length ? String(quedaPorPedir(null, { cantidad: recurso.previsto, pedido: 0, equivale: 1 })) : '' }),
+    ...(esMaterial.value ? {} : { modo: 'mano', descripcion: recurso.recurso.toUpperCase(), unidad_medida_id: recurso.unidad_medida_id, cantidad: (recurso.previsto ?? recurso.referencia) && !recurso.pedidos.length ? String(quedaPorPedir(null, { cantidad: recurso.previsto ?? recurso.referencia, pedido: 0, equivale: 1 })) : '' }),
   }))
   const juntados = ponerNuevas([...lista.map(({ partida, insumo, fila, cantidad }) => {
     const f = { ...filaNueva(), cantidad, centro_costo: partida.centro_costo || '', unidad_medida_id: fila.unidad_medida_id }
@@ -581,7 +581,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
                   </el-option-group>
                 </el-select>
                 <el-select v-if="row._partida?.recursos?.length" :model-value="row.recurso_clave" clearable placeholder="No está en su APU" class="mt-1" aria-label="A qué recurso del APU va" data-recurso @change="(v) => (row.recurso_clave = v || null)">
-                  <el-option v-for="r in row._partida.recursos" :key="r.clave" :value="r.clave" :label="`${grupoDeRecurso(r.clave)}: ${r.recurso}`" />
+                  <el-option v-for="r in row._partida.recursos" :key="r.clave" :value="r.clave" :disabled="r.reemplazado" :label="`${grupoDeRecurso(r.clave)}: ${r.recurso}${r.reemplazado ? ' (se pide por su detalle)' : ''}`" />
                 </el-select>
                 <div v-if="obraDelGasto(row)" class="text-xs text-gray-500 leading-4" data-obra-gasto>Obra {{ obraDelGasto(row).proyecto }} {{ obraDelGasto(row).proyecto_nombre }}</div>
                 <div v-if="row._partida?.reembolsable || gastoDe(row)?.reembolsable" class="text-xs text-amber-700 dark:text-amber-400 leading-4" data-reembolsable>Reembolsable: el cliente paga el gasto real, con factura.</div>

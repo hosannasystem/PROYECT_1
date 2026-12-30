@@ -142,12 +142,18 @@ function otro() {
         </el-table>
         <template v-if="recursos.length">
           <h4 class="mb-1 font-semibold" :class="{ 'mt-4': filas.length }">Subcontratos, equipos y herramientas</h4>
-          <p class="mb-1 text-xs text-gray-500">Marca a cuál va lo que pides. Después escribes en el requerimiento qué es y cuánto.{{ servicio ? '' : ' Si es un servicio o un alquiler, pídelo con un requerimiento de servicios.' }}</p>
-          <el-table :data="recursos" border size="small" max-height="40vh" data-tabla-recursos>
-            <el-table-column width="44" align="center"><template #default="{ row }"><el-checkbox v-model="row.elegida" :data-elegir-recurso="row.recurso" /></template></el-table-column>
+          <p class="mb-1 text-xs text-gray-500">Marca a cuál va lo que pides. Después escribes en el requerimiento qué es y cuánto. Si un recurso tiene detalle, se pide el detalle.{{ servicio ? '' : ' Si es un servicio o un alquiler, pídelo con un requerimiento de servicios.' }}</p>
+          <el-table :data="recursos" border size="small" max-height="40vh" :row-class-name="({ row }) => claseFila({ row: { insumo: row } })" data-tabla-recursos>
+            <el-table-column width="44" align="center"><template #default="{ row }"><el-checkbox v-model="row.elegida" :disabled="row.reemplazado" :data-elegir-recurso="row.recurso" /></template></el-table-column>
             <el-table-column label="Grupo" width="170"><template #default="{ row }">{{ grupoDeRecurso(row.clave) }}</template></el-table-column>
-            <el-table-column label="Recurso del APU" prop="recurso" min-width="200" />
-            <el-table-column label="Previsto" width="130" align="right"><template #default="{ row }">{{ row.previsto === null ? 'Por monto' : `${numeroS10(row.previsto, 4)} ${row.unidad}` }}</template></el-table-column>
+            <el-table-column label="Recurso del APU" min-width="200">
+              <template #default="{ row }">
+                <template v-if="row.detalle_de">↳ </template>{{ row.recurso }}
+                <div v-if="row.reemplazado" class="text-xs" data-recurso-reemplazado>No se pide: usa su detalle</div>
+                <div v-else-if="row.detalle_de" class="text-xs text-green-700 dark:text-green-400">Detalle de {{ row.detalle_de }}</div>
+              </template>
+            </el-table-column>
+            <el-table-column label="Previsto" width="130" align="right"><template #default="{ row }">{{ row.detalle ? (row.referencia ? `${numeroS10(row.referencia, 4)} ${row.unidad}` : 'Detalle') : row.previsto === null ? 'Por monto' : `${numeroS10(row.previsto, 4)} ${row.unidad}` }}</template></el-table-column>
             <el-table-column label="Ya pedido" min-width="230">
               <template #default="{ row }">
                 <div v-for="(x, i) in row.pedidos" :key="i" class="leading-4" data-recurso-pedido>{{ x.requerimiento }}: {{ numeroS10(x.cantidad, 3) }} {{ x.unidad }} · {{ x.descripcion }}</div>
@@ -176,11 +182,11 @@ function otro() {
   color: var(--el-color-primary);
   background: var(--el-fill-color-light);
 }
-[data-tabla-insumos] .el-table__body tr.fila-reemplazada > td.el-table__cell {
+:is([data-tabla-insumos], [data-elegir-insumos] [data-tabla-recursos]) .el-table__body tr.fila-reemplazada > td.el-table__cell {
   background: var(--el-fill-color) !important;
   color: var(--el-text-color-placeholder);
 }
-[data-tabla-insumos] .el-table__body tr.fila-detalle > td.el-table__cell {
+:is([data-tabla-insumos], [data-elegir-insumos] [data-tabla-recursos]) .el-table__body tr.fila-detalle > td.el-table__cell {
   background: rgb(22 163 74 / 0.1) !important;
 }
 </style>

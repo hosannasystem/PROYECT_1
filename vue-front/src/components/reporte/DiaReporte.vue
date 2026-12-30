@@ -92,8 +92,8 @@ const otras = computed(() => (datos.value?.partidas || []).filter((p) => !filas.
 const conMetrado = computed(() => (datos.value?.partidas || []).filter((p) => (edita.value ? metradoEscrito(escrito[p.id]?.metrado) > 0 : p.hoy !== null)))
 const conHoras = computed(() => (edita.value ? conMetrado.value : conMetrado.value.filter((p) => p.horas.length)))
 const vacio = (v) => !String(v ?? '').trim()
-/** Cargos y equipos del APU sin horas escritas. */
-const faltanHoras = (p) => p.recursos.filter((x) => vacio(escrito[p.id].horas[x.clave])).length
+/** Cargos y equipos del APU sin horas escritas; un detalle no se exige, y si tiene horas, tampoco su original. */
+const faltanHoras = (p) => p.recursos.filter((x) => !x.detalle && [x, ...p.recursos.filter((d) => d.detalle_de === x.clave)].every((r) => vacio(escrito[p.id].horas[r.clave]))).length
 const obligatorios = (p) => p.insumos_partida.filter((x) => x.obligatorio && conVale(x))
 const hayDeMas = (p) => p.insumos_partida.some((x) => consumeDeMas(x, escrito[p.id].insumos[x.clave]))
 const faltanEn = (p) => faltanHoras(p) + obligatorios(p).filter((x) => vacio(escrito[p.id].insumos[x.clave])).length

@@ -47,7 +47,8 @@ const total = computed(() => {
 })
 /** La cuadrilla real según el día: «2», o «1 a 3» si cambió. Vacía si nadie la escribió. */
 const cuadrillaReal = (row) => {
-  const n = row.horas.dias.map((d) => d.cuadrilla).filter(Boolean)
+  // Un día puede tener varias filas: la del cargo y las de sus detalles.
+  const n = Object.values(row.horas.dias.reduce((s, d) => ({ ...s, [d.fecha]: (s[d.fecha] || 0) + (d.cuadrilla || 0) }), {})).filter(Boolean)
   const [a, b] = [Math.min(...n), Math.max(...n)]
   return !n.length ? '' : a === b ? String(a) : `${a} a ${b}`
 }
@@ -113,8 +114,8 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
                   <div v-if="row.horas" :data-dias-horas="row.descripcion">
                     <template v-if="row.horas.dias.length">
                       <p class="mb-1"><b>Horas de los reportes diarios</b><template v-if="row.horas.con_orden">: no se cobran aquí, porque su costo ya está en su orden</template><template v-else-if="Number(row.horas.horas_pagadas)">: {{ numeroS10(row.horas.horas_pagadas) }} cuestan lo pagado en la planilla<template v-if="segun(row) !== 'pagado'">; las demás{{ row.horas.costo === null ? ' no tienen precio' : `, ${dinero(row.horas.costo)} cada una${row.horas.cambiado ? ' (costo cambiado en la pestaña «Horas»)' : ''}, estimado` }}</template></template><template v-else-if="row.horas.costo !== null">, a {{ dinero(row.horas.costo) }} cada una{{ row.horas.cambiado ? ' (costo cambiado en la pestaña «Horas»)' : '' }}</template><template v-else>: no tiene precio en ningún APU, así que no se suma su costo</template></p>
-                      <el-table v-if="row.tipo === 'mano_obra'" :data="row.horas.dias" border size="small" row-key="fecha" class="max-w-4xl">
-                        <el-table-column label="Fecha" width="100"><template #default="{ row: d }">{{ fechaCorta(d.fecha) }}</template></el-table-column>
+                      <el-table v-if="row.tipo === 'mano_obra'" :data="row.horas.dias" border size="small" class="max-w-4xl">
+                        <el-table-column label="Fecha" width="100"><template #default="{ row: d }">{{ fechaCorta(d.fecha) }}<div v-if="d.detalle" class="text-xs text-green-700 dark:text-green-400" data-dia-detalle>{{ d.detalle }}</div></template></el-table-column>
                         <el-table-column label="Horas" width="80" align="right"><template #default="{ row: d }">{{ numeroS10(d.horas) }}</template></el-table-column>
                         <el-table-column label="Costo por hora" width="120" align="right"><template #default="{ row: d }">{{ numeroS10(d.costo) }}<div class="text-xs" :class="d.real ? 'text-green-700 dark:text-green-400' : 'text-gray-500'" :data-segun-dia="d.fecha">{{ d.real ? 'planilla' : d.costo === null ? '' : 'estimado' }}</div></template></el-table-column>
                         <el-table-column label="Cuadrilla APU" width="110" align="center"><template #default="{ row: d }">{{ d.cuadrilla_apu === null ? '—' : Number(d.cuadrilla_apu) }}</template></el-table-column>
@@ -122,7 +123,7 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
                         <el-table-column label="Personal" min-width="200"><template #default="{ row: d }"><div v-for="(g, i) in d.personal" :key="i">{{ g.nombre }} ({{ numeroS10(g.horas) }})</div><span v-if="!d.personal.length" class="text-gray-500">Sin nombres</span></template></el-table-column>
                         <el-table-column label="Motivo del refuerzo" min-width="150"><template #default="{ row: d }">{{ d.motivo }}</template></el-table-column>
                       </el-table>
-                      <ul v-else class="list-disc pl-5"><li v-for="d in row.horas.dias" :key="d.fecha">{{ fechaCorta(d.fecha) }}: <b>{{ numeroS10(d.horas) }}</b> {{ row.unidad }}</li></ul>
+                      <ul v-else class="list-disc pl-5"><li v-for="(d, i) in row.horas.dias" :key="i">{{ fechaCorta(d.fecha) }}: <b>{{ numeroS10(d.horas) }}</b> {{ row.unidad }}<template v-if="d.detalle"> · {{ d.detalle }}</template></li></ul>
                     </template>
                     <div v-else class="text-gray-500">Todavía no hay horas en reportes diarios aprobados.</div>
                   </div>
@@ -131,7 +132,7 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="Recurso" :min-width="s.valor === 'mano_obra' ? 135 : 220"><template #default="{ row }">{{ row.descripcion }} <span v-if="row.porcentaje === null" class="text-gray-500">({{ row.unidad }})</span><div v-if="row.quitado" class="text-xs text-gray-500">Ya no está en el APU</div><div v-else-if="row.agregado" class="text-xs text-gray-500">Agregado en el reporte diario: no está en el APU</div></template></el-table-column>
+            <el-table-column label="Recurso" :min-width="s.valor === 'mano_obra' ? 135 : 220"><template #default="{ row }">{{ row.descripcion }} <span v-if="row.porcentaje === null" class="text-gray-500">({{ row.unidad }})</span><div v-if="row.quitado" class="text-xs text-gray-500">Ya no está en el APU</div><div v-else-if="row.detalle" class="text-xs text-gray-500">Detalle del APU, sin recurso original</div><div v-else-if="row.agregado" class="text-xs text-gray-500">Agregado en el reporte diario: no está en el APU</div></template></el-table-column>
             <template v-if="s.valor === 'mano_obra' && s.porHoras">
               <el-table-column label="Cuadrilla" width="95" align="center">
                 <template #header><div class="leading-4">Cuadrilla<div class="text-xs font-normal">APU → real</div></div></template>

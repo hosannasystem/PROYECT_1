@@ -28,7 +28,8 @@ use Illuminate\Validation\ValidationException;
  *   las atrasadas, y puede agregar otra del presupuesto. No ve montos.
  * - Por cada partida con metrado escribe también las horas reales de cada cargo
  *   y equipo; al lado ve las que da el APU para ese metrado. Puede agregar uno
- *   que el APU no tenga. Lo mismo con los insumos y herramientas: ver
+ *   que el APU no tenga. Las horas de un detalle del APU cuentan contra las de su
+ *   original: con ellas, el original puede quedar en blanco (vale 0). Lo mismo con los insumos y herramientas: ver
  *   ConsumoReporteDiario.
  * - Pasar del metrado del presupuesto se permite, con su motivo.
  * - Control de proyecto (o el administrador corporativo) lo aprueba u observa.
@@ -423,21 +424,26 @@ class ReportesDiarios
         }
     }
 
-    /** Los cargos y equipos del APU que se miden en horas, sin precio: primero la mano de obra. @return Collection<string, array<string, mixed>> por clave */
+    /** Los cargos y equipos del APU que se miden en horas, sin precio: primero la mano de obra; los detalles, debajo de su original (`detalle_de`, su clave) y en su unidad. @return Collection<string, array<string, mixed>> por clave */
     private static function recursos(PresupuestoPartida $p): Collection
     {
-        return ($p->apu?->recursos ?? collect())->filter(fn (ApuRecurso $r) => ! $r->detalle && in_array($r->tipo, ['mano_obra', 'equipo'], true) && Apu::enHoras($r->unidad))
+        $recursos = ($p->apu?->recursos ?? collect())->filter(fn (ApuRecurso $r) => ! $r->detalle && in_array($r->tipo, ['mano_obra', 'equipo'], true) && Apu::enHoras($r->unidad))
             ->sortBy(fn (ApuRecurso $r) => $r->tipo === 'mano_obra' ? 0 : 1)->groupBy(fn (ApuRecurso $r) => PedidoPorPartida::claveRecurso($r))
             ->map(fn (Collection $rs, string $clave) => ['clave' => $clave, 'tipo' => $rs[0]->tipo, 'descripcion' => $rs[0]->descripcion, 'unidad' => $rs[0]->unidad,
                 'cuadrilla' => $rs->whereNotNull('cuadrilla')->isEmpty() ? null : $rs->reduce(fn ($s, $r) => bcadd($s, $r->cuadrilla ?? '0', 4), '0'),
-                'cantidad' => $rs->reduce(fn ($s, $r) => bcadd($s, $r->cantidad, 8), '0')]); // horas por unidad de metrado
+                'cantidad' => $rs->reduce(fn ($s, $r) => bcadd($s, $r->cantidad, 8), '0'), 'detalle' => false, 'detalle_de' => null]); // horas por unidad de metrado
+        $detalles = PedidoPorPartida::detalles($p)->filter(fn (array $d) => in_array($d['tipo'], ['mano_obra', 'equipo'], true) && ($d['de'] === null ? Apu::enHoras($d['unidad']) : $recursos->has($d['de'])))
+            ->map(fn (array $d, string $clave) => ['clave' => $clave, 'tipo' => $d['tipo'], 'descripcion' => $d['descripcion'], 'unidad' => $d['original']?->unidad ?? $d['unidad'],
+                'cuadrilla' => null, 'cantidad' => '0', 'detalle' => true, 'detalle_de' => $d['de']]);
+
+        return $recursos->flatMap(fn (array $r, string $clave) => [$clave => $r] + $detalles->where('detalle_de', $clave)->all())->union($detalles->whereNull('detalle_de'));
     }
 
     /** Lo que se puede agregar a una partida que no lo tiene: los cargos de siempre y todo lo de los demás APUs. */
     private static function otrosRecursos(Collection $partidas): Collection
     {
         return collect(self::CARGOS)->mapWithKeys(fn ($c) => [$k = 'mano_obra|'.ApuComplemento::clave($c, 'HH') => ['clave' => $k, 'tipo' => 'mano_obra', 'descripcion' => $c, 'unidad' => 'HH']])
-            ->union($partidas->flatMap(fn ($p) => self::recursos($p))->map(fn ($r) => Arr::except($r, ['cantidad', 'cuadrilla']))->sortBy([['tipo', 'desc'], ['descripcion', 'asc']])->keyBy('clave'));
+            ->union($partidas->flatMap(fn ($p) => self::recursos($p)->where('detalle', false))->map(fn ($r) => Arr::except($r, ['cantidad', 'cuadrilla', 'detalle', 'detalle_de']))->sortBy([['tipo', 'desc'], ['descripcion', 'asc']])->keyBy('clave'));
     }
 
     /** Cuántas personas trabajaron de más que en la cuadrilla del APU (0,5 de una persona cuenta como una); null si no se sabe. */
@@ -478,15 +484,43 @@ class ReportesDiarios
             }
             $filas[$clave] = ['horas' => $n, 'cuadrilla_real' => $cuadrilla === '' ? null : (int) $cuadrilla, 'motivo' => $motivo];
         }
-        $faltan = $delApu->reject(fn ($r, $clave) => isset($filas[$clave]))->pluck('descripcion');
+        // Lo que hizo un detalle cuenta contra su original: si este quedó en blanco, no trabajó.
+        if ($enviar) {
+            foreach ($delApu->only(array_keys($filas))->pluck('detalle_de')->filter() as $de) {
+                $filas[$de] ??= ['horas' => '0', 'cuadrilla_real' => null, 'motivo' => ''];
+            }
+        }
+        $faltan = $delApu->reject(fn ($r, $clave) => $r['detalle'] || isset($filas[$clave]))->pluck('descripcion');
         if ($enviar && $faltan->isNotEmpty()) {
             return [[], "faltan las horas reales de {$faltan->implode(', ')}. Si no trabajó, escribe 0."];
         }
 
+        // La cuadrilla del APU de un detalle es lo que queda de la de su original; si no se sabe cuántos fueron en él, tampoco se sabe.
+        $quedan = [];
+        $cuadrillaApu = function (string $clave) use ($delApu, $filas, &$quedan): ?string {
+            $r = $delApu[$clave] ?? null;
+            if (! ($r['detalle'] ?? false)) {
+                return $r ? $r['cuadrilla'] : '0';
+            }
+            if ($r['detalle_de'] === null || ($apu = $delApu[$r['detalle_de']]['cuadrilla']) === null) {
+                return null;
+            }
+            $f = $filas[$r['detalle_de']] ?? null;
+            $enOriginal = $f['cuadrilla_real'] ?? ((float) ($f['horas'] ?? 0) > 0 ? null : 0);
+            if ($enOriginal === null) {
+                return null;
+            }
+            $queda = $quedan[$r['detalle_de']] ??= bccomp($q = bcsub($apu, (string) $enOriginal, 4), '0', 4) > 0 ? $q : '0';
+            $despues = bcsub($queda, (string) ($filas[$clave]['cuadrilla_real'] ?? 0), 4);
+            $quedan[$r['detalle_de']] = bccomp($despues, '0', 4) > 0 ? $despues : '0';
+
+            return $queda;
+        };
+
         return [$delApu->union($otros)->intersectByKeys($filas)->map(fn ($r, $clave) => [
             'presupuesto_partida_id' => $p->id, 'clave' => $clave, 'tipo' => $r['tipo'], 'descripcion' => $r['descripcion'], 'unidad' => $r['unidad'],
             'horas_apu' => Apu::redondear(bcmul($delApu[$clave]['cantidad'] ?? '0', $metrado, 12), 2), 'horas' => $filas[$clave]['horas'],
-            'cuadrilla_apu' => $c = isset($delApu[$clave]) ? $delApu[$clave]['cuadrilla'] : '0', 'cuadrilla_real' => $real = $filas[$clave]['cuadrilla_real'],
+            'cuadrilla_apu' => $c = $cuadrillaApu($clave), 'cuadrilla_real' => $real = $filas[$clave]['cuadrilla_real'],
             'motivo_refuerzo' => self::refuerzo($real, $c) && $filas[$clave]['motivo'] !== '' ? $filas[$clave]['motivo'] : null,
         ])->values()->map(fn ($r, $i) => $r + ['orden' => $i + 1])->all(), null];
     }

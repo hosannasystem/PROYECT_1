@@ -41,12 +41,14 @@ class PlanillaHoras
         [$tareo, $tareoSuelto] = self::tareo($proyecto, $desde, $hasta)->each(fn ($x) => $x->planilla_id = $deLaFecha($x->fecha))->partition(fn ($x) => $x->planilla_id !== null);
         $reportes = DB::table('reportes_diarios')->whereIn('proyecto_id', Proyecto::where('id', $proyecto->id)->orWhere('proyecto_padre_id', $proyecto->id)->pluck('id'))->whereBetween('fecha', [$desde, $hasta])->get(['id', 'estado', DB::raw('fecha::text AS fecha')]);
         $aprobados = $reportes->where('estado', ReporteDiario::APROBADO)->keyBy('id');
-        [$horas, $horasSueltas] = DB::table('reporte_diario_horas')->whereIn('reporte_diario_id', $aprobados->keys())->where('tipo', 'mano_obra')->where('horas', '>', 0)->get(['reporte_diario_id', 'descripcion', 'horas'])
+        [$horas, $horasSueltas] = DB::table('reporte_diario_horas')->whereIn('reporte_diario_id', $aprobados->keys())->where('tipo', 'mano_obra')->where('horas', '>', 0)->get(['reporte_diario_id', 'presupuesto_partida_id as partida', 'clave', 'descripcion', 'horas'])
             ->each(fn ($x) => $x->fecha = $aprobados[$x->reporte_diario_id]->fecha)->partition(fn ($x) => $deLaFecha($x->fecha) !== null);
 
         $personas = self::personas($proyecto, $pagos, $tareo);
         $precios = self::precios($proyecto);
-        $reportadas = $horas->groupBy(fn ($x) => self::cargo($x->descripcion))->map(fn ($g) => self::suma($g, 'horas'));
+        // Un detalle cuyo cargo nadie tiene va al de su recurso original.
+        $originales = HorasApu::originales($horas->pluck('partida')->unique());
+        $reportadas = $horas->groupBy(fn ($x) => $personas->contains('cargo', $c = self::cargo($x->descripcion)) ? $c : self::cargo($originales["{$x->partida}|{$x->clave}"] ?? $x->descripcion))->map(fn ($g) => self::suma($g, 'horas'));
         $claves = $personas->pluck('cargo')->merge($reportadas->keys())->unique();
         $orden = array_flip(PlanillaExcel::CATEGORIAS);
         $cargos = $claves->sortBy(fn ($c) => sprintf('%d%s', $orden[$c] ?? 9, $c))->values()->map(fn (string $c) => self::fila($c, $personas->where('cargo', $c), $reportadas[$c] ?? '0.00', $precios[$c] ?? null));

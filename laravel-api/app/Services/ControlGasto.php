@@ -36,6 +36,8 @@ use Illuminate\Support\Facades\DB;
  * - Gastado: órdenes aprobadas o enviadas al proveedor. En trámite: las que
  *   todavía están en borrador, por aprobar o rechazadas, y lo que el almacén
  *   ya recibió y todavía no tiene orden (al precio acordado).
+ * - Un detalle sin precio del APU no tiene monto propio: lo que se compra o trabaja con él cuenta en la
+ *   fila del recurso del que es detalle, y dice su nombre.
  * - El presupuesto no lleva IGV: a las órdenes con IGV incluido se les quita.
  * - Lo que se pide junto para varias partidas se divide entre ellas según lo
  *   que le toca a cada una.
@@ -500,14 +502,19 @@ class ControlGasto
         $this->reportadas ??= HorasApu::deLosReportes($this->proyecto);
         $this->costos ??= HorasApu::costosCambiados($this->presupuesto);
         $horas = $this->reportadas[$p->id] ?? collect();
+        $detalles = PedidoPorPartida::detalles($p);
+        $enOriginal = fn (Collection $xs) => $xs->groupBy(fn ($x) => $detalles[$x->clave]['de'] ?? $x->clave);
+        if ($detalles->isNotEmpty()) {
+            $horas = $enOriginal($horas->flatten(1)->sortBy('fecha')->values());
+        }
         $filas = collect($recursos)->keyBy('clave');
         // Lo que se agregó en el reporte sin estar en el APU de esta partida.
         $filas = $filas->union($horas->diffKeys($filas)->map(fn ($hs, string $clave) => ['clave' => $clave, 'tipo' => $hs[0]->tipo, 'descripcion' => $hs[0]->descripcion, 'unidad' => $hs[0]->unidad,
-            'porcentaje' => null, 'cantidad' => '0.0000', 'precio' => null, 'quitado' => false, 'agregado' => true, 'compras' => collect()] + $this->saldo('0.00', collect())));
+            'porcentaje' => null, 'cantidad' => '0.0000', 'precio' => null, 'quitado' => false, 'agregado' => true, 'detalle' => $detalles->has($clave), 'compras' => collect()] + $this->saldo('0.00', collect())));
 
-        $personal = ($personal ?? collect())->groupBy('clave');
+        $personal = $enOriginal($personal ?? collect());
 
-        return $filas->map(function (array $x, string $clave) use ($horas, $personal) {
+        return $filas->map(function (array $x, string $clave) use ($horas, $personal, $detalles) {
             if (! in_array($x['tipo'], HorasApu::TIPOS, true) || $x['porcentaje'] !== null || ! Apu::enHoras($x['unidad'] ?? '')) {
                 return $x;
             }
@@ -518,24 +525,28 @@ class ControlGasto
             $costo = $cambiado ?? ($x['precio'] !== null ? Apu::redondear($x['precio'], 2) : ($suyas->isEmpty() ? null : ($this->precios ??= HorasApu::preciosDeLaObra($this->recursosDeLaObra()))[$clave] ?? null));
             $conOrden = $x['compras']->contains(fn ($l) => $l->monto !== null);
             // Cada día con su planilla, si la hay, y el costo real de su hora.
-            $suyas = $suyas->map(function ($h) use ($x) {
+            $suyas = $suyas->map(function ($h) use ($x, $costo, $detalles) {
                 $t = $x['tipo'] === 'mano_obra' ? PlanillaHoras::deFecha($this->tarifas(), $h->fecha) : null;
 
-                return (object) ((array) $h + ['cubierto' => $t !== null, 'costo_real' => $t['costos'][PlanillaHoras::cargo($h->descripcion)] ?? null]);
+                $detalle = $detalles->has($h->clave) ? $h->descripcion : null;
+
+                // El detalle cuesta lo de su propio cargo y, si no lo hay, lo de su original.
+                return (object) ((array) $h + ['cubierto' => $t !== null, 'costo_real' => $t['costos'][PlanillaHoras::cargo($h->descripcion)] ?? $t['costos'][PlanillaHoras::cargo($x['descripcion'])] ?? null,
+                    'detalle' => $detalle, 'costo' => $detalle === null ? $costo : $this->costos[$x['tipo'].'|'.HorasTym::clave($detalle)] ?? $costo]);
             });
-            $cuesta = fn (Collection $hs) => $conOrden ? '0.00' : Apu::redondear($hs->reduce(fn ($s, $h) => bcadd($s, bcmul($h->horas, $h->costo_real ?? $costo ?? '0', 10), 10), '0'), 2);
+            $cuesta = fn (Collection $hs) => $conOrden ? '0.00' : Apu::redondear($hs->reduce(fn ($s, $h) => bcadd($s, bcmul($h->horas, $h->costo_real ?? $h->costo ?? '0', 10), 10), '0'), 2);
             [$cubiertas, $sinCubrir] = $suyas->partition('cubierto');
             $gastoPlanilla = $cuesta($cubiertas);
             $gasto = bcadd($gastoPlanilla, $cuesta($sinCubrir), 2);
             $conReal = $suyas->whereNotNull('costo_real');
             $saldo = bcsub($x['saldo'], $gasto, 2);
 
-            return array_merge($x, ['gastado' => bcadd($x['gastado'], $gasto, 2), 'saldo' => $saldo, 'pasa_costo' => bccomp($saldo, '0', 2) < 0,
-                'horas' => ['reales' => $reales, 'gasto' => $gasto, 'pasa' => bccomp($reales, $x['cantidad'], 2) > 0, 'costo' => $costo, 'cambiado' => $cambiado !== null, 'con_orden' => $conOrden,
+            return array_merge($x, ['gastado' => bcadd($x['gastado'], $gasto, 2), 'saldo' => $saldo, 'pasa_costo' => ! ($x['detalle'] ?? false) && bccomp($saldo, '0', 2) < 0,
+                'horas' => ['reales' => $reales, 'gasto' => $gasto, 'pasa' => ! ($x['detalle'] ?? false) && bccomp($reales, $x['cantidad'], 2) > 0, 'costo' => $costo, 'cambiado' => $cambiado !== null, 'con_orden' => $conOrden,
                     'gasto_planilla' => $gastoPlanilla, 'horas_pagadas' => $conReal->reduce(fn ($s, $h) => bcadd($s, $h->horas, 2), '0.00'),
-                    'dias' => $suyas->map(fn ($h) => ['fecha' => $h->fecha, 'horas' => $h->horas, 'cubierto' => $h->cubierto, 'real' => $h->costo_real !== null, 'costo' => ($c = $h->costo_real ?? $costo) === null ? null : Apu::redondear($c, 2), 'cuadrilla' => $h->cuadrilla, 'cuadrilla_apu' => $h->cuadrilla_apu,
+                    'dias' => $suyas->map(fn ($h) => ['fecha' => $h->fecha, 'detalle' => $h->detalle, 'horas' => $h->horas, 'cubierto' => $h->cubierto, 'real' => $h->costo_real !== null, 'costo' => ($c = $h->costo_real ?? $h->costo) === null ? null : Apu::redondear($c, 2), 'cuadrilla' => $h->cuadrilla, 'cuadrilla_apu' => $h->cuadrilla_apu,
                         'refuerzo' => ReportesDiarios::refuerzo($h->cuadrilla, $h->cuadrilla_apu), 'motivo' => $h->motivo,
-                        'personal' => $gente->where('fecha', $h->fecha)->map(fn ($g) => ['nombre' => $g->nombre, 'horas' => $g->horas])->values()])->values(),
+                        'personal' => $gente->where('fecha', $h->fecha)->where('clave', $h->clave)->map(fn ($g) => ['nombre' => $g->nombre, 'horas' => $g->horas])->values()])->values(),
                     // Cada persona con todas sus horas en esta partida.
                     'personal' => $gente->groupBy('trabajador_id')->map(fn (Collection $g) => ['nombre' => $g->last()->nombre, 'horas' => $g->reduce(fn ($s, $y) => bcadd($s, $y->horas, 2), '0.00')])->values()]]);
         })->values()->all();
@@ -563,17 +574,20 @@ class ControlGasto
      */
     private function recursosDe(PresupuestoPartida $p, string $materiales, Collection $lineas): array
     {
-        $porClave = $lineas->whereNotNull('recurso_clave')->groupBy('recurso_clave');
+        $detalles = PedidoPorPartida::detalles($p);
+        $porClave = $lineas->whereNotNull('recurso_clave')->each(fn ($l) => $l->detalle = $detalles->has($l->recurso_clave) ? $l->recurso : null)
+            ->groupBy(fn ($l) => $detalles[$l->recurso_clave]['de'] ?? $l->recurso_clave);
         $enApu = ($p->apu?->recursos ?? collect())->keyBy(fn (ApuRecurso $r) => PedidoPorPartida::claveRecurso($r));
         $filas = collect($this->otrosRecursos($p, $materiales))->keyBy('clave');
-        $filas = $filas->union($porClave->diffKeys($filas)->map(fn ($ls, string $clave) => ['clave' => $clave, 'tipo' => strtok($clave, '|'), 'descripcion' => $ls[0]->recurso, 'unidad' => $enApu->get($clave)?->unidad,
+        $filas = $filas->union($porClave->diffKeys($filas)->map(fn ($ls, string $clave) => ['clave' => $clave, 'tipo' => strtok($clave, '|'), 'descripcion' => $enApu->get($clave)?->descripcion ?? $ls[0]->recurso, 'unidad' => $enApu->get($clave)?->unidad,
             'porcentaje' => null, 'cantidad' => '0.0000', 'precio' => null, 'presupuestado' => '0.00']));
 
-        return $filas->map(function (array $x, string $clave) use ($porClave, $enApu) {
+        return $filas->map(function (array $x, string $clave) use ($porClave, $enApu, $detalles) {
             $compras = $porClave[$clave] ?? collect();
             $saldo = $this->saldo($x['presupuestado'], $compras);
 
-            return $x + $saldo + ['quitado' => ! $enApu->has($clave), 'pasa_costo' => bccomp($saldo['saldo'], '0', 2) < 0, 'compras' => $compras];
+            // El detalle que no es de ningún recurso no tiene tope: se compara en el total de su grupo.
+            return $x + $saldo + ['quitado' => ! $enApu->has($clave), 'detalle' => $detalles->has($clave), 'pasa_costo' => ! $detalles->has($clave) && bccomp($saldo['saldo'], '0', 2) < 0, 'compras' => $compras];
         })->values()->all();
     }
 
@@ -590,7 +604,8 @@ class ControlGasto
             return [];
         }
         $metrado = $p->metrado ?? '0';
-        $filas = $p->apu->recursos->where('tipo', '<>', 'material')->where('detalle', false)->groupBy(fn (ApuRecurso $r) => PedidoPorPartida::claveRecurso($r))->map(function (Collection $rs, string $clave) use ($metrado) {
+        $detalles = PedidoPorPartida::detalles($p)->groupBy('de');
+        $filas = $p->apu->recursos->where('tipo', '<>', 'material')->where('detalle', false)->groupBy(fn (ApuRecurso $r) => PedidoPorPartida::claveRecurso($r))->map(function (Collection $rs, string $clave) use ($metrado, $detalles) {
             $suma = fn (string $c) => $rs->reduce(fn (string $s, ApuRecurso $r) => bcadd($s, $r->$c, 8), '0');
 
             return [
@@ -599,6 +614,7 @@ class ControlGasto
                 'porcentaje' => Apu::esPorcentaje($rs[0]->unidad) ? bcmul($suma('cantidad'), '100', 4) : null,
                 'cantidad' => Apu::redondear(bcmul($suma('cantidad'), $metrado, 12), 4), 'precio' => $rs[0]->precio,
                 'presupuestado' => Apu::redondear(bcmul($suma('parcial'), $metrado, 12), 2),
+                'detalles' => ($detalles[$clave] ?? collect())->pluck('descripcion')->all(), // sus nombres
             ];
         })->values()->all();
         if ($filas) {
@@ -762,6 +778,7 @@ class ControlGasto
             'requerimiento' => self::numeroRequerimiento($l),
             'fecha' => $l->fecha, 'area' => $l->area_nombre, 'solicitante' => $l->solicitante_nombre,
             'descripcion' => $l->descripcion, 'unidad' => $l->unidad, 'cantidad' => $l->orden_cantidad ?? $l->cantidad,
+            'detalle' => $l->detalle ?? null, // con qué detalle del APU se pidió
             'centro' => $l->centro, // el adicional, si no estaba en el presupuesto
             'sale_de' => $this->decision($l)['texto'] ?? null, // lo que decidió el administrador corporativo
             // Si es para varias partidas, `cantidad` y `monto` son solo lo de esta, de tantos.

@@ -13,7 +13,7 @@ export function mesReportes(quien, proyectoId, mes) {
 }
 
 /** { fecha, se_trabaja, periodo, reporte: { estado, cambios, … } | null, cerrado, partidas: [{ id, grupo, item, …, tipo, programado, meta, anterior, hoy, motivo,
- *   recursos: [{ clave, tipo, descripcion, unidad, cuadrilla: | null, cantidad: horas por unidad }] del APU, horas: [{ clave, …, apu, reales, cuadrilla: la del APU, cuadrilla_real, motivo_refuerzo }],
+ *   recursos: [{ clave, tipo, descripcion, unidad, cuadrilla: | null, cantidad: horas por unidad, detalle, detalle_de: clave de su original | null }] del APU, horas: [{ clave, …, apu, reales, cuadrilla: la del APU, cuadrilla_real, motivo_refuerzo }],
  *   personal: [{ clave, trabajador_id, nombre, horas }],
  *   insumos_partida: [{ clave, descripcion, unidad, cantidad: por unidad de metrado | null, apu_partida: para todo el metrado | null, detalle_de, reemplazado, en_apu, obligatorio, entregado, otros_dias }],
  *   insumos: [{ clave, descripcion, unidad, apu, cantidad }], herramientas: [{ nombre, cantidad }] }], otros_recursos (para agregar),

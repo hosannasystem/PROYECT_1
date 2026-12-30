@@ -48,18 +48,32 @@ function sumar(f) {
 }
 /** Cuántas personas trabajaron: las de los nombres o, si no hay, lo escrito. */
 const cuadrillaReal = (f) => (!props.edita ? f.cuadrilla_real : gente(f).length || cuadrillaEscrita(props.escrito[f.partida.id].cuadrilla[f.clave]))
-/** La del APU; 0 si el cargo no está en él. Al mirar, la que tenía al guardar. */
-const cuadrillaApu = (f) => (!props.edita ? f.cuadrilla : enApu(f) ? enApu(f).cuadrilla : 0)
+/** La del APU; 0 si el cargo no está en él. Al mirar, la que tenía al guardar. La de un detalle es lo que queda de la de su original. */
+const cuadrillaApu = (f) => (!props.edita ? f.cuadrilla : enApu(f)?.detalle ? queda(f) : enApu(f) ? enApu(f).cuadrilla : 0)
+function queda(f) {
+  const { recursos } = f.partida
+  const original = recursos.find((r) => r.clave === enApu(f).detalle_de)
+  if (!original || original.cuadrilla === null) return null
+  const x = props.escrito[f.partida.id]
+  const enOriginal = cuadrillaReal({ partida: f.partida, clave: original.clave }) || (horasEscritas(x.horas[original.clave]) > 0 ? null : 0)
+  if (enOriginal === null) return null
+  const hermanos = recursos.filter((r) => r.detalle_de === original.clave)
+  return hermanos.slice(0, hermanos.findIndex((r) => r.clave === f.clave)).reduce((q, r) => Math.max(0, q - (cuadrillaReal({ partida: f.partida, clave: r.clave }) || 0)), Math.max(0, Number(original.cuadrilla) - enOriginal))
+}
 const refuerzo = (f) => (f.agregar || f.tipo !== 'mano_obra' ? 0 : refuerzoDe(cuadrillaReal(f), cuadrillaApu(f)))
-/** El total del día de cada cargo y equipo. */
+/** Un detalle del APU cuenta contra las horas de su original. */
+const originalDe = (f) => (f.agregar ? null : f.partida.recursos.find((r) => r.clave === enApu(f)?.detalle_de))
+const detallesDe = (f) => filas.value.filter((d) => d.partida.id === f.partida.id && !d.agregar && enApu(d)?.detalle_de === f.clave)
+/** El total del día de cada cargo y equipo, con lo de sus detalles. */
 const totales = computed(() => {
   const t = new Map()
   for (const f of filas.value) {
     if (f.agregar) continue
-    const x = t.get(f.clave) || { clave: f.clave, tipo: f.tipo, descripcion: f.descripcion, unidad: f.unidad, apu: 0, reales: 0 }
+    const o = originalDe(f) || f
+    const x = t.get(o.clave) || { clave: o.clave, tipo: o.tipo, descripcion: o.descripcion, unidad: o.unidad, apu: 0, reales: 0 }
     x.apu += f.apu
     x.reales += f.reales || 0
-    t.set(f.clave, x)
+    t.set(o.clave, x)
   }
   return [...t.values()].sort((a, b) => (a.tipo === b.tipo ? a.descripcion.localeCompare(b.descripcion) : a.tipo === 'mano_obra' ? -1 : 1))
 })
@@ -67,15 +81,17 @@ const enApu = (f) => f.partida.recursos.find((r) => r.clave === f.clave)
 /** Las horas del APU para todo el metrado de la partida. */
 const delTotal = (f) => {
   const x = enApu(f)
-  return x ? numeroS10(horasApu(x, f.partida.metrado)) : '-'
+  return x && !x.detalle ? numeroS10(horasApu(x, f.partida.metrado)) : '-'
 }
 const redondo = (n) => Math.round(n * 100) / 100
-const demas = (f) => f.reales > f.apu
+/** Las horas reales de un cargo con las de sus detalles. */
+const conDetalles = (f) => detallesDe(f).reduce((s, d) => s + (d.reales || 0), f.reales || 0)
+const demas = (f) => redondo(conDetalles(f)) > f.apu
 </script>
 
 <template>
   <div data-horas>
-    <p v-if="edita && !sola" class="mb-2 text-sm text-gray-600 dark:text-gray-300">Escribe las horas que de verdad se trabajaron en cada partida. Si un cargo o equipo no trabajó, escribe 0.</p>
+    <p v-if="edita && !sola" class="mb-2 text-sm text-gray-600 dark:text-gray-300">Escribe las horas que de verdad se trabajaron en cada partida. Si un cargo o equipo no trabajó, escribe 0. Lo que trabajó un detalle cuenta contra las horas de su original.</p>
     <el-table :data="filas" row-key="id" border size="small" max-height="55vh" :span-method="juntar" data-tabla-horas>
       <el-table-column v-if="!sola" label="Partida" min-width="260">
         <template #default="{ row }">
@@ -92,6 +108,7 @@ const demas = (f) => f.reales > f.apu
           <template v-else>
             {{ row.descripcion }}
             <span class="text-xs text-gray-500">{{ TIPOS[row.tipo] }}</span>
+            <div v-if="originalDe(row)" class="text-xs text-green-700 dark:text-green-400" :data-detalle-horas="row.descripcion">Detalle de {{ originalDe(row).descripcion }}</div>
             <el-button v-if="row.agregado" link type="danger" size="small" :icon="Delete" class="ml-1" aria-label="Quitar" @click="quitar(row.partida, row.clave)" />
             <PersonalReporte v-if="row.tipo === 'mano_obra' && (edita || gente(row).length)" :gente="gente(row)" :cargo="row.descripcion" :lista="personal" :avisos="avisos" :reparto="reparto" :edita="edita" @cambio="sumar(row)" />
             <template v-if="refuerzo(row)">
@@ -113,7 +130,7 @@ const demas = (f) => f.reales > f.apu
         </template>
       </el-table-column>
       <el-table-column :label="sola ? `APU total (${numeroS10(partidas[0].metrado, 4)} ${partidas[0].unidad})` : 'APU total de la partida'" width="125" align="right"><template #default="{ row }"><span v-if="!row.agregar" :data-horas-total="row.descripcion">{{ delTotal(row) }}</span></template></el-table-column>
-      <el-table-column v-if="!sola" label="APU de hoy" width="105" align="right"><template #default="{ row }">{{ row.agregar ? '' : numeroS10(row.apu) }}</template></el-table-column>
+      <el-table-column v-if="!sola" label="APU de hoy" width="105" align="right"><template #default="{ row }">{{ row.agregar ? '' : originalDe(row) ? '-' : numeroS10(row.apu) }}</template></el-table-column>
       <el-table-column label="Horas reales" width="125" align="right">
         <template #default="{ row }">
           <template v-if="row.agregar" />
@@ -123,7 +140,7 @@ const demas = (f) => f.reales > f.apu
         </template>
       </el-table-column>
       <el-table-column v-if="!sola" label="Diferencia" width="110" align="right">
-        <template #default="{ row }"><span v-if="!row.agregar && row.reales >= 0 && row.reales !== null" :class="{ 'text-amber-600 dark:text-amber-400': demas(row) }">{{ demas(row) ? '+' : '' }}{{ numeroS10(redondo(row.reales - row.apu)) }}</span></template>
+        <template #default="{ row }"><span v-if="!row.agregar && !originalDe(row) && conDetalles(row) >= 0 && (row.reales !== null || conDetalles(row) > 0)" :data-diferencia="`${row.partida.item} ${row.descripcion}`" :class="{ 'text-amber-600 dark:text-amber-400': demas(row) }">{{ demas(row) ? '+' : '' }}{{ numeroS10(redondo(conDetalles(row) - row.apu)) }}</span></template>
       </el-table-column>
       <template #empty>{{ edita ? 'Primero escribe el metrado de hoy en «Metrados».' : 'Este reporte no tiene horas.' }}</template>
     </el-table>

@@ -9,6 +9,7 @@ use App\Models\Proyecto;
 use App\Models\ReporteDiario;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -96,11 +97,26 @@ class ReporteDiarioDocumento
             ->map(fn ($f) => ['cargo' => $f->cargo ?? 'STAFF', 'total' => (int) $f->total, 'horas' => (float) $f->horas])->all();
     }
 
+    /**
+     * Las horas por cargo o equipo; el que es detalle de otro va debajo de él y lo dice: sus horas cuentan contra las de ese.
+     *
+     * @return Collection<int, object> {tipo, descripcion, apu, reales}
+     */
+    private static function conDetalles(Builder $horas): Collection
+    {
+        $filas = $horas->get(['presupuesto_partida_id as partida', 'tipo', 'clave', 'descripcion', 'horas_apu', 'horas']);
+        $originales = HorasApu::originales($filas->pluck('partida')->unique());
+
+        return $filas->each(fn ($f) => $f->de = $originales["{$f->partida}|{$f->clave}"] ?? null)->groupBy(fn ($f) => "{$f->clave}|{$f->de}")
+            ->map(fn (Collection $g) => (object) ['tipo' => $g[0]->tipo, 'de' => $g[0]->de, 'nombre' => $g->min('descripcion'), 'descripcion' => $g->min('descripcion').($g[0]->de === null ? '' : " (detalle de {$g[0]->de})"),
+                'apu' => $g->reduce(fn ($s, $f) => bcadd($s, $f->horas_apu, 2), '0'), 'reales' => $g->reduce(fn ($s, $f) => bcadd($s, $f->horas, 2), '0')])
+            ->sortBy([['tipo', 'desc'], fn ($a, $b) => [$a->de ?? $a->nombre, $a->de !== null, $a->nombre] <=> [$b->de ?? $b->nombre, $b->de !== null, $b->nombre]])->values();
+    }
+
     /** Horas del día por cargo o equipo, sumando sus partidas. @return list<array{descripcion: string, apu: float, reales: float}> */
     private static function horas(ReporteDiario $r, string $tipo): array
     {
-        return DB::table('reporte_diario_horas')->where('reporte_diario_id', $r->id)->where('tipo', $tipo)
-            ->groupBy('clave')->orderByRaw('MIN(descripcion)')->selectRaw('MIN(descripcion) descripcion, SUM(horas_apu) apu, SUM(horas) reales')->get()
+        return self::conDetalles(DB::table('reporte_diario_horas')->where('reporte_diario_id', $r->id)->where('tipo', $tipo))
             ->map(fn ($f) => ['descripcion' => $f->descripcion, 'apu' => (float) $f->apu, 'reales' => (float) $f->reales])->all();
     }
 
@@ -376,8 +392,7 @@ class ReporteDiarioDocumento
 
         $h = $libro->createSheet()->setTitle('Horas');
         $f = self::encabezado($h, 'HORAS DEL MES: APU CONTRA REALES', $sub, ['TIPO' => 16, 'DESCRIPCIÓN' => 50, 'HORAS APU' => 14, 'HORAS REALES' => 14, 'DIFERENCIA' => 14]);
-        foreach (DB::table('reporte_diario_horas')->whereIn('reporte_diario_id', $delMes->pluck('id'))->groupBy('tipo', 'clave')->orderBy('tipo', 'desc')->orderByRaw('MIN(descripcion)')
-            ->selectRaw('tipo, MIN(descripcion) descripcion, SUM(horas_apu) apu, SUM(horas) reales')->get() as $r) {
+        foreach (self::conDetalles(DB::table('reporte_diario_horas')->whereIn('reporte_diario_id', $delMes->pluck('id'))) as $r) {
             $f++;
             foreach ([$r->tipo === 'mano_obra' ? 'MANO DE OBRA' : 'EQUIPO', $r->descripcion, (float) $r->apu, (float) $r->reales, "=D$f-C$f"] as $i => $v) {
                 $c = Coordinate::stringFromColumnIndex($i + 1).$f;

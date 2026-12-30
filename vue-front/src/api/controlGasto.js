@@ -24,7 +24,7 @@ export function guardarHorasApu(proyectoId, filas) {
 }
 
 /** { moneda, partida, grupos: como en verControlGasto, insumos: [{ insumo, necesita, costo_apu, complemento, pedido, gastado, saldo, compras… }], fuera: [compras],
- *   recursos: [{ clave, tipo, …, horas: solo lo que va por horas, de los reportes diarios aprobados: { reales, pasa, costo: el del APU o el cambiado, cambiado, con_orden, horas_pagadas: las que cuestan lo de la planilla, dias: [{ fecha, horas, real: con el costo de la planilla, costo, cuadrilla: la real, cuadrilla_apu, refuerzo, motivo, personal: [{ nombre, horas }] }], personal: [{ nombre, horas en total }] }, cuadrilla: la del APU }] } */
+ *   recursos: [{ clave, tipo, …, horas: solo lo que va por horas, de los reportes diarios aprobados: { reales, pasa, costo: el del APU o el cambiado, cambiado, con_orden, horas_pagadas: las que cuestan lo de la planilla, dias: [{ fecha, detalle: nombre del detalle | null, horas, real: con el costo de la planilla, costo, cuadrilla: la real, cuadrilla_apu, refuerzo, motivo, personal: [{ nombre, horas }] }], personal: [{ nombre, horas en total }] }, cuadrilla: la del APU }] } */
 export function verGastoPartida(quien, proyectoId, partidaId) {
   return request({ url: `${base(quien)}/${proyectoId}/partidas/${partidaId}`, method: 'get' })
 }

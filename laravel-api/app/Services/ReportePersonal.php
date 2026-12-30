@@ -117,9 +117,13 @@ class ReportePersonal
     /** Las horas de mano de obra de los reportes aprobados. */
     private static function deLosReportes(Proyecto $p): Collection
     {
-        return DB::table('reporte_diario_horas as h')->join('reportes_diarios as r', 'r.id', '=', 'h.reporte_diario_id')->join('presupuesto_partidas as x', 'x.id', '=', 'h.presupuesto_partida_id')->join('proyectos as o', 'o.id', '=', 'r.proyecto_id')
+        $horas = DB::table('reporte_diario_horas as h')->join('reportes_diarios as r', 'r.id', '=', 'h.reporte_diario_id')->join('presupuesto_partidas as x', 'x.id', '=', 'h.presupuesto_partida_id')->join('proyectos as o', 'o.id', '=', 'r.proyecto_id')
             ->where(fn ($q) => $q->where('o.id', $p->id)->orWhere('o.proyecto_padre_id', $p->id))->where('r.estado', ReporteDiario::APROBADO)->where('h.tipo', 'mano_obra')->orderBy('o.id')->orderBy('x.orden')
-            ->get(['x.id', 'x.item', 'x.descripcion', 'o.id as obra_id', 'o.codigo as obra', 'h.descripcion as cargo', 'h.horas', 'h.horas_apu', DB::raw('r.fecha::text AS fecha')]);
+            ->get(['x.id', 'x.item', 'x.descripcion', 'o.id as obra_id', 'o.codigo as obra', 'h.clave', 'h.descripcion as cargo', 'h.horas', 'h.horas_apu', DB::raw('r.fecha::text AS fecha')]);
+        $originales = HorasApu::originales($horas->pluck('id')->unique());
+
+        // Las horas de un detalle van contra las del APU de su original.
+        return $horas->each(fn ($h) => $h->cargo = $originales["{$h->id}|{$h->clave}"] ?? $h->cargo);
     }
 
     /** Como en el historial: cada persona cuenta una vez al día y la falta justificada no baja su porcentaje. */
