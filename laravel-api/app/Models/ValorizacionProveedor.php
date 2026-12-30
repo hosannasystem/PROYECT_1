@@ -1,0 +1,58 @@
+<?php
+
+namespace App\Models;
+
+use App\Models\Concerns\PerteneceAEmpresa;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+/** Valorización de los equipos alquilados a un proveedor, en un periodo. Reglas en ValorizacionesProveedor; cálculo en HojaValorizacionProveedor. */
+class ValorizacionProveedor extends Model
+{
+    use PerteneceAEmpresa;
+
+    public const ESTADOS = ['borrador' => 'Borrador', 'enviada' => 'Por aprobar', 'devuelta' => 'Devuelta', 'aprobada' => 'Aprobada'];
+
+    protected $table = 'valorizaciones_proveedor';
+
+    protected $fillable = ['numero', 'fecha', 'desde', 'hasta', 'adelanto', 'amortizacion', 'anterior_adelanto', 'anterior_amortizacion'];
+
+    protected function casts(): array
+    {
+        return ['fecha' => 'date:Y-m-d', 'desde' => 'date:Y-m-d', 'hasta' => 'date:Y-m-d', 'numero' => 'integer', 'paso' => 'integer', 'version' => 'integer', 'hoja' => 'array', 'aprobada_en' => 'datetime',
+            'adelanto' => 'float', 'amortizacion' => 'float', 'anterior_adelanto' => 'float', 'anterior_amortizacion' => 'float'];
+    }
+
+    public function contrato(): BelongsTo
+    {
+        return $this->belongsTo(ContratoAlquiler::class, 'contrato_alquiler_id');
+    }
+
+    public function proyecto(): BelongsTo
+    {
+        return $this->belongsTo(Proyecto::class);
+    }
+
+    public function items(): HasMany
+    {
+        return $this->hasMany(ValorizacionProveedorItem::class);
+    }
+
+    public function pasos(): HasMany
+    {
+        return $this->hasMany(ValorizacionProveedorPaso::class)->orderBy('id');
+    }
+
+    /** ¿Todavía la puede cambiar quien elabora? */
+    public function abierta(): bool
+    {
+        return in_array($this->estado, ['borrador', 'devuelta'], true);
+    }
+
+    /** A quién le toca aprobar ahora (papel de ValorizacionProveedorFlujo). */
+    public function leToca(): ?string
+    {
+        return $this->estado === 'enviada' ? ValorizacionProveedorFlujo::OPCIONES[$this->opcion]['aprueban'][$this->paso] ?? null : null;
+    }
+}

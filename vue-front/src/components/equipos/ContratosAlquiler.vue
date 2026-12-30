@@ -166,7 +166,7 @@ const CAJA = 'rounded-xl border border-gray-200 dark:border-gray-700 bg-white da
             </div>
             <div class="flex gap-2 [&_.el-button]:!ml-0">
               <el-button size="small" data-boton="modificar" @click="modificar(c)">Modificar</el-button>
-              <el-button size="small" type="danger" plain data-boton="borrar" @click="borrar(c)">Borrar</el-button>
+              <el-button v-if="!c.valorizaciones" size="small" type="danger" plain data-boton="borrar" @click="borrar(c)">Borrar</el-button>
             </div>
           </div>
           <PresupuestoContrato :model-value="c" :simbolo="c.simbolo" />

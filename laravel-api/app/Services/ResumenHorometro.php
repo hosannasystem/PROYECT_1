@@ -119,6 +119,12 @@ class ResumenHorometro
         ];
     }
 
+    /** Partes de ese equipo que faltan aprobar en esas fechas, en una frase; null si no falta ninguno. */
+    public static function sinAprobar(Proyecto $p, int $equipoId, string $desde, string $hasta): ?string
+    {
+        return self::aviso(EquipoParte::where('proyecto_id', $p->id)->where('equipo_id', $equipoId)->whereBetween('fecha', [$desde, $hasta])->whereNull('aprobado_en')->orderBy('fecha')->orderBy('turno')->get());
+    }
+
     private static function aviso(Collection $faltan): ?string
     {
         if ($faltan->isEmpty()) {

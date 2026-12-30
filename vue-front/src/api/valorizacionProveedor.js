@@ -11,3 +11,19 @@ export function verFlujoValorizacionProveedor() {
 export function guardarFlujoValorizacionProveedor(proyectoId, opcion) {
   return request({ url: `/staff/flujo-valorizacion-proveedor/${proyectoId}`, method: 'put', data: { opcion } })
 }
+
+// «Valorización de equipos»: elaborar, enviar, aprobar y devolver. quien: 'empleado' | 'staff' (gerente).
+const base = (quien, proyectoId) => `/${quien}/valorizaciones-equipos/${proyectoId}`
+
+/** { proyectos: [{ id, codigo, nombre, pendientes }] } */
+export const opcionesValorizacionEquipos = (quien) => request({ url: base(quien, 'opciones'), method: 'get' })
+/** { opcion, flujo, puede_elaborar, contratos: [{ …, puede_crear, valorizaciones }] } */
+export const listaValorizacionEquipos = (quien, proyectoId) => request({ url: base(quien, proyectoId), method: 'get' })
+export const nuevaValorizacionEquipos = (quien, proyectoId, contratoId) => request({ url: `${base(quien, proyectoId)}/nueva/${contratoId}`, method: 'get' })
+export const verValorizacionEquipos = (quien, proyectoId, id) => request({ url: `${base(quien, proyectoId)}/${id}`, method: 'get' })
+/** { hoja } sin guardar */
+export const calcularValorizacionEquipos = (quien, proyectoId, data) => request({ url: `${base(quien, proyectoId)}/calcular`, method: 'post', data })
+export const guardarValorizacionEquipos = (quien, proyectoId, id, data) => request({ url: `${base(quien, proyectoId)}${id ? `/${id}` : ''}`, method: id ? 'put' : 'post', data })
+export const quitarValorizacionEquipos = (quien, proyectoId, v) => request({ url: `${base(quien, proyectoId)}/${v.id}`, method: 'delete', params: { version: v.version } })
+/** accion: 'enviar' | 'aprobar' | 'devolver' (con motivo) */
+export const accionValorizacionEquipos = (quien, proyectoId, v, accion, motivo) => request({ url: `${base(quien, proyectoId)}/${v.id}/${accion}`, method: 'post', data: { version: v.version, motivo } })

@@ -138,6 +138,13 @@ export default [
     meta: { actor: 'staff', permission: 'proyectos.administrar' },
   },
   {
+    // «Valorización de equipos»: lo que se paga a cada proveedor por sus equipos.
+    path: '/staff/valorizacion-equipos',
+    name: 'staff-valorizacion-equipos',
+    component: () => import('@/views/staff/ValorizacionEquipos.vue'),
+    meta: { actor: 'staff', permission: 'proyectos.administrar' },
+  },
+  {
     // «Contratos de alquiler»: horas máquina y tarifa acordadas con el proveedor de equipos.
     path: '/staff/contratos-alquiler',
     name: 'staff-contratos-alquiler',

@@ -47,7 +47,7 @@ class ContratosAlquiler
             'proveedores' => self::proveedores($p)->values(),
             'monedas' => Moneda::where('activo', true)->orderBy('id')->get(['id', 'codigo', 'nombre', 'simbolo']),
             'igv' => Orden::IGV * 100,
-            'contratos' => ContratoAlquiler::where('proyecto_id', $p->id)->with(['items.equipo.dato', 'moneda'])->orderByDesc('desde')->orderByDesc('id')->get()->map(fn (ContratoAlquiler $c) => self::fila($c)),
+            'contratos' => ContratoAlquiler::where('proyecto_id', $p->id)->with(['items.equipo.dato', 'moneda'])->withCount('valorizaciones')->orderByDesc('desde')->orderByDesc('id')->get()->map(fn (ContratoAlquiler $c) => self::fila($c)),
         ];
     }
 
@@ -78,7 +78,11 @@ class ContratosAlquiler
 
     public static function quitar(Proyecto $p, int $id, mixed $version): void
     {
-        DB::transaction(fn () => self::buscar($p, $id, $version)->delete());
+        DB::transaction(function () use ($p, $id, $version) {
+            $c = self::buscar($p, $id, $version);
+            abort_if($c->valorizaciones()->exists(), 409, 'Este contrato ya tiene valorizaciones: no se puede borrar.');
+            $c->delete();
+        });
     }
 
     // ── Ayudas ──
@@ -88,7 +92,7 @@ class ContratosAlquiler
         return $c->only(['id', 'numero', 'proveedor', 'proveedor_ruc', 'descripcion', 'moneda_id', 'igv', 'adelanto', 'version', 'creado_nombre', 'actualizado_nombre']) + [
             'desde' => $c->desde->toDateString(), 'hasta' => $c->hasta->toDateString(),
             'simbolo' => $c->moneda->simbolo, 'moneda' => $c->moneda->codigo,
-            'actualizado_en' => $c->updated_at->toIso8601String(),
+            'actualizado_en' => $c->updated_at->toIso8601String(), 'valorizaciones' => (int) $c->valorizaciones_count,
             'items' => $c->items->map(fn (ContratoAlquilerItem $i) => $i->only(['equipo_id', 'concepto', 'cantidad', 'precio', 'horas_minimas'])
                 + ['codigo' => $i->equipo->codigo, 'equipo' => PartesEquipos::nombreEquipo($i->equipo), 'unidad' => ContratoAlquilerItem::UNIDAD, 'total' => $i->total()]),
             'montos' => $c->montos(),
@@ -199,11 +203,38 @@ class ContratosAlquiler
         if ($err === [] && $r['adelanto'] > ($total = array_sum(array_map(fn ($i) => round($i['cantidad'] * $i['precio'], 2), $items)))) {
             $err['adelanto'] = 'El adelanto no puede pasar del total del contrato ('.number_format($total, 2).').';
         }
+        $err += $err === [] && $c->exists ? self::yaValorizado($c, $r, $items) : [];
         if ($err !== []) {
             throw ValidationException::withMessages($err);
         }
 
         return [$r, $items];
+    }
+
+    /** Lo que ya no puede cambiar porque hay valorizaciones hechas con el contrato. */
+    private static function yaValorizado(ContratoAlquiler $c, array $r, array $items): array
+    {
+        $hechas = $c->valorizaciones()->with('items')->get();
+        if ($hechas->isEmpty()) {
+            return [];
+        }
+        $err = [];
+        if ($r['proveedor_ruc'] !== $c->proveedor_ruc || ($c->proveedor_ruc === null && $r['proveedor'] !== $c->proveedor)) {
+            $err['proveedor'] = 'El contrato ya tiene valorizaciones: no se puede cambiar el proveedor.';
+        }
+        if ($r['moneda_id'] !== $c->moneda_id) {
+            $err['moneda_id'] = 'El contrato ya tiene valorizaciones: no se puede cambiar la moneda.';
+        }
+        [$desde, $hasta] = [$hechas->min('desde'), $hechas->max('hasta')];
+        if ($r['desde'] > $desde->toDateString() || $r['hasta'] < $hasta->toDateString()) {
+            $err['vigencia'] = "Ya hay valorizaciones del {$desde->format('d/m/Y')} al {$hasta->format('d/m/Y')}: la vigencia debe incluir esas fechas.";
+        }
+        $salen = $c->items()->with('equipo')->whereNotIn('equipo_id', array_column($items, 'equipo_id'))->whereIn('id', $hechas->flatMap->items->pluck('contrato_alquiler_item_id'))->get();
+        if ($salen->isNotEmpty()) {
+            $err['items'] = $salen->map(fn ($i) => $i->equipo->codigo)->implode(', ').' ya está en una valorización: no se puede quitar.';
+        }
+
+        return $err;
     }
 
     private static function cruce(ContratoAlquiler $c, int $equipoId, string $desde, string $hasta): ?ContratoAlquiler

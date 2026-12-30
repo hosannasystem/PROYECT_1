@@ -26,6 +26,11 @@ class ContratoAlquiler extends Model
         return $this->hasMany(ContratoAlquilerItem::class)->orderBy('orden');
     }
 
+    public function valorizaciones(): HasMany
+    {
+        return $this->hasMany(ValorizacionProveedor::class);
+    }
+
     public function moneda(): BelongsTo
     {
         return $this->belongsTo(Moneda::class);

@@ -1,0 +1,436 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\ContratoAlquiler;
+use App\Models\CuentaEmpleado;
+use App\Models\Proyecto;
+use App\Models\User;
+use App\Models\ValorizacionProveedor;
+use App\Models\ValorizacionProveedorFlujo as Flujo;
+use App\Models\ValorizacionProveedorItem;
+use App\Models\ValorizacionProveedorPaso;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * «Valorización de equipos» (a proveedores): elaborar, enviar, aprobar y devolver.
+ *
+ * - La elabora y la aprueba quien dice la opción A a E del proyecto. La enviada
+ *   sigue con la opción que tenía, aunque el gerente la cambie después.
+ * - Una sin terminar por contrato, en orden y sin cruzar periodos: así ninguna
+ *   hora se paga dos veces y el acumulado siempre sale de las aprobadas.
+ * - La tarifa, la moneda y el IGV salen del contrato; no se digitan aquí.
+ */
+class ValorizacionesProveedor
+{
+    private const MAX_DIAS = 62;
+
+    // ── Quién ──
+
+    /** Papeles que esa persona cumple en el proyecto. */
+    public static function papeles(CuentaEmpleado|User $actor, Proyecto $p): array
+    {
+        if ($actor->empresa_id === null || $actor->empresa_id !== $p->empresa_id) {
+            return [];
+        }
+        if ($actor instanceof User) {
+            return $actor->esGerente() ? [Flujo::GERENTE] : [];
+        }
+
+        return array_values(array_filter([Flujo::LOGISTICO, Flujo::CONTROL_PROYECTO, Flujo::ADMINISTRADOR],
+            fn ($x) => Flujo::empleados($x, $p)->where('cuenta_empleado_id', $actor->id)->exists()));
+    }
+
+    /** La ven el gerente y el administrador corporativo; el logístico y Control de proyecto, donde la elaboran. */
+    public static function ve(CuentaEmpleado|User $actor, Proyecto $p): bool
+    {
+        $papeles = self::papeles($actor, $p);
+        if (array_intersect($papeles, [Flujo::GERENTE, Flujo::ADMINISTRADOR])) {
+            return true;
+        }
+        if ($papeles === []) {
+            return false;
+        }
+        $opciones = ValorizacionProveedor::where('proyecto_id', $p->id)->whereNotNull('opcion')->distinct()->pluck('opcion')->push(Flujo::opcionDe($p))->filter();
+
+        return $opciones->contains(fn ($o) => in_array(Flujo::OPCIONES[$o]['elabora'], $papeles, true));
+    }
+
+    /** @return Collection<int, Proyecto> */
+    public static function proyectos(CuentaEmpleado|User $actor): Collection
+    {
+        if ($actor instanceof CuentaEmpleado && ! $actor->usaModulo('logistica') && ! $actor->usaModulo('control_proyecto') && ! $actor->usaModulo('administracion')) {
+            return collect(); // casi todos: sin mirar proyecto por proyecto
+        }
+
+        return Proyecto::where('empresa_id', $actor->empresa_id)->orderBy('codigo')->get()->filter(fn (Proyecto $p) => self::ve($actor, $p))->values();
+    }
+
+    private static function elabora(CuentaEmpleado|User $actor, Proyecto $p): bool
+    {
+        $o = Flujo::opcionDe($p);
+
+        return $o !== null && in_array(Flujo::OPCIONES[$o]['elabora'], self::papeles($actor, $p), true);
+    }
+
+    /** Lo que espera a esa persona: por aprobar, o devuelta para corregir. */
+    public static function pendientes(CuentaEmpleado|User $actor, ?Proyecto $p = null): int
+    {
+        return ValorizacionProveedor::where('empresa_id', $actor->empresa_id)->whereIn('estado', ['enviada', 'devuelta'])->when($p, fn ($q) => $q->where('proyecto_id', $p->id))->with('proyecto')->get()
+            ->filter(fn (ValorizacionProveedor $v) => $v->estado === 'enviada' ? in_array($v->leToca(), self::papeles($actor, $v->proyecto), true) : self::elabora($actor, $v->proyecto))->count();
+    }
+
+    // ── Ver ──
+
+    public static function ver(CuentaEmpleado|User $actor, Proyecto $p): array
+    {
+        $opcion = Flujo::opcionDe($p);
+        $elabora = self::elabora($actor, $p);
+        $todas = ValorizacionProveedor::where('proyecto_id', $p->id)->with(['contrato.items.equipo.dato', 'contrato.moneda', 'items', 'proyecto'])->orderByDesc('numero')->get()->groupBy('contrato_alquiler_id');
+
+        return [
+            'opcion' => $opcion,
+            'flujo' => $opcion ? [Flujo::NOMBRES[Flujo::OPCIONES[$opcion]['elabora']], ...array_map(fn ($x) => Flujo::NOMBRES[$x], Flujo::OPCIONES[$opcion]['aprueban'])] : [],
+            'puede_elaborar' => $elabora,
+            'contratos' => ContratoAlquiler::where('proyecto_id', $p->id)->with('moneda')->orderByDesc('desde')->orderByDesc('id')->get()->map(function (ContratoAlquiler $c) use ($todas, $elabora, $actor, $p) {
+                $suyas = $todas[$c->id] ?? collect();
+
+                return $c->only(['id', 'numero', 'proveedor', 'proveedor_ruc', 'descripcion']) + ['desde' => $c->desde->toDateString(), 'hasta' => $c->hasta->toDateString(), 'simbolo' => $c->moneda->simbolo,
+                    'puede_crear' => $elabora && ! $suyas->contains(fn ($v) => $v->estado !== 'aprobada'),
+                    'valorizaciones' => $suyas->map(function (ValorizacionProveedor $v) use ($actor, $p) {
+                        $h = $v->hoja ?? HojaValorizacionProveedor::calcular($v);
+
+                        return ['id' => $v->id, 'numero' => $v->numero, 'desde' => $h['desde'], 'hasta' => $h['hasta'], 'estado' => $v->estado, 'estado_texto' => ValorizacionProveedor::ESTADOS[$v->estado],
+                            'horas' => round(array_sum(array_column($h['equipos'], 'horas')), 2), 'pagar' => $h['pie']['actual']['pagar'],
+                            'le_toca' => $v->leToca() ? Flujo::NOMBRES[$v->leToca()] : null, 'me_toca' => in_array($v->leToca(), self::papeles($actor, $p), true)];
+                    })->values(),
+                ];
+            }),
+        ];
+    }
+
+    /** Una valorización: la hoja, lo digitado, su historia y lo que puede hacer esa persona. */
+    public static function abrir(CuentaEmpleado|User $actor, ValorizacionProveedor $v): array
+    {
+        $p = $v->proyecto;
+        $editar = $v->abierta() && self::elabora($actor, $p);
+
+        return self::formulario($v) + [
+            'id' => $v->id, 'version' => $v->version, 'estado' => $v->estado, 'estado_texto' => ValorizacionProveedor::ESTADOS[$v->estado], 'elaborado_nombre' => $v->elaborado_nombre,
+            'le_toca' => $v->leToca() ? Flujo::NOMBRES[$v->leToca()] : null,
+            'puede_editar' => $editar, 'puede_decidir' => $v->leToca() !== null && in_array($v->leToca(), self::papeles($actor, $p), true),
+            'motivo' => $v->estado === 'devuelta' ? $v->pasos->last()?->motivo : null,
+            'pasos' => $v->pasos->map(fn (ValorizacionProveedorPaso $x) => ['papel' => Flujo::NOMBRES[$x->papel], 'accion' => ValorizacionProveedorPaso::ACCIONES[$x->accion], 'nombre' => $x->nombre, 'motivo' => $x->motivo, 'cuando' => $x->created_at->toIso8601String()]),
+        ];
+    }
+
+    /** Lo que se necesita para empezar una nueva de ese contrato, con el periodo que sigue. */
+    public static function nueva(CuentaEmpleado|User $actor, Proyecto $p, int $contratoId): array
+    {
+        self::exigirElabora($actor, $p);
+        $c = self::contrato($p, $contratoId);
+        $ultima = self::ultima($c, null);
+        $hoy = ActividadesControl::hoy();
+        $v = new ValorizacionProveedor(['numero' => ($ultima?->numero ?? 0) + 1, 'fecha' => $hoy, 'adelanto' => 0, 'amortizacion' => 0, 'anterior_adelanto' => 0, 'anterior_amortizacion' => 0]);
+        $desde = $ultima ? $ultima->hasta->copy()->addDay() : $c->desde;
+        if ($desde->gt($c->hasta)) {
+            self::error('desde', 'El contrato venció el '.$c->hasta->format('d/m/Y').' y ya está valorizado hasta ese día. Para seguir, hay que ampliar su vigencia en «Contratos de alquiler».');
+        }
+        // Un mes desde la última; en la primera, el mes que terminaría hoy.
+        if (! $ultima) {
+            $mes = CarbonImmutable::parse($hoy)->subMonthNoOverflow()->addDay();
+            $desde = $mes->gt($c->desde) && $mes->lte($c->hasta) ? $mes : $c->desde;
+        }
+        $v->desde = $desde->toDateString();
+        $hasta = $desde->copy()->addMonthNoOverflow()->subDay()->min($c->hasta)->toDateString();
+        // La primera termina hoy como máximo: así ya se puede enviar.
+        $v->hasta = ! $ultima && $hoy >= $v->desde->toDateString() ? min($hasta, $hoy) : $hasta;
+
+        return self::formulario(self::unir($v, $p, $c, collect()));
+    }
+
+    // ── Guardar ──
+
+    /** Calcula sin guardar, mientras se digita. */
+    public static function calcular(CuentaEmpleado|User $actor, Proyecto $p, array $d): array
+    {
+        self::exigirElabora($actor, $p);
+        $c = self::contrato($p, $d['contrato_id'] ?? null);
+        $antes = is_numeric($d['id'] ?? null) ? ValorizacionProveedor::where('contrato_alquiler_id', $c->id)->find((int) $d['id']) : null;
+
+        return ['hoja' => self::armar($p, $c, $antes, $d)[1]];
+    }
+
+    public static function guardar(CuentaEmpleado|User $actor, Proyecto $p, ?int $id, array $d): ValorizacionProveedor
+    {
+        self::exigirElabora($actor, $p);
+
+        return DB::transaction(function () use ($actor, $p, $id, $d) {
+            $antes = $id === null ? null : self::buscar($p, $id, $d['version'] ?? '');
+            $c = self::contrato($p, $antes?->contrato_alquiler_id ?? $d['contrato_id'] ?? null, true);
+            if ($antes && ! $antes->abierta()) {
+                abort(409, 'Esta valorización ya se envió: no se puede cambiar.');
+            }
+            if (! $antes && ValorizacionProveedor::where('contrato_alquiler_id', $c->id)->where('estado', '!=', 'aprobada')->exists()) {
+                abort(409, 'Este contrato ya tiene una valorización sin terminar. Vuelve a abrir la página.');
+            }
+            [$armada, , $items] = self::armar($p, $c, $antes, $d);
+            $v = $antes ?? new ValorizacionProveedor;
+            $v->fill($armada->only($armada->getFillable()));
+            $v->empresa_id = $p->empresa_id;
+            $v->proyecto_id = $p->id;
+            $v->contrato_alquiler_id = $c->id;
+            $v->elaborado_nombre = self::nombre($actor);
+            $v->version = $v->exists ? $v->version + 1 : 1;
+            $v->save();
+            foreach ($items as $i) {
+                $v->items()->updateOrCreate(['contrato_alquiler_item_id' => $i['contrato_alquiler_item_id']], $i);
+            }
+
+            return $v->refresh();
+        });
+    }
+
+    public static function quitar(CuentaEmpleado|User $actor, Proyecto $p, int $id, mixed $version): void
+    {
+        self::exigirElabora($actor, $p);
+        DB::transaction(function () use ($p, $id, $version) {
+            $v = self::buscar($p, $id, $version);
+            abort_unless($v->abierta(), 409, 'Esta valorización ya se envió: no se puede borrar.');
+            $v->delete();
+        });
+    }
+
+    // ── Enviar y decidir ──
+
+    public static function enviar(CuentaEmpleado|User $actor, Proyecto $p, int $id, mixed $version): ValorizacionProveedor
+    {
+        self::exigirElabora($actor, $p);
+
+        return DB::transaction(function () use ($actor, $p, $id, $version) {
+            $v = self::buscar($p, $id, $version);
+            abort_unless($v->abierta(), 409, 'Esta valorización ya se envió.');
+            self::contrato($p, $v->contrato_alquiler_id, true);
+            if ($v->hasta->toDateString() > ActividadesControl::hoy()) {
+                self::error('hasta', 'El periodo todavía no termina: se puede enviar desde el '.$v->hasta->format('d/m/Y').', o elige un periodo más corto.');
+            }
+            // El contrato pudo cambiar desde que se guardó: se revisa de nuevo.
+            [, $hoja] = self::armar($p, $v->contrato, $v, self::formulario($v));
+            if ($hoja['pie']['actual']['pagar'] <= 0) {
+                self::error('hoja', 'El total a pagar es cero: no hay nada que enviar. Revisa el periodo y que los partes estén aprobados.');
+            }
+            $opcion = Flujo::opcionDe($p);
+            foreach (Flujo::OPCIONES[$opcion]['aprueban'] as $papel) {
+                if (Flujo::personas($papel, $p)->isEmpty()) {
+                    self::error('hoja', 'Nadie puede aprobarla como '.Flujo::NOMBRES[$papel].': falta una persona con acceso.');
+                }
+            }
+            $v->forceFill(['hoja' => $hoja, 'estado' => 'enviada', 'opcion' => $opcion, 'paso' => 0, 'version' => $v->version + 1, 'elaborado_nombre' => self::nombre($actor)])->save();
+            $v->pasos()->create(['papel' => Flujo::OPCIONES[$opcion]['elabora'], 'accion' => 'envio', 'nombre' => self::nombre($actor)]);
+
+            return $v->refresh();
+        });
+    }
+
+    public static function aprobar(CuentaEmpleado|User $actor, Proyecto $p, int $id, mixed $version): ValorizacionProveedor
+    {
+        return DB::transaction(function () use ($actor, $p, $id, $version) {
+            $v = self::decidir($actor, $p, $id, $version);
+            // Si un parte se corrigió o se aprobó después de enviarla, las horas ya no son esas.
+            $llaves = ['item_id', 'inicial', 'final', 'horometro', 'sistema', 'partes'];
+            $enviados = array_column($v->hoja['equipos'], 'item_id');
+            $de = fn (array $h) => collect($h['equipos'])->whereIn('item_id', $enviados)->map(fn ($e) => array_intersect_key($e, array_flip($llaves)))->values()->all();
+            if ($de(HojaValorizacionProveedor::calcular($v)) != $de($v->hoja)) {
+                self::error('hoja', 'Los partes diarios del periodo cambiaron después de enviarla. Devuélvela para que se calcule de nuevo.');
+            }
+            $papel = $v->leToca();
+            $v->paso++;
+            if ($v->paso >= count(Flujo::OPCIONES[$v->opcion]['aprueban'])) {
+                $v->estado = 'aprobada';
+                $v->aprobada_en = now();
+            }
+            $v->version++;
+            $v->save();
+            $v->pasos()->create(['papel' => $papel, 'accion' => 'aprobo', 'nombre' => self::nombre($actor)]);
+
+            return $v->refresh();
+        });
+    }
+
+    public static function devolver(CuentaEmpleado|User $actor, Proyecto $p, int $id, mixed $version, mixed $motivo): ValorizacionProveedor
+    {
+        $motivo = MasterEquipos::texto($motivo);
+        if ($motivo === null || mb_strlen($motivo) > 500) {
+            self::error('motivo', $motivo === null ? 'Escribe por qué la devuelves.' : 'Máximo 500 letras.');
+        }
+
+        return DB::transaction(function () use ($actor, $p, $id, $version, $motivo) {
+            $v = self::decidir($actor, $p, $id, $version);
+            $papel = $v->leToca();
+            $v->forceFill(['estado' => 'devuelta', 'hoja' => null, 'paso' => 0, 'version' => $v->version + 1])->save();
+            $v->pasos()->create(['papel' => $papel, 'accion' => 'devolvio', 'nombre' => self::nombre($actor), 'motivo' => $motivo]);
+
+            return $v->refresh();
+        });
+    }
+
+    private static function decidir(CuentaEmpleado|User $actor, Proyecto $p, int $id, mixed $version): ValorizacionProveedor
+    {
+        $v = self::buscar($p, $id, $version);
+        abort_unless($v->estado === 'enviada', 409, 'Esta valorización ya no está por aprobar.');
+        abort_unless(in_array($v->leToca(), self::papeles($actor, $p), true), 403, 'Ahora le toca a: '.Flujo::NOMBRES[$v->leToca()].'.');
+
+        return $v;
+    }
+
+    // ── Ayudas ──
+
+    private static function formulario(ValorizacionProveedor $v): array
+    {
+        $c = $v->contrato;
+
+        return [
+            'contrato_id' => $c->id, 'numero' => $v->numero, 'fecha' => $v->fecha->toDateString(), 'desde' => $v->desde->toDateString(), 'hasta' => $v->hasta->toDateString(),
+            'adelanto' => $v->adelanto, 'amortizacion' => $v->amortizacion, 'anterior_adelanto' => $v->anterior_adelanto, 'anterior_amortizacion' => $v->anterior_amortizacion,
+            // Solo la primera del contrato lleva su número y lo cobrado antes de usar el sistema.
+            'primera' => self::ultima($c, $v->id) === null,
+            'items' => $c->items->map(fn ($i) => ['item_id' => $i->id] + array_merge(array_fill_keys(ValorizacionProveedorItem::CAMPOS, null), $v->items->firstWhere('contrato_alquiler_item_id', $i->id)?->only(ValorizacionProveedorItem::CAMPOS) ?? []))->values()->all(),
+            'hoja' => $v->hoja ?? HojaValorizacionProveedor::calcular($v),
+        ];
+    }
+
+    /** Revisa lo digitado y calcula. @return array{0: ValorizacionProveedor, 1: array, 2: list<array>} */
+    private static function armar(Proyecto $p, ContratoAlquiler $c, ?ValorizacionProveedor $antes, array $d): array
+    {
+        $err = [];
+        $num = function (mixed $x, string $campo, float $max, mixed $vacio = 0) use (&$err) {
+            $t = MasterEquipos::texto($x);
+            if ($t === null) {
+                return $vacio;
+            }
+            if (! preg_match('/^\d+(\.\d{1,2})?$/', $t) || (float) $t > $max) {
+                $err[$campo] = preg_match('/^\d+(\.\d{1,2})?$/', $t) ? 'Máximo '.number_format($max, 2).'.' : 'Escribe un número con hasta dos decimales.';
+
+                return $vacio;
+            }
+
+            return (float) $t;
+        };
+        $ultima = self::ultima($c, $antes?->id);
+        $r = ['desde' => MasterEquipos::fecha($d['desde'] ?? null), 'hasta' => MasterEquipos::fecha($d['hasta'] ?? null), 'fecha' => MasterEquipos::fecha($d['fecha'] ?? null)];
+        $dia = fn ($f) => $f->format('d/m/Y');
+        $err += array_filter([
+            'fecha' => $r['fecha'] === null ? 'Elige la fecha.' : null,
+            'desde' => match (true) {
+                $r['desde'] === null || $r['hasta'] === null => 'Elige desde y hasta qué fecha.',
+                $r['desde'] > $r['hasta'] => 'La primera fecha debe ser antes que la segunda.',
+                (strtotime($r['hasta']) - strtotime($r['desde'])) / 86400 >= self::MAX_DIAS => 'Máximo '.self::MAX_DIAS.' días.',
+                $r['desde'] < $c->desde->toDateString() || $r['hasta'] > $c->hasta->toDateString() => "El contrato rige del {$dia($c->desde)} al {$dia($c->hasta)}. Elige un periodo dentro de esas fechas o amplía su vigencia en «Contratos de alquiler».",
+                $ultima && $r['desde'] <= $ultima->hasta->toDateString() => "La valorización n.º {$ultima->numero} llega hasta el {$dia($ultima->hasta)}: esta debe empezar después.",
+                default => null,
+            },
+        ]);
+        if ($ultima) {
+            $r['numero'] = $ultima->numero + 1;
+        } else {
+            $n = MasterEquipos::texto($d['numero'] ?? null);
+            if ($n === null || ! preg_match('/^\d{1,4}$/', $n) || (int) $n < 1) {
+                $err['numero'] = 'Escribe el número de la valorización.';
+            }
+            $r['numero'] = (int) $n;
+        }
+        $tope = 999999999;
+        $r['adelanto'] = $num($d['adelanto'] ?? null, 'adelanto', $tope);
+        $r['amortizacion'] = $num($d['amortizacion'] ?? null, 'amortizacion', $tope);
+        $r['anterior_adelanto'] = $ultima ? 0 : $num($d['anterior_adelanto'] ?? null, 'anterior_adelanto', $tope);
+        $r['anterior_amortizacion'] = $ultima ? 0 : $num($d['anterior_amortizacion'] ?? null, 'anterior_amortizacion', $tope);
+
+        $filas = collect(is_array($d['items'] ?? null) ? $d['items'] : [])->filter(fn ($f) => is_array($f) && is_scalar($f['item_id'] ?? null))->keyBy('item_id');
+        $items = [];
+        foreach ($c->items as $k => $i) {
+            $f = $filas[$i->id] ?? [];
+            $obs = MasterEquipos::texto($f['observacion'] ?? null);
+            if ($obs !== null && mb_strlen($obs) > 500) {
+                $err["items.$k.observacion"] = 'Máximo 500 letras.';
+            }
+            $items[] = ['contrato_alquiler_item_id' => $i->id, 'dias_no_disponibles' => $num($f['dias_no_disponibles'] ?? null, "items.$k.dias_no_disponibles", self::MAX_DIAS), 'observacion' => $obs]
+                + collect(['calentamiento', 'mantenimiento', 'horas_pagadas', 'horas_minimas_pagar'])->mapWithKeys(fn ($x) => [$x => $num($f[$x] ?? null, "items.$k.$x", 9999, null)])->all()
+                + ['anterior_horas' => $ultima ? 0 : $num($f['anterior_horas'] ?? null, "items.$k.anterior_horas", 999999), 'anterior_monto' => $ultima ? 0 : $num($f['anterior_monto'] ?? null, "items.$k.anterior_monto", $tope)];
+        }
+        if ($err !== []) {
+            throw ValidationException::withMessages($err);
+        }
+
+        $v = self::unir(new ValorizacionProveedor($r), $p, $c, collect($items)->map(fn ($i) => new ValorizacionProveedorItem($i)));
+        $v->id = $antes?->id;
+        $hoja = HojaValorizacionProveedor::calcular($v);
+        foreach ($hoja['equipos'] as $k => $e) {
+            if ($e['dias_disponibles'] < 0) {
+                $err["items.$k.dias_no_disponibles"] = "El periodo tiene {$e['dias']} días.";
+            }
+            if ($e['trabajadas'] < 0) {
+                $err["items.$k.calentamiento"] = 'Se descuentan más horas de las que marcó el horómetro ('.number_format($e['horometro'], 2).').';
+            }
+        }
+        $a = $hoja['pie']['acumulado'];
+        if ($r['adelanto'] > 0 && $a['adelanto'] > (float) $c->adelanto) {
+            $err['adelanto'] = 'El adelanto acumulado ('.number_format($a['adelanto'], 2).') pasa del acordado en el contrato ('.number_format((float) $c->adelanto, 2).').';
+        }
+        if ($a['amortizacion'] > $a['adelanto']) {
+            $err['amortizacion'] = 'Se amortiza más ('.number_format($a['amortizacion'], 2).') de lo que se adelantó ('.number_format($a['adelanto'], 2).').';
+        } elseif ($r['amortizacion'] > 0 && $hoja['pie']['actual']['facturar'] < 0) {
+            $err['amortizacion'] = 'El total a facturar queda en negativo.';
+        }
+        if ($err !== []) {
+            throw ValidationException::withMessages($err);
+        }
+
+        return [$v, $hoja, $items];
+    }
+
+    /** Pone en la valorización sus datos relacionados sin guardarla. */
+    private static function unir(ValorizacionProveedor $v, Proyecto $p, ContratoAlquiler $c, Collection $items): ValorizacionProveedor
+    {
+        $v->contrato_alquiler_id = $c->id;
+
+        return $v->setRelation('contrato', $c)->setRelation('proyecto', $p)->setRelation('items', $items);
+    }
+
+    /** La última aprobada del contrato (sin contar esa). */
+    private static function ultima(ContratoAlquiler $c, ?int $sin): ?ValorizacionProveedor
+    {
+        return ValorizacionProveedor::where('contrato_alquiler_id', $c->id)->where('estado', 'aprobada')->whereKeyNot($sin ?? 0)->orderByDesc('numero')->first();
+    }
+
+    private static function contrato(Proyecto $p, mixed $id, bool $bloquear = false): ContratoAlquiler
+    {
+        return ContratoAlquiler::where('proyecto_id', $p->id)->when($bloquear, fn ($q) => $q->lockForUpdate())->with(['items.equipo.dato', 'moneda'])->find(is_numeric($id) ? (int) $id : 0) ?? abort(404, 'Ese contrato ya no existe.');
+    }
+
+    public static function buscar(Proyecto $p, int $id, mixed $version = null): ValorizacionProveedor
+    {
+        $v = ValorizacionProveedor::where('proyecto_id', $p->id)->when($version !== null, fn ($q) => $q->lockForUpdate())->with(['contrato.items.equipo.dato', 'contrato.moneda', 'items', 'proyecto', 'pasos'])->find($id) ?? abort(404, 'Esa valorización ya no existe.');
+        abort_if($version !== null && (! is_scalar($version) || (string) $v->version !== (string) $version), 409, 'Alguien cambió esta valorización mientras la tenías abierta. Vuelve a abrirla.');
+
+        return $v;
+    }
+
+    private static function exigirElabora(CuentaEmpleado|User $actor, Proyecto $p): void
+    {
+        abort_if(Flujo::opcionDe($p) === null, 409, 'El gerente todavía no elige quién elabora y aprueba en este proyecto («Quién aprueba» › «Valorización a proveedores»).');
+        abort_unless(self::elabora($actor, $p), 403, 'La elabora: '.Flujo::NOMBRES[Flujo::OPCIONES[Flujo::opcionDe($p)]['elabora']].'.');
+    }
+
+    private static function nombre(CuentaEmpleado|User $actor): string
+    {
+        return $actor instanceof User ? $actor->name : $actor->empleadosActivos()->value('nombre_completo');
+    }
+
+    private static function error(string $campo, string $mensaje): never
+    {
+        throw ValidationException::withMessages([$campo => $mensaje]);
+    }
+}

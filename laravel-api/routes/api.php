@@ -81,6 +81,7 @@ use App\Http\Controllers\PreciosCotizarController;
 use App\Http\Controllers\PreciosProveedorController;
 use App\Http\Controllers\CronogramaController;
 use App\Http\Controllers\ValorizacionController;
+use App\Http\Controllers\ValorizacionProveedorController;
 use App\Http\Controllers\ValorizacionProveedorFlujoController;
 use App\Http\Controllers\ReporteDiarioController;
 use App\Http\Controllers\PlanillaController;
@@ -955,6 +956,21 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::post('/{proyecto}', [ContratoAlquilerController::class, 'guardar'])->whereNumber('proyecto');
         Route::put('/{proyecto}/{contrato}', [ContratoAlquilerController::class, 'guardar'])->whereNumber(['proyecto', 'contrato']);
         Route::delete('/{proyecto}/{contrato}', [ContratoAlquilerController::class, 'quitar'])->whereNumber(['proyecto', 'contrato']);
+    });
+}
+
+// «Valorización de equipos» (a proveedores): quién la elabora y aprueba lo dice la opción A a E del proyecto (el servicio lo revisa).
+foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar']] as $actor => $mw) {
+    Route::middleware($mw)->prefix("$actor/valorizaciones-equipos")->group(function () {
+        Route::get('/opciones', [ValorizacionProveedorController::class, 'opciones']);
+        Route::get('/{proyecto}', [ValorizacionProveedorController::class, 'lista'])->whereNumber('proyecto');
+        Route::get('/{proyecto}/nueva/{contrato}', [ValorizacionProveedorController::class, 'nueva'])->whereNumber(['proyecto', 'contrato']);
+        Route::post('/{proyecto}/calcular', [ValorizacionProveedorController::class, 'calcular'])->whereNumber('proyecto');
+        Route::post('/{proyecto}', [ValorizacionProveedorController::class, 'guardar'])->whereNumber('proyecto');
+        Route::get('/{proyecto}/{valorizacion}', [ValorizacionProveedorController::class, 'ver'])->whereNumber(['proyecto', 'valorizacion']);
+        Route::put('/{proyecto}/{valorizacion}', [ValorizacionProveedorController::class, 'guardar'])->whereNumber(['proyecto', 'valorizacion']);
+        Route::delete('/{proyecto}/{valorizacion}', [ValorizacionProveedorController::class, 'quitar'])->whereNumber(['proyecto', 'valorizacion']);
+        Route::post('/{proyecto}/{valorizacion}/{accion}', [ValorizacionProveedorController::class, 'accion'])->whereNumber(['proyecto', 'valorizacion'])->whereIn('accion', ['enviar', 'aprobar', 'devolver']);
     });
 }
 

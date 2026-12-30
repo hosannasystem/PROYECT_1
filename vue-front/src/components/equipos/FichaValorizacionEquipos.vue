@@ -1,0 +1,191 @@
+<script setup>
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { calcularValorizacionEquipos, guardarValorizacionEquipos, quitarValorizacionEquipos, accionValorizacionEquipos } from '@/api/valorizacionProveedor'
+import EquipoValorizado from '@/components/equipos/EquipoValorizado.vue'
+import ResumenValorizacionEquipos from '@/components/equipos/ResumenValorizacionEquipos.vue'
+import { errorDe } from '@/utils/trasladoAlmacen'
+
+/** Una valorización de equipos: se digita, se guarda y se envía; o se aprueba o devuelve. El cálculo es del servidor, mientras se escribe. */
+const props = defineProps({
+  quien: { type: String, required: true },
+  proyecto: { type: Number, required: true },
+  inicial: { type: Object, required: true }, // la guardada, o una nueva sin id
+})
+const emit = defineEmits(['cerrar', 'cambio'])
+
+const v = ref(null)
+const hoja = ref(null)
+const errores = ref({})
+const ocupado = ref('')
+const calculando = ref(false)
+const cambios = ref(false)
+const periodo = computed({ get: () => [v.value.desde, v.value.hasta], set: (x) => ([v.value.desde, v.value.hasta] = x || [null, null]) })
+const editar = computed(() => !v.value.id || v.value.puede_editar)
+
+const NUMEROS = ['adelanto', 'amortizacion', 'anterior_adelanto', 'anterior_amortizacion']
+const vacio = (x) => (x === null || Number(x) === 0 ? '' : String(x))
+let turno = 0
+let espera = null
+let vigilar = false
+function poner(r) {
+  vigilar = false
+  clearTimeout(espera)
+  turno++
+  hoja.value = r.hoja
+  // Cero en estas casillas es «sin dato»; en las de horas, un cero digitado sí vale.
+  v.value = { ...r, hoja: undefined, ...Object.fromEntries(NUMEROS.map((k) => [k, vacio(r[k])])), items: r.items.map((i) => ({ ...i, dias_no_disponibles: vacio(i.dias_no_disponibles), anterior_horas: vacio(i.anterior_horas), anterior_monto: vacio(i.anterior_monto), ...Object.fromEntries(['calentamiento', 'mantenimiento', 'horas_pagadas', 'horas_minimas_pagar'].map((k) => [k, i[k] === null ? '' : String(i[k])])) })) }
+  errores.value = {}
+  cambios.value = false
+  calculando.value = false
+  setTimeout(() => (vigilar = true))
+}
+poner(props.inicial)
+onBeforeUnmount(() => clearTimeout(espera))
+
+const errs = (e) => Object.fromEntries(Object.entries(e?.response?.data?.errors || {}).map(([k, x]) => [k, x[0]]))
+async function calcular() {
+  const n = ++turno
+  calculando.value = true
+  try {
+    const r = await calcularValorizacionEquipos(props.quien, props.proyecto, v.value)
+    if (n !== turno) return
+    hoja.value = r.hoja
+    errores.value = {}
+  } catch (e) {
+    if (n !== turno) return
+    errores.value = errs(e)
+    if (!Object.keys(errores.value).length) ElMessage.error(errorDe(e, 'No se pudo calcular.'))
+  } finally {
+    if (n === turno) calculando.value = false
+  }
+}
+watch(v, () => {
+  if (!vigilar) return
+  cambios.value = true
+  clearTimeout(espera)
+  espera = setTimeout(calcular, 500)
+}, { deep: true })
+
+async function hacer(que, f, listo) {
+  clearTimeout(espera)
+  turno++ // la respuesta de un cálculo anterior ya no vale
+  ocupado.value = que
+  try {
+    poner(await f())
+    ElMessage.success(listo)
+    emit('cambio')
+    return true
+  } catch (e) {
+    calculando.value = false
+    errores.value = errs(e)
+    ElMessage.error(errores.value.hoja || errorDe(e, 'No se pudo completar.'))
+    return false
+  } finally {
+    ocupado.value = ''
+  }
+}
+const guardar = () => hacer('guardar', () => guardarValorizacionEquipos(props.quien, props.proyecto, v.value.id, v.value), 'Borrador guardado.')
+const preguntar = (texto, titulo, boton, x = {}) => ElMessageBox.confirm(texto, titulo, { confirmButtonText: boton, cancelButtonText: 'No', type: 'warning', ...x }).then(() => true, () => false)
+async function enviar() {
+  if ((!v.value.id || cambios.value) && !(await guardar())) return
+  const avisos = hoja.value.avisos.length ? ` OJO: ${hoja.value.avisos.join(' ')}` : ''
+  if (await preguntar(`Se enviará por ${hoja.value.contrato.simbolo} ${num(hoja.value.pie.actual.pagar)} (inc. IGV) y ya no podrás cambiarla, salvo que la devuelvan.${avisos}`, '¿Enviar la valorización?', 'Sí, enviar')) hacer('enviar', () => accionValorizacionEquipos(props.quien, props.proyecto, v.value, 'enviar'), 'Valorización enviada.')
+}
+async function aprobar() {
+  if (await preguntar(`Total a pagar: ${hoja.value.contrato.simbolo} ${num(hoja.value.pie.actual.pagar)} (inc. IGV).`, '¿Aprobar la valorización?', 'Sí, aprobar')) hacer('aprobar', () => accionValorizacionEquipos(props.quien, props.proyecto, v.value, 'aprobar'), 'Valorización aprobada.')
+}
+async function devolver() {
+  try {
+    const { value } = await ElMessageBox.prompt('Escribe qué hay que corregir.', 'Devolver la valorización', { confirmButtonText: 'Devolver', cancelButtonText: 'Cancelar', inputType: 'textarea', inputValidator: (x) => (!!x?.trim() && x.length <= 500) || 'Escribe el motivo (máximo 500 letras).' })
+    hacer('devolver', () => accionValorizacionEquipos(props.quien, props.proyecto, v.value, 'devolver', value), 'Valorización devuelta.')
+  } catch { /* canceló */ }
+}
+async function borrar() {
+  if (!(await preguntar('Se borrará lo digitado en esta valorización.', '¿Borrar la valorización?', 'Sí, borrar'))) return
+  ocupado.value = 'borrar'
+  try {
+    await quitarValorizacionEquipos(props.quien, props.proyecto, v.value)
+    ElMessage.success('Valorización borrada.')
+    emit('cambio')
+    emit('cerrar')
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudo borrar.'))
+  } finally {
+    ocupado.value = ''
+  }
+}
+async function cerrar() {
+  if (!cambios.value || (await preguntar('Hay cambios sin guardar. Si sales, se pierden.', '¿Salir sin guardar?', 'Sí, salir'))) emit('cerrar')
+}
+const num = (x) => Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const fecha = (f) => f.split('-').reverse().join('/')
+const cuando = (iso) => new Date(iso).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' })
+const TIPO = { borrador: 'info', enviada: 'warning', devuelta: 'danger', aprobada: 'success' }
+const CAJA = 'rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-4'
+</script>
+
+<template>
+  <div class="space-y-4" data-ficha-valorizacion>
+    <div class="flex flex-wrap items-center gap-2 [&_.el-button]:!ml-0">
+      <el-button :disabled="!!ocupado" data-boton="volver" @click="cerrar">← Volver</el-button>
+      <h3 class="font-semibold">Valorización de equipos n.º {{ String(hoja.numero).padStart(2, '0') }} · {{ hoja.periodo }}</h3>
+      <el-tag :type="TIPO[v.estado || 'borrador']" data-estado>{{ v.estado_texto || 'Nueva' }}<template v-if="v.le_toca">: {{ v.le_toca }}</template></el-tag>
+    </div>
+    <el-alert v-if="v.motivo" type="error" show-icon :closable="false" :title="`Devuelta: ${v.motivo}`" data-motivo />
+
+    <div :class="CAJA" class="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-3 text-sm">
+      <div class="space-y-1">
+        <div><b>{{ hoja.contrato.proveedor }}</b><span v-if="hoja.contrato.proveedor_ruc"> · RUC {{ hoja.contrato.proveedor_ruc }}</span></div>
+        <div>Contrato {{ hoja.contrato.numero }} · {{ hoja.contrato.descripcion }}</div>
+        <div>Vigencia: del {{ fecha(hoja.contrato.desde) }} al {{ fecha(hoja.contrato.hasta) }} · Moneda: {{ hoja.contrato.moneda }}</div>
+      </div>
+      <div v-if="editar" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="sm:col-span-2">Periodo valorizado
+          <el-date-picker v-model="periodo" type="daterange" format="DD/MM/YYYY" value-format="YYYY-MM-DD" start-placeholder="Desde" end-placeholder="Hasta" :clearable="false" unlink-panels class="!w-full" data-campo="periodo" />
+          <p v-if="errores.desde || errores.hasta" class="text-xs text-red-600" data-error>{{ errores.desde || errores.hasta }}</p>
+        </div>
+        <div>Fecha
+          <el-date-picker v-model="v.fecha" format="DD/MM/YYYY" value-format="YYYY-MM-DD" :clearable="false" class="!w-full" data-campo="fecha" />
+          <p v-if="errores.fecha" class="text-xs text-red-600" data-error>{{ errores.fecha }}</p>
+        </div>
+        <label>N.º de valorización
+          <el-input v-model="v.numero" :disabled="!v.primera" inputmode="numeric" maxlength="4" data-campo="numero" />
+          <span v-if="errores.numero" class="text-xs text-red-600" data-error>{{ errores.numero }}</span>
+          <span v-else-if="v.primera" class="text-xs text-gray-400">Es la primera en el sistema: pon el que sigue.</span>
+        </label>
+      </div>
+      <div v-else>Periodo: <b>del {{ fecha(hoja.desde) }} al {{ fecha(hoja.hasta) }}</b> ({{ hoja.dias }} días)<br />Fecha: {{ fecha(hoja.fecha) }}<br />Elaborada por: {{ v.elaborado_nombre }}</div>
+    </div>
+
+    <el-alert v-for="a in hoja.avisos" :key="a" type="warning" show-icon :closable="false" :title="a" data-aviso-hoja />
+
+    <EquipoValorizado v-for="(e, k) in hoja.equipos" :key="e.item_id" v-model="v.items[k]" :e="e" :k="k" :simbolo="hoja.contrato.simbolo" :editar="editar" :primera="v.primera" :errores="errores" />
+
+    <div v-if="editar" :class="CAJA" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
+      <label v-for="[c, t] in [['adelanto', 'Adelanto en este periodo'], ['amortizacion', 'Amortización del adelanto'], ...(v.primera ? [['anterior_adelanto', 'Adelanto anterior al sistema'], ['anterior_amortizacion', 'Amortización anterior al sistema']] : [])]" :key="c">{{ t }} ({{ hoja.contrato.simbolo }}, sin IGV)
+        <el-input v-model="v[c]" inputmode="decimal" placeholder="0.00" :data-campo="c" />
+        <span v-if="errores[c]" class="text-xs text-red-600" data-error>{{ errores[c] }}</span>
+      </label>
+    </div>
+
+    <div v-loading="calculando"><ResumenValorizacionEquipos :hoja="hoja" /></div>
+
+    <div v-if="v.pasos?.length" :class="CAJA" class="text-sm" data-pasos>
+      <div class="font-semibold mb-1">Historia</div>
+      <div v-for="(p, i) in v.pasos" :key="i">{{ cuando(p.cuando) }} · {{ p.accion }} <b>{{ p.nombre }}</b> ({{ p.papel }})<template v-if="p.motivo">: «{{ p.motivo }}»</template></div>
+    </div>
+
+    <div class="flex flex-wrap gap-2 [&_.el-button]:!ml-0">
+      <template v-if="editar">
+        <el-button :loading="ocupado === 'guardar'" :disabled="!!ocupado" data-boton="guardar" @click="guardar">Guardar borrador</el-button>
+        <el-button type="primary" :loading="ocupado === 'enviar'" :disabled="!!ocupado" data-boton="enviar" @click="enviar">Guardar y enviar</el-button>
+        <el-button v-if="v.id" type="danger" plain :loading="ocupado === 'borrar'" :disabled="!!ocupado" data-boton="borrar" @click="borrar">Borrar</el-button>
+      </template>
+      <template v-if="v.puede_decidir">
+        <el-button type="success" :loading="ocupado === 'aprobar'" :disabled="!!ocupado" data-boton="aprobar" @click="aprobar">Aprobar</el-button>
+        <el-button type="danger" plain :loading="ocupado === 'devolver'" :disabled="!!ocupado" data-boton="devolver" @click="devolver">Devolver</el-button>
+      </template>
+    </div>
+  </div>
+</template>

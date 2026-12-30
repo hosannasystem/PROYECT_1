@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\PerteneceAEmpresa;
 use App\Services\AprobacionPrecios;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
@@ -58,6 +59,13 @@ class ValorizacionProveedorFlujo extends Model
         if ($papel === self::GERENTE) {
             return User::role(User::ROL_GERENTE)->where('empresa_id', $proyecto->empresa_id)->where('activo', true)->orderBy('name')->pluck('name')->unique()->values();
         }
+
+        return self::empleados($papel, $proyecto)->orderBy('nombre_completo')->pluck('nombre_completo')->unique()->values();
+    }
+
+    /** Empleados que hoy cumplen ese papel (todos menos el gerente, que es usuario del staff). */
+    public static function empleados(string $papel, Proyecto $proyecto): Builder
+    {
         $empleados = $papel === self::ADMINISTRADOR
             ? AprobacionPrecios::administradoresCorporativos($proyecto->empresa_id)
             : Empleado::where('empresa_id', $proyecto->empresa_id)->where('activo', true)->whereNotNull('cuenta_empleado_id')
@@ -67,7 +75,7 @@ class ValorizacionProveedorFlujo extends Model
                     fn ($q) => $q->where(fn ($p) => $p->whereNull('proyecto_id')->orWhereIn('proyecto_id', array_filter([$proyecto->id, $proyecto->proyecto_padre_id])))
                         ->whereHas('area', fn ($a) => $a->whereJsonContains('modulos', Area::MODULO_CONTROL_PROYECTO)));
 
-        return $empleados->where('digitador', false)->orderBy('nombre_completo')->pluck('nombre_completo')->unique()->values();
+        return $empleados->where('digitador', false);
     }
 
     /** Guarda la opción del proyecto. Null solo en un adicional: vuelve a usar la de su principal. */

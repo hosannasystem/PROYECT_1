@@ -424,6 +424,13 @@ export default [
     meta: { actor: 'empleado', perfil: 've_control_gasto' },
   },
   {
+    // «Valorización de equipos»: lo que se paga a cada proveedor por sus equipos.
+    path: '/empleado/valorizacion-equipos',
+    name: 'empleado-valorizacion-equipos',
+    component: () => import('@/views/empleado/ValorizacionEquipos.vue'),
+    meta: { actor: 'empleado', perfil: 've_valorizacion_equipos' },
+  },
+  {
     // «Contratos de alquiler»: horas máquina y tarifa acordadas con el proveedor de equipos.
     path: '/empleado/contratos-alquiler',
     name: 'empleado-contratos-alquiler',

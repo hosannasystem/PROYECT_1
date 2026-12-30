@@ -25,6 +25,7 @@ use App\Services\MantenimientosEquipos;
 use App\Services\MisHerramientas;
 use App\Services\OperadoresEquipos;
 use App\Services\ReportesDiarios;
+use App\Services\ValorizacionesProveedor;
 use DomainException;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -223,6 +224,9 @@ class CuentaEmpleado extends Authenticatable
             've_control_gasto' => $corporativo,
             // «Contratos de alquiler» de equipos: los digita el administrador corporativo (y el gerente).
             've_contratos_alquiler' => $corporativo,
+            // «Valorización de equipos» (a proveedores): quien la elabora o aprueba, y cuántas esperan por esa persona.
+            've_valorizacion_equipos' => $veEquipos = ValorizacionesProveedor::proyectos($this)->isNotEmpty(),
+            'valorizaciones_equipos_pendientes' => $veEquipos ? ValorizacionesProveedor::pendientes($this) : 0,
             // «Planilla quincenal»: la sube el administrador corporativo; Recursos Humanos la ve.
             've_planillas' => $vePlanillas = $corporativo || Trabajador::proyectosDe($this)->isNotEmpty(),
             // «Reportes»: con el presupuesto, todos; con las planillas, el de personal.
