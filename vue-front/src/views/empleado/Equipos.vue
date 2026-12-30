@@ -72,7 +72,7 @@ onMounted(async () => {
           <DatosEquipos :proyecto-id="proyectoId" :datos="datos.datos" :condiciones="opciones.condiciones" :puede-editar="datos.puede_editar" @editando="(v) => (editando.datos = v)" @guardado="(r) => (datos = r)" />
         </el-tab-pane>
         <el-tab-pane label="2. Máster de equipos" name="master" :disabled="bloqueado('master')">
-          <MasterEquipos :proyecto-id="proyectoId" :datos="datos.datos" :equipos="datos.equipos" :tipos="opciones.tipos" :condiciones="opciones.condiciones" :puede-editar="datos.puede_editar" @editando="(v) => (editando.master = v)" @guardado="(r) => (datos = r)" />
+          <MasterEquipos :proyecto-id="proyectoId" :datos="datos.datos" :equipos="datos.equipos" :proveedores="datos.proveedores" :tipos="opciones.tipos" :condiciones="opciones.condiciones" :puede-editar="datos.puede_editar" @editando="(v) => (editando.master = v)" @guardado="(r) => (datos = r)" />
         </el-tab-pane>
         <el-tab-pane label="3. Tiempos no productivos" name="tiempos" :disabled="bloqueado('tiempos')">
           <TiemposEquipos :proyecto-id="proyectoId" :tiempos="datos.tiempos" />

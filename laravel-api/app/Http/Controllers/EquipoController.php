@@ -70,6 +70,6 @@ class EquipoController extends Controller
 
     private function respuesta(Request $request, Proyecto $proyecto, ?string $mensaje = null)
     {
-        return response()->json(($mensaje ? ['message' => $mensaje] : []) + ['puede_editar' => AccesoEquipos::digita($request->user(), $proyecto)] + MasterEquipos::ver($proyecto));
+        return response()->json(($mensaje ? ['message' => $mensaje] : []) + ['puede_editar' => $digita = AccesoEquipos::digita($request->user(), $proyecto), 'proveedores' => $digita ? MasterEquipos::proveedores($proyecto) : []] + MasterEquipos::ver($proyecto));
     }
 }

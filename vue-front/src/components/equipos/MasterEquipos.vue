@@ -16,6 +16,7 @@ const props = defineProps({
   proyectoId: { type: Number, required: true },
   datos: { type: Array, default: () => [] },
   equipos: { type: Array, default: () => [] },
+  proveedores: { type: Array, default: () => [] }, // los aprobados: { ruc, razon_social, correo, celular }
   tipos: { type: Array, default: () => [] },
   condiciones: { type: Array, default: () => [] },
   puedeEditar: { type: Boolean, default: false },
@@ -52,6 +53,21 @@ const TEXTOS = [
   { campo: 'propietario', titulo: 'PROPIETARIO', ancho: 180, max: 200 },
   { campo: 'propietario_ruc', titulo: 'RUC PROPIETARIO', ancho: 140, max: 11 },
 ]
+
+/** Con el RUC o el nombre de un proveedor aprobado se llenan solos sus datos; el que no está se escribe a mano. */
+const DE_PROVEEDOR = {
+  proveedor: { proveedor: 'razon_social', proveedor_ruc: 'ruc', proveedor_correo: 'correo', proveedor_celular: 'celular' },
+  propietario: { propietario: 'razon_social', propietario_ruc: 'ruc' },
+}
+const grupoDe = (campo) => ({ proveedor: 'proveedor', proveedor_ruc: 'proveedor', propietario: 'propietario', propietario_ruc: 'propietario' })[campo]
+const sugerir = (texto, listo) => listo(props.proveedores.filter((p) => coincideTexto(`${p.ruc} ${p.razon_social}`, texto || '')))
+const llenar = (fila, campo, p) => Object.entries(DE_PROVEEDOR[grupoDe(campo)]).forEach(([c, de]) => (fila[c] = p[de]))
+const porRuc = (ruc) => props.proveedores.find((p) => p.ruc === String(ruc || '').trim())
+function alEscribir(fila, campo) {
+  const p = campo.endsWith('_ruc') && porRuc(fila[campo])
+  if (p) llenar(fila, campo, p)
+}
+const sinRegistrar = (fila, campo) => campo.endsWith('_ruc') && /^\d{11}$/.test(String(fila[campo] || '').trim()) && !porRuc(fila[campo])
 
 const conAccesorios = ref(null) // id del equipo abierto
 const equipoAbierto = computed(() => props.equipos.find((e) => e.id === conAccesorios.value) || null)
@@ -100,8 +116,12 @@ const equipoAbierto = computed(() => props.equipos.find((e) => e.id === conAcces
       </el-table-column>
       <el-table-column v-for="t in TEXTOS" :key="t.campo" :label="t.titulo" :min-width="t.ancho">
         <template #default="{ row, $index }">
-          <el-input v-if="editando" v-model="row[t.campo]" :maxlength="t.max" :data-campo="t.campo" />
+          <el-autocomplete v-if="editando && grupoDe(t.campo)" v-model="row[t.campo]" :fetch-suggestions="sugerir" :maxlength="t.max" :fit-input-width="false" :placeholder="t.campo.endsWith('_ruc') ? 'Escribe o elige' : ''" class="!w-full" :data-campo="t.campo" @update:model-value="alEscribir(row, t.campo)" @select="(p) => llenar(row, t.campo, p)">
+            <template #default="{ item }"><span :data-proveedor="item.ruc"><b>{{ item.ruc }}</b> {{ item.razon_social }}</span></template>
+          </el-autocomplete>
+          <el-input v-else-if="editando" v-model="row[t.campo]" :maxlength="t.max" :data-campo="t.campo" />
           <span v-else class="break-words">{{ row[t.campo] }}</span>
+          <div v-if="editando && sinRegistrar(row, t.campo)" class="text-xs text-gray-500 mt-1" data-sin-registrar>No está entre los proveedores aprobados: escribe sus datos.</div>
           <div v-if="error($index, t.campo)" class="text-xs text-red-500 mt-1" data-error>{{ error($index, t.campo) }}</div>
         </template>
       </el-table-column>
@@ -126,7 +146,7 @@ const equipoAbierto = computed(() => props.equipos.find((e) => e.id === conAcces
         </template>
       </el-table-column>
     </el-table>
-    <p class="text-xs text-gray-400 mt-1">Equipo pesado: su parte diario pide horómetro. Equipo liviano: pide kilometraje. Si un equipo sale de la obra, desactívalo.</p>
+    <p class="text-xs text-gray-400 mt-1">Equipo pesado: su parte diario pide horómetro. Equipo liviano: pide kilometraje. Si un equipo sale de la obra, desactívalo.<template v-if="editando"> Al escribir o elegir el RUC de un proveedor aprobado por Logística, sus datos se llenan solos.</template></p>
     <BotonesLista v-if="puedeEditar" :editando="editando" :guardando="guardando" :hay-filas="filas.length > 0" :sin-insertar="!datos.some((d) => d.activo)" @insertar="insertar" @modificar="editando = true" @guardar="guardar" @cancelar="restaurar" />
 
     <AccesoriosEquipo :proyecto-id="proyectoId" :equipo="equipoAbierto" :puede-editar="puedeEditar" @cerrar="conAccesorios = null" @guardado="(r) => $emit('guardado', r)" />

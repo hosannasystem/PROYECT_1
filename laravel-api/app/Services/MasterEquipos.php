@@ -51,6 +51,17 @@ class MasterEquipos
         ];
     }
 
+    /**
+     * Los proveedores aprobados por Logística, para llenar los datos con su RUC. Solo para quien digita el máster.
+     *
+     * @return Collection<int, array{ruc: string, razon_social: string, correo: string, celular: string}>
+     */
+    public static function proveedores(Proyecto $proyecto): Collection
+    {
+        return Proveedor::where('empresa_id', $proyecto->empresa_id)->where('estado', Proveedor::ESTADO_APROBADO)->orderBy('razon_social')->get()
+            ->map(fn (Proveedor $p) => $p->only(['ruc', 'razon_social', 'correo', 'celular']));
+    }
+
     /** Tiempos no productivos del proyecto (si no tiene, empieza con los de la hoja). */
     public static function tiempos(Proyecto $proyecto): Collection
     {
