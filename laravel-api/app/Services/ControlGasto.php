@@ -28,6 +28,9 @@ use Illuminate\Support\Facades\DB;
  *   herramientas, por monto. La mano de obra y los equipos propios, por sus horas en toda la
  *   obra (HorasApu): el tareo no dice de qué partida son. Cada partida lleva las de sus
  *   reportes diarios aprobados, que no se suman a las de la obra: son las mismas.
+ * - La hora de mano de obra cuesta lo que se pagó: en las quincenas con planilla, el costo real por hora
+ *   de su cargo (PlanillaHoras) reemplaza al precio del APU; en las demás, ese precio la estima. Lo pagado
+ *   que no llega a una partida queda en el total de la obra.
  * - Gastado: órdenes aprobadas o enviadas al proveedor. En trámite: las que
  *   todavía están en borrador, por aprobar o rechazadas, y lo que el almacén
  *   ya recibió y todavía no tiene orden (al precio acordado).
@@ -55,6 +58,9 @@ class ControlGasto
     private ?Collection $costos = null;
 
     private ?Collection $precios = null;
+
+    /** Las quincenas con planilla y su costo por hora. */
+    private ?Collection $tarifas = null;
 
     private ?Collection $fuera = null;
 
@@ -103,9 +109,16 @@ class ControlGasto
             return $grupos->isEmpty() ? null : $this->filaPartida($p) + ['grupos' => $grupos] + $material + ['pasa_insumo' => $material['pasa_costo']];
         })->filter()->values();
 
-        $horas = HorasApu::ver($this->proyecto, $this->presupuesto, $todos);
+        $horas = HorasApu::ver($this->proyecto, $this->presupuesto, $todos, $this->tarifas());
+        $deHoras = collect(HorasApu::TIPOS)->mapWithKeys(function (string $grupo, string $tipo) use ($horas, $filas) {
+            $suyos = $filas->map(fn ($f) => $f['grupos'][$grupo] ?? null)->filter();
+            [$total, $enPartidas, $enPlanilla] = [$horas[$tipo]['total'], $this->sumar($suyos, 'gasto_horas'), $this->sumar($suyos, 'gasto_planilla')];
 
-        return $comun + ['horas' => collect(HorasApu::TIPOS)->mapWithKeys(fn (string $grupo, string $tipo) => [$grupo => ['gasto' => $horas[$tipo]['total']['gasto'], 'en_partidas' => $this->sumar($filas->map(fn ($f) => $f['grupos'][$grupo] ?? null)->filter(), 'gasto_horas'), 'sin_enlazar' => $horas[$tipo]['sin_enlazar']->count()]]),
+            // Lo estimado, contra las horas de las partidas en quincenas sin planilla; lo pagado, contra las otras.
+            return [$grupo => ['gasto' => $total['gasto_estimado'], 'en_partidas' => bcsub($enPartidas, $enPlanilla, 2), 'pagado' => $total['pagado'], 'pagado_en_partidas' => $enPlanilla, 'sin_enlazar' => $horas[$tipo]['sin_enlazar']->count()]];
+        });
+
+        return $comun + ['horas' => $deHoras, 'planillas' => ['en_adicionales' => $this->enAdicionales(), 'faltan' => $this->sinPlanilla()],
             'partidas' => $filas, 'total' => $this->conTotal($filas)['total']];
     }
 
@@ -126,8 +139,9 @@ class ControlGasto
             $lineas = $deGrupo[$g] ?? collect();
             $saldo = $this->saldo($this->sumar($filas, $g === 'material' ? 'costo_apu' : 'presupuestado'), $lineas);
             $horas = $this->sumar($filas->pluck('horas')->filter(), 'gasto');
+            $planilla = $this->sumar($filas->pluck('horas')->filter(), 'gasto_planilla');
 
-            return [$g => array_merge($saldo, ['gastado' => bcadd($saldo['gastado'], $horas, 2), 'saldo' => bcsub($saldo['saldo'], $horas, 2), 'gasto_horas' => $horas,
+            return [$g => array_merge($saldo, ['gastado' => bcadd($saldo['gastado'], $horas, 2), 'saldo' => bcsub($saldo['saldo'], $horas, 2), 'gasto_horas' => $horas, 'gasto_planilla' => $planilla,
                 'pasa_costo' => $filas->contains('pasa_costo', true),
                 'pasa_cantidad' => $filas->contains('pasa_cantidad', true),
                 'fuera' => $lineas->filter(fn ($l) => self::esFuera($l))->count(),
@@ -256,12 +270,44 @@ class ControlGasto
     /** Las horas de la mano de obra y de los equipos en toda la obra, con su costo. */
     public function horas(): array
     {
-        return ['moneda' => $this->presupuesto->moneda] + HorasApu::ver($this->proyecto, $this->presupuesto, $this->recursosDeLaObra()) + HorasTym::avisos($this->proyecto);
+        return ['moneda' => $this->presupuesto->moneda] + HorasApu::ver($this->proyecto, $this->presupuesto, $this->recursosDeLaObra(), $this->tarifas()) + HorasTym::avisos($this->proyecto);
     }
 
     public function guardarHoras(Empleado $quien, array $filas): void
     {
         HorasApu::guardar($quien, $this->presupuesto, $this->recursosDeLaObra(), $filas);
+    }
+
+    /** Las planillas están en soles: en un presupuesto en otra moneda no se usan. */
+    private function tarifas(): Collection
+    {
+        return $this->tarifas ??= $this->presupuesto->moneda === 'PEN' ? PlanillaHoras::tarifas($this->proyecto) : collect();
+    }
+
+    /** Lo que cuestan las horas de los adicionales en quincenas con planilla: se pagaron en la de esta obra, pero son gasto de ellos. */
+    private function enAdicionales(): string
+    {
+        if ($this->proyecto->proyecto_padre_id !== null || $this->tarifas()->isEmpty()) {
+            return '0.00';
+        }
+
+        return Proyecto::where('proyecto_padre_id', $this->proyecto->id)->get()->reduce(function (string $s, Proyecto $p) {
+            $suyo = self::de($p);
+            $r = $suyo && ! $suyo->esTym() ? $suyo->resumen()['horas']['mano_obra']['pagado_en_partidas'] : '0.00';
+
+            return bcadd($s, $r, 2);
+        }, '0.00');
+    }
+
+    /** Las quincenas con horas de mano de obra y sin planilla: su costo es un estimado. @return Collection<int, string> el primer día de cada una */
+    private function sinPlanilla(): Collection
+    {
+        $principal = $this->proyecto->proyecto_padre_id ?? $this->proyecto->id;
+        $tareo = $principal !== $this->proyecto->id ? collect() : DB::table('tareo_dias as d')->join('tareo_trabajadores as tt', 'tt.id', '=', 'd.tareo_trabajador_id')->join('tareos as t', 't.id', '=', 'tt.tareo_id')
+            ->where('t.proyecto_id', $principal)->whereNotNull('tt.trabajador_id')->where('d.horas', '>', 0)->whereIn('d.rrhh_leyenda_tareo_id', HistorialTrabajador::letras($this->proyecto->empresa_id)[0] ?: [0])->distinct()->selectRaw('d.fecha::text AS fecha')->get()->pluck('fecha');
+        $reportes = ($this->reportadas ??= HorasApu::deLosReportes($this->proyecto))->flatten(2)->where('tipo', 'mano_obra')->pluck('fecha');
+
+        return $tareo->merge($reportes)->unique()->filter(fn ($f) => PlanillaHoras::deFecha($this->tarifas(), $f) === null)->map(fn ($f) => PlanillaHoras::quincena($f))->unique()->sort()->values();
     }
 
     public function esTym(): bool
@@ -306,7 +352,8 @@ class ControlGasto
     }
 
     /**
-     * La mano de obra y los equipos con sus horas de los reportes diarios aprobados y lo que cuestan. El equipo con
+     * La mano de obra y los equipos con sus horas de los reportes diarios aprobados y lo que cuestan: cada día, lo de
+     * su planilla; si no la hay o ese cargo no tiene horas en el tareo, el precio del APU. El equipo con
      * una orden (alquilado) ya cuesta por ella: sus horas se ven y no se cobran otra vez.
      *
      * @param  list<array<string, mixed>>  $recursos
@@ -334,12 +381,23 @@ class ControlGasto
             $cambiado = $this->costos[$x['tipo'].'|'.HorasTym::clave($x['descripcion'])] ?? null;
             $costo = $cambiado ?? ($x['precio'] !== null ? Apu::redondear($x['precio'], 2) : ($suyas->isEmpty() ? null : ($this->precios ??= HorasApu::preciosDeLaObra($this->recursosDeLaObra()))[$clave] ?? null));
             $conOrden = $x['compras']->contains(fn ($l) => $l->monto !== null);
-            $gasto = $costo === null || $conOrden ? '0.00' : Apu::redondear(bcmul($reales, $costo, 8), 2);
+            // Cada día con su planilla, si la hay, y el costo real de su hora.
+            $suyas = $suyas->map(function ($h) use ($x) {
+                $t = $x['tipo'] === 'mano_obra' ? PlanillaHoras::deFecha($this->tarifas(), $h->fecha) : null;
+
+                return (object) ((array) $h + ['cubierto' => $t !== null, 'costo_real' => $t['costos'][PlanillaHoras::cargo($h->descripcion)] ?? null]);
+            });
+            $cuesta = fn (Collection $hs) => $conOrden ? '0.00' : Apu::redondear($hs->reduce(fn ($s, $h) => bcadd($s, bcmul($h->horas, $h->costo_real ?? $costo ?? '0', 10), 10), '0'), 2);
+            [$cubiertas, $sinCubrir] = $suyas->partition('cubierto');
+            $gastoPlanilla = $cuesta($cubiertas);
+            $gasto = bcadd($gastoPlanilla, $cuesta($sinCubrir), 2);
+            $conReal = $suyas->whereNotNull('costo_real');
             $saldo = bcsub($x['saldo'], $gasto, 2);
 
             return array_merge($x, ['gastado' => bcadd($x['gastado'], $gasto, 2), 'saldo' => $saldo, 'pasa_costo' => bccomp($saldo, '0', 2) < 0,
                 'horas' => ['reales' => $reales, 'gasto' => $gasto, 'pasa' => bccomp($reales, $x['cantidad'], 2) > 0, 'costo' => $costo, 'cambiado' => $cambiado !== null, 'con_orden' => $conOrden,
-                    'dias' => $suyas->map(fn ($h) => ['fecha' => $h->fecha, 'horas' => $h->horas, 'cuadrilla' => $h->cuadrilla, 'cuadrilla_apu' => $h->cuadrilla_apu,
+                    'gasto_planilla' => $gastoPlanilla, 'horas_pagadas' => $conReal->reduce(fn ($s, $h) => bcadd($s, $h->horas, 2), '0.00'),
+                    'dias' => $suyas->map(fn ($h) => ['fecha' => $h->fecha, 'horas' => $h->horas, 'real' => $h->costo_real !== null, 'costo' => ($c = $h->costo_real ?? $costo) === null ? null : Apu::redondear($c, 2), 'cuadrilla' => $h->cuadrilla, 'cuadrilla_apu' => $h->cuadrilla_apu,
                         'refuerzo' => ReportesDiarios::refuerzo($h->cuadrilla, $h->cuadrilla_apu), 'motivo' => $h->motivo,
                         'personal' => $gente->where('fecha', $h->fecha)->map(fn ($g) => ['nombre' => $g->nombre, 'horas' => $g->horas])->values()])->values(),
                     // Cada persona con todas sus horas en esta partida.

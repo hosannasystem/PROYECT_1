@@ -8,11 +8,12 @@ import HorasTym from './HorasTym.vue'
 import HorasApu from './HorasApu.vue'
 import { opcionesControlGasto, verControlGasto } from '@/api/controlGasto'
 import { numeroS10, simboloMoneda, nombreProyecto, sumarMontos as sumar, GRUPOS_COSTO } from '@/utils/presupuesto'
+import { nombreQuincena } from '@/utils/planilla'
 
 /**
  * «Control del gasto» (gerente y administrador corporativo): el costo directo de los APUs
  * contra las órdenes de compra, por partida y para los grupos marcados. La mano de
- * obra y los equipos propios van por sus horas: en cada partida, las de sus reportes diarios; en el total, las de toda la obra. Al tocar una partida se ve cada
+ * obra y los equipos propios van por sus horas: en cada partida, las de sus reportes diarios; en el total, las de toda la obra. En las quincenas con planilla, la mano de obra es lo que se pagó. Al tocar una partida se ve cada
  * insumo con sus pedidos y órdenes. En otras pestañas, los gastos generales y lo que se compró fuera del presupuesto. Un
  * presupuesto TYM no tiene APUs: su costo directo se ve por monto.
  */
@@ -79,16 +80,21 @@ const porGrupos = computed(() => (datos.value?.partidas || []).filter((p) => gru
 const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
 /** Lo que cuestan las horas de los grupos marcados en toda la obra. Las de los reportes diarios ya están en sus partidas: son parte de las del tareo, no otras. */
 const HORAS = { mano_obra: { gasto_de: 'Mano de obra', segun: 'el tareo', faltan: ['cargo del tareo', 'cargos del tareo'] }, equipo: { gasto_de: 'Equipos propios', segun: 'los partes de equipos', faltan: ['equipo de los partes', 'equipos de los partes'] } }
-const horas = computed(() => Object.entries(datos.value?.horas || {}).filter(([g]) => marcado(g)).map(([g, h]) => ({ ...h, ...HORAS[g], grupo: g, sin_partida: Math.max(0, sumar([h.gasto, -h.en_partidas])) })))
+const horas = computed(() => Object.entries(datos.value?.horas || {}).filter(([g]) => marcado(g)).map(([g, h]) => ({ ...h, ...HORAS[g], grupo: g, sin_partida: Math.max(0, sumar([h.gasto, -h.en_partidas])), pagado_sin_partida: Math.max(0, sumar([h.pagado, -h.pagado_en_partidas, g === 'mano_obra' ? -datos.value.planillas.en_adicionales : 0])) })))
+/** Las horas y lo pagado se dividen con decimales: hasta 5 céntimos no son una diferencia. */
+const DIFERENCIA = 0.05
 /** Lo que falta sumar a las partidas para tener todas las horas de la obra. */
-const sinPartida = computed(() => sumar(horas.value.map((h) => h.sin_partida)))
-const conHoras = computed(() => horas.value.some((h) => Number(h.gasto) || Number(h.en_partidas)))
+const sinPartida = computed(() => sumar(horas.value.flatMap((h) => [h.sin_partida, h.pagado_sin_partida])))
+const conHoras = computed(() => horas.value.some((h) => Number(h.gasto) || Number(h.en_partidas) || Number(h.pagado) || Number(h.pagado_en_partidas)))
 /** Los grupos marcados sin órdenes ni horas: su saldo es todo lo presupuestado. */
-const sinGasto = computed(() => GRUPOS_COSTO.filter((g) => marcado(g.valor) && presupuestoDe(g.valor) && !Number(datos.value.horas[g.valor]?.gasto) && !datos.value.partidas.some((p) => Number(p.grupos[g.valor]?.gastado) || Number(p.grupos[g.valor]?.en_tramite))).map((g) => g.texto))
+const sinGasto = computed(() => GRUPOS_COSTO.filter((g) => marcado(g.valor) && presupuestoDe(g.valor) && !Number(datos.value.horas[g.valor]?.gasto) && !Number(datos.value.horas[g.valor]?.pagado) && !datos.value.partidas.some((p) => Number(p.grupos[g.valor]?.gastado) || Number(p.grupos[g.valor]?.en_tramite))).map((g) => g.texto))
 const avisosGasto = computed(() => [
   sinGasto.value.length && `${sinGasto.value.join(', ')}: todavía sin gasto registrado. Su saldo es todo lo presupuestado.`,
-  ...horas.value.filter((h) => h.sin_partida).map((h) => `${h.gasto_de}: ${h.segun} suma ${dinero(h.gasto)}. ${dinero(h.en_partidas)} ya están en sus partidas, por los reportes diarios aprobados; los otros ${dinero(h.sin_partida)} están solo en el total de arriba.`.replace('equipos suma ', 'equipos suman ')),
-  ...horas.value.filter((h) => sumar([h.en_partidas, -h.gasto]) > 0).map((h) => `${h.gasto_de}: los reportes diarios aprobados suman ${dinero(h.en_partidas)} y ${h.segun}, ${dinero(h.gasto)}. Revisa si falta llenar algo; el total lleva lo de los reportes.`),
+  ...horas.value.filter((h) => Number(h.pagado)).map((h) => `Mano de obra según la planilla: se pagó ${dinero(h.pagado)}. ${dinero(h.pagado_en_partidas)} ya están en sus partidas, por los reportes diarios aprobados${Number(datos.value.planillas.en_adicionales) ? `; ${dinero(datos.value.planillas.en_adicionales)} son de sus adicionales` : ''}${h.pagado_sin_partida > DIFERENCIA ? `; los otros ${dinero(h.pagado_sin_partida)} no tienen partida y están solo en el total de arriba` : ''}.`),
+  ...horas.value.filter((h) => Number(h.pagado) && sumar([h.pagado_en_partidas, datos.value.planillas.en_adicionales, -h.pagado]) > DIFERENCIA).map(() => 'Mano de obra: los reportes diarios tienen más horas que el tareo en alguna quincena con planilla. Revisa el tareo: el costo de las partidas sale más alto que lo pagado.'),
+  marcado('mano_obra') && horas.value.some((h) => Number(h.pagado) || Number(h.pagado_en_partidas)) && datos.value.planillas.faltan.length && `Mano de obra estimada con el precio del APU, porque falta la planilla: ${datos.value.planillas.faltan.map(nombreQuincena).join('; ')}.`,
+  ...horas.value.filter((h) => h.sin_partida).map((h) => `${h.gasto_de}${Number(h.pagado) ? ' sin planilla' : ''}: ${h.segun} suma ${dinero(h.gasto)}. ${dinero(h.en_partidas)} ya están en sus partidas, por los reportes diarios aprobados; los otros ${dinero(h.sin_partida)} están solo en el total de arriba.`.replace('equipos suma ', 'equipos suman ')),
+  ...horas.value.filter((h) => sumar([h.en_partidas, -h.gasto]) > 0).map((h) => `${h.gasto_de}${Number(h.pagado) ? ' sin planilla' : ''}: los reportes diarios aprobados suman ${dinero(h.en_partidas)} y ${h.segun}, ${dinero(h.gasto)}. Revisa si falta llenar algo; el total lleva lo de los reportes.`),
   ...horas.value.filter((h) => h.sin_enlazar).map((h) => `Falta decir a qué recurso ${h.sin_enlazar === 1 ? 'va' : 'van'} ${h.sin_enlazar} ${h.faltan[h.sin_enlazar === 1 ? 0 : 1]}: sus horas no se suman.`),
 ].filter(Boolean))
 const filas = computed(() => porGrupos.value.filter((p) => !soloMovidas.value || conMovimiento(p)))

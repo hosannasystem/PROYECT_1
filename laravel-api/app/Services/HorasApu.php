@@ -19,6 +19,8 @@ use Illuminate\Validation\ValidationException;
  * - HH: cada cargo del tareo contra la mano de obra de los APUs.
  * - HM: cada equipo de los partes diarios contra los equipos de los APUs. El
  *   costo se cuenta solo si es propio: el alquilado ya cuesta por su orden.
+ * - En las quincenas con planilla, la mano de obra cuesta lo pagado y no sus
+ *   horas por el precio del APU; en las demás, ese precio la estima.
  * - Cada uno va solo al recurso de su mismo nombre y cuesta lo del APU,
  *   mientras nadie lo cambie. Lo que no tiene recurso se muestra aparte.
  */
@@ -26,13 +28,28 @@ class HorasApu
 {
     public const TIPOS = ['hh' => 'mano_obra', 'hm' => 'equipo'];
 
-    /** @param  Collection<int, array<string, mixed>>  $recursos  los de todas las partidas (ControlGasto::otrosRecursos) */
-    public static function ver(Proyecto $proyecto, Presupuesto $p, Collection $recursos): array
+    /**
+     * @param  Collection<int, array<string, mixed>>  $recursos  los de todas las partidas (ControlGasto::otrosRecursos)
+     * @param  Collection  $tarifas  las quincenas con planilla (PlanillaHoras::tarifas)
+     */
+    public static function ver(Proyecto $proyecto, Presupuesto $p, Collection $recursos, Collection $tarifas): array
     {
         $guardado = PresupuestoHora::where('presupuesto_id', $p->id)->get()->groupBy('tipo')->map->keyBy('clave');
-        $horas = ['hh' => $proyecto->proyecto_padre_id === null ? HorasTym::delTareo($proyecto) : collect(), 'hm' => self::deLosPartes($proyecto)];
+        $horas = ['hh' => $proyecto->proyecto_padre_id === null ? self::conPlanillas($proyecto, HorasTym::delTareo($proyecto), $tarifas) : collect(), 'hm' => self::deLosPartes($proyecto)];
 
         return collect(self::TIPOS)->map(fn (string $grupo, string $tipo) => self::comparar(self::enHoras($recursos, $tipo), $guardado[$tipo] ?? collect(), $horas[$tipo]))->all();
+    }
+
+    /** Al tareo se le agrega lo pagado en las planillas a cada cargo; sin planillas que valgan, ninguna de sus horas está cubierta. */
+    private static function conPlanillas(Proyecto $proyecto, Collection $tareo, Collection $tarifas): Collection
+    {
+        if ($tarifas->isEmpty()) {
+            return $tareo->map(fn ($x) => array_merge($x, ['cubiertas' => '0']));
+        }
+        $ids = DB::table('trabajadores')->where('proyecto_id', $proyecto->id)->whereNotNull('dni')->pluck('id', 'dni');
+
+        return $tareo->concat($tarifas->flatMap(fn ($t) => $t['pagos']->map(fn ($x) => ['clave' => HorasTym::clave($x->categoria), 'mes' => substr($t['desde'], 0, 7),
+            'quien' => (string) ($ids[$x->dni] ?? "dni {$x->dni}"), 'horas' => '0', 'otras' => '0', 'cubiertas' => '0', 'pagado' => $x->monto])));
     }
 
     /**
@@ -138,12 +155,16 @@ class HorasApu
             $recurso = $suyo?->no_cuenta ? null : ($recursos->has($suyo?->recurso_clave ?? '') ? $suyo->recurso_clave : $porNombre->get($nombre));
             $alquilado = $g[0]['alquilado'] ?? false;
             $total = HorasTym::sumar($g, 'horas');
+            $pagado = HorasTym::sumar($g->whereNotNull('pagado'), 'pagado');
+            $estimadas = bcsub($total, HorasTym::sumar($g->whereNotNull('cubiertas'), 'cubiertas'), 2);
             $costo = $recurso === null || $alquilado ? null : ($suyo?->costo ?? $recursos[$recurso]['precio']);
 
             return ['clave' => $clave, 'nombre' => $nombre, 'recurso_clave' => $recurso, 'no_cuenta' => (bool) $suyo?->no_cuenta, 'alquilado' => $alquilado,
                 'cuantos' => $g->unique('quien')->count(), 'horas' => $total, 'otras' => HorasTym::sumar($g, 'otras'),
                 'costo' => $costo, 'costo_cambiado' => $costo !== null && $suyo?->costo !== null ? $suyo->actualizado_nombre : null,
-                'gasto' => $costo === null ? '0.00' : Apu::redondear(bcmul($total, $costo, 8), 2)];
+                // Lo pagado en las planillas y, donde no hay, las horas por su costo.
+                'pagado' => $pagado, 'horas_estimadas' => $estimadas, 'gasto_estimado' => $estimado = $costo === null ? '0.00' : Apu::redondear(bcmul($estimadas, $costo, 8), 2),
+                'gasto' => $costo === null ? '0.00' : bcadd($pagado, $estimado, 2)];
         });
         [$sueltos, $con] = $quienes->partition(fn ($x) => $x['recurso_clave'] === null);
         $con = $con->groupBy('recurso_clave');
@@ -152,20 +173,21 @@ class HorasApu
             $suyos = $con[$clave] ?? collect();
             $reales = HorasTym::sumar($suyos, 'horas');
             $gasto = HorasTym::sumar($suyos, 'gasto');
+            $pagado = HorasTym::sumar($suyos, 'pagado');
 
             return $r + [
                 'reales' => $reales, 'otras' => HorasTym::sumar($suyos, 'otras'), 'saldo' => bcsub($r['presupuestadas'], $reales, 2),
                 'pasa' => bccomp($reales, $r['presupuestadas'], 2) > 0,
                 'avance' => bccomp($r['presupuestadas'], '0', 2) > 0 ? round((float) $reales * 100 / (float) $r['presupuestadas'], 1) : null,
-                'gasto' => $gasto, 'saldo_monto' => bcsub($r['monto'], $gasto, 2),
-                'quienes' => $suyos->values(), 'meses' => HorasTym::porMes($horas->whereIn('clave', $suyos->pluck('clave'))),
+                'gasto' => $gasto, 'pagado' => $pagado, 'gasto_estimado' => bcsub($gasto, $pagado, 2), 'saldo_monto' => bcsub($r['monto'], $gasto, 2),
+                'quienes' => $suyos->values(), 'meses' => HorasTym::porMes($horas->whereIn('clave', $suyos->pluck('clave'))->whereNull('pagado')),
             ];
         })->values();
         [$noCuentan, $sinEnlazar] = $sueltos->partition(fn ($x) => $x['no_cuenta']);
 
         return [
             'filas' => $filas,
-            'total' => array_map(fn ($c) => HorasTym::sumar($filas, $c), array_combine($c = ['presupuestadas', 'reales', 'otras', 'saldo', 'monto', 'gasto', 'saldo_monto'], $c)),
+            'total' => array_map(fn ($c) => HorasTym::sumar($filas, $c), array_combine($c = ['presupuestadas', 'reales', 'otras', 'saldo', 'monto', 'gasto', 'pagado', 'gasto_estimado', 'saldo_monto'], $c)),
             'sin_enlazar' => $sinEnlazar->map(fn ($x) => $x + ['sugerida' => HorasTym::sugerida($x['nombre'], $nombres)])->values(),
             'no_cuentan' => $noCuentan->values(),
         ];

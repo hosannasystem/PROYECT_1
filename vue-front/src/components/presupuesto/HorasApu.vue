@@ -8,7 +8,8 @@ import { mesTexto, notasHoras } from '@/utils/horasObra'
 
 /**
  * Horas reales contra las de los APUs, por toda la obra, y lo que cuestan: la
- * mano de obra (HH) por cargo del tareo y los equipos (HM) por los partes
+ * mano de obra (HH) por cargo del tareo (en las quincenas con planilla, lo
+ * pagado) y los equipos (HM) por los partes
  * diarios. Cada cargo va solo al recurso de su mismo nombre y cuesta lo del
  * APU; el administrador corporativo cambia las dos cosas. `cambio`: hay que
  * volver a leer los totales del control del gasto.
@@ -27,7 +28,7 @@ const tarjetas = computed(() => {
   const t = d.value.total
   return [
     { clave: 'presupuestadas', texto: 'Presupuestado', valor: dinero(t.monto), abajo: `${numeroS10(t.presupuestadas)} horas` },
-    { clave: 'reales', texto: hh.value ? 'Gastado (tareo)' : 'Gastado (equipos propios)', valor: dinero(t.gasto), abajo: `${numeroS10(t.reales)} horas${hh.value ? '' : ', con las de los alquilados'}` },
+    { clave: 'reales', texto: hh.value ? (Number(t.pagado) ? 'Gastado (planilla y tareo)' : 'Gastado (tareo)') : 'Gastado (equipos propios)', valor: dinero(t.gasto), abajo: `${numeroS10(t.reales)} horas${hh.value ? '' : ', con las de los alquilados'}` },
     { clave: 'saldo', texto: 'Saldo', valor: dinero(t.saldo_monto), abajo: `${numeroS10(t.saldo)} horas`, rojo: Number(t.saldo_monto) < 0 },
     { clave: 'avance', texto: 'Horas usadas', valor: Number(t.presupuestadas) ? `${numeroS10((Number(t.reales) * 100) / Number(t.presupuestadas))} %` : '—' },
   ]
@@ -101,7 +102,7 @@ async function guardarEditado() {
       <el-alert v-for="n in notas" :key="n" class="!mb-3" type="info" show-icon :closable="false" :title="n" data-nota-horas />
 
       <section v-if="d.sin_enlazar.length" class="mb-5 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-700 dark:bg-amber-950/30" data-sin-enlazar>
-        <h3 class="font-semibold">{{ hh ? 'Cargos del tareo' : 'Equipos de los partes diarios' }} sin enlazar</h3>
+        <h3 class="font-semibold">{{ hh ? 'Cargos del tareo o de la planilla' : 'Equipos de los partes diarios' }} sin enlazar</h3>
         <p class="mb-2 text-sm text-gray-600 dark:text-gray-300">
           Ningún recurso de los APUs se llama igual, y sus horas todavía no se suman.
           {{ puedeEditar ? 'Elige a cuál va cada uno (te proponemos el más parecido: revísalo) y guarda. Se hace una sola vez.' : 'Los enlaza el administrador corporativo.' }}
@@ -110,6 +111,7 @@ async function guardarEditado() {
           <el-table-column :label="hh ? 'Cargo en el tareo' : 'Equipo'" prop="clave" min-width="200" />
           <el-table-column :label="hh ? 'Trabajadores' : 'Unidades'" prop="cuantos" width="105" align="center" />
           <el-table-column label="Horas" width="100" align="right"><template #default="{ row }">{{ numeroS10(row.horas) }}</template></el-table-column>
+          <el-table-column v-if="d.sin_enlazar.some((x) => Number(x.pagado))" label="Pagado" width="110" align="right"><template #default="{ row }">{{ numeroS10(row.pagado) }}</template></el-table-column>
           <el-table-column v-if="puedeEditar" label="Va a" min-width="300">
             <template #default="{ row }">
               <el-select v-model="elegidos[row.clave]" filterable clearable size="small" placeholder="Elige" class="w-full" :data-enlazar="row.clave">
@@ -133,7 +135,7 @@ async function guardarEditado() {
         </div>
         <p class="mb-2 text-xs text-gray-500">
           Es de toda la obra, no de cada partida. Abre la flecha para ver {{ hh ? 'cada cargo, su costo por hora' : 'cada equipo, su costo por hora' }} y sus horas mes a mes.
-          {{ hh ? 'Solo cuentan las horas trabajadas; los días libres, permisos y descansos pagados se dicen aparte.' : 'Un equipo alquilado no suma costo por sus horas: ya cuesta por su orden.' }}
+          {{ hh ? 'Solo cuentan las horas trabajadas; los días libres, permisos y descansos pagados se dicen aparte. En las quincenas con planilla, el gasto es lo pagado; en las demás, las horas por su costo (estimado).' : 'Un equipo alquilado no suma costo por sus horas: ya cuesta por su orden.' }}
         </p>
         <el-table :data="d.filas" border size="small" row-key="clave" data-tabla-horas>
           <el-table-column type="expand">
@@ -147,7 +149,10 @@ async function guardarEditado() {
                     <el-table-column label="Costo por hora" width="170" align="right">
                       <template #default="{ row: x }">
                         <span v-if="x.alquilado" class="text-gray-500">Por su orden</span>
-                        <template v-else>{{ numeroS10(x.costo, 4) }}<div class="text-gray-500">{{ x.costo_cambiado ? `lo puso ${x.costo_cambiado}` : 'el del APU' }}</div></template>
+                        <template v-else>
+                          <div v-if="Number(x.pagado)" data-pagado-planilla>{{ numeroS10(x.pagado) }} de la planilla</div>
+                          <template v-if="!Number(x.pagado) || Number(x.horas_estimadas)">{{ numeroS10(x.costo, 4) }}<div class="text-gray-500">{{ x.costo_cambiado ? `lo puso ${x.costo_cambiado}` : 'el del APU' }}{{ Number(x.pagado) ? `, para ${numeroS10(x.horas_estimadas)} h sin planilla` : '' }}</div></template>
+                        </template>
                       </template>
                     </el-table-column>
                     <el-table-column label="Costo" width="110" align="right"><template #default="{ row: x }"><b>{{ x.alquilado ? '' : numeroS10(x.gasto) }}</b></template></el-table-column>
@@ -192,7 +197,7 @@ async function guardarEditado() {
         <template v-if="editando.va !== NO_CUENTA && !editando.alquilado">
           <div class="mb-1 mt-4 text-sm font-semibold">Costo real por hora ({{ simboloMoneda(datos.moneda) }})</div>
           <el-input v-model="editando.costo" inputmode="decimal" :placeholder="`${numeroS10(precioDe, 4)} (el del APU)`" data-costo-hora @input="(v) => (editando.costo = v.replace(',', '.').replace(/[^0-9.]/g, ''))" @keyup.enter="guardarEditado" />
-          <p class="mt-1 text-xs text-gray-500">Vacío, vale el del APU. Se aplica a todas sus horas, también a las de meses anteriores.</p>
+          <p class="mt-1 text-xs text-gray-500">Vacío, vale el del APU. Se aplica a todas sus horas, también a las de meses anteriores.{{ hh ? ' Donde hay planilla vale lo pagado, no este costo.' : '' }}</p>
         </template>
       </template>
       <template #footer>

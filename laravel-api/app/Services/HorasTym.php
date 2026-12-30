@@ -110,7 +110,7 @@ class HorasTym
         return trim(mb_substr(trim(preg_replace('/\s+/', ' ', mb_strtoupper(Str::ascii($texto)))), 0, 200));
     }
 
-    /** Horas por cargo, mes y trabajador. @return Collection<int, array{clave: string, mes: string, quien: string, horas: string, otras: string}> */
+    /** Horas por cargo, mes y trabajador; `cubiertas`: las trabajadas en quincenas con planilla. @return Collection<int, array{clave: string, mes: string, quien: string, horas: string, otras: string, cubiertas: string}> */
     public static function delTareo(Proyecto $p): Collection
     {
         $asiste = HistorialTrabajador::letras($p->empresa_id)[0] ?: [0];
@@ -121,8 +121,9 @@ class HorasTym
             ->groupByRaw("tt.cargo, tt.categoria, tt.trabajador_id, to_char(d.fecha, 'YYYY-MM')")
             ->selectRaw("tt.cargo, tt.categoria, tt.trabajador_id, to_char(d.fecha, 'YYYY-MM') AS mes,
                 COALESCE(SUM(d.horas) FILTER (WHERE d.rrhh_leyenda_tareo_id IN ($marcas)), 0) AS horas,
-                COALESCE(SUM(d.horas) FILTER (WHERE d.rrhh_leyenda_tareo_id NOT IN ($marcas)), 0) AS otras", [...$asiste, ...$asiste])->get()
-            ->map(fn ($f) => ['clave' => self::clave($f->cargo ?: ($f->categoria ?: 'SIN CARGO')) ?: 'SIN CARGO', 'mes' => $f->mes, 'quien' => (string) $f->trabajador_id, 'horas' => $f->horas, 'otras' => $f->otras]);
+                COALESCE(SUM(d.horas) FILTER (WHERE d.rrhh_leyenda_tareo_id NOT IN ($marcas)), 0) AS otras,
+                COALESCE(SUM(d.horas) FILTER (WHERE d.rrhh_leyenda_tareo_id IN ($marcas) AND EXISTS (SELECT 1 FROM planillas pl WHERE pl.proyecto_id = t.proyecto_id AND d.fecha BETWEEN pl.desde AND pl.hasta)), 0) AS cubiertas", [...$asiste, ...$asiste, ...$asiste])->get()
+            ->map(fn ($f) => ['clave' => self::clave($f->cargo ?: ($f->categoria ?: 'SIN CARGO')) ?: 'SIN CARGO', 'mes' => $f->mes, 'quien' => (string) $f->trabajador_id, 'horas' => $f->horas, 'otras' => $f->otras, 'cubiertas' => $f->cubiertas]);
     }
 
     private static function deLosPartes(Proyecto $p): Collection

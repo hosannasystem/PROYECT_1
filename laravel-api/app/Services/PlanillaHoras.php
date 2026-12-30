@@ -69,6 +69,41 @@ class PlanillaHoras
         ];
     }
 
+    /**
+     * Las quincenas con planilla de esa obra (de la principal) y lo que costó de verdad la hora de cada cargo en ellas:
+     * el mismo «Costo real por hora» de ver(), sin redondear. El cargo sin horas en el tareo no tiene costo.
+     *
+     * @return Collection<int, array{desde: string, hasta: string, costos: array<string, string>, pagos: Collection}>
+     */
+    public static function tarifas(Proyecto $proyecto): Collection
+    {
+        $principal = $proyecto->proyecto_padre_id ? Proyecto::find($proyecto->proyecto_padre_id) : $proyecto;
+        $planillas = Planilla::where('proyecto_id', $principal->id)->orderBy('desde')->get();
+        if ($planillas->isEmpty()) {
+            return collect();
+        }
+        $pagos = DB::table('planilla_trabajadores')->whereIn('planilla_id', $planillas->pluck('id'))->orderBy('nombre')->get()->groupBy('planilla_id');
+        $tareo = self::tareo($principal, $planillas->first()->desde->toDateString(), $planillas->last()->hasta->toDateString());
+
+        return $planillas->map(function (Planilla $p) use ($principal, $pagos, $tareo) {
+            [$desde, $hasta] = [$p->desde->toDateString(), $p->hasta->toDateString()];
+            $suyo = $tareo->filter(fn ($x) => $desde <= $x->fecha && $x->fecha <= $hasta)->each(fn ($x) => $x->planilla_id = $p->id);
+            $costos = self::personas($principal, $pagos[$p->id] ?? collect(), $suyo)->groupBy('cargo')->map(function (Collection $g) {
+                $horas = HorasTym::sumar($g, 'horas_pagadas');
+
+                return bccomp($horas, '0', 2) > 0 ? bcdiv(HorasTym::sumar($g, 'pagado_con_horas'), $horas, 10) : null;
+            })->filter()->all();
+
+            return ['desde' => $desde, 'hasta' => $hasta, 'costos' => $costos, 'pagos' => $pagos[$p->id] ?? collect()];
+        });
+    }
+
+    /** La quincena con planilla de una fecha. @param  Collection  $tarifas  de tarifas() */
+    public static function deFecha(Collection $tarifas, string $fecha): ?array
+    {
+        return $tarifas->first(fn ($t) => $t['desde'] <= $fecha && $fecha <= $t['hasta']);
+    }
+
     /** Horas de cada trabajador por día: trabajadas y, aparte, las pagadas de días libres y permisos. */
     private static function tareo(Proyecto $p, string $desde, string $hasta): Collection
     {
@@ -151,7 +186,8 @@ class PlanillaHoras
         })->all();
     }
 
-    private static function quincena(string $fecha): string
+    /** El primer día de su quincena. */
+    public static function quincena(string $fecha): string
     {
         return substr($fecha, 0, 8).((int) substr($fecha, 8) <= 15 ? '01' : '16');
     }
