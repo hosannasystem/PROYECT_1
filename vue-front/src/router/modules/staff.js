@@ -138,7 +138,7 @@ export default [
     meta: { actor: 'staff', permission: 'proyectos.administrar' },
   },
   {
-    // «Planilla quincenal»: lo que costó cada trabajador.
+    // «Planillas»: lo que costó cada persona.
     path: '/staff/planillas',
     name: 'staff-planillas',
     component: () => import('@/views/staff/Planillas.vue'),

@@ -4,20 +4,25 @@ namespace App\Http\Controllers;
 
 use App\Models\Empleado;
 use App\Models\Planilla;
+use App\Models\PlanillaMensual;
 use App\Models\Proyecto;
 use App\Models\Trabajador;
 use App\Services\PlanillaExcel;
 use App\Services\PlanillaHoras;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /** «Planilla quincenal»: la sube el administrador corporativo; la ven también el gerente y Recursos Humanos. */
 class PlanillaController extends Controller
 {
+    public const CON_ERRORES = 'La planilla tiene errores: corrígelos en tu Excel y vuelve a subirla. No se guardó nada.';
+
+    /** `mensual`: también ve la del régimen general. */
     public function opciones(Request $request)
     {
-        return response()->json(['proyectos' => Planilla::proyectos($request->user())->map(fn (Proyecto $p) => $p->only(['id', 'codigo', 'nombre']))->values()]);
+        return response()->json(['mensual' => PlanillaMensual::ve($request->user()), 'proyectos' => Planilla::proyectos($request->user())->map(fn (Proyecto $p) => $p->only(['id', 'codigo', 'nombre']))->values()]);
     }
 
     public function show(Request $request, Proyecto $proyecto)
@@ -46,16 +51,13 @@ class PlanillaController extends Controller
     public function importar(Request $request, Proyecto $proyecto)
     {
         $quien = $this->administrador($request, $proyecto);
-        $request->validate(['archivo' => ['required', 'file', 'max:10240', 'mimes:xlsx,xls'], 'guardar' => ['nullable', 'boolean']], [
-            'archivo.required' => 'Elige el archivo de Excel.', 'archivo.max' => 'El archivo pesa demasiado (máximo 10 MB).', 'archivo.mimes' => 'El archivo debe ser de Excel (.xlsx o .xls).',
-        ]);
-        $archivo = $request->file('archivo');
+        $archivo = self::archivo($request);
         $leido = PlanillaExcel::revisar($archivo->getRealPath(), $proyecto);
         if (! $request->boolean('guardar')) {
             return response()->json($leido);
         }
         if ($leido['con_errores']) {
-            return response()->json(['message' => 'La planilla tiene errores: corrígelos en tu Excel y vuelve a subirla. No se guardó nada.'] + $leido, 422);
+            return response()->json(['message' => self::CON_ERRORES] + $leido, 422);
         }
         Planilla::guardar($quien, $proyecto, $leido, $archivo->getClientOriginalName());
 
@@ -68,6 +70,15 @@ class PlanillaController extends Controller
         Planilla::where('proyecto_id', $proyecto->id)->findOrFail($planilla)->delete();
 
         return response()->json($this->datos($request, $proyecto));
+    }
+
+    public static function archivo(Request $request): UploadedFile
+    {
+        $request->validate(['archivo' => ['required', 'file', 'max:10240', 'mimes:xlsx,xls'], 'guardar' => ['nullable', 'boolean']], [
+            'archivo.required' => 'Elige el archivo de Excel.', 'archivo.max' => 'El archivo pesa demasiado (máximo 10 MB).', 'archivo.mimes' => 'El archivo debe ser de Excel (.xlsx o .xls).',
+        ]);
+
+        return $request->file('archivo');
     }
 
     private function revisarAcceso(Request $request, Proyecto $proyecto): void

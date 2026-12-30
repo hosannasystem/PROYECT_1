@@ -1,4 +1,4 @@
-// Ayudas de la «Planilla quincenal».
+// Ayudas de las planillas.
 import { mesTexto } from './horasObra'
 
 const ORDEN = ['OPERARIO', 'OFICIAL', 'PEON']

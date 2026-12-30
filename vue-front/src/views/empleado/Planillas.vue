@@ -1,12 +1,12 @@
 <script setup>
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
-import PlanillaQuincenal from '@/components/planilla/PlanillaQuincenal.vue'
+import PlanillasObra from '@/components/planilla/PlanillasObra.vue'
 
-// «Planilla quincenal»: la sube el administrador corporativo; Recursos Humanos solo la ve.
+// «Planillas»: las sube el administrador corporativo; Recursos Humanos solo ve la quincenal.
 </script>
 
 <template>
   <EmpleadoLayout>
-    <PlanillaQuincenal quien="empleado" />
+    <PlanillasObra quien="empleado" />
   </EmpleadoLayout>
 </template>

@@ -1,20 +1,19 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Upload, Delete } from '@element-plus/icons-vue'
 import SubirPlanilla from './SubirPlanilla.vue'
 import PagadoContraHoras from './PagadoContraHoras.vue'
-import { opcionesPlanilla, verPlanillas, quitarPlanilla } from '@/api/planillas'
+import { verPlanillas, quitarPlanilla } from '@/api/planillas'
 import { numeroS10, sumarMontos } from '@/utils/presupuesto'
 import { fechaCorta } from '@/utils/cronograma'
 import { mesTexto } from '@/utils/horasObra'
 import { nombreQuincena, numeroQuincena, porCategoria, textoCategoria } from '@/utils/planilla'
 import { coincideTexto } from '@/utils/texto'
 
-/** «Planilla quincenal»: lo que costó cada trabajador a la empresa, por persona y por cargo. */
-const props = defineProps({ quien: { type: String, default: 'empleado' } })
-const proyectos = ref([])
-const proyectoId = ref(null)
+/** Planilla quincenal de construcción civil: lo que costó cada trabajador a la empresa, por persona y por cargo. */
+const props = defineProps({ quien: { type: String, default: 'empleado' }, proyecto: { type: Object, required: true } })
+const proyectoId = computed(() => props.proyecto.id)
 const datos = ref(null)
 const cargando = ref(false)
 const periodo = ref('todo') // «2026-12» | todo
@@ -24,7 +23,6 @@ const subir = ref(false)
 
 /** Al subir otra vez una quincena, el cuadro de horas se vuelve a pedir. */
 const versiones = computed(() => datos.value?.planillas.map((p) => p.id).join())
-const proyecto = computed(() => proyectos.value.find((p) => p.id === proyectoId.value))
 const meses = computed(() => [...new Set((datos.value?.planillas || []).map((p) => p.desde.slice(0, 7)))])
 /** En un mes, sus quincenas; en toda la obra, sus meses. */
 const columnas = computed(() => {
@@ -57,20 +55,6 @@ const tarjetas = computed(() => [
 const pie = (filas) => ({ columns }) => columns.map((c, i) => (i === 0 ? 'Total' : c.columnKey === 'n' ? personas.value.length : c.columnKey === 'total' ? numeroS10(sumarMontos(filas.map((f) => f.total)))
   : c.columnKey === 'obra' ? numeroS10(sumarMontos(filas.map((f) => f.obra))) : c.columnKey?.startsWith('m:') ? numeroS10(sumarMontos(filas.map((f) => f.montos[c.columnKey.slice(2)]))) : ''))
 
-onMounted(async () => {
-  cargando.value = true
-  try {
-    proyectos.value = (await opcionesPlanilla(props.quien)).proyectos
-    if (proyectos.value.length === 1) {
-      proyectoId.value = proyectos.value[0].id
-      await cargar()
-    }
-  } catch (e) {
-    ElMessage.error(e?.response?.data?.message || 'No se pudieron cargar las obras.')
-  } finally {
-    cargando.value = false
-  }
-})
 async function cargar() {
   const obra = proyectoId.value
   datos.value = null
@@ -85,6 +69,7 @@ async function cargar() {
     cargando.value = false
   }
 }
+watch(proyectoId, cargar, { immediate: true })
 /** desde: la quincena recién subida; sin ella, el último mes. */
 function poner(r, desde = null) {
   datos.value = r
@@ -110,17 +95,9 @@ async function quitar(p) {
 
 <template>
   <div v-loading="cargando" class="min-h-60">
-    <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Planilla quincenal</h2>
-        <p class="text-sm text-gray-500 dark:text-gray-400">Lo que le costó a la empresa cada trabajador de construcción civil. Montos en soles.</p>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <el-select v-model="proyectoId" filterable placeholder="Elige la obra" class="!w-80 max-w-full" data-proyecto @change="cargar">
-          <el-option v-for="p in proyectos" :key="p.id" :value="p.id" :label="`${p.codigo} — ${p.nombre}`" />
-        </el-select>
-        <el-button v-if="datos?.puede_subir" type="primary" :icon="Upload" data-boton="subir-planilla" @click="subir = true">Subir planilla</el-button>
-      </div>
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <p class="text-sm text-gray-500 dark:text-gray-400">Lo que le costó a la empresa cada trabajador de construcción civil, por quincena. Montos en soles.</p>
+      <el-button v-if="datos?.puede_subir" type="primary" :icon="Upload" data-boton="subir-planilla" @click="subir = true">Subir planilla quincenal</el-button>
     </div>
 
     <template v-if="datos?.planillas.length">
@@ -173,7 +150,6 @@ async function quitar(p) {
       </el-table>
     </template>
     <el-empty v-else-if="datos" :description="datos.puede_subir ? 'Esta obra todavía no tiene planillas. Sube la primera desde tu Excel.' : 'Esta obra todavía no tiene planillas: las sube el administrador corporativo.'" data-sin-planillas />
-    <el-empty v-else-if="!cargando" :description="proyectos.length ? 'Elige una obra' : 'No tienes obras'" />
 
     <SubirPlanilla v-model="subir" :proyecto="proyecto" @guardado="poner" />
   </div>

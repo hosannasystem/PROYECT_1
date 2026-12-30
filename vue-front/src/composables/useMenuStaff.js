@@ -33,7 +33,7 @@ const NAV = [
       { to: '/staff/empleados-proyecto', label: 'Empleados por proyecto', icon: Avatar, permission: 'empleados.administrar' },
       { to: '/staff/trabajadores', label: 'Trabajadores de obra', icon: User, permission: 'empleados.administrar' },
       { to: '/staff/ingreso-trabajadores', label: 'Ingreso de trabajadores', icon: UserFilled, permission: 'empleados.administrar' },
-      { to: '/staff/planillas', label: 'Planilla quincenal', icon: Money, permission: 'empleados.administrar' },
+      { to: '/staff/planillas', label: 'Planillas', icon: Money, permission: 'empleados.administrar' },
       { to: '/staff/acciones-trabajador', label: 'Acciones del trabajador', icon: ChatLineSquare, permission: 'empleados.administrar' },
       { to: '/staff/historial-trabajador', label: 'Historial del trabajador', icon: Notebook, permission: 'empleados.administrar' },
       { to: '/staff/ver-kardex-epp', label: 'Ver kardex de EPP', icon: FirstAidKit, permission: 'empleados.administrar' },

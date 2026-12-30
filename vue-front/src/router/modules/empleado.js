@@ -417,7 +417,7 @@ export default [
     meta: { actor: 'empleado', perfil: 've_control_gasto' },
   },
   {
-    // «Planilla quincenal»: lo que costó cada trabajador.
+    // «Planillas»: lo que costó cada persona.
     path: '/empleado/planillas',
     name: 'empleado-planillas',
     component: () => import('@/views/empleado/Planillas.vue'),

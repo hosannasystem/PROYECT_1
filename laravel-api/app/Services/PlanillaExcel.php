@@ -14,7 +14,8 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  * Lee la planilla quincenal de construcción civil: arriba AÑO, NOMINA, Nº
  * QUINCENA y el periodo (DESDE y HASTA); abajo DNI, APELLIDOS Y NOMBRES,
  * F.INGRESO, CATEGORIA y TOTAL GASTO DE PLANILLA; al final, el total. El total
- * que vale es la suma de las filas. No guarda nada.
+ * que vale es la suma de las filas. No guarda nada. Lo que sirve igual para la
+ * planilla mensual (PlanillaMensualExcel) es público.
  */
 class PlanillaExcel
 {
@@ -24,28 +25,41 @@ class PlanillaExcel
 
     private const FILAS_MAXIMO = 2000;
 
-    private const TITULOS = ['dni' => '/^(DNI|N.{0,3} ?(DE )?(DNI|DOC))/', 'nombre' => '/NOMBRE/', 'ingreso' => '/INGRESO/', 'categoria' => '/CATEGORIA|CARGO/', 'monto' => '/(TOTAL|GASTO|COSTO).*PLANILLA/'];
+    private const OBLIGATORIAS = ['dni' => 'DNI', 'nombre' => 'APELLIDOS Y NOMBRES', 'categoria' => 'CATEGORIA', 'monto' => 'TOTAL GASTO DE PLANILLA'];
+
+    public const TITULOS = ['dni' => '/^(DNI|N.{0,3} ?(DE )?(DNI|DOC))/', 'nombre' => '/NOMBRE/', 'ingreso' => '/INGRESO/', 'categoria' => '/CATEGORIA|CARGO/', 'monto' => '/(TOTAL|GASTO|COSTO).*PLANILLA/'];
 
     /** @return array{hoja: string, desde: string, hasta: string, nomina: ?string, filas: list<array<string, mixed>>, total: string, total_excel: ?string, errores: list<string>, avisos: list<string>, reemplaza: ?array<string, mixed>, con_errores: bool} */
     public static function revisar(string $ruta, Proyecto $proyecto): array
     {
+        return self::leer(...[...self::buscarHoja($ruta, self::TITULOS, self::OBLIGATORIAS), $proyecto]);
+    }
+
+    /**
+     * La hoja con la planilla, su fila de títulos y sus columnas.
+     *
+     * @param  array<string, string>  $formas  cómo se reconoce cada título
+     * @param  array<string, string>  $obligatorias  su nombre, para decir cuál falta
+     * @return array{0: Worksheet, 1: int, 2: array<string, int>}
+     */
+    public static function buscarHoja(string $ruta, array $formas, array $obligatorias): array
+    {
         $casi = [];
         foreach (CronogramaExcel::hojas($ruta) as $h) {
-            [$titulos, $col] = self::titulos($h);
+            [$titulos, $col] = self::titulos($h, $formas);
             if (count($col) >= 3 && count($col) > count($casi)) {
                 $casi = $col;
             }
-            if (count(array_intersect_key($col, ['dni' => 1, 'nombre' => 1, 'categoria' => 1, 'monto' => 1])) === 4) {
-                return self::leer($h, $titulos, $col, $proyecto);
+            if (array_diff_key($obligatorias, $col) === []) {
+                return [$h, $titulos, $col];
             }
         }
-        $falta = array_diff_key(['dni' => 'DNI', 'nombre' => 'APELLIDOS Y NOMBRES', 'categoria' => 'CATEGORIA', 'monto' => 'TOTAL GASTO DE PLANILLA'], $casi);
-        throw ValidationException::withMessages(['archivo' => [$casi ? 'Falta la columna '.implode(' y la columna ', $falta).'.'
-            : 'No se encontró la planilla. Debe tener los títulos DNI, APELLIDOS Y NOMBRES, F.INGRESO, CATEGORIA y TOTAL GASTO DE PLANILLA.']]);
+        throw ValidationException::withMessages(['archivo' => [$casi ? 'Falta la columna '.implode(' y la columna ', array_diff_key($obligatorias, $casi)).'.'
+            : 'No se encontró la planilla. Debe tener los títulos '.implode(', ', $obligatorias).' y F.INGRESO.']]);
     }
 
     /** La fila de títulos con más columnas conocidas. @return array{0: int, 1: array<string, int>} */
-    private static function titulos(Worksheet $h): array
+    private static function titulos(Worksheet $h, array $formas): array
     {
         $mejor = [0, []];
         $columnas = min(40, Coordinate::columnIndexFromString($h->getHighestDataColumn()));
@@ -53,7 +67,7 @@ class PlanillaExcel
             $col = [];
             for ($c = 1; $c <= $columnas; $c++) {
                 $t = HorasTym::clave(ApusExcel::escrito($h, $c, $f));
-                foreach ($t === '' ? [] : self::TITULOS as $que => $forma) {
+                foreach ($t === '' ? [] : $formas as $que => $forma) {
                     if (! isset($col[$que]) && preg_match($forma, $t)) {
                         $col[$que] = $c;
 
@@ -74,6 +88,20 @@ class PlanillaExcel
         [$errores, $avisos] = [[], []];
         $arriba = self::arriba($h, $titulos);
         [$desde, $hasta] = self::periodo($arriba, $errores, $avisos);
+        [$leidas, $totalExcel] = self::filas($h, $titulos, $col);
+        $filas = self::comparar(self::repetidos(array_map(fn ($x) => self::fila(...$x), $leidas)), $proyecto, $hasta);
+        $total = self::total($filas, $totalExcel, 'los trabajadores', $errores, $avisos);
+        $previa = $desde ? Planilla::where('proyecto_id', $proyecto->id)->whereDate('desde', $desde)->first() : null;
+
+        return ['hoja' => $h->getTitle(), 'desde' => $desde, 'hasta' => $hasta, 'nomina' => ($arriba['NOMINA'] ?? '') === '' ? null : mb_strtoupper(mb_substr($arriba['NOMINA'], 0, 100)),
+            'filas' => $filas, 'total' => $total, 'total_excel' => $totalExcel, 'errores' => $errores, 'avisos' => $avisos,
+            'reemplaza' => $previa ? ['total' => $previa->total, 'subido_nombre' => $previa->subido_nombre, 'subido_en' => $previa->created_at->toIso8601String()] : null,
+            'con_errores' => $errores !== [] || array_filter(array_column($filas, 'errores')) !== []];
+    }
+
+    /** Lo escrito debajo de los títulos hasta la fila del total. @return array{0: list<array{0: int, 1: array<string, string>, 2: ?string}>, 1: ?string} fila, textos y monto de cada una; el total del Excel */
+    public static function filas(Worksheet $h, int $titulos, array $col): array
+    {
         $filas = [];
         $totalExcel = null;
         $ultima = min($h->getHighestDataRow(), $titulos + self::FILAS_MAXIMO + 5);
@@ -90,30 +118,32 @@ class PlanillaExcel
                     continue;
                 }
             }
-            $filas[] = self::fila($f, $x, $monto);
+            $filas[] = [$f, $x, $monto];
         }
+
+        return [$filas, $totalExcel];
+    }
+
+    /** La suma de las filas; avisa si el total del Excel es otro. */
+    public static function total(array $filas, ?string $totalExcel, string $quienes, array &$errores, array &$avisos): string
+    {
         if ($filas === []) {
-            $errores[] = 'No hay trabajadores debajo de los títulos.';
+            $errores[] = 'No hay nadie debajo de los títulos.';
         } elseif (count($filas) > self::FILAS_MAXIMO) {
             $errores[] = 'Son demasiadas filas (máximo '.self::FILAS_MAXIMO.').';
         }
-        $filas = self::comparar(self::repetidos($filas), $proyecto, $hasta);
         $total = array_reduce($filas, fn ($t, $x) => bcadd($t, $x['monto'] ?? '0', 2), '0.00');
         if ($totalExcel === null) {
-            $avisos[] = 'Tu Excel no tiene la fila del total: se usará la suma de los trabajadores.';
+            $avisos[] = 'Tu Excel no tiene la fila del total: se usará la suma de '.$quienes.'.';
         } elseif (abs((float) bcsub($total, $totalExcel, 2)) > 0.05) { // 5 céntimos: decimales que Excel no muestra
-            $avisos[] = 'El total de tu Excel ('.number_format((float) $totalExcel, 2).') no es la suma de los trabajadores ('.number_format((float) $total, 2).'): hay '.number_format(abs((float) bcsub($total, $totalExcel, 2)), 2).' de diferencia. Se guardará la suma.';
+            $avisos[] = 'El total de tu Excel ('.number_format((float) $totalExcel, 2).') no es la suma de '.$quienes.' ('.number_format((float) $total, 2).'): hay '.number_format(abs((float) bcsub($total, $totalExcel, 2)), 2).' de diferencia. Se guardará la suma.';
         }
-        $previa = $desde ? Planilla::where('proyecto_id', $proyecto->id)->whereDate('desde', $desde)->first() : null;
 
-        return ['hoja' => $h->getTitle(), 'desde' => $desde, 'hasta' => $hasta, 'nomina' => ($arriba['NOMINA'] ?? '') === '' ? null : mb_strtoupper(mb_substr($arriba['NOMINA'], 0, 100)),
-            'filas' => $filas, 'total' => $total, 'total_excel' => $totalExcel, 'errores' => $errores, 'avisos' => $avisos,
-            'reemplaza' => $previa ? ['total' => $previa->total, 'subido_nombre' => $previa->subido_nombre, 'subido_en' => $previa->created_at->toIso8601String()] : null,
-            'con_errores' => $errores !== [] || array_filter(array_column($filas, 'errores')) !== []];
+        return $total;
     }
 
     /** Los datos de encima de los títulos: DESDE y HASTA tienen su valor debajo; los demás, a la derecha. @return array<string, string> */
-    private static function arriba(Worksheet $h, int $titulos): array
+    public static function arriba(Worksheet $h, int $titulos): array
     {
         $r = [];
         $columnas = min(40, Coordinate::columnIndexFromString($h->getHighestDataColumn()));
@@ -121,7 +151,7 @@ class PlanillaExcel
             for ($c = 1; $c <= $columnas; $c++) {
                 $t = rtrim(HorasTym::clave(ApusExcel::escrito($h, $c, $f)), ': ');
                 $que = match (true) {
-                    in_array($t, ['DESDE', 'HASTA', 'NOMINA'], true) => $t, in_array($t, ['ANO', 'EJERCICIO'], true) => 'ANO', (bool) preg_match('/^N.{0,4} ?(DE )?QUINCENA$|^QUINCENA$/', $t) => 'QUINCENA', default => null,
+                    in_array($t, ['DESDE', 'HASTA', 'NOMINA', 'MES'], true) => $t, in_array($t, ['ANO', 'EJERCICIO'], true) => 'ANO', (bool) preg_match('/^N.{0,4} ?(DE )?QUINCENA$|^QUINCENA$/', $t) => 'QUINCENA', default => null,
                 };
                 if ($que === null || isset($r[$que])) {
                     continue;
@@ -171,39 +201,73 @@ class PlanillaExcel
     private static function fila(int $f, array $x, ?string $monto): array
     {
         [$errores, $avisos] = [[], []];
-        $dni = mb_strtoupper(str_replace([' ', '.', '-'], '', $x['dni']));
-        if (preg_match('/^\d{6,7}$/D', $dni)) { // Excel les quita el cero de adelante
-            $dni = str_pad($dni, 8, '0', STR_PAD_LEFT);
-            $avisos[] = "El DNI tenía menos de 8 dígitos: se completó como $dni.";
-        } elseif (preg_match('/^[A-Z0-9]{9,12}$/D', $dni)) {
-            $avisos[] = 'No es un DNI de 8 dígitos (¿carné de extranjería?): no se podrá unir con su tareo.';
-        } elseif (! preg_match('/^\d{8}$/D', $dni)) {
-            $errores[] = $dni === '' ? 'Falta el DNI.' : 'El DNI debe tener 8 dígitos.';
-        }
-        if ($x['nombre'] === '' || mb_strlen($x['nombre']) > 200) {
-            $errores[] = $x['nombre'] === '' ? 'Falta el nombre.' : 'El nombre es muy largo.';
-        }
+        $dni = self::dni($x['dni'], $errores, $avisos);
+        self::revisarNombre($x['nombre'], $errores);
         $categoria = mb_substr(HorasTym::clave($x['categoria']), 0, 100);
         if ($categoria === '') {
             $errores[] = 'Falta la categoría.';
         } elseif (! in_array($categoria, self::CATEGORIAS, true)) {
             $avisos[] = "La categoría $categoria no es operario, oficial ni peón: saldrá aparte.";
         }
+        $monto = self::monto($monto, 'el total gasto de planilla', $errores, $avisos);
+
+        return ['fila' => $f, 'dni' => $dni, 'nombre' => mb_strtoupper($x['nombre']), 'ingreso' => self::ingreso($x['ingreso'], $avisos), 'categoria' => $categoria, 'monto' => $monto, 'errores' => $errores, 'avisos' => $avisos];
+    }
+
+    public static function dni(string $escrito, array &$errores, array &$avisos): string
+    {
+        $dni = mb_strtoupper(str_replace([' ', '.', '-'], '', $escrito));
+        if (preg_match('/^\d{6,7}$/D', $dni)) { // Excel les quita el cero de adelante
+            $dni = str_pad($dni, 8, '0', STR_PAD_LEFT);
+            $avisos[] = "El DNI tenía menos de 8 dígitos: se completó como $dni.";
+        } elseif (preg_match('/^[A-Z0-9]{9,12}$/D', $dni)) {
+            $avisos[] = 'No es un DNI de 8 dígitos (¿carné de extranjería?): revísalo.';
+        } elseif (! preg_match('/^\d{8}$/D', $dni)) {
+            $errores[] = $dni === '' ? 'Falta el DNI.' : 'El DNI debe tener 8 dígitos.';
+        }
+
+        return $dni;
+    }
+
+    public static function revisarNombre(string $nombre, array &$errores): void
+    {
+        if ($nombre === '' || mb_strlen($nombre) > 200) {
+            $errores[] = $nombre === '' ? 'Falta el nombre.' : 'El nombre es muy largo.';
+        }
+    }
+
+    /** El monto, o null si no vale. */
+    public static function monto(?string $monto, string $que, array &$errores, array &$avisos): ?string
+    {
         if ($monto === null || bccomp($monto, '0', 6) < 0 || bccomp($monto, '9999999', 6) > 0) {
-            $errores[] = $monto === null ? 'Falta el total gasto de planilla, o no es un número.' : 'El monto no puede ser negativo ni tan grande.';
+            $errores[] = $monto === null ? "Falta $que, o no es un número." : 'El monto no puede ser negativo ni tan grande.';
             $monto = null;
         } elseif (bccomp($monto, '0', 2) === 0) {
             $avisos[] = 'Su monto es 0.';
         }
-        $ingreso = self::fecha($x['ingreso']);
-        if ($x['ingreso'] !== '' && $ingreso === null) {
+
+        return $monto;
+    }
+
+    public static function ingreso(string $escrito, array &$avisos): ?string
+    {
+        $ingreso = self::fecha($escrito);
+        if ($escrito !== '' && $ingreso === null) {
             $avisos[] = 'No se entendió su fecha de ingreso.';
         }
 
-        return ['fila' => $f, 'dni' => $dni, 'nombre' => mb_strtoupper($x['nombre']), 'ingreso' => $ingreso, 'categoria' => $categoria, 'monto' => $monto, 'errores' => $errores, 'avisos' => $avisos];
+        return $ingreso;
     }
 
-    private static function repetidos(array $filas): array
+    /** Que tengan al menos una palabra en común. */
+    public static function seParecen(string $a, string $b): bool
+    {
+        $palabras = fn (string $n) => preg_split('/[^A-Z0-9]+/', HorasTym::clave($n), -1, PREG_SPLIT_NO_EMPTY);
+
+        return array_intersect($palabras($a), $palabras($b)) !== [];
+    }
+
+    public static function repetidos(array $filas): array
     {
         $visto = [];
         foreach ($filas as $i => $x) {
@@ -229,8 +293,7 @@ class PlanillaExcel
             if (! $t) {
                 continue;
             }
-            $palabras = fn (string $n) => preg_split('/[^A-Z0-9]+/', HorasTym::clave($n), -1, PREG_SPLIT_NO_EMPTY);
-            if ($x['nombre'] !== '' && ! array_intersect($palabras($x['nombre']), $palabras($t->nombre_completo))) {
+            if ($x['nombre'] !== '' && ! self::seParecen($x['nombre'], $t->nombre_completo)) {
                 $filas[$i]['avisos'][] = "Con ese DNI está registrado otro nombre: {$t->nombre_completo}.";
             }
             $cargo = HorasTym::clave((string) $t->cargo);

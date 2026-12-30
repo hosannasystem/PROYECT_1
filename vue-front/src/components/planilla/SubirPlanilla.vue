@@ -5,12 +5,13 @@ import { UploadFilled, Check, RefreshLeft } from '@element-plus/icons-vue'
 import { importarPlanilla } from '@/api/planillas'
 import { numeroS10 } from '@/utils/presupuesto'
 import { fechaCorta } from '@/utils/cronograma'
+import { mesTexto } from '@/utils/horasObra'
 import { nombreQuincena, textoCategoria } from '@/utils/planilla'
 
-/** «Subir planilla»: se elige el Excel, el sistema lo revisa y recién entonces se guarda. */
-const props = defineProps({ proyecto: { type: Object, default: null } })
+/** «Subir planilla», la quincenal o la mensual: se elige el Excel, el sistema lo revisa y recién entonces se guarda. */
+const props = defineProps({ proyecto: { type: Object, default: null }, mensual: { type: Boolean, default: false } })
 const visible = defineModel({ type: Boolean, default: false })
-const emit = defineEmits(['guardado']) // (lo de verPlanillas, desde de la quincena)
+const emit = defineEmits(['guardado']) // (lo de verPlanillas o verPlanillasMensuales, primer día de la quincena o del mes)
 
 const archivo = ref(null)
 const revision = ref(null)
@@ -21,6 +22,8 @@ const subida = ref(null)
 const soloRevisar = ref(false)
 watch(visible, (abierta) => abierta && otro())
 
+/** «1.ª quincena de diciembre 2026» o «diciembre 2026». */
+const periodo = computed(() => (!revision.value?.desde ? '' : props.mensual ? mesTexto(revision.value.desde.slice(0, 7)) : nombreQuincena(revision.value.desde)))
 const observadas = computed(() => revision.value?.filas.filter((f) => f.errores.length || f.avisos.length) || [])
 const sinRegistrar = computed(() => revision.value?.filas.filter((f) => !f.registrado && !f.errores.length).length || 0)
 const filas = computed(() => (soloRevisar.value ? observadas.value : revision.value?.filas || []))
@@ -31,7 +34,7 @@ async function revisar(elegido) {
   error.value = ''
   revisando.value = true
   try {
-    revision.value = await importarPlanilla(props.proyecto.id, archivo.value)
+    revision.value = await importarPlanilla(props.proyecto.id, archivo.value, false, props.mensual)
     soloRevisar.value = revision.value.filas.some((f) => f.errores.length)
   } catch (e) {
     error.value = mensaje(e, 'No se pudo revisar el archivo.')
@@ -43,7 +46,7 @@ async function revisar(elegido) {
 async function guardar() {
   guardando.value = true
   try {
-    emit('guardado', await importarPlanilla(props.proyecto.id, archivo.value, true), revision.value.desde)
+    emit('guardado', await importarPlanilla(props.proyecto.id, archivo.value, true, props.mensual), revision.value.desde)
     ElMessage.success('Planilla guardada.')
     visible.value = false
   } catch (e) {
@@ -60,10 +63,14 @@ function otro() {
 </script>
 
 <template>
-  <el-dialog v-model="visible" title="Subir planilla quincenal" width="min(1000px, 96vw)" top="4vh" :close-on-click-modal="false" data-subir-planilla>
+  <el-dialog v-model="visible" :title="mensual ? 'Subir planilla mensual' : 'Subir planilla quincenal'" width="min(1000px, 96vw)" top="4vh" :close-on-click-modal="false" data-subir-planilla>
     <p class="mb-3 text-sm">Obra: <b>{{ proyecto?.codigo }} — {{ proyecto?.nombre }}</b></p>
     <div v-if="!revision" class="space-y-4">
-      <p class="text-sm text-gray-600 dark:text-gray-300">
+      <p v-if="mensual" class="text-sm text-gray-600 dark:text-gray-300">
+        Tu Excel debe tener arriba <b>AÑO</b> y <b>MES</b>, y las columnas <b>DNI</b>, <b>APELLIDOS Y NOMBRES</b>, <b>CARGO</b>, <b>F.INGRESO</b> y <b>SUELDO MENSUAL</b>.
+        El monto debe ser todo el costo de la persona para la empresa: sueldo, EsSalud, gratificación, CTS y seguros. El sistema lo revisa antes de guardar.
+      </p>
+      <p v-else class="text-sm text-gray-600 dark:text-gray-300">
         Tu Excel debe tener arriba el periodo, con las fechas <b>DESDE</b> y <b>HASTA</b> (del 1 al 15, o del 16 a fin de mes), y las columnas
         <b>DNI</b>, <b>APELLIDOS Y NOMBRES</b>, <b>F.INGRESO</b>, <b>CATEGORIA</b> y <b>TOTAL GASTO DE PLANILLA</b>. El sistema lo revisa antes de guardar.
       </p>
@@ -81,14 +88,14 @@ function otro() {
       <el-alert v-if="revision.con_errores" type="error" show-icon :closable="false" title="Hay errores: corrígelos en tu Excel y vuelve a subirlo. No se guardó nada." data-alerta="errores">
         <ul v-if="revision.errores.length" class="list-disc pl-4"><li v-for="e in revision.errores" :key="e">{{ e }}</li></ul>
       </el-alert>
-      <el-alert v-else type="success" show-icon :closable="false" :title="`${nombreQuincena(revision.desde)}: ${revision.filas.length} personas, S/ ${numeroS10(revision.total)}.`" data-alerta="bien" />
+      <el-alert v-else type="success" show-icon :closable="false" :title="`${periodo.charAt(0).toUpperCase()}${periodo.slice(1)}: ${revision.filas.length} personas, S/ ${numeroS10(revision.total)}.`" data-alerta="bien" />
       <el-alert v-if="revision.avisos.length || sinRegistrar" type="warning" show-icon :closable="false" title="Revisa esto. Puedes guardar igual, si está bien así:" data-alerta="avisos">
         <ul class="list-disc pl-4">
           <li v-for="a in revision.avisos" :key="a">{{ a }}</li>
-          <li v-if="sinRegistrar">{{ sinRegistrar === 1 ? 'Hay 1 persona que no está' : `Hay ${sinRegistrar} personas que no están` }} en «Trabajadores de obra» de este proyecto. Recursos Humanos debe registrarlas con su DNI para compararlas con el tareo.</li>
+          <li v-if="sinRegistrar">{{ sinRegistrar === 1 ? 'Hay 1 persona que no está' : `Hay ${sinRegistrar} personas que no están` }} en {{ mensual ? '«Empleados y Proyectos» con ese DNI. Revisa que el DNI esté bien escrito.' : '«Trabajadores de obra» de este proyecto. Recursos Humanos debe registrarlas con su DNI para compararlas con el tareo.' }}</li>
         </ul>
       </el-alert>
-      <el-alert v-if="revision.reemplaza" type="info" show-icon :closable="false" :title="`Esa quincena ya tenía una planilla de S/ ${numeroS10(revision.reemplaza.total)}, subida por ${revision.reemplaza.subido_nombre}. Al guardar, esta la reemplaza.`" data-alerta="reemplaza" />
+      <el-alert v-if="revision.reemplaza" type="info" show-icon :closable="false" :title="`${mensual ? 'Ese mes' : 'Esa quincena'} ya tenía una planilla de S/ ${numeroS10(revision.reemplaza.total)}, subida por ${revision.reemplaza.subido_nombre}. Al guardar, esta la reemplaza.`" data-alerta="reemplaza" />
       <div class="flex flex-wrap items-center gap-4 text-sm">
         <span class="text-gray-500">Archivo: <b>{{ archivo?.name }}</b> · hoja <b>{{ revision.hoja }}</b></span>
         <el-switch v-if="observadas.length" v-model="soloRevisar" :active-text="`Ver solo las ${observadas.length} con observación`" />
@@ -104,9 +111,10 @@ function otro() {
           </template>
         </el-table-column>
         <el-table-column label="Ingreso" width="100"><template #default="{ row }">{{ row.ingreso ? fechaCorta(row.ingreso) : '' }}</template></el-table-column>
-        <el-table-column label="Categoría" width="110"><template #default="{ row }">{{ textoCategoria(row.categoria) }}</template></el-table-column>
+        <el-table-column v-if="mensual" label="Cargo" min-width="170"><template #default="{ row }">{{ row.cargo }}</template></el-table-column>
+        <el-table-column v-else label="Categoría" width="110"><template #default="{ row }">{{ textoCategoria(row.categoria) }}</template></el-table-column>
         <el-table-column label="Registrado" width="100" align="center"><template #default="{ row }"><el-tag size="small" :type="row.registrado ? 'success' : 'warning'">{{ row.registrado ? 'Sí' : 'No' }}</el-tag></template></el-table-column>
-        <el-table-column label="Total gasto" width="120" align="right"><template #default="{ row }">{{ row.monto === null ? '' : numeroS10(row.monto) }}</template></el-table-column>
+        <el-table-column :label="mensual ? 'Costo del mes' : 'Total gasto'" width="120" align="right"><template #default="{ row }">{{ row.monto === null ? '' : numeroS10(row.monto) }}</template></el-table-column>
       </el-table>
     </div>
 

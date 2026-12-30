@@ -1,8 +1,8 @@
 import request from '@/utils/request'
 
-// «Planilla quincenal» de construcción civil. quien: 'empleado' (el administrador corporativo la sube, Recursos Humanos la ve) | 'staff' (gerente: solo ve).
+// «Planillas»: la quincenal de construcción civil y la mensual del régimen general. quien: 'empleado' (las sube el administrador corporativo; Recursos Humanos ve la quincenal) | 'staff' (gerente: solo ve).
 
-/** { proyectos: [{ id, codigo, nombre }] } */
+/** { mensual: también ve la del régimen general, proyectos: [{ id, codigo, nombre }] } */
 export function opcionesPlanilla(quien) {
   return request({ url: `/${quien}/planillas/opciones`, method: 'get' })
 }
@@ -25,13 +25,18 @@ export function horasPlanilla(quien, proyectoId, params = {}) {
 }
 
 /** Revisa el Excel (guardar = false): { desde, hasta, filas: [{ fila, dni, nombre, ingreso, categoria, monto, registrado, errores, avisos }], total, total_excel, errores, avisos, reemplaza, con_errores }; o lo guarda y devuelve lo de verPlanillas. */
-export function importarPlanilla(proyectoId, archivo, guardar = false) {
+export function importarPlanilla(proyectoId, archivo, guardar = false, mensual = false) {
   const datos = new FormData()
   datos.append('archivo', archivo)
   if (guardar) datos.append('guardar', '1')
-  return request({ url: `/empleado/planillas/${proyectoId}/importar`, method: 'post', data: datos, timeout: 120000 })
+  return request({ url: `/empleado/planillas/${proyectoId}/${mensual ? 'mensual/' : ''}importar`, method: 'post', data: datos, timeout: 120000 })
 }
 
-export function quitarPlanilla(proyectoId, id) {
-  return request({ url: `/empleado/planillas/${proyectoId}/${id}`, method: 'delete' })
+export function quitarPlanilla(proyectoId, id, mensual = false) {
+  return request({ url: `/empleado/planillas/${proyectoId}/${mensual ? 'mensual/' : ''}${id}`, method: 'delete' })
+}
+
+/** Régimen general: { proyecto, planillas: [{ id, mes: '2026-12', nomina, total, archivo, subido_nombre, subido_en }] por mes, personas: [{ dni, nombre, ingreso, pagos: [{ planilla_id, cargo, monto }] }], puede_subir } */
+export function verPlanillasMensuales(quien, proyectoId) {
+  return request({ url: `/${quien}/planillas/${proyectoId}/mensual`, method: 'get' })
 }
