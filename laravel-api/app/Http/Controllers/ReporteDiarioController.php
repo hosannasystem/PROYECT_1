@@ -10,6 +10,7 @@ use App\Models\Presupuesto;
 use App\Models\Proyecto;
 use App\Models\ReporteDiarioCorreo;
 use App\Services\PanelReporteDiario;
+use App\Services\RegularizacionReportes;
 use App\Services\ReporteDiarioDocumento;
 use App\Services\ReportesDiarios;
 use Illuminate\Http\Request;
@@ -34,7 +35,35 @@ class ReporteDiarioController extends Controller
         $this->revisarAcceso($request, $proyecto);
         $request->validate(['mes' => ['required', 'date_format:Y-m']], ['mes.*' => 'Elige el mes.']);
 
-        return response()->json(ReportesDiarios::mes($proyecto, $request->input('mes')));
+        return response()->json($this->datosMes($request, $proyecto));
+    }
+
+    private function datosMes(Request $request, Proyecto $proyecto): array
+    {
+        $actor = $request->user();
+
+        return ReportesDiarios::mes($proyecto, $request->input('mes')) + ['regularizacion' => RegularizacionReportes::vista($proyecto)
+            + ['puede' => $actor instanceof CuentaEmpleado && Presupuesto::editor($actor, $proyecto) !== null]];
+    }
+
+    /** Control de proyecto abre las fechas pasadas que se van a llenar o corregir. */
+    public function regularizar(Request $request, Proyecto $proyecto)
+    {
+        $quien = PresupuestoController::editor($request, $proyecto);
+        $x = $request->validate(['mes' => ['required', 'date_format:Y-m'], 'desde' => ['required', 'date_format:Y-m-d'], 'hasta' => ['required', 'date_format:Y-m-d'], 'motivo' => ['nullable', 'string']],
+            ['desde.*' => 'Elige desde qué día.', 'hasta.*' => 'Elige hasta qué día.']);
+        RegularizacionReportes::abrir($quien, $proyecto, $x['desde'], $x['hasta'], $x['motivo'] ?? '');
+
+        return response()->json($this->datosMes($request, $proyecto));
+    }
+
+    public function terminarRegularizacion(Request $request, Proyecto $proyecto, int $regularizacion)
+    {
+        $quien = PresupuestoController::editor($request, $proyecto);
+        $request->validate(['mes' => ['required', 'date_format:Y-m']]);
+        RegularizacionReportes::terminar($quien, $proyecto, $regularizacion);
+
+        return response()->json($this->datosMes($request, $proyecto));
     }
 
     public function show(Request $request, Proyecto $proyecto, string $fecha)

@@ -18,11 +18,12 @@ export function metradoEscrito(v) {
   const t = String(v ?? '').trim()
   return t === '' ? null : /^\d{1,9}(\.\d{1,4})?$/.test(t) ? Number(t) : NaN
 }
-/** { acumulado, saldo, avance (%), pasa } de una partida con lo escrito hoy. */
+/** { acumulado, saldo, avance (%), pasa } de una partida con lo escrito hoy; al regularizar, «pasa» cuenta lo de días posteriores, y «sobra» dice por cuánto. */
 export function avanceDe(p, escrito) {
   const acumulado = cuatro(Number(p.anterior) + (metradoEscrito(escrito) || 0))
   const base = Number(p.metrado)
-  return { acumulado, saldo: cuatro(base - acumulado), avance: base ? (acumulado * 100) / base : 0, pasa: metradoEscrito(escrito) > 0 && acumulado > base }
+  const sobra = cuatro(acumulado + Number(p.posterior || 0) - base)
+  return { acumulado, saldo: cuatro(base - acumulado), avance: base ? (acumulado * 100) / base : 0, sobra, pasa: metradoEscrito(escrito) > 0 && sobra > 0 }
 }
 
 /** Cómo llega la partida a este día, por lo reportado en días anteriores (no cambia al escribir). */

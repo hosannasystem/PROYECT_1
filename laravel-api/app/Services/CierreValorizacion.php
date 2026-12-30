@@ -17,7 +17,8 @@ use Illuminate\Validation\ValidationException;
  * El camino de una valorización abierta: Control de proyecto ajusta metrados
  * con su motivo y la cierra; el residente le da su conformidad o la observa y
  * vuelve a abrirse. Se cierran en orden. Al cerrar quedan fijos sus metrados,
- * precios, montos y pago (MontosValorizacion, PagoValorizacion), y los reportes diarios de sus fechas; con la conformidad ya no hay vuelta atrás.
+ * precios, montos y pago (MontosValorizacion, PagoValorizacion), y los reportes diarios de sus fechas. Con la conformidad ya no hay vuelta atrás,
+ * salvo que Control de proyecto esté regularizando sus fechas (RegularizacionReportes) y el residente la retire con su motivo.
  */
 class CierreValorizacion
 {
@@ -132,6 +133,38 @@ class CierreValorizacion
         });
     }
 
+    /** El residente retira su conformidad para regularizar reportes de esas fechas: vuelve a abrirse y queda anotado. */
+    public static function retirar(Empleado $residente, Proyecto $proyecto, int $id, int $cambios, ?string $motivo): void
+    {
+        self::con($proyecto, $id, $cambios, function (Valorizacion $v, Presupuesto $p, Collection $todas) use ($residente, $proyecto, $motivo) {
+            if ($impide = self::impideRetirar($proyecto, $v, $todas)) {
+                self::error('valorizacion', $impide);
+            }
+            $motivo = trim((string) preg_replace('/\s+/u', ' ', (string) $motivo));
+            if ($motivo === '' || mb_strlen($motivo) > 500) {
+                self::error('motivo', $motivo === '' ? 'Escribe por qué retiras tu conformidad.' : 'El motivo puede tener hasta 500 letras.');
+            }
+            $nombre = mb_strtoupper($residente->nombre_completo);
+            DB::table('valorizacion_retiros')->insert(['valorizacion_id' => $v->id, 'motivo' => $motivo, 'retirado_por' => $residente->id, 'retirado_nombre' => $nombre,
+                'conforme_nombre' => $v->conforme_nombre, 'conforme_en' => $v->conforme_en, 'created_at' => now(), 'updated_at' => now()]);
+            self::abrir($v, ['conforme_por' => null, 'conforme_nombre' => null, 'conforme_en' => null]);
+        });
+    }
+
+    /** Por qué no se le puede retirar la conformidad, o null. */
+    public static function impideRetirar(Proyecto $proyecto, Valorizacion $v, Collection $todas): ?string
+    {
+        if (! $v->conforme_en) {
+            return "La valorización {$v->numero} no tiene conformidad.";
+        }
+        if (! RegularizacionReportes::de($proyecto, $v)) {
+            return 'Solo se retira cuando Control de proyecto abre una regularización de sus fechas, en «Reporte diario».';
+        }
+        $sigue = $todas->last(fn ($x) => $x->numero > $v->numero && $x->cerrado_en);
+
+        return $sigue ? "Primero hay que abrir la valorización {$sigue->numero}, que se cobra después." : null;
+    }
+
     /** Por qué todavía no se puede cerrar, o null. */
     public static function impide(Proyecto $proyecto, Valorizacion $v, Collection $todas, Presupuesto $p): ?string
     {
@@ -141,6 +174,9 @@ class CierreValorizacion
         }
         if ($v->hasta->toDateString() > ReportesDiarios::hoy()) {
             return "Se puede cerrar desde el {$v->hasta->format('d/m/Y')}, su fecha de cierre. Si cierra antes, cambia sus fechas.";
+        }
+        if ($r = RegularizacionReportes::de($proyecto, $v)) {
+            return "Primero hay que terminar la regularización de reportes del {$r->fechas()}, en «Reporte diario».";
         }
         $faltan = ReporteDiario::where('proyecto_id', $proyecto->id)->whereBetween('fecha', [$v->desde->toDateString(), $v->hasta->toDateString()])
             ->where('estado', '<>', ReporteDiario::APROBADO)->orderBy('fecha')->get();
@@ -160,7 +196,8 @@ class CierreValorizacion
     {
         $v = Valorizacion::where('proyecto_id', $proyecto->id)->whereNotNull('cerrado_en')->whereDate('desde', '<=', $fecha)->whereDate('hasta', '>=', $fecha)->first();
 
-        return $v ? "La valorización {$v->numero} ya está cerrada: los reportes diarios de sus fechas no se cambian.".($v->conforme_en ? '' : ' Si hay que corregir, Control de proyecto puede reabrirla.') : null;
+        return $v ? "La valorización {$v->numero} ya está cerrada: los reportes diarios de sus fechas no se cambian.".($v->conforme_en ? '' : ' Si hay que corregir, Control de proyecto puede reabrirla.')
+            .($v->conforme_en && RegularizacionReportes::incluye($proyecto, $fecha) ? ' Para regularizarlos, el residente debe retirar su conformidad en «Resumen de metrados».' : '') : null;
     }
 
     /** Lo que espera a esa cuenta: las cerradas sin su conformidad, como residente, y las observadas, como Control de proyecto. */

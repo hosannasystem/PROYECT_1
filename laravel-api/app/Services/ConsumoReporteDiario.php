@@ -199,7 +199,7 @@ class ConsumoReporteDiario
      * @param  Collection<string, array<string, mixed>>  $suyos  de insumos()
      * @return array{0: list<array<string, mixed>>, 1: ?string} las filas y el error
      */
-    public static function revisar(PresupuestoPartida $p, string $metrado, mixed $insumos, mixed $herramientas, Collection $suyos, bool $enviar): array
+    public static function revisar(PresupuestoPartida $p, string $metrado, mixed $insumos, mixed $herramientas, Collection $suyos, bool $enviar, bool $todos = true): array
     {
         $texto = fn (mixed $x, string $campo) => is_array($x) && is_scalar($x[$campo] ?? null) ? trim((string) $x[$campo]) : '';
         $van = [];
@@ -224,11 +224,11 @@ class ConsumoReporteDiario
             }
             $van[$clave] = $n;
         }
-        if ($enviar) {
+        if ($enviar && $todos) {
             $van += $suyos->filter(fn ($r) => $r['obligatorio'] && ! self::conVale($r))->map(fn () => '0')->all();
         }
         $faltan = $suyos->filter(fn ($r, $clave) => $r['obligatorio'] && ! isset($van[$clave]))->map(fn ($r) => "{$r['descripcion']} ({$r['unidad']})");
-        if ($enviar && $faltan->isNotEmpty()) {
+        if ($enviar && $todos && $faltan->isNotEmpty()) {
             return [[], "falta lo consumido de {$faltan->implode(', ')}. Si no se usó, escribe 0."];
         }
         $filas = $suyos->intersectByKeys($van)->map(fn ($r, $clave) => ['tipo' => 'material', 'clave' => $clave, 'descripcion' => $r['descripcion'], 'unidad' => $r['unidad'],

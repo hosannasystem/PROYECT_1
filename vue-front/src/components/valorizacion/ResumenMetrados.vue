@@ -6,7 +6,7 @@ import FechasValorizacion from './FechasValorizacion.vue'
 import AjustarMetrado from './AjustarMetrado.vue'
 import { opcionesPresupuesto } from '@/api/presupuestos'
 import { verMetrados, quitarValorizacion, avanzarValorizacion, descargarMetrados } from '@/api/valorizaciones'
-import { nombreProyecto, numeroS10, claseNivel } from '@/utils/presupuesto'
+import { nombreProyecto, numeroS10, simboloMoneda, claseNivel } from '@/utils/presupuesto'
 import { fechaCorta } from '@/utils/cronograma'
 import { textoCorte, ESTADOS_VALORIZACION as ESTADOS } from '@/utils/valorizacion'
 import { coincideTexto } from '@/utils/texto'
@@ -42,6 +42,9 @@ const alDia = (v) => vals.value.filter((x) => x.id === v.id)
 const abierta = (v) => ['abierta', 'observada'].includes(v.estado)
 const fechaHora = (f) => new Date(f).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' })
 const firmas = computed(() => vals.value.filter((v) => v.cerrado_en).map((v) => `Valorización ${v.numero}: la cerró ${v.cerrado_nombre}, ${fechaHora(v.cerrado_en)}${v.conforme_en ? ` · Conforme: ${v.conforme_nombre}, ${fechaHora(v.conforme_en)}` : ''}`))
+const retiros = computed(() => vals.value.flatMap((v) => v.retiros.map((x) => `Valorización ${v.numero}: ${x.nombre} retiró su conformidad, ${fechaHora(x.en)}. Motivo: ${x.motivo}`)))
+/** Las conformes que tienen días en regularización. */
+const porRetirar = computed(() => (datos.value?.regularizacion ? vals.value.filter((v) => v.conforme_en && v.desde <= datos.value.regularizacion.hasta && v.hasta >= datos.value.regularizacion.desde) : []))
 const partidas = computed(() => (datos.value?.filas || []).filter((f) => !f.es_titulo))
 const conAvance = computed(() => partidas.value.filter((f) => Number(f.acumulado) > 0 || Object.keys(f.ajustes).length))
 const ajustes = computed(() => vals.value.flatMap((v) => partidas.value.filter((f) => f.ajustes[v.numero]).map((f) => ({ id: `${v.id}-${f.id}`, numero: v.numero, item: f.item, descripcion: f.descripcion, unidad: f.unidad, propuesto: f.propuesto[v.numero] || 0, metrado: f.ejecutado[v.numero] || 0, ...f.ajustes[v.numero] }))))
@@ -118,8 +121,7 @@ function ajustar(fila, valorizacion) {
   ajustando.value = true
 }
 /** Pregunta, lo hace y vuelve a poner el cuadro. */
-async function hacer(preguntar, accion, aviso, conTexto = false) {
-  const v = sigue.value
+async function hacer(preguntar, accion, aviso, conTexto = false, v = sigue.value) {
   let texto
   try {
     texto = (await preguntar(v))?.value
@@ -128,7 +130,7 @@ async function hacer(preguntar, accion, aviso, conTexto = false) {
   }
   ocupado.value = true
   try {
-    datos.value = await avanzarValorizacion(proyectoId.value, v, accion, accion === 'revisar' ? { conforme: !conTexto, observacion: texto } : {})
+    datos.value = await avanzarValorizacion(proyectoId.value, v, accion, accion === 'revisar' ? { conforme: !conTexto, observacion: texto } : accion === 'retirar' ? { motivo: texto } : {})
     authStore.fetchUser().catch(() => {}) // el número del menú
     ElMessage.success(aviso)
   } catch (e) {
@@ -142,6 +144,7 @@ const cerrar = () => hacer((v) => preguntar(`Sus metrados, sus montos y los repo
 const reabrir = () => hacer((v) => preguntar('Podrás volver a ajustar metrados y cambiar sus fechas. Tus ajustes se conservan. ¿Continuar?', `Reabrir valorización ${v.numero}`, 'Reabrir', 'warning'), 'reabrir', 'Valorización abierta otra vez.')
 const conformar = () => hacer((v) => preguntar(`Con tu conformidad, los metrados y montos de la valorización ${v.numero} ya no se pueden cambiar. ¿Están correctos?`, `Conformidad de la valorización ${v.numero}`, 'Dar conformidad', 'success'), 'revisar', 'Valorización conforme.')
 const observar = () => hacer((v) => ElMessageBox.prompt('Escribe qué debe corregir Control de proyecto:', `Observar valorización ${v.numero}`, { confirmButtonText: 'Observar', cancelButtonText: 'Volver', inputType: 'textarea', inputValidator: (t) => (t?.trim() ? (t.trim().length > 500 ? 'Máximo 500 letras.' : true) : 'Escribe la observación.') }), 'revisar', 'Observada: vuelve a Control de proyecto.', true)
+const retirar = (v) => hacer(() => ElMessageBox.prompt(`La valorización ${v.numero} vuelve a abrirse para regularizar sus reportes diarios. Después Control de proyecto la cierra y tú das tu conformidad otra vez. Escribe el motivo:`, `Retirar conformidad de la valorización ${v.numero}`, { confirmButtonText: 'Retirar conformidad', cancelButtonText: 'Volver', inputType: 'textarea', inputValidator: (t) => (t?.trim() ? (t.trim().length > 500 ? 'Máximo 500 letras.' : true) : 'Escribe el motivo.') }), 'retirar', `Valorización ${v.numero} abierta otra vez.`, false, v)
 async function quitar() {
   const v = ultima.value
   try {
@@ -194,6 +197,14 @@ async function quitar() {
             <el-button v-if="datos.puede_editar" :icon="Unlock" :loading="ocupado" data-boton="reabrir-valorizacion" @click="reabrir">Reabrir la {{ sigue.numero }}</el-button>
           </template>
         </div>
+        <el-alert v-if="porRetirar.length" class="!mb-3" type="warning" show-icon :closable="false" data-por-retirar>
+          <template #title>Control de proyecto está regularizando los reportes diarios del {{ fechaCorta(datos.regularizacion.desde) }} al {{ fechaCorta(datos.regularizacion.hasta) }}.</template>
+          <div v-for="v in porRetirar" :key="v.id" class="mt-1 flex flex-wrap items-center gap-2 text-sm">
+            <span>La valorización {{ v.numero }} ya tiene conformidad: para llenar sus días, {{ datos.puede_conformar ? 'retira tu conformidad' : 'el residente debe retirarla' }}.</span>
+            <el-button v-if="datos.puede_conformar" size="small" type="warning" :icon="Unlock" :disabled="!!v.impide_retirar" :loading="ocupado" :data-retirar="v.numero" @click="retirar(v)">Retirar conformidad de la {{ v.numero }}</el-button>
+            <span v-if="v.impide_retirar" class="text-xs">{{ v.impide_retirar }}</span>
+          </div>
+        </el-alert>
         <el-alert v-if="sigue?.estado === 'observada'" class="!mb-3" type="error" show-icon :closable="false" :title="`${sigue.observado_nombre} observó la valorización ${sigue.numero}: ${sigue.observacion}`" data-observada />
         <el-alert v-if="avisos.length" class="!mb-3" type="warning" show-icon :closable="false" data-avisos-metrados>
           <template #title><div v-for="a in avisos" :key="a">{{ a }}</div></template>
@@ -223,6 +234,7 @@ async function quitar() {
                 <div>Valorización {{ v.numero }}</div>
                 <div class="font-normal">{{ fechaCorta(v.desde) }} al {{ fechaCorta(v.hasta) }}</div>
                 <div class="font-normal text-gray-400">{{ textoCorte(v) }} · {{ v.aprobados }} {{ v.aprobados === 1 ? 'reporte' : 'reportes' }}</div>
+                <div v-if="v.total !== null" class="font-normal" title="Lo que se cobra, con IGV y antes de la retención. El detalle está en «Valorización»." :data-total-val="v.numero">Con IGV: <b>{{ simboloMoneda(datos.moneda) }} {{ numeroS10(v.total) }}</b></div>
                 <el-tag size="small" :type="ESTADOS[v.estado][1]" :data-estado-val="v.numero">{{ ESTADOS[v.estado][0] }}</el-tag>
               </div>
             </template>
@@ -241,6 +253,7 @@ async function quitar() {
           <el-table-column v-if="conExceso.length" label="Exceso" width="100" align="right"><template #default="{ row }"><b v-if="Number(row.exceso) > 0" class="text-amber-600 dark:text-amber-400" :data-exceso="row.item">{{ numeroS10(row.exceso, 4) }}</b></template></el-table-column>
         </el-table>
         <p v-for="f in firmas" :key="f" class="mt-2 text-sm text-gray-500" data-firma>{{ f }}</p>
+        <p v-for="x in retiros" :key="x" class="mt-2 text-sm text-gray-500" data-retiro>{{ x }}</p>
         <div v-if="ajustes.length" class="mt-4">
           <h3 class="mb-2 text-sm font-semibold">Metrados ajustados (*)</h3>
           <el-table :data="ajustes" row-key="id" border size="small" data-tabla-ajustes>

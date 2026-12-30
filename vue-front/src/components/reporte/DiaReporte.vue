@@ -97,8 +97,8 @@ const vacio = (v) => !String(v ?? '').trim()
 const faltanHoras = (p) => p.recursos.filter((x) => !x.detalle && [x, ...p.recursos.filter((d) => d.detalle_de === x.clave)].every((r) => vacio(escrito[p.id].horas[r.clave]))).length
 const obligatorios = (p) => p.insumos_partida.filter((x) => x.obligatorio && conVale(x))
 const hayDeMas = (p) => p.insumos_partida.some((x) => consumeDeMas(x, escrito[p.id].insumos[x.clave]))
-const faltanEn = (p) => faltanHoras(p) + obligatorios(p).filter((x) => vacio(escrito[p.id].insumos[x.clave])).length
-const porLlenar = computed(() => (edita.value ? conMetrado.value.reduce((n, p) => n + faltanHoras(p), 0) : 0))
+const faltanEn = (p) => datos.value.regulariza ? 0 : faltanHoras(p) + obligatorios(p).filter((x) => vacio(escrito[p.id].insumos[x.clave])).length
+const porLlenar = computed(() => (edita.value && !datos.value.regulariza ? conMetrado.value.reduce((n, p) => n + faltanHoras(p), 0) : 0))
 const tieneConsumo = (p) => (edita.value ? metradoEscrito(escrito[p.id]?.metrado) > 0 : p.horas.length + p.insumos.length + p.herramientas.length > 0)
 function abrirConsumo(p) {
   if (!tieneConsumo(p)) return
@@ -118,10 +118,11 @@ const sinComentar = computed(() => (datos.value?.comentarios || []).filter((x) =
 
 const cuenta = (p) => avanceDe(p, edita.value ? escrito[p.id]?.metrado : p.hoy)
 /** Lo que falta para el metrado del presupuesto, sin contar lo de hoy. */
-const quedan = (p) => avanceDe(p, '').saldo
+const quedan = (p) => -avanceDe(p, '').sobra
 function exceso(p) {
-  const [n, hoy, por] = [(x) => numeroS10(x, 4), edita.value ? escrito[p.id].metrado : p.hoy, `se pasa por ${numeroS10(-cuenta(p).saldo, 4)}`]
+  const [n, hoy, por] = [(x) => numeroS10(x, 4), edita.value ? escrito[p.id].metrado : p.hoy, `se pasa por ${numeroS10(cuenta(p).sobra, 4)}`]
   const puso = `${edita.value ? 'escribiste' : 'se reportó'} ${n(hoy)}`
+  if (Number(p.posterior) > 0) return `El presupuesto tiene ${n(p.metrado)}; en otros días ya se reportó ${n(Number(p.anterior) + Number(p.posterior))} (${n(p.posterior)} después de este) y ${puso}: ${por}. Si es lo mismo, corrige el otro día.`
   if (!(Number(p.anterior) > 0)) return `El presupuesto tiene ${n(p.metrado)} y ${puso}: ${por}.`
   return `Ya se reportó ${n(p.anterior)} en días anteriores (${fechasAntes(p)}). ${quedan(p) > 0 ? `Quedaban ${n(quedan(p))}` : 'Ya no quedaba nada'} y ${puso}: ${por}.`
 }
@@ -300,6 +301,7 @@ onBeforeRouteLeave(salir)
       </div>
       <el-alert v-if="r?.estado === 'observado'" class="!mb-3" type="error" show-icon :closable="false" title="Control de proyecto lo observó:" data-observacion><p class="whitespace-pre-line">{{ r.observacion }}</p></el-alert>
       <el-alert v-if="datos.cerrado && r?.estado !== 'aprobado'" class="!mb-3" type="info" show-icon :closable="false" :title="datos.valorizado || 'Ya hay un reporte aprobado de un día posterior: este día quedó cerrado.'" />
+      <el-alert v-if="datos.regulariza && (edita || datos.puede_revisar)" class="!mb-3" type="info" show-icon :closable="false" title="Día en regularización: las horas y el consumo son opcionales. Lo que no se escriba no saldrá en el control del gasto." data-dia-regulariza />
       <el-alert v-if="edita && !datos.se_trabaja" class="!mb-3" type="info" show-icon :closable="false" title="Según el cronograma, este día no se trabaja. Puedes llenarlo si se trabajó." />
 
       <div class="mb-3 flex flex-wrap items-center gap-2">
@@ -372,7 +374,7 @@ onBeforeRouteLeave(salir)
         </el-table-column>
         <el-table-column label="Consumo" width="98" align="center">
           <template #default="{ row }">
-            <el-button v-if="tieneConsumo(row)" size="small" :type="!edita ? '' : erroresHoras[row.id] || erroresInsumos[row.id] ? 'danger' : faltanEn(row) || hayDeMas(row) ? 'warning' : 'success'" plain :data-consumo="row.item" @click="abrirConsumo(row)">{{ !edita ? 'Ver' : faltanEn(row) ? `Faltan ${faltanEn(row)}` : hayDeMas(row) ? 'Revisar' : row.recursos.length + obligatorios(row).length ? 'Completo' : 'Agregar' }}</el-button>
+            <el-button v-if="tieneConsumo(row)" size="small" :type="!edita ? '' : erroresHoras[row.id] || erroresInsumos[row.id] ? 'danger' : faltanEn(row) || hayDeMas(row) ? 'warning' : 'success'" plain :data-consumo="row.item" @click="abrirConsumo(row)">{{ !edita ? 'Ver' : faltanEn(row) ? `Faltan ${faltanEn(row)}` : hayDeMas(row) ? 'Revisar' : datos.regulariza ? 'Opcional' : row.recursos.length + obligatorios(row).length ? 'Completo' : 'Agregar' }}</el-button>
           </template>
         </el-table-column>
         <el-table-column label="Acumulado" width="85" align="right"><template #default="{ row }">{{ numeroS10(cuenta(row).acumulado, 4) }}</template></el-table-column>

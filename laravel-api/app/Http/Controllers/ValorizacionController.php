@@ -12,10 +12,12 @@ use App\Services\CierreValorizacion;
 use App\Services\MontosValorizacion;
 use App\Services\PagoValorizacion;
 use App\Services\ProgramadoEjecutado;
+use App\Services\RegularizacionReportes;
 use App\Services\ResumenMetrados;
 use App\Services\ResumenMetradosDocumento;
 use App\Services\ValorizacionDocumento;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -96,6 +98,17 @@ class ValorizacionController extends Controller
         return response()->json($this->datos($request, $proyecto));
     }
 
+    /** El residente retira su conformidad, mientras se regularizan reportes de esas fechas. */
+    public function retirar(Request $request, Proyecto $proyecto, int $valorizacion)
+    {
+        $residente = self::residente($request, $proyecto);
+        abort_unless($residente, 403, 'La conformidad la retira el residente de obra.');
+        $x = $request->validate(['motivo' => ['nullable', 'string']]);
+        CierreValorizacion::retirar($residente, $proyecto, $valorizacion, self::cambios($request), $x['motivo'] ?? null);
+
+        return response()->json($this->datos($request, $proyecto));
+    }
+
     /** «Valorización»: los montos de una; sin decir cuál, la que toca cerrar o la última. */
     public function montos(Request $request, Proyecto $proyecto)
     {
@@ -162,7 +175,6 @@ class ValorizacionController extends Controller
         ] + ($v ? array_diff_key(MontosValorizacion::de($proyecto, $presupuesto, $todas, $v), ['por_valorizacion' => 1]) : ['filas' => [], 'pie' => []]);
     }
 
-    /** El resumen hasta esa valorización, en Excel o PDF. */
     /** La valorización para cobrar: montos, pago y control. */
     public function documentoMontos(Request $request, Proyecto $proyecto, int $valorizacion, string $formato)
     {
@@ -173,6 +185,7 @@ class ValorizacionController extends Controller
             : ReporteDiarioController::descarga(ValorizacionDocumento::excel($proyecto, $v));
     }
 
+    /** El resumen hasta esa valorización, en Excel o PDF. */
     public function documento(Request $request, Proyecto $proyecto, int $valorizacion, string $formato)
     {
         PresupuestoController::revisarAcceso($request, $proyecto);
@@ -200,6 +213,9 @@ class ValorizacionController extends Controller
         $reportes = ResumenMetrados::reportes($proyecto, $todas);
         $edita = $conforme && $request->user() instanceof CuentaEmpleado && Presupuesto::editor($request->user(), $proyecto) !== null;
         $sigue = $todas->first(fn (Valorizacion $v) => ! $v->conforme_en); // la que toca cerrar
+        $pagos = $conforme ? PagoValorizacion::todas($proyecto, $presupuesto, $todas) : collect();
+        $retiros = DB::table('valorizacion_retiros')->whereIn('valorizacion_id', $todas->pluck('id'))->orderBy('id')->get()->groupBy('valorizacion_id');
+        $regulariza = RegularizacionReportes::activa($proyecto);
 
         return [
             'proyecto' => PresupuestoController::proyecto($proyecto, $proyecto->proyecto_padre_id ? Proyecto::whereKey($proyecto->proyecto_padre_id)->value('codigo') : null),
@@ -208,12 +224,17 @@ class ValorizacionController extends Controller
                 'dia_corte' => $v->dia_corte, 'creado_nombre' => $v->creado_nombre, 'cambios' => $v->cambios,
                 'estado' => $v->estado(),
                 'cerrado_nombre' => $v->cerrado_nombre, 'cerrado_en' => $v->cerrado_en?->toIso8601String(), 'conforme_nombre' => $v->conforme_nombre, 'conforme_en' => $v->conforme_en?->toIso8601String(),
-                'observacion' => $v->observacion, 'observado_nombre' => $v->observado_nombre] + $reportes['por_numero'][$v->numero])->all(),
+                'observacion' => $v->observacion, 'observado_nombre' => $v->observado_nombre,
+                'total' => $pagos[$v->id]['total'] ?? null, // con IGV
+                'impide_retirar' => CierreValorizacion::impideRetirar($proyecto, $v, $todas),
+                'retiros' => ($retiros[$v->id] ?? collect())->map(fn ($x) => ['nombre' => $x->retirado_nombre, 'en' => Carbon::parse($x->created_at)->toIso8601String(), 'motivo' => $x->motivo])->values()] + $reportes['por_numero'][$v->numero])->all(),
             // Los reportes aprobados que no entran en ninguna.
             'antes' => $reportes['antes'], 'despues' => $reportes['despues'],
             // Para proponer dónde empieza la primera.
             'inicio' => Cronograma::vigente($proyecto)?->periodos->first()?->desde->toDateString() ?? ($proyecto->fecha_inicio ? substr((string) $proyecto->fecha_inicio, 0, 10) : null),
             'filas' => $conforme || $todas->isNotEmpty() ? ResumenMetrados::filas($proyecto, $presupuesto, $todas) : [],
+            'moneda' => $presupuesto->moneda ?? 'PEN',
+            'regularizacion' => $regulariza ? ['desde' => $regulariza->desde->toDateString(), 'hasta' => $regulariza->hasta->toDateString()] : null,
             'sigue' => $sigue?->numero,
             'impide_cerrar' => $edita && $sigue && ! $sigue->cerrado_en ? CierreValorizacion::impide($proyecto, $sigue, $todas, $presupuesto) : null,
             'puede_editar' => $edita,

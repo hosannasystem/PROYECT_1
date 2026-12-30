@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import { Download, EditPen, Message, View } from '@element-plus/icons-vue'
 import DiaReporte from './DiaReporte.vue'
 import CorreosReporte from './CorreosReporte.vue'
+import RegularizarReportes from './RegularizarReportes.vue'
 import { opcionesReportes, mesReportes, descargarResumenMes } from '@/api/reportesDiarios'
 import { descargarArchivo } from '@/utils/descargarArchivo'
 import { nombreProyecto } from '@/utils/presupuesto'
@@ -67,6 +68,11 @@ async function descargarMes() {
     bajando.value = false
   }
 }
+/** Se abrió: muestra el mes de su primer día. */
+function abierta(desde) {
+  mes.value = desde.slice(0, 7)
+  cargar()
+}
 function volver() {
   dia.value = null
   cargar()
@@ -92,6 +98,7 @@ function volver() {
     <template v-if="proyecto">
       <el-alert v-if="!proyecto.listo" type="warning" show-icon :closable="false" title="Esta obra todavía no tiene un cronograma conforme: primero Control de proyecto lo sube y el residente le da su conformidad." data-sin-cronograma />
       <template v-else-if="datos">
+        <RegularizarReportes v-if="datos.inicio" :proyecto-id="proyecto.id" :mes="mes" :hoy="hoy" :inicio="datos.inicio" :regularizacion="datos.regularizacion" @cambio="(r) => (datos = r)" @abierta="abierta" />
         <div class="mb-3 flex flex-wrap items-center gap-3">
           <el-date-picker v-model="mes" type="month" value-format="YYYY-MM" format="MMMM YYYY" :clearable="false" class="!w-48" data-mes @change="cargar" />
           <el-button v-if="mes === hoy.slice(0, 7) && datos.inicio <= hoy" type="primary" :icon="deHoy?.estado ? View : EditPen" data-boton="hoy" @click="dia = hoy">Reporte de hoy</el-button>
@@ -104,6 +111,7 @@ function volver() {
               <el-tag v-if="row.estado" :type="ESTADOS_REPORTE[row.estado].tipo">{{ ESTADOS_REPORTE[row.estado].texto }}</el-tag>
               <span v-else class="text-gray-400">Sin reporte</span>
               <span v-if="!row.se_trabaja" class="ml-2 text-xs text-gray-500">(no laborable)</span>
+              <span v-if="row.regulariza && row.estado !== 'aprobado' && (row.se_trabaja || row.estado)" class="ml-2 text-xs text-amber-600 dark:text-amber-400" data-por-regularizar>por regularizar</span>
             </template>
           </el-table-column>
           <el-table-column label="Partidas" width="90" align="right"><template #default="{ row }">{{ row.estado ? row.partidas : '' }}</template></el-table-column>

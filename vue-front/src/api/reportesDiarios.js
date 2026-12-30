@@ -7,12 +7,22 @@ export function opcionesReportes(quien) {
   return request({ url: `/${quien}/reportes-diarios/opciones`, method: 'get' })
 }
 
-/** mes: «2026-12». { inicio, dias: [{ fecha, se_trabaja, estado | null, partidas, llenado_nombre, revisado_nombre }] } */
+/** mes: «2026-12». { inicio, dias: [{ fecha, regulariza, se_trabaja, estado | null, partidas, llenado_nombre, revisado_nombre }], regularizacion: { puede,
+ *   activa: { id, desde, hasta, motivo, abierto_nombre, abierto_en, pendientes: [fechas], aprobados, valorizaciones: las cerradas que tocan esos días, excesos } | null, anteriores } } */
 export function mesReportes(quien, proyectoId, mes) {
   return request({ url: `/${quien}/reportes-diarios/${proyectoId}`, method: 'get', params: { mes } })
 }
 
-/** { fecha, se_trabaja, periodo, reporte: { estado, cambios, … } | null, cerrado, partidas: [{ id, grupo, item, …, tipo, programado, meta, anterior, hoy, motivo,
+/** datos: { mes, desde, hasta, motivo }. Control de proyecto abre unas fechas pasadas para llenarlas o corregirlas; devuelve lo de mesReportes. */
+export function abrirRegularizacion(proyectoId, datos) {
+  return request({ url: `/empleado/reportes-diarios/${proyectoId}/regularizacion`, method: 'post', data: datos })
+}
+
+export function terminarRegularizacion(proyectoId, id, mes) {
+  return request({ url: `/empleado/reportes-diarios/${proyectoId}/regularizacion/${id}/terminar`, method: 'post', data: { mes } })
+}
+
+/** { fecha, regulariza: horas y consumo opcionales, se_trabaja, periodo, reporte: { estado, cambios, … } | null, cerrado, partidas: [{ id, grupo, item, …, tipo, programado, meta, anterior, posterior: lo de días posteriores (solo al regularizar), hoy, motivo,
  *   recursos: [{ clave, tipo, descripcion, unidad, cuadrilla: | null, cantidad: horas por unidad, detalle, detalle_de: clave de su original | null }] del APU, horas: [{ clave, …, apu, reales, cuadrilla: la del APU, cuadrilla_real, motivo_refuerzo }],
  *   personal: [{ clave, trabajador_id, nombre, horas }],
  *   insumos_partida: [{ clave, descripcion, unidad, cantidad: por unidad de metrado | null, apu_partida: para todo el metrado | null, detalle_de, reemplazado, en_apu, obligatorio, entregado, otros_dias }],

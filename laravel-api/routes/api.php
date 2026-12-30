@@ -937,7 +937,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/valoriza
     Route::get('/{proyecto}/montos', [ValorizacionController::class, 'montos'])->whereNumber('proyecto');
     Route::get('/{proyecto}/{valorizacion}/montos/{formato}', [ValorizacionController::class, 'documentoMontos'])->whereNumber(['proyecto', 'valorizacion'])->whereIn('formato', ['excel', 'pdf']);
     Route::post('/{proyecto}/condiciones', [ValorizacionController::class, 'condiciones'])->whereNumber('proyecto');
-    foreach (['ajustar', 'otros', 'pago', 'cerrar', 'reabrir', 'revisar'] as $accion) {
+    foreach (['ajustar', 'otros', 'pago', 'cerrar', 'reabrir', 'revisar', 'retirar'] as $accion) {
         Route::post("/{proyecto}/{valorizacion}/$accion", [ValorizacionController::class, $accion])->whereNumber(['proyecto', 'valorizacion']);
     }
 });
@@ -963,6 +963,8 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/planilla
 
 // «Reporte diario»: Producción lo llena, Control de proyecto lo revisa; el residente y el gerente solo ven.
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/reportes-diarios')->group(function () {
+    Route::post('/{proyecto}/regularizacion', [ReporteDiarioController::class, 'regularizar'])->whereNumber('proyecto');
+    Route::post('/{proyecto}/regularizacion/{regularizacion}/terminar', [ReporteDiarioController::class, 'terminarRegularizacion'])->whereNumber(['proyecto', 'regularizacion']);
     Route::get('/opciones', [ReporteDiarioController::class, 'opciones']);
     Route::get('/{proyecto}', [ReporteDiarioController::class, 'mes'])->whereNumber('proyecto');
     Route::get('/{proyecto}/{fecha}', [ReporteDiarioController::class, 'show'])->whereNumber('proyecto')->where('fecha', '\d{4}-\d{2}-\d{2}');

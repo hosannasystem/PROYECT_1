@@ -38,6 +38,8 @@ use Illuminate\Validation\ValidationException;
  * - Al aprobar, el PDF con las fotos se manda a los correos de la obra que
  *   registró el gerente y las fotos se borran del servidor. Si el correo no
  *   sale, no se aprueba ni se borra nada.
+ * - Los días pasados que ya quedaron cerrados se llenan o corrigen con una
+ *   regularización abierta por Control de proyecto (RegularizacionReportes).
  * - El residente y el gerente solo ven. Calidad y SSOMA entran para comentar;
  *   las fotos y los comentarios están en PanelReporteDiario.
  */
@@ -132,6 +134,7 @@ class ReportesDiarios
             return ['inicio' => null, 'dias' => []];
         }
         $inicio = substr((string) $inicio, 0, 10);
+        $abierta = RegularizacionReportes::activa($proyecto);
         $partidas = DB::table('reporte_diario_partidas')->whereIn('reporte_diario_id', $reportes->pluck('id'))->groupBy('reporte_diario_id')->selectRaw('reporte_diario_id, COUNT(*) n')->pluck('n', 'reporte_diario_id');
         $fechas = [];
         for ($d = CarbonImmutable::parse("$mes-01"), $fin = min($d->endOfMonth()->toDateString(), self::hoy()); $d->toDateString() <= $fin; $d = $d->addDay()) {
@@ -143,8 +146,9 @@ class ReportesDiarios
         $dias = [];
         foreach ($fechas as $i => $f) {
             $r = $reportes->get($f);
-            if ($r || $trabajo[$i]) {
-                $dias[] = ['fecha' => $f, 'se_trabaja' => $trabajo[$i] === 1, 'estado' => $r?->estado, 'partidas' => (int) ($r ? $partidas[$r->id] ?? 0 : 0),
+            $regulariza = (bool) $abierta?->incluye($f);
+            if ($r || $trabajo[$i] || $regulariza) {
+                $dias[] = ['fecha' => $f, 'regulariza' => $regulariza, 'se_trabaja' => $trabajo[$i] === 1, 'estado' => $r?->estado, 'partidas' => (int) ($r ? $partidas[$r->id] ?? 0 : 0),
                     'llenado_nombre' => $r?->enviado_nombre ?? $r?->llenado_nombre, 'revisado_nombre' => $r?->revisado_nombre];
             }
         }
@@ -166,6 +170,8 @@ class ReportesDiarios
         $personal = PersonalReporteDiario::guardado($reporte);
         $antes = self::anterior($proyecto, $fecha);
         $diasAntes = self::diasAntes($proyecto, $fecha);
+        $regulariza = RegularizacionReportes::incluye($proyecto, $fecha);
+        $despues = $regulariza ? self::posterior($proyecto, $fecha) : collect();
         $periodos = $cronograma->periodos->map(fn ($p) => ['desde' => $p->desde->toDateString(), 'hasta' => $p->hasta->toDateString()])->all();
         $actual = collect($periodos)->search(fn ($p) => $p['desde'] <= $fecha && $fecha <= $p['hasta']);
         $pasados = collect($periodos)->filter(fn ($p) => $p['hasta'] < $fecha)->count();
@@ -193,7 +199,8 @@ class ReportesDiarios
                     bccomp($enPeriodo, '0', 4) > 0 => 'programada', bccomp($previo, $hecho, 4) > 0 => 'atrasada', default => null,
                 },
                 'programado' => bcadd($enPeriodo, '0', 4), 'meta' => $dias ? bcdiv($enPeriodo, (string) $dias, 4) : null,
-                'anterior' => $hecho, 'dias_antes' => $diasAntes[$p->id] ?? [], 'hoy' => $hoy[$p->id]->metrado ?? null, 'motivo' => $hoy[$p->id]->motivo ?? null,
+                'anterior' => $hecho, 'dias_antes' => $diasAntes[$p->id] ?? [], 'posterior' => $despues[$p->id] ?? '0.0000', // solo al regularizar
+                'hoy' => $hoy[$p->id]->metrado ?? null, 'motivo' => $hoy[$p->id]->motivo ?? null,
                 'recursos' => self::recursos($p)->values(),
                 'partes_equipos' => $partes[$p->item] ?? [], // lo que dicen los partes diarios de los equipos
                 'horas' => ($horas[$p->id] ?? collect())->map(fn ($h) => ['clave' => $h->clave, 'tipo' => $h->tipo, 'descripcion' => $h->descripcion, 'unidad' => $h->unidad, 'apu' => $h->horas_apu, 'reales' => $h->horas,
@@ -210,7 +217,8 @@ class ReportesDiarios
             'reporte' => $reporte ? $reporte->only(['id', 'estado', 'cambios', 'llenado_nombre', 'enviado_nombre', 'revisado_nombre', 'observacion', 'correos'])
                 + ['enviado_en' => $reporte->enviado_en?->toIso8601String(), 'revisado_en' => $reporte->revisado_en?->toIso8601String(), 'correo_en' => $reporte->correo_en?->toIso8601String()] : null,
             // Hay uno posterior ya aprobado: este día quedó cerrado.
-            'cerrado' => ($valorizado = CierreValorizacion::avisoDia($proyecto, $fecha)) !== null || self::aprobadoDespues($proyecto, $fecha),
+            'cerrado' => ($valorizado = CierreValorizacion::avisoDia($proyecto, $fecha)) !== null || (! $regulariza && self::aprobadoDespues($proyecto, $fecha)),
+            'regulariza' => $regulariza, // se puede llenar o corregir aunque haya aprobados después
             'valorizado' => $valorizado, // o es de una valorización cerrada
             'partidas' => $partidas,
             'fotos' => PanelReporteDiario::fotos($reporte),
@@ -273,8 +281,8 @@ class ReportesDiarios
             if ($r && ! $r->estaAbierto()) {
                 throw ValidationException::withMessages(['reporte' => $r->estado === ReporteDiario::APROBADO ? 'Este reporte ya está aprobado.' : 'Este reporte ya se envió: lo está revisando Control de proyecto.']);
             }
-            if (self::aprobadoDespues($proyecto, $fecha)) {
-                throw ValidationException::withMessages(['reporte' => 'Ya hay un reporte aprobado de un día posterior: este día quedó cerrado.']);
+            if (self::aprobadoDespues($proyecto, $fecha) && ! RegularizacionReportes::incluye($proyecto, $fecha)) {
+                throw ValidationException::withMessages(['reporte' => 'Ya hay un reporte aprobado de un día posterior: este día quedó cerrado. Para llenarlo, Control de proyecto debe abrir una regularización.']);
             }
             $r ??= (new ReporteDiario)->forceFill(['empresa_id' => $proyecto->empresa_id, 'proyecto_id' => $proyecto->id, 'fecha' => $fecha, 'estado' => ReporteDiario::BORRADOR, 'cambios' => 0]);
             $r->forceFill(['llenado_por' => $quien->id, 'llenado_nombre' => mb_strtoupper($quien->nombre_completo), 'cambios' => $r->cambios + 1])->save();
@@ -304,7 +312,10 @@ class ReportesDiarios
         $enviadas = [];
         self::conReporte($proyecto, $fecha, $cambios, function (?ReporteDiario $r) use ($quien, $proyecto, $fecha, &$enviadas) {
             self::exigirEstado($r, [ReporteDiario::ENVIADO]);
-            $antes = ReporteDiario::where('proyecto_id', $proyecto->id)->whereDate('fecha', '<', $fecha)->where('estado', '<>', ReporteDiario::APROBADO)->orderBy('fecha')->first();
+            // Lo que se está regularizando no detiene los demás días.
+            $abierta = RegularizacionReportes::activa($proyecto);
+            $antes = ReporteDiario::where('proyecto_id', $proyecto->id)->whereDate('fecha', '<', $fecha)->where('estado', '<>', ReporteDiario::APROBADO)
+                ->when($abierta && ! $abierta->incluye($fecha), fn ($q) => $q->whereNotBetween('fecha', [$abierta->desde->toDateString(), $abierta->hasta->toDateString()]))->orderBy('fecha')->first();
             if ($antes) {
                 throw ValidationException::withMessages(['reporte' => "Se aprueban en orden: primero falta el del {$antes->fecha->format('d/m/Y')}."]);
             }
@@ -361,8 +372,8 @@ class ReportesDiarios
         }
         self::conReporte($proyecto, $fecha, $cambios, function (?ReporteDiario $r) use ($quien, $proyecto, $fecha, $observacion) {
             self::exigirEstado($r, [ReporteDiario::ENVIADO, ReporteDiario::APROBADO]);
-            if (self::aprobadoDespues($proyecto, $fecha)) {
-                throw ValidationException::withMessages(['reporte' => 'Ya hay un reporte aprobado de un día posterior: primero observa ese.']);
+            if (self::aprobadoDespues($proyecto, $fecha) && ! RegularizacionReportes::incluye($proyecto, $fecha)) {
+                throw ValidationException::withMessages(['reporte' => 'Ya hay un reporte aprobado de un día posterior: primero observa ese, o abre una regularización para corregir este.']);
             }
             PanelReporteDiario::quitarEnviadas($r);
             $r->forceFill(['estado' => ReporteDiario::OBSERVADO, 'observacion' => $observacion, 'revisado_por' => $quien->id, 'revisado_nombre' => mb_strtoupper($quien->nombre_completo), 'revisado_en' => now(), 'cambios' => $r->cambios + 1])->save();
@@ -395,6 +406,14 @@ class ReportesDiarios
     {
         return DB::table('reporte_diario_partidas as x')->join('reportes_diarios as r', 'r.id', '=', 'x.reporte_diario_id')
             ->where('r.proyecto_id', $proyecto->id)->whereDate('r.fecha', '<', $fecha)->groupBy('x.presupuesto_partida_id')
+            ->selectRaw('x.presupuesto_partida_id id, SUM(x.metrado) t')->pluck('t', 'id');
+    }
+
+    /** Lo reportado después de ese día: id de la partida => metrado. */
+    private static function posterior(Proyecto $proyecto, string $fecha): Collection
+    {
+        return DB::table('reporte_diario_partidas as x')->join('reportes_diarios as r', 'r.id', '=', 'x.reporte_diario_id')
+            ->where('r.proyecto_id', $proyecto->id)->whereDate('r.fecha', '>', $fecha)->groupBy('x.presupuesto_partida_id')
             ->selectRaw('x.presupuesto_partida_id id, SUM(x.metrado) t')->pluck('t', 'id');
     }
 
@@ -540,7 +559,8 @@ class ReportesDiarios
     /**
      * Las filas con metrado, limpias. El motivo solo queda si pasa del
      * presupuesto; se exige al enviar, igual que las horas reales y los insumos
-     * (con $llenando, el reporte que se guarda). Errores: «filas.{i}.metrado|motivo|horas|insumos».
+     * (con $llenando, el reporte que se guarda). Al regularizar, estas dos son
+     * opcionales y el exceso cuenta lo de días posteriores. Errores: «filas.{i}.metrado|motivo|horas|insumos».
      *
      * @return list<array{presupuesto_partida_id: int, metrado: string, motivo: ?string, horas: list<array<string, mixed>>, personal: list<array<string, mixed>>, insumos: list<array<string, mixed>>}>
      */
@@ -551,6 +571,8 @@ class ReportesDiarios
         $gente = $llenando ? PersonalReporteDiario::lista($proyecto, $fecha, $llenando) : collect();
         $insumos = $llenando ? ConsumoReporteDiario::insumos($proyecto, $partidas, $llenando) : collect();
         $antes = self::anterior($proyecto, $fecha);
+        $regulariza = RegularizacionReportes::incluye($proyecto, $fecha);
+        $despues = $regulariza ? self::posterior($proyecto, $fecha) : collect();
         [$errores, $limpias] = [[], []];
         foreach ($filas as $i => $f) {
             $m = trim((string) ($f['metrado'] ?? ''));
@@ -577,9 +599,9 @@ class ReportesDiarios
             if (mb_strlen($motivo) > 500) {
                 $errores["filas.$i.motivo"] = "{$p->item}: el motivo es muy largo (máximo 500 letras).";
             }
-            $pasa = bccomp(bcadd($antes[$p->id] ?? '0', $m, 4), $p->metrado, 4) > 0;
+            $pasa = bccomp(bcadd(bcadd($antes[$p->id] ?? '0', $despues[$p->id] ?? '0', 4), $m, 4), $p->metrado, 4) > 0;
             if ($pasa && $enviar && $motivo === '') {
-                $errores["filas.$i.motivo"] = "{$p->item}: pasa del metrado del presupuesto, escribe el motivo.";
+                $errores["filas.$i.motivo"] = "{$p->item}: pasa del metrado del presupuesto".(bccomp($despues[$p->id] ?? '0', '0', 4) > 0 ? ' con lo ya reportado en días posteriores' : '').', escribe el motivo.';
             }
             $limpias[$p->id] = ['presupuesto_partida_id' => $p->id, 'metrado' => $m, 'motivo' => $pasa && $motivo !== '' ? $motivo : null, 'horas' => [], 'personal' => [], 'insumos' => []];
             if ($llenando) {
@@ -589,12 +611,12 @@ class ReportesDiarios
                     [$conNombres, $horas] = collect(is_array($f['horas'] ?? null) ? $f['horas'] : [])->partition(fn ($h) => is_array($h) && is_string($h['clave'] ?? null) && isset($suma[$h['clave']]));
                     $cuantos = collect($limpias[$p->id]['personal'])->countBy('clave');
                     $horas = $horas->concat(collect($suma)->map(fn ($n, $clave) => ['clave' => $clave, 'horas' => $n, 'cuadrilla' => $cuantos[$clave], 'motivo' => $conNombres->firstWhere('clave', $clave)['motivo'] ?? null])->values())->all();
-                    [$limpias[$p->id]['horas'], $error] = self::revisarHoras($p, $m, $horas, $otros, $enviar);
+                    [$limpias[$p->id]['horas'], $error] = self::revisarHoras($p, $m, $horas, $otros, $enviar && ! $regulariza);
                 }
                 if ($error !== null) {
                     $errores["filas.$i.horas"] = "{$p->item}: $error";
                 }
-                [$limpias[$p->id]['insumos'], $error] = ConsumoReporteDiario::revisar($p, $m, $f['insumos'] ?? [], $f['herramientas'] ?? [], $insumos[$p->id], $enviar);
+                [$limpias[$p->id]['insumos'], $error] = ConsumoReporteDiario::revisar($p, $m, $f['insumos'] ?? [], $f['herramientas'] ?? [], $insumos[$p->id], $enviar, ! $regulariza);
                 if ($error !== null) {
                     $errores["filas.$i.insumos"] = "{$p->item}: $error";
                 }

@@ -91,7 +91,7 @@ function pasar() {
         <template v-if="destino">
           <el-form-item v-if="faltaMetrado" :label="`¿Cuánto se hizo hoy en la ${destino.item}? (${destino.unidad})`">
             <el-input v-model="f.metrado" inputmode="decimal" maxlength="14" class="!w-40" data-pasar-metrado />
-            <span class="ml-2 text-xs text-gray-500">Quedan {{ numeroS10(avanceDe(destino, '').saldo, 4) }}</span>
+            <span class="ml-2 text-xs text-gray-500">Quedan {{ numeroS10(-avanceDe(destino, '').sobra, 4) }}</span>
           </el-form-item>
           <el-form-item label="¿Con qué cargo?">
             <el-select v-model="f.clave" filterable placeholder="Elige el cargo" class="!w-64" data-pasar-cargo><el-option v-for="c in cargos" :key="c.clave" :value="c.clave" :label="c.descripcion" /></el-select>

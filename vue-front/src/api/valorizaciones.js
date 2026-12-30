@@ -4,7 +4,8 @@ import request from '@/utils/request'
 
 /**
  * { proyecto, presupuesto_conforme, valorizaciones: [{ id, numero, desde, hasta, dia_corte: null = mes cerrado, creado_nombre, aprobados, pendientes: reportes diarios,
- *     cambios, estado: 'abierta' | 'observada' | 'cerrada' | 'conforme', cerrado_nombre, cerrado_en, conforme_nombre, conforme_en, observacion, observado_nombre }],
+ *     cambios, estado: 'abierta' | 'observada' | 'cerrada' | 'conforme', cerrado_nombre, cerrado_en, conforme_nombre, conforme_en, observacion, observado_nombre,
+ *     total: con IGV, impide_retirar: por qué no se puede retirar la conformidad | null, retiros: [{ nombre, en, motivo }] }], moneda, regularizacion: { desde, hasta } | null,
  *   antes, despues: [fechas de reportes aprobados que no entran en ninguna], inicio,
  *   filas: [{ id, item, nivel, es_titulo, descripcion, unidad, metrado, propuesto, ejecutado: { [número]: metrado }, ajustes: { [número]: { motivo, nombre } }, acumulado, saldo, exceso }],
  *   sigue: número de la que toca cerrar, impide_cerrar: por qué todavía no, puede_editar, puede_conformar }
@@ -27,7 +28,7 @@ export function ajustarMetrado(proyectoId, id, datos) {
   return request({ url: `/empleado/valorizaciones/${proyectoId}/${id}/ajustar`, method: 'post', data: datos })
 }
 
-/** accion: 'cerrar' | 'reabrir' (Control de proyecto) | 'revisar' (residente, con { conforme, observacion }) | 'otros' | 'pago' (devuelven lo mismo que verMontos). cambios: el que tenía en pantalla. */
+/** accion: 'cerrar' | 'reabrir' (Control de proyecto) | 'revisar' (residente, con { conforme, observacion }) | 'retirar' (residente, con { motivo }) | 'otros' | 'pago' (devuelven lo mismo que verMontos). cambios: el que tenía en pantalla. */
 export function avanzarValorizacion(proyectoId, v, accion, datos = {}) {
   return request({ url: `/empleado/valorizaciones/${proyectoId}/${v.id}/${accion}`, method: 'post', data: { cambios: v.cambios, ...datos } })
 }
