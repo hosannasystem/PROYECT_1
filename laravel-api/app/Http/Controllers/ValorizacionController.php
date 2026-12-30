@@ -11,8 +11,10 @@ use App\Models\Valorizacion;
 use App\Services\CierreValorizacion;
 use App\Services\MontosValorizacion;
 use App\Services\PagoValorizacion;
+use App\Services\ProgramadoEjecutado;
 use App\Services\ResumenMetrados;
 use App\Services\ResumenMetradosDocumento;
+use App\Services\ValorizacionDocumento;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -153,6 +155,7 @@ class ValorizacionController extends Controller
             // Sin ellos solo se cobraría el costo directo.
             'sin_gastos' => $presupuesto !== null && $presupuesto->gastos_total === null,
             'pagos' => $pagos->values(),
+            'avance' => $presupuesto ? ProgramadoEjecutado::de($proyecto, $presupuesto, $todas, $pagos) : [],
             'condiciones' => PagoValorizacion::condiciones($proyecto, $pagos),
             'puede_editar' => $edita && $v !== null && ! $v->cerrado_en,
             'puede_condiciones' => (bool) $edita,
@@ -160,6 +163,16 @@ class ValorizacionController extends Controller
     }
 
     /** El resumen hasta esa valorización, en Excel o PDF. */
+    /** La valorización para cobrar: montos, pago y control. */
+    public function documentoMontos(Request $request, Proyecto $proyecto, int $valorizacion, string $formato)
+    {
+        PresupuestoController::revisarAcceso($request, $proyecto);
+        $v = Valorizacion::where('proyecto_id', $proyecto->id)->findOrFail($valorizacion);
+
+        return $formato === 'pdf' ? ReporteDiarioController::descarga(ValorizacionDocumento::pdf($proyecto, $v), 'application/pdf')
+            : ReporteDiarioController::descarga(ValorizacionDocumento::excel($proyecto, $v));
+    }
+
     public function documento(Request $request, Proyecto $proyecto, int $valorizacion, string $formato)
     {
         PresupuestoController::revisarAcceso($request, $proyecto);

@@ -1,15 +1,17 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Search, EditPen } from '@element-plus/icons-vue'
+import { Search, EditPen, Download } from '@element-plus/icons-vue'
 import PagoValorizacion from './PagoValorizacion.vue'
 import CuadroValorizaciones from './CuadroValorizaciones.vue'
+import ProgramadoEjecutado from './ProgramadoEjecutado.vue'
 import { opcionesPresupuesto } from '@/api/presupuestos'
-import { verMontos, avanzarValorizacion } from '@/api/valorizaciones'
+import { verMontos, avanzarValorizacion, descargarValorizacion } from '@/api/valorizaciones'
 import { nombreProyecto, numeroS10, claseNivel, simboloMoneda } from '@/utils/presupuesto'
 import { fechaCorta } from '@/utils/cronograma'
 import { ESTADOS_VALORIZACION } from '@/utils/valorizacion'
 import { coincideTexto } from '@/utils/texto'
+import { descargarArchivo } from '@/utils/descargarArchivo'
 
 /**
  * «Valorización»: cuánto se cobra en cada una. Los metrados vienen del «Resumen
@@ -22,7 +24,8 @@ const proyectoId = ref(null)
 const valorizacionId = ref(null)
 const datos = ref(null)
 const cargando = ref(false)
-const vista = ref('montos') // montos | pago | todas
+const vista = ref('montos') // montos | pago | todas | avance
+const bajando = ref('')
 const mostrar = ref('avance') // avance | todas
 const buscar = ref('')
 
@@ -79,6 +82,16 @@ function otraObra() {
   buscar.value = ''
   cargar()
 }
+async function descargar(formato) {
+  bajando.value = formato
+  try {
+    descargarArchivo(await descargarValorizacion(props.quien, proyectoId.value, v.value.id, formato), `valorizacion-${datos.value.proyecto.codigo}-${v.value.numero}.${formato === 'pdf' ? 'pdf' : 'xlsx'}`)
+  } catch {
+    ElMessage.error('No se pudo descargar. Inténtalo otra vez.')
+  } finally {
+    bajando.value = ''
+  }
+}
 async function cambiarOtros() {
   const { monto, maximo } = datos.value.otros
   let escrito
@@ -121,6 +134,10 @@ async function cambiarOtros() {
           <span class="text-sm">Del {{ fechaCorta(v.desde) }} al {{ fechaCorta(v.hasta) }}</span>
           <el-tag :type="ESTADOS_VALORIZACION[v.estado][1]" data-estado>{{ ESTADOS_VALORIZACION[v.estado][0] }}</el-tag>
           <span class="text-sm text-gray-500" data-nota>{{ ['abierta', 'observada'].includes(v.estado) ? 'Los montos pueden cambiar hasta que se cierre.' : 'Precios y montos fijos desde que se cerró.' }}</span>
+          <div class="ml-auto flex gap-2">
+            <el-button :icon="Download" :loading="bajando === 'excel'" :disabled="!!bajando" data-boton="excel-valorizacion" @click="descargar('excel')">Excel</el-button>
+            <el-button class="!ml-0" :icon="Download" :loading="bajando === 'pdf'" :disabled="!!bajando" data-boton="pdf-valorizacion" @click="descargar('pdf')">PDF</el-button>
+          </div>
         </div>
         <el-alert v-if="datos.sin_gastos" class="!mb-3" type="warning" show-icon :closable="false" title="Esta obra no tiene gastos generales registrados: solo se está cobrando lo que sale en el resumen de abajo. Se suben en «Presupuesto base»." data-sin-gastos />
 
@@ -135,10 +152,12 @@ async function cambiarOtros() {
           <el-radio-button value="montos">Montos</el-radio-button>
           <el-radio-button value="pago">Pago</el-radio-button>
           <el-radio-button value="todas">Todas las valorizaciones</el-radio-button>
+          <el-radio-button value="avance">Programado y ejecutado</el-radio-button>
         </el-radio-group>
 
         <PagoValorizacion v-if="vista === 'pago'" :key="v.id" :datos="datos" :valorizacion="v" @guardado="poner" />
         <CuadroValorizaciones v-else-if="vista === 'todas'" :datos="datos" />
+        <ProgramadoEjecutado v-else-if="vista === 'avance'" :datos="datos" :valorizacion="v" />
         <template v-else>
         <h3 class="mb-2 text-sm font-semibold">Resumen de la valorización {{ v.numero }}</h3>
         <el-table :data="datos.pie" row-key="clave" border size="small" class="mb-5" :row-class-name="({ row }) => (['subtotal', 'total'].includes(row.clave) ? 'font-semibold' : '')" data-pie>

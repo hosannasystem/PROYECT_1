@@ -37,12 +37,18 @@ export function descargarMetrados(quien, proyectoId, id, formato) {
   return request({ url: `/${quien}/valorizaciones/${proyectoId}/${id}/${formato}`, method: 'get', responseType: 'blob', timeout: 120000 })
 }
 
+/** La valorización para cobrar (montos, pago y control), en 'excel' o 'pdf'. */
+export function descargarValorizacion(quien, proyectoId, id, formato) {
+  return request({ url: `/${quien}/valorizaciones/${proyectoId}/${id}/montos/${formato}`, method: 'get', responseType: 'blob', timeout: 120000 })
+}
+
 /**
  * Cuánto se cobra en una valorización (sin id, la que toca cerrar o la última):
  * { proyecto, moneda, valorizaciones: [{ id, numero, desde, hasta, estado, cambios }], valorizacion_id, otros: { monto, maximo }, sin_gastos, puede_editar,
  *   filas: [{ id, item, nivel, es_titulo, descripcion, unidad, metrado, precio, presupuesto, anterior, actual, acumulado, saldo, metrado_anterior, … }],
  *   pie: [{ clave, concepto, porcentaje, presupuesto, anterior, actual, acumulado, saldo }],
  *   pagos: [de cada una: { id, numero, valorizacion, reajustes, bruta, directo, materiales, deductivos, neta, igv, total, retencion, cancelar, propuesto_directo, escrito_directo, … }],
+ *   avance: [programado contra ejecutado, de cada una: { id, numero, cronograma: versión, programado: { periodo, acumulado, monto, monto_acumulado }, ejecutado: { … }, diferencia, diferencia_monto, estado }] (vacía sin cronograma),
  *   condiciones: { retencion, adelantos: [{ clave: 'directo' | 'materiales', recibido, descontado, saldo }] }, puede_condiciones }
  */
 export function verMontos(quien, proyectoId, id) {

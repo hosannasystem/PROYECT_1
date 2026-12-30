@@ -931,6 +931,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/valoriza
     Route::delete('/{proyecto}/{valorizacion}', [ValorizacionController::class, 'quitar'])->whereNumber(['proyecto', 'valorizacion']);
     Route::get('/{proyecto}/{valorizacion}/{formato}', [ValorizacionController::class, 'documento'])->whereNumber(['proyecto', 'valorizacion'])->whereIn('formato', ['excel', 'pdf']);
     Route::get('/{proyecto}/montos', [ValorizacionController::class, 'montos'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/{valorizacion}/montos/{formato}', [ValorizacionController::class, 'documentoMontos'])->whereNumber(['proyecto', 'valorizacion'])->whereIn('formato', ['excel', 'pdf']);
     Route::post('/{proyecto}/condiciones', [ValorizacionController::class, 'condiciones'])->whereNumber('proyecto');
     foreach (['ajustar', 'otros', 'pago', 'cerrar', 'reabrir', 'revisar'] as $accion) {
         Route::post("/{proyecto}/{valorizacion}/$accion", [ValorizacionController::class, $accion])->whereNumber(['proyecto', 'valorizacion']);
@@ -1033,6 +1034,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/control-
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->get('staff/cronogramas/{proyecto}', [CronogramaController::class, 'show'])->whereNumber('proyecto');
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->get('staff/valorizaciones/{proyecto}', [ValorizacionController::class, 'show'])->whereNumber('proyecto');
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->get('staff/valorizaciones/{proyecto}/montos', [ValorizacionController::class, 'montos'])->whereNumber('proyecto');
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->get('staff/valorizaciones/{proyecto}/{valorizacion}/montos/{formato}', [ValorizacionController::class, 'documentoMontos'])->whereNumber(['proyecto', 'valorizacion'])->whereIn('formato', ['excel', 'pdf']);
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->get('staff/valorizaciones/{proyecto}/{valorizacion}/{formato}', [ValorizacionController::class, 'documento'])->whereNumber(['proyecto', 'valorizacion'])->whereIn('formato', ['excel', 'pdf']);
 
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->prefix('staff/presupuestos')->group(function () {

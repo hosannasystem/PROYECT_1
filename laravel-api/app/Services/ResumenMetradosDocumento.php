@@ -95,12 +95,18 @@ class ResumenMetradosDocumento
     /** @return array{nombre: string, contenido: string} */
     public static function pdf(Proyecto $proyecto, Valorizacion $v): array
     {
-        $dompdf = Pdf::loadHTML(self::html($proyecto, $v))->setPaper('a4', $v->numero > 2 ? 'landscape' : 'portrait')->setOption('isFontSubsettingEnabled', true)->getDomPDF();
+        return ['nombre' => self::nombre($proyecto, $v).'.pdf', 'contenido' => self::imprimir(self::html($proyecto, $v), $v->numero > 2)];
+    }
+
+    /** El PDF de ese HTML, en A4 y con sus páginas numeradas. */
+    public static function imprimir(string $html, bool $echado): string
+    {
+        $dompdf = Pdf::loadHTML($html)->setPaper('a4', $echado ? 'landscape' : 'portrait')->setOption('isFontSubsettingEnabled', true)->getDomPDF();
         $dompdf->render();
         $canvas = $dompdf->getCanvas();
         $canvas->page_text($canvas->get_width() - 92, $canvas->get_height() - 22, 'Página {PAGE_NUM} de {PAGE_COUNT}', $dompdf->getFontMetrics()->getFont('DejaVu Sans'), 6.5, [0.4, 0.4, 0.4]);
 
-        return ['nombre' => self::nombre($proyecto, $v).'.pdf', 'contenido' => $dompdf->output()];
+        return $dompdf->output();
     }
 
     public static function html(Proyecto $proyecto, Valorizacion $v): string
