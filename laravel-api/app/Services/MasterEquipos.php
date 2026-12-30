@@ -11,6 +11,7 @@ use App\Models\EquipoParteTiempo;
 use App\Models\EquipoTiempo;
 use App\Models\Proveedor;
 use App\Models\Proyecto;
+use App\Models\Requerimiento;
 use Closure;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -60,6 +61,29 @@ class MasterEquipos
     {
         return Proveedor::where('empresa_id', $proyecto->empresa_id)->where('estado', Proveedor::ESTADO_APROBADO)->orderBy('razon_social')->get()
             ->map(fn (Proveedor $p) => $p->only(['ruc', 'razon_social', 'correo', 'celular']));
+    }
+
+    /** El máster con las columnas de la pantalla y, en otra hoja, los accesorios (para ConsultaEquiposDocumento::excel). */
+    public static function paraExcel(Proyecto $proyecto): array
+    {
+        $equipos = collect(self::ver($proyecto)['equipos']);
+        $columnas = fn (array $c) => array_map(fn ($titulo, $x) => ['titulo' => $titulo, 'ancho' => $x[0], 'clase' => $x[1] ?? 'texto'], array_keys($c), $c);
+        $inactivos = $equipos->where('activo', false)->count();
+
+        return [
+            'titulo' => 'MÁSTER DE EQUIPOS', 'hoja' => 'Máster de equipos',
+            'subtitulo' => "{$proyecto->codigo} — {$proyecto->nombre} · Al ".now(Requerimiento::ZONA)->format('d/m/Y'),
+            'totales' => ['Equipos: '.$equipos->count().($inactivos ? " ($inactivos ".($inactivos === 1 ? 'inactivo' : 'inactivos').')' : '')],
+            'aviso' => null, 'total' => [], 'resumen' => [],
+            'columnas' => $columnas(['ITEM' => [6, 'numero'], 'TIPO DE EQUIPO' => [9], 'DESCRIPCIÓN' => [16], 'MODELO' => [8], 'CONDICIÓN' => [8], 'CÓDIGO' => [9], 'PROVEEDOR' => [18], 'RUC' => [8], 'CORREO' => [18], 'CELULAR' => [8],
+                'PROPIETARIO' => [18], 'RUC PROPIETARIO' => [10], 'FECHA DE LLEGADA' => [9, 'fecha'], 'ESTADO' => [7]]),
+            'filas' => $equipos->map(fn (array $e, int $i) => ['celdas' => [$i + 1, Equipo::TIPOS[$e['tipo']], $e['descripcion'], $e['modelo'], EquipoDato::CONDICIONES[$e['condicion']][0], $e['codigo'], $e['proveedor'], $e['proveedor_ruc'], $e['proveedor_correo'],
+                $e['proveedor_celular'], $e['propietario'], $e['propietario_ruc'], $e['fecha_llegada'], $e['activo'] ? 'ACTIVO' : 'INACTIVO']])->all(),
+            'hojas' => $equipos->contains(fn ($e) => $e['accesorios']->isNotEmpty()) ? ['Accesorios' => [
+                'columnas' => $columnas(['CÓDIGO' => [9], 'EQUIPO' => [16], 'ACCESORIO' => [20], 'CANTIDAD' => [6, 'numero'], 'CONDICIÓN' => [10], 'COMENTARIO' => [24]]),
+                'filas' => $equipos->flatMap(fn (array $e) => $e['accesorios']->map(fn (array $a) => [$e['codigo'], $e['descripcion'], $a['descripcion'], $a['cantidad'], $a['condicion'], $a['comentario']]))->all(),
+            ]] : [],
+        ];
     }
 
     /** Tiempos no productivos del proyecto (si no tiene, empieza con los de la hoja). */

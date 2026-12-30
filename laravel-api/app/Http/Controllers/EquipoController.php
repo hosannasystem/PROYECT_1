@@ -6,6 +6,7 @@ use App\Models\Equipo;
 use App\Models\EquipoDato;
 use App\Models\Proyecto;
 use App\Services\AccesoEquipos;
+use App\Services\ConsultaEquiposDocumento;
 use App\Services\MasterEquipos;
 use Illuminate\Http\Request;
 
@@ -34,6 +35,13 @@ class EquipoController extends Controller
         $this->revisar($request, $proyecto);
 
         return $this->respuesta($request, $proyecto);
+    }
+
+    public function excel(Request $request, Proyecto $proyecto, ConsultaEquiposDocumento $documento)
+    {
+        $this->revisar($request, $proyecto);
+
+        return $documento->excel($proyecto, "master-{$proyecto->codigo}", MasterEquipos::paraExcel($proyecto));
     }
 
     public function guardarDatos(Request $request, Proyecto $proyecto)

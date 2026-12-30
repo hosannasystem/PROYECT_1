@@ -1365,6 +1365,7 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:equipos,equipos_asistente,equipos_control'])->prefix('empleado/equipos')->group(function () {
     Route::get('/opciones', [EquipoController::class, 'opciones']);
     Route::get('/{proyecto}', [EquipoController::class, 'ver'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/excel', [EquipoController::class, 'excel'])->whereNumber('proyecto');
     Route::put('/{proyecto}/datos', [EquipoController::class, 'guardarDatos'])->whereNumber('proyecto');
     Route::put('/{proyecto}/master', [EquipoController::class, 'guardarMaster'])->whereNumber('proyecto');
     Route::put('/{proyecto}/master/{equipo}/accesorios', [EquipoController::class, 'guardarAccesorios'])->whereNumber(['proyecto', 'equipo']);

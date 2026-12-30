@@ -15,7 +15,7 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Symfony\Component\HttpFoundation\Response;
 
-/** PDF y Excel de las consultas de equipos (ConsultasEquipos::ver). No se guardan en el servidor. */
+/** PDF y Excel de las consultas de equipos (ConsultasEquipos::ver) y Excel del máster (MasterEquipos::paraExcel). No se guardan en el servidor. */
 class ConsultaEquiposDocumento
 {
     /** Con más filas el PDF tarda demasiado y se acaba la memoria: para eso está el Excel. */
@@ -44,7 +44,7 @@ class ConsultaEquiposDocumento
     {
         $empresa = Empresa::findOrFail($p->empresa_id);
         $libro = new Spreadsheet;
-        $hoja = $libro->getActiveSheet()->setTitle('Reporte');
+        $hoja = $libro->getActiveSheet()->setTitle($r['hoja'] ?? 'Reporte');
         foreach ([$r['titulo'], "{$empresa->razon_social} · RUC {$empresa->ruc}", $r['subtitulo'], ...$r['totales'], ...self::aviso($r)] as $i => $texto) {
             $hoja->setCellValueExplicit('A'.($f = $i + 1), $texto, DataType::TYPE_STRING);
             $hoja->getStyle("A$f")->getFont()->setBold(true)->setSize($i ? 11 : 14);
@@ -55,6 +55,9 @@ class ConsultaEquiposDocumento
                 ['titulo' => 'CÓDIGO', 'ancho' => 8, 'clase' => 'texto'], ['titulo' => 'EQUIPO', 'ancho' => 16, 'clase' => 'texto'],
                 ['titulo' => 'PARTES', 'ancho' => 5, 'clase' => 'numero'], ['titulo' => 'TOTAL', 'ancho' => 22, 'clase' => 'texto'],
             ], array_map('array_values', $r['resumen']));
+        }
+        foreach ($r['hojas'] ?? [] as $nombre => $h) {
+            $this->tabla($libro->createSheet()->setTitle($nombre), 1, $h['columnas'], $h['filas']);
         }
         $libro->setActiveSheetIndex(0);
 

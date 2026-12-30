@@ -1,7 +1,9 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
-import { Delete, Search, Suitcase } from '@element-plus/icons-vue'
-import { guardarMasterEquipos } from '@/api/equipos'
+import { ElMessage } from 'element-plus'
+import { Delete, Download, Search, Suitcase } from '@element-plus/icons-vue'
+import { guardarMasterEquipos, descargarMasterEquipos } from '@/api/equipos'
+import { descargarArchivo } from '@/utils/descargarArchivo'
 import { useListaEditable } from '@/composables/useListaEditable'
 import { fechaCorta } from '@/utils/requerimiento'
 import { coincideTexto } from '@/utils/texto'
@@ -69,6 +71,18 @@ function alEscribir(fila, campo) {
 }
 const sinRegistrar = (fila, campo) => campo.endsWith('_ruc') && /^\d{11}$/.test(String(fila[campo] || '').trim()) && !porRuc(fila[campo])
 
+const bajando = ref(false)
+async function descargar() {
+  bajando.value = true
+  try {
+    descargarArchivo(await descargarMasterEquipos(props.proyectoId), 'master-de-equipos.xlsx')
+  } catch {
+    ElMessage.error('No se pudo descargar el máster de equipos.')
+  } finally {
+    bajando.value = false
+  }
+}
+
 const conAccesorios = ref(null) // id del equipo abierto
 const equipoAbierto = computed(() => props.equipos.find((e) => e.id === conAccesorios.value) || null)
 </script>
@@ -76,7 +90,11 @@ const equipoAbierto = computed(() => props.equipos.find((e) => e.id === conAcces
 <template>
   <div data-lista="master">
     <el-alert v-if="!datos.length" type="info" show-icon :closable="false" class="!mb-3" title="Primero crea los equipos en «1. Crear datos de equipos»." data-alerta="sin-datos" />
-    <el-input v-if="!editando && filas.length > 5" v-model="buscar" :prefix-icon="Search" clearable placeholder="Buscar por código, equipo o proveedor" class="!w-full sm:!w-80 mb-3" data-buscar />
+    <div v-if="equipos.length" class="mb-3 flex flex-wrap items-center gap-3">
+      <el-input v-if="!editando && filas.length > 5" v-model="buscar" :prefix-icon="Search" clearable placeholder="Buscar por código, equipo o proveedor" class="!w-full sm:!w-80" data-buscar />
+      <el-button type="success" plain :icon="Download" :loading="bajando" :disabled="editando" data-boton="excel" @click="descargar">Descargar en Excel</el-button>
+      <span v-if="editando" class="text-xs text-gray-500">Guarda o cancela los cambios para descargar.</span>
+    </div>
 
     <el-table :data="visibles" row-key="clave" border size="small" empty-text="Todavía no hay equipos en el máster." header-cell-class-name="cab-verde">
       <el-table-column label="ITEM" type="index" width="55" align="center" />

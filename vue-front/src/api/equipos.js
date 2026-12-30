@@ -31,6 +31,11 @@ export function verEquipos(proyectoId) {
   return request({ url: `/empleado/equipos/${proyectoId}`, method: 'get' })
 }
 
+/** Excel del máster guardado, con sus accesorios en otra hoja (Blob). */
+export function descargarMasterEquipos(proyectoId) {
+  return request({ url: `/empleado/equipos/${proyectoId}/excel`, method: 'get', responseType: 'blob', timeout: 60000 })
+}
+
 export function guardarDatosEquipos(proyectoId, filas, quitar) {
   return request({ url: `/empleado/equipos/${proyectoId}/datos`, method: 'put', data: { filas, quitar } })
 }
