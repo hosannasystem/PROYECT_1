@@ -27,10 +27,29 @@ watch(visible, async (v) => {
 const conMateriales = computed(() => props.grupos.includes('material') && !!datos.value?.insumos.length)
 const fuera = computed(() => (datos.value?.fuera || []).filter((l) => props.grupos.includes(l.grupo)))
 const secciones = computed(() => GRUPOS_COSTO.filter((g) => props.grupos.includes(g.valor)).map((g) => ({ ...g, filas: (datos.value?.recursos || []).filter((r) => r.tipo === g.valor) })).map((s) => ({ ...s, porHoras: s.filas.some((r) => r.horas) })).filter((s) => s.filas.length))
-/** Los detalles de un material que ya se compraron: el original no se pide, así que su precio de compra es el de ellos. */
-const detallesComprados = (row) => (row.detalle ? [] : datos.value.insumos.filter((x) => x.detalle && x.detalle_de === row.insumo && x.precio_compra !== null))
-/** Un detalle no lleva precio ni saldo propios: su precio sale en la fila de su material. Solo si ese material ya no está en la lista se muestran en la suya. */
-const enSuMaterial = (row) => row.detalle && datos.value.insumos.some((x) => !x.detalle && x.insumo === row.detalle_de)
+/**
+ * Los materiales, cada uno con sus detalles adentro: lo pedido y gastado en ellos es del material, así que
+ * baja su saldo. Las cantidades no se suman, porque cada detalle tiene su unidad. El detalle cuyo material
+ * ya no está en la lista va en su propia fila.
+ */
+const materiales = computed(() => {
+  const todos = datos.value?.insumos || []
+  const suMaterial = (x) => (x.detalle ? todos.find((m) => !m.detalle && m.insumo === x.detalle_de) : undefined)
+  return todos.filter((x) => !suMaterial(x)).map((m) => {
+    const detalles = todos.filter((x) => suMaterial(x) === m)
+    if (!detalles.length) return { ...m, detalles }
+    const suma = (c) => sumarMontos([m, ...detalles].map((x) => x[c]))
+    const saldo = sumarMontos([suma('presupuestado'), -suma('gastado'), -suma('en_tramite')])
+    return {
+      ...m, detalles, gastado: suma('gastado'), en_tramite: suma('en_tramite'), saldo, pasa_costo: Number(saldo) < 0,
+      sin_cambio: [m, ...detalles].reduce((n, x) => n + (x.sin_cambio || 0), 0),
+      compras: [...m.compras, ...detalles.flatMap((x) => x.compras.map((c) => ({ ...c, detalle: x.insumo })))],
+    }
+  })
+})
+const detallesPedidos = (row) => row.detalles.filter((x) => Number(x.pedido))
+const detallesComprados = (row) => row.detalles.filter((x) => x.precio_compra !== null)
+const detallesSinPedir = (row) => row.detalles.filter((x) => !x.compras.length).map((x) => `${x.insumo} (${x.unidad})`).join(', ')
 const pasaPrecio = (row, x) => row.precio_apu !== null && x.unidad === row.unidad && Number(x.precio_compra) > Number(row.precio_apu)
 const MONTOS = ['presupuestado', 'gastado', 'en_tramite', 'saldo']
 /** La fila de total de un cuadro; su saldo cuenta también lo comprado como detalle. De la mano de obra, además las horas. */
@@ -66,7 +85,7 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
       <template v-if="datos">
         <template v-if="conMateriales">
         <h4 class="mb-1 font-semibold">Insumos materiales</h4>
-        <el-table :data="datos.insumos" border size="small" row-key="insumo" empty-text="Sin insumos materiales" show-summary :summary-method="pie(datos.insumos)" data-tabla-gasto-insumos>
+        <el-table :data="materiales" border size="small" :row-key="(x) => `${x.insumo}|${x.unidad}`" empty-text="Sin insumos materiales" show-summary :summary-method="pie(materiales)" data-tabla-gasto-insumos>
           <el-table-column type="expand">
             <template #default="{ row }">
               <div class="space-y-2 px-4 py-2">
@@ -76,6 +95,7 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
                 </div>
                 <ComprasGasto v-if="row.compras.length" :compras="row.compras" :moneda="datos.moneda" />
                 <div v-else class="text-gray-500">Todavía nadie lo pidió.</div>
+                <div v-if="row.compras.length && detallesSinPedir(row)" class="text-xs text-gray-500" data-detalles-sin-pedir>Detalles que todavía nadie pidió: {{ detallesSinPedir(row) }}</div>
               </div>
             </template>
           </el-table-column>
@@ -83,11 +103,16 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
             <template #default="{ row }">{{ row.insumo }} <span class="text-gray-500">({{ row.unidad }})</span><div v-if="row.quitado" class="text-xs text-gray-500">Ya no está en el APU</div></template>
           </el-table-column>
           <el-table-column label="Cantidad presupuestada" width="115" align="right"><template #default="{ row }">{{ row.detalle ? 'Detalle' : numeroS10(row.necesita, 4) }}</template></el-table-column>
-          <el-table-column label="Cantidad pedida" width="90" align="right"><template #default="{ row }"><span :class="{ 'text-red-600 font-semibold': row.pasa_cantidad }">{{ numeroS10(row.pedido, 4) }}</span></template></el-table-column>
+          <el-table-column label="Cantidad pedida" width="125" align="right">
+            <template #default="{ row }">
+              <span v-if="Number(row.pedido) || !detallesPedidos(row).length" :class="{ 'text-red-600 font-semibold': row.pasa_cantidad }">{{ numeroS10(row.pedido, 4) }}</span>
+              <div v-for="x in detallesPedidos(row)" :key="x.insumo + x.unidad" class="leading-4" data-pedido-detalle>{{ numeroS10(x.pedido, 4) }}<div class="text-xs text-gray-500">{{ x.unidad }} de {{ x.insumo }}</div></div>
+            </template>
+          </el-table-column>
           <el-table-column label="Precio APU" width="95" align="right"><template #default="{ row }">{{ numeroS10(row.precio_apu, 4) }}</template></el-table-column>
           <el-table-column label="Precio de compra" width="135" align="right">
             <template #default="{ row }">
-              <span v-if="!enSuMaterial(row)" :class="{ 'text-red-600 font-semibold': pasaPrecio(row, row) }">{{ numeroS10(row.precio_compra, 4) }}</span>
+              <span v-if="row.precio_compra !== null" :class="{ 'text-red-600 font-semibold': pasaPrecio(row, row) }">{{ numeroS10(row.precio_compra, 4) }}</span>
               <div v-for="x in detallesComprados(row)" :key="x.insumo + x.unidad" class="leading-4" data-precio-detalle>
                 <span :class="{ 'text-red-600 font-semibold': pasaPrecio(row, x) }">{{ numeroS10(x.precio_compra, 4) }}</span>
                 <div class="text-xs text-gray-500">por {{ x.unidad }} de {{ x.insumo }}</div>
@@ -98,10 +123,10 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
           <el-table-column label="Gastado" column-key="gastado" width="105" align="right"><template #default="{ row }"><span :data-gastado="row.insumo">{{ numeroS10(row.gastado) }}</span></template></el-table-column>
           <el-table-column label="En trámite" column-key="en_tramite" width="105" align="right"><template #default="{ row }">{{ numeroS10(row.en_tramite) }}</template></el-table-column>
           <el-table-column label="Saldo" column-key="saldo" width="105" align="right">
-            <template #default="{ row }"><b v-if="!enSuMaterial(row)" :class="{ 'text-red-600': row.pasa_costo }" data-saldo-insumo>{{ numeroS10(row.saldo) }}</b><div v-if="row.sin_cambio" class="text-xs text-red-600">falta tipo de cambio</div></template>
+            <template #default="{ row }"><b :class="{ 'text-red-600': row.pasa_costo }" data-saldo-insumo>{{ numeroS10(row.saldo) }}</b><div v-if="row.sin_cambio" class="text-xs text-red-600">falta tipo de cambio</div></template>
           </el-table-column>
         </el-table>
-        <p class="mt-2 text-xs text-gray-500">Los precios de compra están sin IGV y por cada unidad del APU, para compararlos con el precio del APU. Si un material se compra por sus detalles, sale el precio de cada uno con su propia unidad.</p>
+        <p class="mt-2 text-xs text-gray-500">Los precios de compra están sin IGV y por cada unidad del APU, para compararlos con el precio del APU. Lo que se compra como detalle de un material se cuenta en ese material: baja su saldo, y su cantidad y su precio salen con la unidad del detalle.</p>
         </template>
         <section v-for="s in secciones" :key="s.valor" class="mt-4" :data-seccion-gasto="s.valor">
           <h4 class="font-semibold">{{ s.texto }}</h4>
