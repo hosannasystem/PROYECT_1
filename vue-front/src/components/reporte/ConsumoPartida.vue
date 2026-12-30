@@ -32,7 +32,7 @@ const visible = defineModel({ type: Boolean, default: false })
       <div v-if="erroresInsumos[partida.id]" class="mb-2 text-sm text-red-600 dark:text-red-400" data-error-insumos>{{ erroresInsumos[partida.id] }}</div>
       <InsumosReporte :partida="partida" :escrito="escrito[partida.id]" :edita="edita" @cambio="delete erroresInsumos[partida.id]" />
       <h3 class="mb-1 mt-4 text-sm font-semibold">Mano de obra y equipos</h3>
-      <p v-if="edita" class="mb-2 text-sm text-gray-600 dark:text-gray-300">Escribe las horas que de verdad se trabajaron. Si un cargo o equipo no trabajó, escribe 0. Si agregas los nombres, las horas se suman y la cuadrilla se cuenta sola. A quien cambió de partida agrégalo en cada una, con las horas que trabajó ahí. Si trabajó más gente que en el APU, escríbelo en «Cuadrilla real» y saldrá el refuerzo.</p>
+      <p v-if="edita" class="mb-2 text-sm text-gray-600 dark:text-gray-300">Escribe las horas que de verdad se trabajaron. Si un cargo o equipo no trabajó, escribe 0. Si agregas los nombres, las horas se suman y la cuadrilla se cuenta sola. Si alguien cambió de partida, usa «Pasar a otra partida» debajo de su nombre. Si trabajó más gente que en el APU, escríbelo en «Cuadrilla real» y saldrá el refuerzo.</p>
       <div v-if="errores[partida.id]" class="mb-2 text-sm text-red-600 dark:text-red-400" data-error-consumo>{{ errores[partida.id] }}</div>
       <HorasReporte :partidas="[partida]" :escrito="escrito" :edita="edita" :otros="otros" :personal="personal" :avisos="avisos" :reparto="reparto" :errores="errores" sola />
       <h3 class="mb-1 mt-4 text-sm font-semibold">Herramientas manuales</h3>

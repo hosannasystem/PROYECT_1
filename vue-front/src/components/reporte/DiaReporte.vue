@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, computed, watch, onMounted } from 'vue'
+import { ref, reactive, computed, watch, onMounted, provide } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Download, Check, Promotion, Delete, CircleCheck, ChatLineSquare, Search } from '@element-plus/icons-vue'
@@ -12,9 +12,10 @@ import FiltroColumna from '@/components/presupuesto/FiltroColumna.vue'
 import HorasReporte from './HorasReporte.vue'
 import ConsumoPartida from './ConsumoPartida.vue'
 import PersonalDelDia from './PersonalDelDia.vue'
+import PasarPersonal from './PasarPersonal.vue'
 import FotosReporte from './FotosReporte.vue'
 import ComentariosReporte from './ComentariosReporte.vue'
-import { ESTADOS_REPORTE, fechaConDia, fechaHora, avanceDe, metradoEscrito, repartoPersonal, avisosPersonal, conVale, consumeDeMas } from '@/utils/reporteDiario'
+import { ESTADOS_REPORTE, fechaConDia, fechaHora, avanceDe, estadoPartida, fechasAntes, metradoEscrito, repartoPersonal, avisosPersonal, conVale, consumeDeMas } from '@/utils/reporteDiario'
 import { useAuthStore } from '@/stores/AuthStore'
 
 /** El reporte de un día: las partidas que tocan, su metrado de hoy y la revisión de Control de proyecto. */
@@ -116,6 +117,27 @@ const sucio = () => (edita.value && foto() !== guardado) || !!cuadroComentarios.
 const sinComentar = computed(() => (datos.value?.comentarios || []).filter((x) => !x.texto).map((x) => x.titulo))
 
 const cuenta = (p) => avanceDe(p, edita.value ? escrito[p.id]?.metrado : p.hoy)
+/** Lo que falta para el metrado del presupuesto, sin contar lo de hoy. */
+const quedan = (p) => avanceDe(p, '').saldo
+function exceso(p) {
+  const [n, hoy, por] = [(x) => numeroS10(x, 4), edita.value ? escrito[p.id].metrado : p.hoy, `se pasa por ${numeroS10(-cuenta(p).saldo, 4)}`]
+  const puso = `${edita.value ? 'escribiste' : 'se reportó'} ${n(hoy)}`
+  if (!(Number(p.anterior) > 0)) return `El presupuesto tiene ${n(p.metrado)} y ${puso}: ${por}.`
+  return `Ya se reportó ${n(p.anterior)} en días anteriores (${fechasAntes(p)}). ${quedan(p) > 0 ? `Quedaban ${n(quedan(p))}` : 'Ya no quedaba nada'} y ${puso}: ${por}.`
+}
+function usarQuedan(p) {
+  escrito[p.id].metrado = String(quedan(p))
+  delete errores.value[p.id]
+}
+const pase = ref(null)
+provide('pasarPersonal', (origen) => pase.value?.abrir(origen))
+/** Cambió el personal de esas partidas: sus errores ya no valen y se ven aunque no tocaran ese día. */
+function pasado(ids) {
+  for (const id of ids) {
+    delete erroresHoras.value[id]
+    if (!agregadas.value.includes(id)) agregadas.value.push(id)
+  }
+}
 const limpio = (n) => (n === null ? '' : String(Number(n)))
 
 function poner(d) {
@@ -325,8 +347,12 @@ onBeforeRouteLeave(salir)
             {{ row.descripcion }}
             <el-tag v-if="row.tipo === 'atrasada'" size="small" type="warning" class="ml-1">Atrasada</el-tag>
             <el-tag v-else-if="!row.tipo" size="small" type="info" class="ml-1">No programada</el-tag>
+            <el-tooltip :disabled="!row.dias_antes.length" placement="top">
+              <template #content><div v-for="x in row.dias_antes.slice(0, 10)" :key="x.fecha">{{ fechaCorta(x.fecha, false) }}: {{ numeroS10(x.metrado, 4) }} {{ row.unidad }}</div><div v-if="row.dias_antes.length > 10">y {{ row.dias_antes.length - 10 }} días más</div></template>
+              <el-tag size="small" :type="estadoPartida(row).tipo" class="ml-1" :data-estado-partida="row.item">{{ estadoPartida(row).texto }}<template v-if="Number(row.anterior) > 0"> · {{ numeroS10(row.anterior, 4) }} de {{ numeroS10(row.metrado, 4) }}</template></el-tag>
+            </el-tooltip>
             <div v-if="cuenta(row).pasa" class="mt-1" :data-exceso="row.item">
-              <span class="text-xs text-amber-600 dark:text-amber-400">Pasa del metrado del presupuesto por {{ numeroS10(-cuenta(row).saldo, 4) }}.</span>
+              <span class="text-xs text-amber-600 dark:text-amber-400">{{ exceso(row) }}</span>
               <el-input v-if="edita" v-model="escrito[row.id].motivo" size="small" maxlength="500" placeholder="Escribe el motivo" :data-motivo="row.item" @input="delete errores[row.id]" />
               <span v-else class="text-xs"> Motivo: {{ row.motivo || 'sin motivo' }}</span>
             </div>
@@ -337,9 +363,10 @@ onBeforeRouteLeave(salir)
         <el-table-column width="90" align="right"><template #header><FiltroColumna v-bind="encabezado('metrado')" @update:model-value="(v) => filtrar('metrado', v)" /></template><template #default="{ row }">{{ numeroS10(row.metrado, 4) }}</template></el-table-column>
         <el-table-column width="95" align="right"><template #header><FiltroColumna v-bind="encabezado('anterior')" @update:model-value="(v) => filtrar('anterior', v)" /></template><template #default="{ row }">{{ numeroS10(row.anterior, 4) }}</template></el-table-column>
         <el-table-column v-if="edita" label="Meta del día" width="70" align="right"><template #default="{ row }"><span class="text-gray-500">{{ Number(row.meta) ? numeroS10(row.meta, 2) : '' }}</span></template></el-table-column>
-        <el-table-column label="Hoy" width="95" align="right">
+        <el-table-column label="Hoy" width="115" align="right">
           <template #default="{ row }">
             <el-input v-if="edita" v-model="escrito[row.id].metrado" size="small" inputmode="decimal" maxlength="14" class="derecha" :class="{ 'con-error': errores[row.id] }" :data-hoy="row.item" @input="delete errores[row.id]" @keydown.enter="abrirConsumo(row)" />
+            <el-button v-if="edita && quedan(row) > 0 && metradoEscrito(escrito[row.id].metrado) !== quedan(row)" link type="primary" size="small" title="Escribir todo lo que queda" :data-quedan="row.item" @click="usarQuedan(row)">Quedan {{ numeroS10(quedan(row), 4) }}</el-button>
             <b v-else>{{ row.hoy === null ? '' : numeroS10(row.hoy, 4) }}</b>
           </template>
         </el-table-column>
@@ -360,6 +387,7 @@ onBeforeRouteLeave(salir)
         </el-select>
       </div>
       <ConsumoPartida v-model="verConsumo" :partida="consumo" :escrito="escrito" :edita="edita" :otros="datos.otros_recursos" :errores="erroresHoras" :personal="datos.personal" :avisos="avisos" :reparto="reparto" :errores-insumos="erroresInsumos" />
+      <PasarPersonal v-if="edita" ref="pase" :partidas="datos.partidas" :escrito="escrito" :otros="datos.otros_recursos" @listo="pasado" />
     </template>
   </div>
 </template>

@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue'
-import { Delete } from '@element-plus/icons-vue'
+import { Delete, Right } from '@element-plus/icons-vue'
 import { numeroS10 } from '@/utils/presupuesto'
 import { horasPersona } from '@/utils/reporteDiario'
 
@@ -13,7 +13,7 @@ const props = defineProps({
   reparto: { type: Object, default: () => ({}) }, // id del trabajador => lo que ya tiene en el día
   edita: { type: Boolean, default: false },
 })
-const emit = defineEmits(['cambio'])
+const emit = defineEmits(['cambio', 'pasar'])
 const suCargo = (t) => (t.cargo || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim() === props.cargo.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim()
 /** Primero los de ese cargo. */
 const porAgregar = computed(() => {
@@ -52,6 +52,7 @@ function quitar(i) {
         </template>
         <span v-else class="shrink-0">{{ numeroS10(g.horas) }} h</span>
       </div>
+      <el-button v-if="edita" link type="primary" size="small" :icon="Right" class="ml-3" :data-pasar="g.nombre" @click="emit('pasar', g)">Pasar a otra partida</el-button>
       <div v-if="avisos[g.trabajador_id]" class="pl-3 text-xs text-amber-600 dark:text-amber-400" :data-aviso-persona="g.nombre">{{ avisos[g.trabajador_id] }}</div>
     </div>
     <el-select v-if="edita" :model-value="null" filterable size="small" placeholder="+ Agregar personal" no-data-text="No hay más personal registrado en esta obra" class="max-w-80" :data-agregar-personal="cargo" @change="agregar">

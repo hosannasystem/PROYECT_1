@@ -1,8 +1,8 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 import { Delete } from '@element-plus/icons-vue'
 import { numeroS10 } from '@/utils/presupuesto'
-import { horasApu, horasEscritas, horasPersona, partesDe, partesSinFila, cuadrillaEscrita, refuerzoDe } from '@/utils/reporteDiario'
+import { horasApu, horasEscritas, sumaHoras, partesDe, partesSinFila, cuadrillaEscrita, refuerzoDe } from '@/utils/reporteDiario'
 import PersonalReporte from './PersonalReporte.vue'
 
 /** Horas de cada partida con metrado hoy: a la izquierda las del APU para ese metrado, a la derecha las reales. */
@@ -17,6 +17,7 @@ const props = defineProps({
   reparto: { type: Object, default: () => ({}) }, // de repartoPersonal
   errores: { type: Object, default: () => ({}) },
 })
+const pasarPersonal = inject('pasarPersonal', null) // de DiaReporte
 const TIPOS = { mano_obra: 'Mano de obra', equipo: 'Equipo' }
 
 /** Una fila por cargo o equipo; la primera de cada partida lleva su nombre. */
@@ -42,8 +43,7 @@ function quitar(p, clave) {
 const gente = (f) => (props.edita ? props.escrito[f.partida.id].personal[f.clave] || [] : f.partida.personal.filter((x) => x.clave === f.clave))
 /** Con nombres, las horas del cargo son la suma de las suyas. */
 function sumar(f) {
-  const horas = gente(f).map((g) => horasPersona(g.horas)).filter((h) => h > 0)
-  props.escrito[f.partida.id].horas[f.clave] = horas.length ? String(Math.round(horas.reduce((s, h) => s + h, 0) * 100) / 100) : ''
+  props.escrito[f.partida.id].horas[f.clave] = sumaHoras(gente(f))
   delete props.errores[f.partida.id]
 }
 /** Cuántas personas trabajaron: las de los nombres o, si no hay, lo escrito. */
@@ -123,7 +123,7 @@ const demas = (f) => redondo(conDetalles(f)) > f.apu
             <span class="text-xs text-gray-500">{{ TIPOS[row.tipo] }}</span>
             <div v-if="originalDe(row)" class="text-xs text-green-700 dark:text-green-400" :data-detalle-horas="row.descripcion">Detalle de {{ originalDe(row).descripcion }}</div>
             <el-button v-if="row.agregado" link type="danger" size="small" :icon="Delete" class="ml-1" aria-label="Quitar" @click="quitar(row.partida, row.clave)" />
-            <PersonalReporte v-if="row.tipo === 'mano_obra' && (edita || gente(row).length)" :gente="gente(row)" :cargo="row.descripcion" :lista="personal" :avisos="avisos" :reparto="reparto" :edita="edita" @cambio="sumar(row)" />
+            <PersonalReporte v-if="row.tipo === 'mano_obra' && (edita || gente(row).length)" :gente="gente(row)" :cargo="row.descripcion" :lista="personal" :avisos="avisos" :reparto="reparto" :edita="edita" @cambio="sumar(row)" @pasar="(persona) => pasarPersonal?.({ partida: row.partida, clave: row.clave, cargo: row.descripcion, persona })" />
             <template v-if="refuerzo(row)">
               <el-input v-if="edita" v-model="escrito[row.partida.id].refuerzo[row.clave]" size="small" maxlength="200" placeholder="Motivo del refuerzo (opcional)" class="mt-1 max-w-80" :data-motivo-refuerzo="row.descripcion" @input="delete errores[row.partida.id]" />
               <div v-else-if="row.motivo_refuerzo" class="text-xs text-gray-500" :data-motivo-refuerzo="row.descripcion">Refuerzo: {{ row.motivo_refuerzo }}</div>

@@ -25,6 +25,18 @@ export function avanceDe(p, escrito) {
   return { acumulado, saldo: cuatro(base - acumulado), avance: base ? (acumulado * 100) / base : 0, pasa: metradoEscrito(escrito) > 0 && acumulado > base }
 }
 
+/** Cómo llega la partida a este día, por lo reportado en días anteriores (no cambia al escribir). */
+export function estadoPartida(p) {
+  const [antes, base] = [Number(p.anterior), Number(p.metrado)]
+  if (!(antes > 0)) return { texto: 'Sin iniciar', tipo: 'info' }
+  return antes >= base ? { texto: 'Terminada', tipo: 'success' } : { texto: 'En avance', tipo: 'primary' }
+}
+/** «29/12, 28/12, 27/12 y 2 días más» */
+export function fechasAntes(p) {
+  const f = (p.dias_antes || []).map((x) => x.fecha.slice(5).split('-').reverse().join('/'))
+  return f.slice(0, 3).join(', ') + (f.length > 3 ? ` y ${f.length - 3} ${f.length === 4 ? 'día' : 'días'} más` : '')
+}
+
 /** Las horas que da el APU para ese metrado, con 2 decimales. */
 export const horasApu = (recurso, metrado) => Math.round(Number(recurso.cantidad || 0) * (metradoEscrito(metrado) || 0) * 100 + 1e-7) / 100
 /** Horas escritas: null si está vacío, NaN si no es válido. */
@@ -53,6 +65,11 @@ export function horasPersona(v) {
   return n === null || (n > 0 && n <= 24) ? n : NaN
 }
 const dosDecimales = (n) => Math.round(n * 100) / 100
+/** La suma de las horas de los nombres de un cargo, como se escribe; vacía si no hay. */
+export function sumaHoras(gente) {
+  const horas = gente.map((g) => horasPersona(g.horas)).filter((h) => h > 0)
+  return horas.length ? String(dosDecimales(horas.reduce((s, h) => s + h, 0))) : ''
+}
 /**
  * Cómo se reparte el día de cada trabajador. puestos: [{ trabajador_id, horas, item, cargo }] de todas las partidas.
  * Por id: { puestos, total (con lo de otras obras), quedan: horas de su tareo sin repartir (negativo si se pasa; null sin tareo o si no asistió) }.

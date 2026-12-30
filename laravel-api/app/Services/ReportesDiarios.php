@@ -165,6 +165,7 @@ class ReportesDiarios
         $consumo = $reporte ? DB::table('reporte_diario_insumos')->where('reporte_diario_id', $reporte->id)->orderBy('orden')->get()->groupBy('presupuesto_partida_id') : collect();
         $personal = PersonalReporteDiario::guardado($reporte);
         $antes = self::anterior($proyecto, $fecha);
+        $diasAntes = self::diasAntes($proyecto, $fecha);
         $periodos = $cronograma->periodos->map(fn ($p) => ['desde' => $p->desde->toDateString(), 'hasta' => $p->hasta->toDateString()])->all();
         $actual = collect($periodos)->search(fn ($p) => $p['desde'] <= $fecha && $fecha <= $p['hasta']);
         $pasados = collect($periodos)->filter(fn ($p) => $p['hasta'] < $fecha)->count();
@@ -192,7 +193,7 @@ class ReportesDiarios
                     bccomp($enPeriodo, '0', 4) > 0 => 'programada', bccomp($previo, $hecho, 4) > 0 => 'atrasada', default => null,
                 },
                 'programado' => bcadd($enPeriodo, '0', 4), 'meta' => $dias ? bcdiv($enPeriodo, (string) $dias, 4) : null,
-                'anterior' => $hecho, 'hoy' => $hoy[$p->id]->metrado ?? null, 'motivo' => $hoy[$p->id]->motivo ?? null,
+                'anterior' => $hecho, 'dias_antes' => $diasAntes[$p->id] ?? [], 'hoy' => $hoy[$p->id]->metrado ?? null, 'motivo' => $hoy[$p->id]->motivo ?? null,
                 'recursos' => self::recursos($p)->values(),
                 'partes_equipos' => $partes[$p->item] ?? [], // lo que dicen los partes diarios de los equipos
                 'horas' => ($horas[$p->id] ?? collect())->map(fn ($h) => ['clave' => $h->clave, 'tipo' => $h->tipo, 'descripcion' => $h->descripcion, 'unidad' => $h->unidad, 'apu' => $h->horas_apu, 'reales' => $h->horas,
@@ -395,6 +396,15 @@ class ReportesDiarios
         return DB::table('reporte_diario_partidas as x')->join('reportes_diarios as r', 'r.id', '=', 'x.reporte_diario_id')
             ->where('r.proyecto_id', $proyecto->id)->whereDate('r.fecha', '<', $fecha)->groupBy('x.presupuesto_partida_id')
             ->selectRaw('x.presupuesto_partida_id id, SUM(x.metrado) t')->pluck('t', 'id');
+    }
+
+    /** En qué días se hizo, lo último primero: id de la partida => [{ fecha, metrado }]. Suman lo de anterior(). */
+    private static function diasAntes(Proyecto $proyecto, string $fecha): Collection
+    {
+        return DB::table('reporte_diario_partidas as x')->join('reportes_diarios as r', 'r.id', '=', 'x.reporte_diario_id')
+            ->where('r.proyecto_id', $proyecto->id)->whereDate('r.fecha', '<', $fecha)->orderByDesc('r.fecha')
+            ->get(['x.presupuesto_partida_id as id', DB::raw('r.fecha::date::text AS fecha'), 'x.metrado'])
+            ->groupBy('id')->map(fn (Collection $g) => $g->map(fn ($x) => ['fecha' => $x->fecha, 'metrado' => $x->metrado])->all());
     }
 
     private static function aprobadoDespues(Proyecto $proyecto, string $fecha): bool
