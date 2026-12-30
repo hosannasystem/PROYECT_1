@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Upload, Delete } from '@element-plus/icons-vue'
 import SubirPlanilla from './SubirPlanilla.vue'
+import BotonModelo from './BotonModelo.vue'
 import PagadoContraHoras from './PagadoContraHoras.vue'
 import { verPlanillas, quitarPlanilla } from '@/api/planillas'
 import { numeroS10, sumarMontos } from '@/utils/presupuesto'
@@ -97,7 +98,10 @@ async function quitar(p) {
   <div v-loading="cargando" class="min-h-60">
     <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
       <p class="text-sm text-gray-500 dark:text-gray-400">Lo que le costó a la empresa cada trabajador de construcción civil, por quincena. Montos en soles.</p>
-      <el-button v-if="datos?.puede_subir" type="primary" :icon="Upload" data-boton="subir-planilla" @click="subir = true">Subir planilla quincenal</el-button>
+      <div v-if="datos?.puede_subir" class="flex flex-wrap gap-2">
+        <BotonModelo :proyecto="proyecto" />
+        <el-button class="!ml-0" type="primary" :icon="Upload" data-boton="subir-planilla" @click="subir = true">Subir planilla quincenal</el-button>
+      </div>
     </div>
 
     <template v-if="datos?.planillas.length">
@@ -149,7 +153,7 @@ async function quitar(p) {
         <el-table-column v-if="datos.puede_subir" width="100" align="center"><template #default="{ row }"><el-button link type="danger" :icon="Delete" data-boton="quitar-planilla" @click="quitar(row)">Quitar</el-button></template></el-table-column>
       </el-table>
     </template>
-    <el-empty v-else-if="datos" :description="datos.puede_subir ? 'Esta obra todavía no tiene planillas. Sube la primera desde tu Excel.' : 'Esta obra todavía no tiene planillas: las sube el administrador corporativo.'" data-sin-planillas />
+    <el-empty v-else-if="datos" :description="datos.puede_subir ? 'Esta obra todavía no tiene planillas. Sube la primera desde tu Excel o descarga el modelo para llenarlo.' : 'Esta obra todavía no tiene planillas: las sube el administrador corporativo.'" data-sin-planillas />
 
     <SubirPlanilla v-model="subir" :proyecto="proyecto" @guardado="poner" />
   </div>

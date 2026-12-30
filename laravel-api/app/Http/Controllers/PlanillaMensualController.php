@@ -8,6 +8,7 @@ use App\Models\PlanillaMensual;
 use App\Models\Proyecto;
 use App\Services\PersonalGastoGeneral;
 use App\Services\PlanillaMensualExcel;
+use App\Services\PlanillaModelo;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -20,6 +21,14 @@ class PlanillaMensualController extends Controller
         $this->revisarAcceso($request, $proyecto);
 
         return response()->json($this->datos($request, $proyecto));
+    }
+
+    /** El Excel para llenar, con la gente de la obra. */
+    public function modelo(Request $request, Proyecto $proyecto)
+    {
+        $this->administrador($request, $proyecto);
+
+        return PlanillaController::excel(PlanillaModelo::mensual($proyecto));
     }
 
     /** Revisa el Excel o, con «guardar», lo guarda. */

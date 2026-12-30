@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { UploadFilled, Check, RefreshLeft } from '@element-plus/icons-vue'
 import { importarPlanilla } from '@/api/planillas'
+import BotonModelo from './BotonModelo.vue'
 import { numeroS10 } from '@/utils/presupuesto'
 import { fechaCorta } from '@/utils/cronograma'
 import { mesTexto } from '@/utils/horasObra'
@@ -74,6 +75,7 @@ function otro() {
         Tu Excel debe tener arriba el periodo, con las fechas <b>DESDE</b> y <b>HASTA</b> (del 1 al 15, o del 16 a fin de mes), y las columnas
         <b>DNI</b>, <b>APELLIDOS Y NOMBRES</b>, <b>F.INGRESO</b>, <b>CATEGORIA</b> y <b>TOTAL GASTO DE PLANILLA</b>. El sistema lo revisa antes de guardar.
       </p>
+      <div class="flex flex-wrap items-center gap-2 text-sm"><span>¿No tienes el archivo?</span><BotonModelo v-if="proyecto" :proyecto="proyecto" :mensual="mensual" /></div>
       <el-upload ref="subida" drag :auto-upload="false" :show-file-list="false" accept=".xlsx,.xls" :disabled="revisando" :on-change="revisar" data-subida>
         <div v-loading="revisando" element-loading-text="Revisando el archivo…">
           <el-icon class="el-icon--upload"><UploadFilled /></el-icon>

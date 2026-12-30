@@ -32,6 +32,11 @@ export function importarPlanilla(proyectoId, archivo, guardar = false, mensual =
   return request({ url: `/empleado/planillas/${proyectoId}/${mensual ? 'mensual/' : ''}importar`, method: 'post', data: datos, timeout: 120000 })
 }
 
+/** El Excel para llenar, con la gente de la obra y sin montos. */
+export function descargarModeloPlanilla(proyectoId, mensual = false) {
+  return request({ url: `/empleado/planillas/${proyectoId}/${mensual ? 'mensual/' : ''}modelo`, method: 'get', responseType: 'blob', timeout: 120000 })
+}
+
 export function quitarPlanilla(proyectoId, id, mensual = false) {
   return request({ url: `/empleado/planillas/${proyectoId}/${mensual ? 'mensual/' : ''}${id}`, method: 'delete' })
 }

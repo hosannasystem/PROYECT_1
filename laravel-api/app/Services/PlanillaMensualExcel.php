@@ -24,7 +24,7 @@ class PlanillaMensualExcel
 
     private const OBLIGATORIAS = ['dni' => 'DNI', 'nombre' => 'APELLIDOS Y NOMBRES', 'cargo' => 'CARGO', 'monto' => 'SUELDO MENSUAL'];
 
-    private const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SETIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
+    public const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SETIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
 
     /** @return array<string, mixed> lo mismo que PlanillaExcel::revisar(); desde y hasta son el mes, y cada fila lleva `cargo` en vez de `categoria` */
     public static function revisar(string $ruta, Proyecto $proyecto): array

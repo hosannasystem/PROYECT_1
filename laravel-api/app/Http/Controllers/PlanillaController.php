@@ -9,7 +9,9 @@ use App\Models\Proyecto;
 use App\Models\Trabajador;
 use App\Services\PlanillaExcel;
 use App\Services\PlanillaHoras;
+use App\Services\PlanillaModelo;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -47,6 +49,14 @@ class PlanillaController extends Controller
         return response()->json(PlanillaHoras::ver($proyecto, $planillas, $desde, max($hasta, $planillas->last()?->hasta->toDateString() ?? '')));
     }
 
+    /** El Excel para llenar, con la gente de la obra. */
+    public function modelo(Request $request, Proyecto $proyecto)
+    {
+        $this->administrador($request, $proyecto);
+
+        return self::excel(PlanillaModelo::quincenal($proyecto));
+    }
+
     /** Revisa el Excel o, con «guardar», lo guarda. */
     public function importar(Request $request, Proyecto $proyecto)
     {
@@ -70,6 +80,12 @@ class PlanillaController extends Controller
         Planilla::where('proyecto_id', $proyecto->id)->findOrFail($planilla)->delete();
 
         return response()->json($this->datos($request, $proyecto));
+    }
+
+    public static function excel(string $contenido): Response
+    {
+        return response($contenido, 200, ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="planilla-modelo.xlsx"', 'Cache-Control' => 'no-store']);
     }
 
     public static function archivo(Request $request): UploadedFile

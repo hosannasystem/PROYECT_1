@@ -950,8 +950,10 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
     });
 }
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/planillas')->group(function () {
+    Route::get('/{proyecto}/modelo', [PlanillaController::class, 'modelo'])->whereNumber('proyecto');
     Route::post('/{proyecto}/importar', [PlanillaController::class, 'importar'])->whereNumber('proyecto');
     Route::delete('/{proyecto}/{planilla}', [PlanillaController::class, 'quitar'])->whereNumber(['proyecto', 'planilla']);
+    Route::get('/{proyecto}/mensual/modelo', [PlanillaMensualController::class, 'modelo'])->whereNumber('proyecto');
     Route::post('/{proyecto}/mensual/importar', [PlanillaMensualController::class, 'importar'])->whereNumber('proyecto');
     Route::put('/{proyecto}/mensual/personal', [PlanillaMensualController::class, 'personal'])->whereNumber('proyecto');
     Route::delete('/{proyecto}/mensual/{planilla}', [PlanillaMensualController::class, 'quitar'])->whereNumber(['proyecto', 'planilla']);
