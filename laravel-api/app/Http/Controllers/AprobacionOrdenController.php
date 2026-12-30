@@ -30,6 +30,8 @@ use Illuminate\Validation\ValidationException;
  * - /empleado: el administrador. Ve las órdenes de los proyectos donde es
  *   administrador de obra y, si es administrador corporativo, las
  *   corporativas; decide cuando le toca (modo administrador o ambos).
+ *   En «Ver órdenes» (vista consulta) mira también las que aprueba el gerente:
+ *   el de obra, las de sus proyectos; el corporativo, las de toda la empresa.
  */
 class AprobacionOrdenController extends Controller
 {
@@ -43,17 +45,22 @@ class AprobacionOrdenController extends Controller
     public function index(Request $request)
     {
         $request->validate([
-            'vista' => ['nullable', Rule::in(['pendientes', 'todas'])],
+            'vista' => ['nullable', Rule::in(['pendientes', 'todas', 'consulta'])],
+            'estado' => ['nullable', Rule::in(array_keys(Orden::ESTADOS))],
             'ambito' => ['nullable', Rule::in(['proyecto', 'corporativo'])],
             'buscar' => ['nullable', 'string', 'max:100'],
             'por_pagina' => ['nullable', 'integer', 'min:5', 'max:100'],
         ]);
         $yo = $this->quien($request);
-        $base = $this->visibles($yo)
-            ->when($request->query('ambito') === 'proyecto', fn ($q) => $q->whereNotNull('proyecto_id'))
+        $filtrar = fn (Builder $q) => $q->when($request->query('ambito') === 'proyecto', fn ($q) => $q->whereNotNull('proyecto_id'))
             ->when($request->query('ambito') === 'corporativo', fn ($q) => $q->whereNull('proyecto_id'))
             ->when(trim((string) $request->query('buscar')), fn ($q, $t) => $this->buscar($q, $t));
-        $consulta = $request->query('vista') === 'todas' ? clone $base : $this->pendientes(clone $base, $yo);
+        $base = $filtrar($this->visibles($yo));
+        $consulta = match ($request->query('vista')) {
+            'todas' => clone $base,
+            'consulta' => $filtrar($this->consultables($yo))->when($request->query('estado'), fn ($q, $e) => $q->where('estado', $e)),
+            default => $this->pendientes(clone $base, $yo),
+        };
 
         $pagina = $consulta
             ->with(['tipoOrden:id,nombre,abreviatura', 'proveedor:id,codigo,ruc,razon_social', 'moneda:id,codigo,simbolo',
@@ -77,7 +84,7 @@ class AprobacionOrdenController extends Controller
         $this->verificar($orden, $yo);
 
         return response()->json(['data' => OrdenFormato::detalle($orden) + [
-            'puede_decidir' => $orden->pendienteDe() === $yo['quien'],
+            'puede_decidir' => $this->meToca($orden, $yo),
             'quien' => $yo['quien'],
             'por_decidir' => FueraPresupuesto::detienen($orden),
             'decido_yo' => $yo['corporativo'] !== null,
@@ -196,6 +203,23 @@ class AprobacionOrdenController extends Controller
             });
     }
 
+    /** Las que puede mirar, las apruebe quien las apruebe. */
+    private function consultables(array $yo): Builder
+    {
+        if ($yo['quien'] === Orden::MODO_GERENTE) {
+            return $this->visibles($yo);
+        }
+
+        return Orden::where('empresa_id', $yo['empresa_id'])->where('ronda', '>=', 1)
+            ->when(! $yo['corporativo'], fn ($q) => $q->whereIn('proyecto_id', array_keys($yo['obra'])));
+    }
+
+    /** Espera MI decisión: la mira cualquiera de los dos administradores, pero la decide el suyo. */
+    private function meToca(Orden $o, array $yo): bool
+    {
+        return $o->pendienteDe() === $yo['quien'] && ($yo['quien'] === Orden::MODO_GERENTE || $this->adminPara($o, $yo) !== null);
+    }
+
     /** Las que esperan MI decisión. */
     private function pendientes(Builder $q, array $yo): Builder
     {
@@ -213,7 +237,7 @@ class AprobacionOrdenController extends Controller
 
     private function verificar(Orden $orden, array $yo): void
     {
-        abort_unless($this->visibles($yo)->whereKey($orden->id)->exists(), 404);
+        abort_unless($this->consultables($yo)->whereKey($orden->id)->exists(), 404);
     }
 
     private function adminPara(Orden $o, array $yo): ?Empleado
@@ -242,12 +266,13 @@ class AprobacionOrdenController extends Controller
             'proveedor' => $o->proveedor?->razon_social,
             'moneda' => $o->moneda?->simbolo,
             'total' => (float) $o->total,
-            'puede_decidir' => $pendienteDe === $yo['quien'],
+            'puede_decidir' => $this->meToca($o, $yo),
             // Mi decisión en la vuelta vigente (aprobado | rechazado) o null.
             'mi_decision' => $mia?->decision,
             'mi_decision_en' => $mia?->decidido_en?->toIso8601String(),
             // Si espera a otro: «administrador» o «gerente».
             'espera_a' => $pendienteDe && $pendienteDe !== $yo['quien'] ? $pendienteDe : null,
+            'aprobada_en' => $o->aprobada_en?->toIso8601String(),
             'aprobacion' => OrdenFormato::estadoAprobacion($o),
             'motivo_rechazo' => $o->estado === Orden::RECHAZADA ? $o->motivo_rechazo : null,
         ];

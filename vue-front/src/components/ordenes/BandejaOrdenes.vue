@@ -1,8 +1,9 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Search, Download, View } from '@element-plus/icons-vue'
+import { Search, Download, View, Document } from '@element-plus/icons-vue'
 import { useDebounceFn } from '@vueuse/core'
+import VerPdf from '@/components/ordenes/VerPdf.vue'
 import VerOrden from '@/components/ordenes/VerOrden.vue'
 import { listarAprobarOrdenes, verAprobarOrden, aprobarOrden, rechazarOrden, pdfRequerimientoDeOrden, pdfOrden } from '@/api/ordenes'
 import { abrirPdf } from '@/utils/abrirPdf'
@@ -14,6 +15,8 @@ import { ESTADO_TIPO, ESTADO_TEXTO, dinero } from '@/utils/orden'
  * «PARTE DE MÓDULO DE ADMINISTRADOR»: requerimiento (descargar), tipo y
  * número de orden, fecha de elaboración, ver la orden, APROBAR (OK) y
  * fecha de aprobación. El gerente separa «Por proyecto» y «Corporativas».
+ * El administrador tiene además «Ver órdenes (PDF)»: todas las de su alcance,
+ * también las que aprueba el gerente, solo para mirar.
  *
  * actor: 'staff' (gerente) | 'empleado' (administrador).
  */
@@ -25,6 +28,10 @@ const emit = defineEmits(['cambio'])
 const esGerente = computed(() => props.actor === 'staff')
 const vista = ref('pendientes')
 const ambito = ref('')
+const estado = ref('')
+const consulta = computed(() => vista.value === 'consulta')
+// Los borradores no se consultan: todavía no salieron de Logística.
+const ESTADOS = Object.entries(ESTADO_TEXTO).filter(([e]) => e !== 'borrador')
 const buscar = ref('')
 const filas = ref([])
 const total = ref(0)
@@ -39,6 +46,7 @@ async function cargar() {
     const r = await listarAprobarOrdenes(props.actor, {
       vista: vista.value,
       ambito: ambito.value || undefined,
+      estado: (consulta.value && estado.value) || undefined,
       buscar: buscar.value.trim() || undefined,
       page: pagina.value,
       por_pagina: porPagina,
@@ -56,7 +64,7 @@ const buscarLuego = useDebounceFn(() => {
   pagina.value = 1
   cargar()
 }, 400)
-watch([vista, ambito], () => {
+watch([vista, ambito, estado], () => {
   pagina.value = 1
   cargar()
 })
@@ -88,6 +96,9 @@ async function descargarRequerimiento(fila) {
     ElMessage.error('No se pudo descargar el requerimiento.')
   }
 }
+
+const visor = ref(null)
+const verPdf = (fila) => visor.value.abrir(`Orden ${fila.tipo_orden_abreviatura || ''} ${fila.numero}`, () => pdfOrden(props.actor, fila.id), `orden-${fila.tipo_orden_abreviatura || ''}-${fila.numero}.pdf`)
 
 async function descargarOrden(fila) {
   try {
@@ -161,13 +172,17 @@ defineExpose({ cargar })
     <div class="flex flex-wrap items-center gap-3 mb-3">
       <el-radio-group v-model="vista" size="small" data-vista>
         <el-radio-button value="pendientes" data-tab="pendientes">Por aprobar ({{ pendientes }})</el-radio-button>
-        <el-radio-button value="todas" data-tab="todas">Todas</el-radio-button>
+        <el-radio-button v-if="esGerente" value="todas" data-tab="todas">Todas</el-radio-button>
+        <el-radio-button v-else value="consulta" data-tab="consulta">Ver órdenes (PDF)</el-radio-button>
       </el-radio-group>
       <el-radio-group v-if="esGerente" v-model="ambito" size="small" data-ambito>
         <el-radio-button value="" data-ambito-tab="todos">Todas</el-radio-button>
         <el-radio-button value="proyecto" data-ambito-tab="proyecto">Por proyecto</el-radio-button>
         <el-radio-button value="corporativo" data-ambito-tab="corporativo">Corporativas</el-radio-button>
       </el-radio-group>
+      <el-select v-if="consulta" v-model="estado" clearable placeholder="Todos los estados" class="!w-44" data-filtro-estado>
+        <el-option v-for="[e, texto] in ESTADOS" :key="e" :value="e" :label="texto" />
+      </el-select>
       <el-input
         v-model="buscar"
         :prefix-icon="Search"
@@ -206,7 +221,7 @@ defineExpose({ cargar })
             <div class="text-xs text-gray-500" title="Fecha de elaboración">{{ fechaCorta(row.fecha) }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="PROVEEDOR" min-width="140">
+        <el-table-column label="PROVEEDOR" min-width="125">
           <template #default="{ row }">{{ row.proveedor }}</template>
         </el-table-column>
         <el-table-column label="TOTAL" width="100" align="right">
@@ -214,19 +229,20 @@ defineExpose({ cargar })
         </el-table-column>
         <el-table-column label="VER / DESCARGAR ORDEN" width="125" align="center">
           <template #default="{ row }">
-            <el-button size="small" type="primary" plain :icon="View" :data-ver="row.numero" @click="abrir(row)">Ver</el-button>
-            <el-button size="small" :icon="Download" title="Descargar la orden en PDF" :data-descargar-orden="row.numero" @click="descargarOrden(row)" />
+            <el-button v-if="consulta" size="small" type="primary" :icon="Document" class="mb-1 w-[88px]" :data-ver-pdf="row.numero" @click="verPdf(row)">Ver PDF</el-button>
+            <el-button size="small" type="primary" plain :icon="View" :class="{ '!ml-0 w-[88px]': consulta }" :data-ver="row.numero" @click="abrir(row)">{{ consulta ? 'Detalle' : 'Ver' }}</el-button>
+            <el-button v-if="!consulta" size="small" :icon="Download" title="Descargar la orden en PDF" :data-descargar-orden="row.numero" @click="descargarOrden(row)" />
           </template>
         </el-table-column>
-        <el-table-column label="APROBAR" width="135" align="center">
+        <el-table-column :label="consulta ? 'ESTADO' : 'APROBAR'" :width="consulta ? 105 : 135" align="center">
           <template #default="{ row }">
             <el-button v-if="row.puede_decidir" size="small" type="success" :data-ok="row.numero" @click="abrir(row)">OK</el-button>
             <el-tag v-else-if="row.mi_decision" size="small" :type="row.mi_decision === 'aprobado' ? 'success' : 'danger'" :data-mi-decision="row.numero">
               {{ row.mi_decision === 'aprobado' ? 'APROBADO' : 'RECHAZADO' }}
             </el-tag>
             <div v-else-if="row.espera_a" class="text-xs text-gray-500 leading-tight">{{ ESPERA[row.espera_a] }}</div>
-            <!-- En «Todas»: el estado de la orden (y el motivo si se rechazó). -->
-            <div v-if="vista === 'todas' && !row.puede_decidir" class="mt-1">
+            <!-- En «Todas» y «Ver órdenes»: el estado de la orden (y el motivo si se rechazó). -->
+            <div v-if="vista !== 'pendientes' && !row.puede_decidir" class="mt-1">
               <el-tag size="small" effect="plain" :type="ESTADO_TIPO[row.estado]">{{ ESTADO_TEXTO[row.estado] }}</el-tag>
               <div v-if="row.motivo_rechazo" class="text-xs text-red-500 mt-0.5 leading-tight">{{ row.motivo_rechazo }}</div>
             </div>
@@ -234,9 +250,9 @@ defineExpose({ cargar })
         </el-table-column>
         <el-table-column label="FECHA DE APROBACIÓN" width="105" align="center">
           <template #default="{ row }">
-            <template v-if="row.mi_decision_en">
-              <div>{{ fechaHora(row.mi_decision_en).fecha }}</div>
-              <div class="text-xs text-gray-500">{{ fechaHora(row.mi_decision_en).hora }}</div>
+            <template v-if="consulta ? row.aprobada_en : row.mi_decision_en">
+              <div>{{ fechaHora(consulta ? row.aprobada_en : row.mi_decision_en).fecha }}</div>
+              <div class="text-xs text-gray-500">{{ fechaHora(consulta ? row.aprobada_en : row.mi_decision_en).hora }}</div>
             </template>
           </template>
         </el-table-column>
@@ -244,7 +260,7 @@ defineExpose({ cargar })
 
       <div v-if="vacio" class="p-8 text-center text-sm text-gray-500" data-vacio>
         <template v-if="vista === 'pendientes'">{{ buscar ? 'Nada con esa búsqueda.' : 'No tienes órdenes por aprobar.' }}</template>
-        <template v-else>No hay órdenes{{ buscar ? ' con esa búsqueda' : '' }}.</template>
+        <template v-else>No hay órdenes{{ buscar || (consulta && estado) ? ' con esa búsqueda' : '' }}.</template>
       </div>
     </section>
 
@@ -252,6 +268,7 @@ defineExpose({ cargar })
       <el-pagination v-model:current-page="pagina" :page-size="porPagina" :total="total" layout="prev, pager, next, total" @current-change="cargar" />
     </div>
 
+    <VerPdf ref="visor" />
     <el-dialog v-model="viendo" width="1000px" top="4vh" :title="abierta ? `${abierta.titulo} ${abierta.numero}` : 'Orden'" data-dialogo-orden>
       <div v-loading="cargandoOrden" class="min-h-40">
         <template v-if="abierta">

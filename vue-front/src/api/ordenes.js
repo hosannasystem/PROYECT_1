@@ -95,7 +95,7 @@ export function resumenAprobarOrdenes(actor) {
   return request({ url: `${BASE_APROBAR[actor]}/resumen`, method: 'get' })
 }
 
-/** params: vista (pendientes|todas), ambito (proyecto|corporativo), buscar, page, por_pagina → { data, total, pendientes, quien } */
+/** params: vista (pendientes|todas|consulta: también las que aprueba otro), estado (en consulta), ambito (proyecto|corporativo), buscar, page, por_pagina → { data, total, pendientes, quien } */
 export function listarAprobarOrdenes(actor, params) {
   return request({ url: BASE_APROBAR[actor], method: 'get', params })
 }
