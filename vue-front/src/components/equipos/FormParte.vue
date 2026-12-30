@@ -146,7 +146,7 @@ const TITULO = 'font-semibold text-[#0070c0] dark:text-sky-400'
 
     <section :class="TARJETA">
       <h2 :class="TITULO">Tiempo no productivo</h2>
-      <p class="text-xs text-gray-500">Solo si el equipo estuvo parado. Marca por qué y pon {{ pesado ? 'el horómetro inicial y final. Si el motor estaba apagado, el horómetro no avanza: pon las horas y minutos.' : 'cuánto tiempo.' }}</p>
+      <p class="text-xs text-gray-500">Solo si el equipo estuvo parado. {{ pesado ? 'Escribe el horómetro inicial y final en el motivo que corresponde y se marca solo. Si el motor estaba apagado, marca el motivo y pon las horas y minutos.' : 'Marca por qué y pon cuánto tiempo.' }}</p>
       <div v-if="err('tiempos')" class="text-xs text-red-500" data-error>{{ err('tiempos') }}</div>
       <MarcarConHoras v-model="f.tiempos" nombre="tiempos" obligatorio :horometro="pesado" color="#2e75b6" :opciones="parte.opciones.tiempos" :errores="errores" />
       <div class="flex justify-between items-center gap-3 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm">
