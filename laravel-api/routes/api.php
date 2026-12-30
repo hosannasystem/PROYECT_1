@@ -1472,6 +1472,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/activida
     Route::get('/{proyecto}', [ActividadControlController::class, 'ver'])->whereNumber('proyecto');
     Route::put('/{proyecto}', [ActividadControlController::class, 'guardar'])->whereNumber('proyecto');
     Route::get('/{proyecto}/presupuesto', [ActividadControlController::class, 'presupuesto'])->whereNumber('proyecto');
+    Route::get('/{proyecto}/horas', [ActividadControlController::class, 'trabajadas'])->whereNumber('proyecto');
     Route::get('/{proyecto}/tiempos', [ActividadControlController::class, 'tiempos'])->whereNumber('proyecto');
     Route::put('/{proyecto}/tiempos', [ActividadControlController::class, 'guardarTiempos'])->whereNumber('proyecto');
     Route::get('/{proyecto}/equipos', [ActividadControlController::class, 'equipos'])->whereNumber('proyecto');

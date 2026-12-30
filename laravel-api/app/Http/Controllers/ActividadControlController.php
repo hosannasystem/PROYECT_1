@@ -7,6 +7,7 @@ use App\Models\Equipo;
 use App\Models\Proyecto;
 use App\Services\ActividadesControl;
 use App\Services\ActividadesEquipos;
+use App\Services\HorasActividades;
 use App\Services\MasterEquipos;
 use App\Services\OperadoresEquipos;
 use Illuminate\Http\Request;
@@ -31,6 +32,14 @@ class ActividadControlController extends Controller
         $this->revisarQueVe($request, $proyecto);
 
         return $this->respuesta($request, $proyecto);
+    }
+
+    /** Horas asignadas y trabajadas por los equipos en cada actividad, con sus partes. */
+    public function trabajadas(Request $request, Proyecto $proyecto)
+    {
+        $this->revisarQueVe($request, $proyecto);
+
+        return response()->json(['horas' => (object) HorasActividades::ver($proyecto)]);
     }
 
     public function tiempos(Request $request, Proyecto $proyecto)

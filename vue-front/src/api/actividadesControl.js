@@ -41,6 +41,11 @@ export function partidasPresupuesto(proyectoId) {
   return request({ url: `${BASE}/${proyectoId}/presupuesto`, method: 'get' })
 }
 
+/** { horas: { [actividadId]: { asignadas, trabajadas, diferencia, sin_repartir, por_aprobar, control_dia, produccion_dia, partes: [] } } } */
+export function verHorasActividades(proyectoId) {
+  return request({ url: `${BASE}/${proyectoId}/horas`, method: 'get' })
+}
+
 /** { puede_editar, puede_horas, equipos: [{ id, tipo, codigo, descripcion, operadores: [{ nombre, turno, asignacion_id, horas: { [id]: h } }], actividades: [ids], horas_control: { [id]: h } }] } */
 export function verEquiposActividades(proyectoId) {
   return request({ url: `${BASE}/${proyectoId}/equipos`, method: 'get' })

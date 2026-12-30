@@ -71,13 +71,13 @@ class FrentesOperadores
         ])->values();
     }
 
-    /** @return list<array{codigo: string, nombre: string, horas: float}> horas asignadas ese día */
+    /** @return list<array{id: ?int, codigo: string, nombre: string, horas: float}> horas asignadas ese día */
     public static function horasDe(EquipoAsignacion $a, string $fecha): array
     {
         return $a->frentes()->vigentesEn($fecha)->whereNotNull('horas')->get()
             // Si lo movieron ese mismo día, cuentan las del último frente (salvo que ese día dejó el equipo).
             ->reject(fn ($f) => $f->hasta?->toDateString() === $fecha && $f->desde->toDateString() === $fecha && $a->hasta?->toDateString() !== $fecha)
-            ->map(fn ($f) => ['codigo' => $f->codigo, 'nombre' => $f->nombre, 'horas' => $f->horas])->values()->all();
+            ->map(fn ($f) => ['id' => $f->control_actividad_id, 'codigo' => $f->codigo, 'nombre' => $f->nombre, 'horas' => $f->horas])->values()->all();
     }
 
     /**

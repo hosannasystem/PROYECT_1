@@ -5,8 +5,9 @@ import { Plus, Edit, Check, Delete, Top, Bottom, Tickets } from '@element-plus/i
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
 import TiemposEquipos from '@/components/equipos/TiemposEquipos.vue'
 import AsignarActividades from '@/components/equipos/AsignarActividades.vue'
+import HorasActividad from '@/components/equipos/HorasActividad.vue'
 import PartidasPresupuesto from '@/components/equipos/PartidasPresupuesto.vue'
-import { verTiempos, opcionesActividades, verActividades, guardarActividades, terminarActividad, reactivarActividad, verEquiposActividades, marcarActividad } from '@/api/actividadesControl'
+import { verTiempos, opcionesActividades, verActividades, guardarActividades, terminarActividad, reactivarActividad, verEquiposActividades, marcarActividad, verHorasActividades } from '@/api/actividadesControl'
 import { fechaCorta } from '@/utils/requerimiento'
 import { errorDe } from '@/utils/trasladoAlmacen'
 
@@ -16,7 +17,8 @@ import { errorDe } from '@/utils/trasladoAlmacen'
  * las copia del presupuesto, y puede terminarlas antes o volver a activarlas.
  * En la segunda pestaña digita los tiempos no productivos y en la tercera asigna
  * las actividades a los equipos. Producción marca cada una como realizada o que
- * falta. El parte diario ofrece las que estaban activas ese día.
+ * falta, y ve las horas asignadas y trabajadas por los equipos en cada una,
+ * según sus partes. El parte diario ofrece las que estaban activas ese día.
  */
 const cargando = ref(true)
 const proyectos = ref([])
@@ -63,6 +65,24 @@ watch([paso, proyectoId], async () => {
     paso.value = 'actividades'
   }
 })
+
+// ── Horas asignadas y trabajadas (de los partes diarios) ──
+const horas = ref(null)
+const detalle = ref(null) // actividad con sus partes abiertos
+watch([paso, proyectoId], async () => {
+  if (paso.value !== 'actividades' || !proyectoId.value) return
+  horas.value = null
+  const p = proyectoId.value
+  try {
+    const r = await verHorasActividades(p)
+    if (p === proyectoId.value) horas.value = r.horas
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudieron cargar las horas de los equipos.'))
+  }
+})
+const deA = (a) => horas.value?.[a.id]
+const enH = (n) => (n === null || n === undefined ? '—' : `${n} h`)
+const porDia = (x) => [x.control_dia && `Control ${x.control_dia} h`, x.produccion_dia && `Producción ${x.produccion_dia} h`].filter(Boolean).join(' · ')
 
 // ── Avance: lo que Producción marcó ──
 const avance = (filas) => ({ hechas: filas.filter((a) => a.marca === 'realizado').length, total: filas.length })
@@ -308,25 +328,27 @@ const periodo = (p) => (p.hasta ? `${fechaCorta(p.desde)} al ${fechaCorta(p.hast
           <p class="text-xs text-gray-500 mt-2">Las que agregues ahora empiezan con estas fechas. «Hasta» vacío es sin fecha de término.</p>
         </div>
         <div class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
-          <table class="w-full min-w-[860px] text-sm" data-tabla="actividades">
+          <table class="w-full text-sm" :class="editando ? 'min-w-[860px]' : 'min-w-[1120px]'" data-tabla="actividades">
             <thead class="bg-[#1f7a4d] text-white text-left">
               <tr>
                 <th class="px-3 py-2" :class="editando ? 'w-44' : 'w-32'">ÍTEM</th>
                 <th class="px-3 py-2">ACTIVIDADES DE CONTROL</th>
                 <th class="px-3 py-2" :class="editando ? 'w-52' : 'w-56'">{{ editando ? 'VIGENCIA (DESDE Y HASTA)' : 'VIGENCIA' }}</th>
                 <th v-if="!editando" class="px-3 py-2 w-28">ESTADO</th>
+                <th v-if="!editando" class="px-3 py-2 w-40">HORAS ASIGNADAS</th>
+                <th v-if="!editando" class="px-3 py-2 w-40">HORAS TRABAJADAS</th>
                 <th v-if="!editando" class="px-3 py-2 w-48">AVANCE</th>
                 <th v-if="datos.puede_editar" class="px-3 py-2 w-36"></th>
               </tr>
             </thead>
             <tbody>
               <tr v-if="!lista.length">
-                <td colspan="6" class="px-3 py-6 text-center text-gray-400">{{ datos.grupos.length ? 'No hay actividades con ese filtro.' : 'Todavía no hay actividades de control.' }}</td>
+                <td colspan="8" class="px-3 py-6 text-center text-gray-400">{{ datos.grupos.length ? 'No hay actividades con ese filtro.' : 'Todavía no hay actividades de control.' }}</td>
               </tr>
               <template v-for="(g, i) in lista" :key="g.clave ?? g.id">
                 <tr class="bg-emerald-700/90 text-white font-semibold" :data-grupo="i + 1">
                   <td class="px-3 py-2 align-top"><el-checkbox v-if="editando && g.actividades.some(conFecha)" :model-value="estan(g.actividades)" class="!h-auto !mr-2 align-middle" title="Marcar las del ítem" @change="(v) => marcar(g.actividades, v)" />{{ editando ? i + 1 : g.numero }}</td>
-                  <td class="px-3 py-2" :colspan="editando ? 2 : 3">
+                  <td class="px-3 py-2" :colspan="editando ? 2 : 5">
                     <template v-if="editando">
                       <el-input v-model="g.nombre" maxlength="150" placeholder="Ítem. Ejemplo: OBRAS PRELIMINARES" data-campo="grupo" />
                       <div v-if="err(`grupos.${i}.nombre`)" class="text-xs mt-1 bg-white text-red-600 rounded px-2 py-0.5 font-normal inline-block" data-error>{{ err(`grupos.${i}.nombre`) }}</div>
@@ -372,6 +394,22 @@ const periodo = (p) => (p.hasta ? `${fechaCorta(p.desde)} al ${fechaCorta(p.hast
                     <td class="px-3 py-2 align-top">{{ a.nombre }}</td>
                     <td class="px-3 py-2 align-top text-xs text-gray-500"><div v-for="p in a.periodos" :key="p.desde">{{ periodo(p) }}</div></td>
                     <td class="px-3 py-2 align-top"><el-tag :type="etiqueta(a).tipo" size="small" data-estado>{{ etiqueta(a).texto }}</el-tag></td>
+                    <td class="px-3 py-2 align-top" data-horas-asignadas>
+                      <template v-if="deA(a)">
+                        <b>{{ enH(deA(a).asignadas) }}</b>
+                        <div v-if="porDia(deA(a))" class="text-xs text-gray-500">Hoy, por día: {{ porDia(deA(a)) }}</div>
+                      </template>
+                    </td>
+                    <td class="px-3 py-2 align-top" data-horas-trabajadas>
+                      <template v-if="deA(a)?.partes.length">
+                        <b>{{ enH(deA(a).trabajadas) }}</b>
+                        <span v-if="deA(a).diferencia" class="ml-1 text-xs font-semibold" :class="deA(a).diferencia < 0 ? 'text-red-600' : 'text-green-700 dark:text-green-400'" title="Trabajadas menos asignadas">({{ deA(a).diferencia > 0 ? '+' : '' }}{{ deA(a).diferencia }} h)</span>
+                        <div v-if="deA(a).sin_repartir" class="text-xs text-amber-600">{{ deA(a).sin_repartir }} {{ deA(a).sin_repartir === 1 ? 'parte' : 'partes' }} sin horas en esta actividad</div>
+                        <div v-if="deA(a).por_aprobar" class="text-xs text-gray-500">{{ deA(a).por_aprobar }} por aprobar</div>
+                        <el-button size="small" link type="primary" data-boton="ver-partes" @click="detalle = a">Ver {{ deA(a).partes.length === 1 ? '1 parte' : `${deA(a).partes.length} partes` }}</el-button>
+                      </template>
+                      <span v-else-if="deA(a)" class="text-xs text-gray-400">Sin partes todavía</span>
+                    </td>
                     <td class="px-3 py-2 align-top" data-marca>
                       <div v-if="datos.puede_marcar" class="flex gap-1 [&_.el-button]:!ml-0">
                         <el-button size="small" type="success" :plain="a.marca !== 'realizado'" :loading="marcando === `${a.id}-realizado`" :disabled="!!marcando" data-boton="realizado" @click="ponerMarca(a, 'realizado')">Realizado</el-button>
@@ -410,6 +448,7 @@ const periodo = (p) => (p.hasta ? `${fechaCorta(p.desde)} al ${fechaCorta(p.hast
       </template>
     </div>
 
+    <HorasActividad v-if="detalle && deA(detalle)" :actividad="detalle" :horas="deA(detalle)" @cerrar="detalle = null" />
     <PartidasPresupuesto v-if="eligiendo" :proyecto-id="proyectoId" :codigos="codigos" @elegir="agregarPartidas" @cerrar="eligiendo = false" />
 
     <el-dialog :model-value="!!cambio" :title="cambio?.accion === 'terminar' ? 'Terminar actividad' : 'Activar otra vez'" width="min(420px, 94vw)" append-to-body @close="cambio = null">
