@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\ContratoAlquilerItem;
 use App\Models\CuentaEmpleado;
 use App\Models\Equipo;
 use App\Models\EquipoAccesorio;
@@ -206,6 +207,9 @@ class MasterEquipos
                 }
                 if ($e->actas()->exists()) {
                     throw ValidationException::withMessages(['quitar' => "«{$e->codigo}» ya tiene actas de inspección: no se puede quitar. Puedes desactivarlo."]);
+                }
+                if (ContratoAlquilerItem::where('equipo_id', $e->id)->exists()) {
+                    throw ValidationException::withMessages(['quitar' => "«{$e->codigo}» está en un contrato de alquiler: no se puede quitar. Puedes desactivarlo."]);
                 }
             },
             function (?Equipo $e, array $f) use ($quien, $proyecto) {

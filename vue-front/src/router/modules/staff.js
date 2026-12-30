@@ -138,6 +138,13 @@ export default [
     meta: { actor: 'staff', permission: 'proyectos.administrar' },
   },
   {
+    // «Contratos de alquiler»: horas máquina y tarifa acordadas con el proveedor de equipos.
+    path: '/staff/contratos-alquiler',
+    name: 'staff-contratos-alquiler',
+    component: () => import('@/views/staff/ContratosAlquiler.vue'),
+    meta: { actor: 'staff', permission: 'proyectos.administrar' },
+  },
+  {
     // «Planillas»: lo que costó cada persona.
     path: '/staff/planillas',
     name: 'staff-planillas',

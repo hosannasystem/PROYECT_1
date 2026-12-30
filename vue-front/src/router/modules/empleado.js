@@ -424,6 +424,13 @@ export default [
     meta: { actor: 'empleado', perfil: 've_control_gasto' },
   },
   {
+    // «Contratos de alquiler»: horas máquina y tarifa acordadas con el proveedor de equipos.
+    path: '/empleado/contratos-alquiler',
+    name: 'empleado-contratos-alquiler',
+    component: () => import('@/views/empleado/ContratosAlquiler.vue'),
+    meta: { actor: 'empleado', perfil: 've_contratos_alquiler' },
+  },
+  {
     // «Planillas»: lo que costó cada persona.
     path: '/empleado/planillas',
     name: 'empleado-planillas',

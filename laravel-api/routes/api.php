@@ -23,6 +23,7 @@ use App\Http\Controllers\ConfiguracionRrhhController;
 use App\Http\Controllers\ConformidadAlmacenController;
 use App\Http\Controllers\ConformidadProveedorController;
 use App\Http\Controllers\ConsultaEquipoController;
+use App\Http\Controllers\ContratoAlquilerController;
 use App\Http\Controllers\ControlGastoController;
 use App\Http\Controllers\ReporteObraController;
 use App\Http\Controllers\CorreoEnvioController;
@@ -945,6 +946,17 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/valoriza
         Route::post("/{proyecto}/{valorizacion}/$accion", [ValorizacionController::class, $accion])->whereNumber(['proyecto', 'valorizacion']);
     }
 });
+
+// «Contratos de alquiler» de equipos: los digitan el administrador corporativo y el gerente (el controlador revisa quién).
+foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar']] as $actor => $mw) {
+    Route::middleware($mw)->prefix("$actor/contratos-alquiler")->group(function () {
+        Route::get('/opciones', [ContratoAlquilerController::class, 'opciones']);
+        Route::get('/{proyecto}', [ContratoAlquilerController::class, 'ver'])->whereNumber('proyecto');
+        Route::post('/{proyecto}', [ContratoAlquilerController::class, 'guardar'])->whereNumber('proyecto');
+        Route::put('/{proyecto}/{contrato}', [ContratoAlquilerController::class, 'guardar'])->whereNumber(['proyecto', 'contrato']);
+        Route::delete('/{proyecto}/{contrato}', [ContratoAlquilerController::class, 'quitar'])->whereNumber(['proyecto', 'contrato']);
+    });
+}
 
 // «Planillas»: las sube el administrador corporativo; el gerente solo ve, y Recursos Humanos solo la quincenal.
 foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sanctum', 'actor:staff', 'permission:empleados.administrar']] as $actor => $mw) {

@@ -221,6 +221,8 @@ class CuentaEmpleado extends Authenticatable
             // «Flujo de vales» y «Control del gasto»: solo el administrador corporativo.
             'configura_vales' => $corporativo = AprobacionPrecios::administradoresCorporativos($this->empresa_id)->where('cuenta_empleado_id', $this->id)->exists(),
             've_control_gasto' => $corporativo,
+            // «Contratos de alquiler» de equipos: los digita el administrador corporativo (y el gerente).
+            've_contratos_alquiler' => $corporativo,
             // «Planilla quincenal»: la sube el administrador corporativo; Recursos Humanos la ve.
             've_planillas' => $vePlanillas = $corporativo || Trabajador::proyectosDe($this)->isNotEmpty(),
             // «Reportes»: con el presupuesto, todos; con las planillas, el de personal.
