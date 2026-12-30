@@ -5,7 +5,8 @@ import { Clock, WarningFilled } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
 import RevisionEquipo from '@/components/equipos/RevisionEquipo.vue'
 import DetalleRecepcion from '@/components/equipos/DetalleRecepcion.vue'
-import { opcionesOperadoresEquipos, verOperadoresEquipos, historialEquipo, asignarOperador, terminarAsignacion, entregarPorOperador, confirmarEntrega } from '@/api/operadoresEquipos'
+import ElegirFrente from '@/components/equipos/ElegirFrente.vue'
+import { opcionesOperadoresEquipos, verOperadoresEquipos, historialEquipo, asignarOperador, cambiarFrente, terminarAsignacion, entregarPorOperador, confirmarEntrega } from '@/api/operadoresEquipos'
 import { fechaCorta } from '@/utils/requerimiento'
 import { errorDe } from '@/utils/trasladoAlmacen'
 import { fechaHora as horaParada } from '@/utils/estadoPersonal'
@@ -13,7 +14,8 @@ import { fechaHora as horaParada } from '@/utils/estadoPersonal'
 /**
  * «Operadores de equipos»: quién maneja cada equipo de día y de noche, quién
  * lo tiene ahora y las entregas por confirmar. Asignan el jefe de equipos, su
- * asistente y Producción; confirman el jefe y su asistente; el controlador mira.
+ * asistente y Producción, y eligen a qué actividad (frente) va cada operador
+ * entre las que designó Control de proyecto; confirman el jefe y su asistente; el controlador mira.
  */
 const cargando = ref(true)
 const proyectos = ref([])
@@ -62,15 +64,32 @@ async function enviar(peticion, alTerminar = () => {}) {
   }
 }
 
+// ── A qué actividad va: las que designó Control al equipo y se ejecutan hoy; si no hay, todas las de la obra ──
+const designadasHoy = (e) => e.actividades.filter((a) => !a.programada)
+const opcionesFrente = (e) => (designadasHoy(e).length ? designadasHoy(e) : d.value.actividades)
+// Propone lo que ya tenía, o la única que hay designada.
+function proponer(equipo, asignacion) {
+  const tenia = (asignacion?.frentes || []).filter((f) => !f.aviso).map((f) => f.actividad_id)
+  const suyas = designadasHoy(equipo)
+  return tenia.length ? tenia : suyas.length === 1 ? [suyas[0].id] : []
+}
+const conFrente = (a) => a.frentes.some((f) => !f.aviso)
+const frente = ref(null) // { equipo, asignacion, actividades, desde }
+function abrirFrente(equipo, asignacion) {
+  errores.value = {}
+  frente.value = { equipo, asignacion, actividades: proponer(equipo, asignacion), desde: d.value.hoy }
+}
+const guardarFrente = () => enviar(() => cambiarFrente(frente.value.asignacion.id, { actividades: frente.value.actividades, desde: frente.value.desde }), () => (frente.value = null))
+
 // ── Asignar o cambiar ──
 const asignar = ref(null) // { equipo, turno, actual, trabajador_id, desde }
 function abrirAsignar(equipo, t) {
   errores.value = {}
-  asignar.value = { equipo, turno: t, actual: t.asignacion, trabajador_id: null, desde: d.value.hoy }
+  asignar.value = { equipo, turno: t, actual: t.asignacion, trabajador_id: null, desde: d.value.hoy, actividades: proponer(equipo, t.asignacion) }
 }
 // Primero los que manejan ese tipo de equipo.
 const operadores = computed(() => [...(d.value?.operadores || [])].sort((a, b) => (b.maneja === asignar.value?.equipo.tipo) - (a.maneja === asignar.value?.equipo.tipo)))
-const guardarAsignar = () => enviar(() => asignarOperador(asignar.value.equipo.id, { trabajador_id: asignar.value.trabajador_id, turno: asignar.value.turno.turno, desde: asignar.value.desde }), () => (asignar.value = null))
+const guardarAsignar = () => enviar(() => asignarOperador(asignar.value.equipo.id, { trabajador_id: asignar.value.trabajador_id, turno: asignar.value.turno.turno, desde: asignar.value.desde, actividades: asignar.value.actividades }), () => (asignar.value = null))
 
 // ── Dejar el turno sin operador ──
 const terminar = ref(null) // { equipo, asignacion, hasta }
@@ -122,30 +141,49 @@ async function abrirHistorial(e) {
       <template v-if="d">
         <el-alert v-if="d.puede_asignar && !d.operadores.length" type="warning" show-icon :closable="false" class="!mb-3" data-alerta="sin-operadores" title="No hay operadores para asignar. Recursos Humanos los marca en «Trabajadores de obra» («¿Maneja un equipo?») y deben tener su DNI." />
         <el-table :data="activos" border size="small" empty-text="No hay equipos activos en el máster." header-cell-class-name="cab-verde" data-tabla="operadores">
-          <el-table-column label="EQUIPO" min-width="170">
+          <el-table-column label="EQUIPO" min-width="140">
             <template #default="{ row }">
               <div :data-equipo="row.codigo"><b>{{ row.codigo }}</b> <el-tag v-if="!row.activo" size="small" type="info">Inactivo</el-tag></div>
               <div class="text-xs text-gray-500">{{ row.descripcion }} {{ row.modelo }}</div>
               <div v-if="row.parado" class="text-xs font-medium text-red-600" :data-parado="row.codigo">PARADO desde el {{ horaParada(row.parado.inicio) }} · {{ row.parado.motivos }}</div>
             </template>
           </el-table-column>
-          <el-table-column v-for="(t, i) in ['DÍA', 'NOCHE']" :key="t" :label="`OPERADOR TURNO ${t}`" min-width="220">
+          <el-table-column label="ACTIVIDAD O FRENTE DE TRABAJO" min-width="215">
+            <template #default="{ row }">
+              <div :data-actividades="row.codigo">
+                <div v-for="a in row.actividades" :key="a.id" class="mb-1">
+                  <b>{{ a.codigo }}</b> {{ a.nombre }}
+                  <div class="text-xs" :class="a.programada ? 'text-amber-600' : 'text-gray-500'">{{ a.programada ? 'empieza' : 'desde' }} el {{ fechaCorta(a.desde) }}{{ a.hasta ? ` hasta el ${fechaCorta(a.hasta)}` : '' }}</div>
+                </div>
+                <span v-if="!row.actividades.length" class="text-gray-400">Control de proyecto todavía no designó ninguna</span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column v-for="(t, i) in ['DÍA', 'NOCHE']" :key="t" :label="`OPERADOR TURNO ${t}`" min-width="235">
             <template #default="{ row }">
               <div :data-turno="`${row.codigo}-${row.turnos[i].turno}`">
                 <template v-if="row.turnos[i].asignacion">
                   <div class="font-medium">{{ row.turnos[i].asignacion.nombre }}</div>
                   <div class="text-xs text-gray-500">desde el {{ fechaCorta(row.turnos[i].asignacion.desde) }} · asignó {{ row.turnos[i].asignacion.asignado_nombre }}</div>
                   <div v-if="!row.turnos[i].asignacion.trabajador_activo" class="text-xs text-amber-600"><el-icon class="align-middle"><WarningFilled /></el-icon> Ya no está activo en la obra</div>
+                  <div class="mt-1 text-xs" data-frente>
+                    <div v-for="f in row.turnos[i].asignacion.frentes" :key="f.codigo">
+                      <span class="text-gray-500">Va a</span> <b>{{ f.codigo }}</b> {{ f.nombre }}
+                      <span v-if="f.aviso" class="text-amber-600">({{ f.aviso }}: elige otra)</span>
+                    </div>
+                    <div v-if="!conFrente(row.turnos[i].asignacion)" class="text-amber-600"><el-icon class="align-middle"><WarningFilled /></el-icon> Sin frente designado</div>
+                  </div>
                 </template>
                 <span v-else class="text-gray-400">Sin operador</span>
-                <div v-if="d.puede_asignar && row.activo" class="mt-1 [&_.el-button]:!ml-0 flex gap-1.5">
-                  <el-button size="small" :type="row.turnos[i].asignacion ? 'warning' : 'success'" plain data-boton="asignar" @click="abrirAsignar(row, row.turnos[i])">{{ row.turnos[i].asignacion ? 'Cambiar' : 'Asignar' }}</el-button>
+                <div v-if="d.puede_asignar && row.activo" class="mt-1 [&_.el-button]:!ml-0 flex flex-wrap gap-1.5">
+                  <el-button v-if="row.turnos[i].asignacion" size="small" type="primary" plain data-boton="frente" @click="abrirFrente(row, row.turnos[i].asignacion)">{{ conFrente(row.turnos[i].asignacion) ? 'Cambiar frente' : 'Elegir frente' }}</el-button>
+                  <el-button size="small" :type="row.turnos[i].asignacion ? 'warning' : 'success'" plain data-boton="asignar" @click="abrirAsignar(row, row.turnos[i])">{{ row.turnos[i].asignacion ? 'Cambiar operador' : 'Asignar' }}</el-button>
                   <el-button v-if="row.turnos[i].asignacion" size="small" plain data-boton="terminar" @click="abrirTerminar(row, row.turnos[i].asignacion)">Quitar</el-button>
                 </div>
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="LO TIENE AHORA" min-width="230">
+          <el-table-column label="LO TIENE AHORA" min-width="180">
             <template #default="{ row }">
               <div :data-tiene="row.codigo">
                 <template v-if="row.lo_tiene">
@@ -183,10 +221,27 @@ async function abrirHistorial(e) {
           <el-date-picker v-model="asignar.desde" type="date" format="DD/MM/YYYY" value-format="YYYY-MM-DD" :clearable="false" class="!w-full" />
           <div v-if="err('desde')" class="text-xs text-red-500 mt-1" data-error>{{ err('desde') }}</div>
         </div>
+        <ElegirFrente v-model="asignar.actividades" :opciones="opcionesFrente(asignar.equipo)" :designadas="!!designadasHoy(asignar.equipo).length" :error="err('actividades')" />
       </div>
       <template #footer>
         <el-button :disabled="guardando" @click="asignar = null">Cancelar</el-button>
         <el-button type="primary" color="#002060" :loading="guardando" data-boton="guardar-asignar" @click="guardarAsignar">Guardar</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog :model-value="!!frente" :title="frente ? `Frente de trabajo · ${frente.equipo.codigo}` : ''" width="min(480px, 94vw)" append-to-body @close="frente = null">
+      <div v-if="frente" class="space-y-3" data-ventana="frente">
+        <p class="text-sm"><b>{{ frente.asignacion.nombre }}</b> sigue con el equipo en el turno {{ frente.asignacion.turno }}: solo cambia a dónde va.</p>
+        <ElegirFrente v-model="frente.actividades" :opciones="opcionesFrente(frente.equipo)" :designadas="!!designadasHoy(frente.equipo).length" :error="err('actividades')" />
+        <div>
+          <label class="block text-sm mb-1">Desde</label>
+          <el-date-picker v-model="frente.desde" type="date" format="DD/MM/YYYY" value-format="YYYY-MM-DD" :clearable="false" class="!w-full" />
+          <div v-if="err('desde')" class="text-xs text-red-500 mt-1" data-error>{{ err('desde') }}</div>
+        </div>
+      </div>
+      <template #footer>
+        <el-button :disabled="guardando" @click="frente = null">Cancelar</el-button>
+        <el-button type="primary" color="#002060" :loading="guardando" data-boton="guardar-frente" @click="guardarFrente">Guardar</el-button>
       </template>
     </el-dialog>
 
@@ -222,7 +277,9 @@ async function abrirHistorial(e) {
           <h4 class="font-semibold mb-2">Operadores</h4>
           <p v-if="!historial.asignaciones.length" class="text-sm text-gray-400">Todavía no tuvo operadores.</p>
           <ul class="text-sm space-y-1">
-            <li v-for="a in historial.asignaciones" :key="a.id"><b>{{ a.nombre }}</b> ({{ a.turno }}) · {{ a.hasta ? `del ${fechaCorta(a.desde)} al ${fechaCorta(a.hasta)}` : `desde el ${fechaCorta(a.desde)}` }} · asignó {{ a.asignado_nombre }}<span v-if="a.terminado_nombre">, terminó {{ a.terminado_nombre }}</span></li>
+            <li v-for="a in historial.asignaciones" :key="a.id"><b>{{ a.nombre }}</b> ({{ a.turno }}) · {{ a.hasta ? `del ${fechaCorta(a.desde)} al ${fechaCorta(a.hasta)}` : `desde el ${fechaCorta(a.desde)}` }} · asignó {{ a.asignado_nombre }}<span v-if="a.terminado_nombre">, terminó {{ a.terminado_nombre }}</span>
+              <div v-for="(f, n) in a.frentes" :key="n" class="pl-4 text-xs text-gray-500" data-frente-historial>Frente <b>{{ f.codigo }}</b> {{ f.nombre }} · {{ f.hasta ? `del ${fechaCorta(f.desde)} al ${fechaCorta(f.hasta)}` : `desde el ${fechaCorta(f.desde)}` }} · designó {{ f.designado_nombre }}{{ f.terminado_nombre ? ` · cambió ${f.terminado_nombre}` : '' }}</div>
+            </li>
           </ul>
         </div>
         <div>

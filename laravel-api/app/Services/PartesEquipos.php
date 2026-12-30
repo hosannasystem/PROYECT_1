@@ -27,7 +27,8 @@ use Illuminate\Validation\ValidationException;
  *   corrige, queda aceptado.
  * - Liviano: kilometraje y viajes. Pesado: horómetro.
  * - Los dos: actividades de control (el liviano, si quiere: ya tiene sus viajes),
- *   las asignadas a su equipo o, si no hay, todas las vigentes.
+ *   las asignadas a su equipo o, si no hay, todas las vigentes. Primero sale el
+ *   frente al que lo mandaron ese día (FrentesOperadores).
  * - Los dos: tiempos no productivos; el estado del equipo es T, o el código del
  *   tiempo no productivo que más duró.
  * - El número lo da el sistema, por proyecto. Sin terminar se puede borrar.
@@ -132,13 +133,14 @@ class PartesEquipos
         EquipoTiempo::asegurarIniciales($p->proyecto);
         $delDia = ControlActividad::where('proyecto_id', $p->proyecto_id)->activasEn($p->fecha->toDateString())->pluck('id');
         $suyas = $delDia->intersect($p->equipo->actividadesControl()->pluck('control_actividades.id'));
-        $ids = ($suyas->isEmpty() ? $delDia : $suyas)->concat($p->actividades()->pluck('control_actividad_id'));
+        $frente = $delDia->intersect($p->asignacion->frentes()->vigentesEn($p->fecha->toDateString())->pluck('control_actividad_id'));
+        $ids = ($suyas->isEmpty() ? $delDia : $suyas)->concat($frente)->concat($p->actividades()->pluck('control_actividad_id'));
 
         return [
             // Lo ya marcado conserva el código y el nombre con que se guardó.
             'actividades' => ControlActividad::where('proyecto_id', $p->proyecto_id)->whereIn('id', $ids)
-                ->with('grupo')->get()->sortBy(fn ($a) => [$a->grupo->orden, $a->grupo->id, $a->orden, $a->id])->values()
-                ->map(fn ($a) => ['id' => $a->id, 'grupo' => $a->grupo->nombre, 'codigo' => $a->codigo, 'nombre' => $a->nombre]),
+                ->with('grupo')->get()->sortBy(fn ($a) => [$frente->contains($a->id) ? 0 : 1, $a->grupo->orden, $a->grupo->id, $a->orden, $a->id])->values()
+                ->map(fn ($a) => ['id' => $a->id, 'grupo' => $frente->contains($a->id) ? 'FRENTE DE TRABAJO DESIGNADO' : $a->grupo->nombre, 'codigo' => $a->codigo, 'nombre' => $a->nombre]),
             'tiempos' => EquipoTiempo::enOrden(EquipoTiempo::where('proyecto_id', $p->proyecto_id)
                 ->where(fn ($q) => $q->where('activo', true)->orWhereIn('id', $p->tiempos()->pluck('equipo_tiempo_id'))))
                 ->map->only(['id', 'grupo', 'codigo', 'nombre']),

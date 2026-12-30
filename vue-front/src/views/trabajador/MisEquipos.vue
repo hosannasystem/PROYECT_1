@@ -69,6 +69,13 @@ const paraEntregar = (r) => r.items.map((i) => ({ id: i.id, descripcion: i.descr
           <el-tag :type="e.recepcion ? 'success' : e.lo_tiene ? 'info' : 'warning'" data-situacion>{{ e.recepcion ? 'A tu cargo' : e.lo_tiene ? 'Lo tiene otro' : 'Por recibir' }}</el-tag>
         </div>
 
+        <div v-if="!e.hasta" class="rounded-xl px-3 py-2 text-sm" :class="e.frentes.length ? 'bg-sky-50 dark:bg-sky-950/40' : 'bg-gray-50 dark:bg-gray-800/50 text-gray-500'" data-mi-frente>
+          <template v-if="e.frentes.length">
+            <div class="font-semibold">Tu frente de trabajo</div>
+            <div v-for="f in e.frentes" :key="f.actividad_id"><b>{{ f.codigo }}</b> {{ f.nombre }} <span class="text-xs text-gray-500">desde el {{ fechaCorta(f.desde) }}</span></div>
+          </template>
+          <template v-else>Todavía no te designaron un frente de trabajo: pregunta en Producción.</template>
+        </div>
         <p v-if="e.parado" class="text-sm font-medium text-red-600" data-parado>PARADO desde el {{ horaParada(e.parado.inicio) }} · {{ e.parado.motivos }} (hoja n.º {{ e.parado.numero }})</p>
         <p v-if="e.lo_tiene" class="text-sm text-gray-500">Ahora lo tiene <b>{{ e.lo_tiene }}</b>. Podrás recibirlo cuando lo entregue.</p>
 

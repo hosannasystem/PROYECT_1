@@ -22,6 +22,7 @@ use Illuminate\Validation\ValidationException;
  *
  * - Asignar o cambiar de operador: el jefe de equipos, su asistente o
  *   Producción de la obra. El controlador solo mira.
+ * - El frente de trabajo de cada operador: los mismos (FrentesOperadores).
  * - Recibir y entregar: el operador, desde su celular. Si él no puede (se fue,
  *   no hay internet), la entrega la anotan el jefe o su asistente.
  * - Confirmar una entrega: el operador que recibe el equipo después (al
@@ -67,7 +68,8 @@ class OperadoresEquipos
     public static function ver(CuentaEmpleado $cuenta, Proyecto $p): array
     {
         $equipos = Equipo::where('proyecto_id', $p->id)->with(['dato', 'accesorios', 'paradaAbierta'])->orderBy('id')->get();
-        $asignaciones = EquipoAsignacion::whereIn('equipo_id', $equipos->pluck('id'))->whereNull('hasta')->with('trabajador')->get()->groupBy('equipo_id');
+        $asignaciones = EquipoAsignacion::whereIn('equipo_id', $equipos->pluck('id'))->whereNull('hasta')->with(['trabajador', 'frentes.actividad.periodos'])->get()->groupBy('equipo_id');
+        $deHoy = FrentesOperadores::deHoy($p->id);
         $recepciones = EquipoRecepcion::whereIn('equipo_id', $equipos->pluck('id'))->where(fn ($q) => $q->whereNull('entregado_el')->orWhereNull('confirmado_en'))
             ->with(['asignacion', 'items'])->orderBy('id')->get()->groupBy('equipo_id');
 
@@ -76,19 +78,24 @@ class OperadoresEquipos
             'puede_asignar' => self::asigna($cuenta, $p),
             'puede_confirmar' => self::confirma($cuenta, $p),
             'motivos' => self::motivos(),
+            // Si Control de proyecto no designó ninguna a un equipo, se elige entre todas las de la obra.
+            'actividades' => $deHoy->map(FrentesOperadores::paraLista(...)),
             'operadores' => self::operadores($p)->map(fn (Trabajador $t) => [
                 'id' => $t->id, 'nombre' => $t->nombre_completo, 'tipo' => EstadoPersonal::TIPOS_OPERADOR[$t->operador_tipo],
                 // Los que manejan este tipo de equipo salen primero al asignar.
                 'maneja' => $t->operador_tipo === 'maquinaria_pesada' ? 'pesado' : 'liviano',
             ])->values(),
-            'equipos' => $equipos->map(function (Equipo $e) use ($asignaciones, $recepciones) {
+            'equipos' => $equipos->map(function (Equipo $e) use ($asignaciones, $recepciones, $deHoy) {
                 $suyas = ($asignaciones[$e->id] ?? collect())->keyBy('turno');
                 $r = $recepciones[$e->id] ?? collect();
+                $designadas = FrentesOperadores::designadas($e);
+                $opciones = FrentesOperadores::opciones($e, $deHoy, $designadas);
 
                 return self::equipo($e) + [
                     'activo' => $e->activo,
                     'parado' => $e->paradaAbierta?->aviso(),
-                    'turnos' => collect(EquipoAsignacion::TURNOS)->map(fn ($texto, $turno) => ['turno' => $turno, 'texto' => $texto, 'asignacion' => isset($suyas[$turno]) ? self::asignacion($suyas[$turno]) : null])->values(),
+                    'actividades' => $designadas->map(FrentesOperadores::paraLista(...)),
+                    'turnos' => collect(EquipoAsignacion::TURNOS)->map(fn ($texto, $turno) => ['turno' => $turno, 'texto' => $texto, 'asignacion' => isset($suyas[$turno]) ? self::asignacion($suyas[$turno]) + ['frentes' => FrentesOperadores::actuales($suyas[$turno], $opciones)] : null])->values(),
                     'lo_tiene' => $r->firstWhere('entregado_el', null)?->paraLista(),
                     'por_confirmar' => $r->whereNotNull('entregado_el')->map->paraLista()->values(),
                 ];
@@ -100,7 +107,9 @@ class OperadoresEquipos
     public static function historial(Equipo $e): array
     {
         return self::equipo($e) + [
-            'asignaciones' => EquipoAsignacion::where('equipo_id', $e->id)->with('trabajador')->orderByDesc('desde')->orderByDesc('id')->get()->map(fn ($a) => self::asignacion($a)),
+            'asignaciones' => EquipoAsignacion::where('equipo_id', $e->id)->with(['trabajador', 'frentes'])->orderByDesc('desde')->orderByDesc('id')->get()->map(fn ($a) => self::asignacion($a) + [
+                'frentes' => $a->frentes->reverse()->values()->map(fn ($f) => $f->only(['codigo', 'nombre', 'designado_nombre', 'terminado_nombre']) + ['desde' => $f->desde->toDateString(), 'hasta' => $f->hasta?->toDateString()]),
+            ]),
             'recepciones' => EquipoRecepcion::where('equipo_id', $e->id)->with(['asignacion', 'items'])->orderByDesc('id')->get()->map->paraLista(),
         ];
     }
@@ -109,7 +118,7 @@ class OperadoresEquipos
     public static function misEquipos(CuentaTrabajador $cuenta): array
     {
         $hoy = ActividadesControl::hoy();
-        $asignaciones = self::pendientesDe($cuenta)->with(['equipo.dato', 'equipo.accesorios', 'equipo.proyecto', 'equipo.paradaAbierta', 'recepciones.items'])->orderBy('id')->get();
+        $asignaciones = self::pendientesDe($cuenta)->with(['equipo.dato', 'equipo.accesorios', 'equipo.proyecto', 'equipo.paradaAbierta', 'recepciones.items', 'frentes.actividad.periodos'])->orderBy('id')->get();
         $enManos = EquipoRecepcion::whereIn('equipo_id', $asignaciones->pluck('equipo_id'))->whereNull('entregado_el')->with('asignacion')->get()->keyBy('equipo_id');
 
         return [
@@ -127,6 +136,7 @@ class OperadoresEquipos
                     'turno' => EquipoAsignacion::TURNOS[$a->turno],
                     'desde' => $a->desde->toDateString(),
                     'hasta' => $a->hasta?->toDateString(),
+                    'frentes' => FrentesOperadores::actuales($a, FrentesOperadores::opciones($e))->whereNull('aviso')->values(),
                     'recepcion' => $mia ? $a->recepciones->firstWhere('id', $mia->id)->setRelation('asignacion', $a)->paraLista() : null,
                     // Lo tiene otro (o él mismo en el otro turno): primero hay que entregarlo.
                     'lo_tiene' => $loTiene && ! $mia ? $loTiene->asignacion->nombre_completo : null,
@@ -155,7 +165,7 @@ class OperadoresEquipos
 
     // ── Asignar ──
 
-    /** @param  array<string, mixed>  $d  {trabajador_id, turno, desde} */
+    /** @param  array<string, mixed>  $d  {trabajador_id, turno, desde, actividades: list<int>} */
     public static function asignar(CuentaEmpleado $quien, Equipo $equipo, array $d): EquipoAsignacion
     {
         return self::conEquipo($equipo, function (Equipo $equipo) use ($quien, $d) {
@@ -180,7 +190,7 @@ class OperadoresEquipos
 
             $ultima = EquipoAsignacion::where('equipo_id', $equipo->id)->where('turno', $turno)->orderByDesc('desde')->orderByDesc('id')->first();
             if ($ultima && $ultima->hasta === null && $ultima->trabajador_id === $t->id) {
-                self::lanzar(['trabajador_id' => "{$t->nombre_completo} ya es el operador de este turno."]);
+                self::lanzar(['trabajador_id' => "{$t->nombre_completo} ya es el operador de este turno. Para moverlo a otra actividad usa «Cambiar frente»."]);
             }
             $limite = $ultima?->hasta ?? $ultima?->desde;
             if ($limite && $desde < $limite->toDateString()) {
@@ -195,6 +205,7 @@ class OperadoresEquipos
                 $ultima->hasta = max($ultima->desde->toDateString(), date('Y-m-d', strtotime("$desde -1 day")), (string) $conParte);
                 $ultima->terminado_nombre = $quien->nombreCompleto();
                 $ultima->save();
+                FrentesOperadores::cerrar($ultima);
             }
             $a = new EquipoAsignacion;
             $a->empresa_id = $equipo->empresa_id;
@@ -206,8 +217,25 @@ class OperadoresEquipos
             $a->desde = $desde;
             $a->asignado_nombre = $quien->nombreCompleto();
             $a->save();
+            FrentesOperadores::poner($quien, $a, $d['actividades'] ?? null, $desde);
 
             return $a;
+        });
+    }
+
+    /** Mueve al operador a otro frente sin quitarlo. @param  array<string, mixed>  $d  {actividades: list<int>, desde} */
+    public static function cambiarFrente(CuentaEmpleado $quien, EquipoAsignacion $asignacion, array $d): void
+    {
+        self::conEquipo($asignacion->equipo, function (Equipo $equipo) use ($quien, $asignacion, $d) {
+            $a = $asignacion->fresh();
+            if ($a->hasta || ! $equipo->activo) {
+                self::lanzar(['actividades' => $a->hasta ? 'Esta asignación ya terminó. Recarga la página.' : 'Este equipo está inactivo.']);
+            }
+            $desde = MasterEquipos::fecha($d['desde'] ?? null);
+            if ($desde === null || $desde > ActividadesControl::hoy()) {
+                self::lanzar(['desde' => $desde === null ? 'Elige desde qué fecha.' : 'La fecha no puede ser futura.']);
+            }
+            FrentesOperadores::poner($quien, $a, $d['actividades'] ?? null, $desde);
         });
     }
 
@@ -229,6 +257,7 @@ class OperadoresEquipos
             $a->hasta = $hasta;
             $a->terminado_nombre = $quien->nombreCompleto();
             $a->save();
+            FrentesOperadores::cerrar($a);
         });
     }
 

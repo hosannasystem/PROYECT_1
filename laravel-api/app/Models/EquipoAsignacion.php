@@ -39,6 +39,11 @@ class EquipoAsignacion extends Model
         return $this->hasMany(EquipoRecepcion::class)->orderBy('id');
     }
 
+    public function frentes(): HasMany
+    {
+        return $this->hasMany(EquipoAsignacionFrente::class)->orderBy('desde')->orderBy('id');
+    }
+
     /** Las que valían ese día (Y-m-d). */
     public function scopeVigentesEn(Builder $q, string $fecha): Builder
     {

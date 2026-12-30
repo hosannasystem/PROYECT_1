@@ -1457,6 +1457,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/operador
     Route::get('/{proyecto}', [OperadorEquipoController::class, 'ver'])->whereNumber('proyecto');
     Route::get('/equipo/{equipo}/historial', [OperadorEquipoController::class, 'historial'])->whereNumber('equipo');
     Route::post('/equipo/{equipo}/asignar', [OperadorEquipoController::class, 'asignar'])->whereNumber('equipo');
+    Route::post('/asignacion/{asignacion}/frente', [OperadorEquipoController::class, 'frente'])->whereNumber('asignacion');
     Route::post('/asignacion/{asignacion}/terminar', [OperadorEquipoController::class, 'terminar'])->whereNumber('asignacion');
     Route::post('/recepcion/{recepcion}/entregar', [OperadorEquipoController::class, 'entregar'])->whereNumber('recepcion');
     Route::post('/recepcion/{recepcion}/confirmar', [OperadorEquipoController::class, 'confirmar'])->whereNumber('recepcion');
