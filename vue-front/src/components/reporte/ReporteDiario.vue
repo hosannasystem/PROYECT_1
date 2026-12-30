@@ -68,6 +68,11 @@ async function descargarMes() {
     bajando.value = false
   }
 }
+/** Cambiaron varios días: la lista y el aviso del menú. */
+function recargar() {
+  cargar()
+  authStore.fetchUser().catch(() => {})
+}
 /** Se abrió: muestra el mes de su primer día. */
 function abierta(desde) {
   mes.value = desde.slice(0, 7)
@@ -98,7 +103,7 @@ function volver() {
     <template v-if="proyecto">
       <el-alert v-if="!proyecto.listo" type="warning" show-icon :closable="false" title="Esta obra todavía no tiene un cronograma conforme: primero Control de proyecto lo sube y el residente le da su conformidad." data-sin-cronograma />
       <template v-else-if="datos">
-        <RegularizarReportes v-if="datos.inicio" :proyecto-id="proyecto.id" :mes="mes" :hoy="hoy" :inicio="datos.inicio" :regularizacion="datos.regularizacion" @cambio="(r) => (datos = r)" @abierta="abierta" />
+        <RegularizarReportes v-if="datos.inicio" :proyecto-id="proyecto.id" :codigo="proyecto.codigo" :mes="mes" :hoy="hoy" :inicio="datos.inicio" :regularizacion="datos.regularizacion" @cambio="(r) => (datos = r)" @abierta="abierta" @recargar="recargar" />
         <div class="mb-3 flex flex-wrap items-center gap-3">
           <el-date-picker v-model="mes" type="month" value-format="YYYY-MM" format="MMMM YYYY" :clearable="false" class="!w-48" data-mes @change="cargar" />
           <el-button v-if="mes === hoy.slice(0, 7) && datos.inicio <= hoy" type="primary" :icon="deHoy?.estado ? View : EditPen" data-boton="hoy" @click="dia = hoy">Reporte de hoy</el-button>

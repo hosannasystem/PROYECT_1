@@ -963,6 +963,8 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/planilla
 
 // «Reporte diario»: Producción lo llena, Control de proyecto lo revisa; el residente y el gerente solo ven.
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/reportes-diarios')->group(function () {
+    Route::get('/{proyecto}/regularizacion/excel', [ReporteDiarioController::class, 'excelRegularizacion'])->whereNumber('proyecto');
+    Route::post('/{proyecto}/regularizacion/excel', [ReporteDiarioController::class, 'subirRegularizacion'])->whereNumber('proyecto');
     Route::post('/{proyecto}/regularizacion', [ReporteDiarioController::class, 'regularizar'])->whereNumber('proyecto');
     Route::post('/{proyecto}/regularizacion/{regularizacion}/terminar', [ReporteDiarioController::class, 'terminarRegularizacion'])->whereNumber(['proyecto', 'regularizacion']);
     Route::get('/opciones', [ReporteDiarioController::class, 'opciones']);

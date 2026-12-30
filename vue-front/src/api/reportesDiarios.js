@@ -7,8 +7,8 @@ export function opcionesReportes(quien) {
   return request({ url: `/${quien}/reportes-diarios/opciones`, method: 'get' })
 }
 
-/** mes: «2026-12». { inicio, dias: [{ fecha, regulariza, se_trabaja, estado | null, partidas, llenado_nombre, revisado_nombre }], regularizacion: { puede,
- *   activa: { id, desde, hasta, motivo, abierto_nombre, abierto_en, pendientes: [fechas], aprobados, valorizaciones: las cerradas que tocan esos días, excesos } | null, anteriores } } */
+/** mes: «2026-12». { inicio, dias: [{ fecha, regulariza, se_trabaja, estado | null, partidas, llenado_nombre, revisado_nombre }], regularizacion: { puede, llena, envia,
+ *   activa: { id, desde, hasta, motivo, abierto_nombre, abierto_en, pendientes: [fechas], enviados: [{ fecha, cambios }], aprobados, valorizaciones: las cerradas que tocan esos días, excesos } | null, anteriores } } */
 export function mesReportes(quien, proyectoId, mes) {
   return request({ url: `/${quien}/reportes-diarios/${proyectoId}`, method: 'get', params: { mes } })
 }
@@ -20,6 +20,23 @@ export function abrirRegularizacion(proyectoId, datos) {
 
 export function terminarRegularizacion(proyectoId, id, mes) {
   return request({ url: `/empleado/reportes-diarios/${proyectoId}/regularizacion/${id}/terminar`, method: 'post', data: { mes } })
+}
+
+/** Todos los días que se regularizan en un Excel, con lo que ya tienen (Producción). */
+export function descargarExcelRegularizacion(proyectoId) {
+  return request({ url: `/empleado/reportes-diarios/${proyectoId}/regularizacion/excel`, method: 'get', responseType: 'blob', timeout: 120000 })
+}
+
+/** Sin «listo», solo revisa; con { huella: la de la revisión, enviar }, guarda. { errores, no_envia: por qué no se puede enviar, huella, guardado, dias: [{ fecha, estado, partidas, cambios: [{ item, descripcion, unidad, antes, ahora }] }] } */
+export function subirExcelRegularizacion(proyectoId, archivo, listo = null) {
+  const datos = new FormData()
+  datos.append('archivo', archivo)
+  if (listo) {
+    datos.append('guardar', '1')
+    datos.append('huella', listo.huella)
+    if (listo.enviar) datos.append('enviar', '1')
+  }
+  return request({ url: `/empleado/reportes-diarios/${proyectoId}/regularizacion/excel`, method: 'post', data: datos, timeout: 180000 })
 }
 
 /** { fecha, regulariza: horas y consumo opcionales, se_trabaja, periodo, reporte: { estado, cambios, … } | null, cerrado, partidas: [{ id, grupo, item, …, tipo, programado, meta, anterior, posterior: lo de días posteriores (solo al regularizar), hoy, motivo,

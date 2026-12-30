@@ -104,6 +104,9 @@ class RegularizacionReportes
 
         return ['activa' => $r ? $datos($r) + [
             'pendientes' => self::pendientes($proyecto, $r),
+            // Los que esperan la revisión de Control de proyecto, en orden.
+            'enviados' => ReporteDiario::where('proyecto_id', $proyecto->id)->whereBetween('fecha', [$r->desde->toDateString(), $r->hasta->toDateString()])->where('estado', ReporteDiario::ENVIADO)->orderBy('fecha')->get()
+                ->map(fn ($x) => ['fecha' => $x->fecha->toDateString(), 'cambios' => $x->cambios])->all(),
             'aprobados' => ReporteDiario::where('proyecto_id', $proyecto->id)->whereBetween('fecha', [$r->desde->toDateString(), $r->hasta->toDateString()])->where('estado', ReporteDiario::APROBADO)->count(),
             // Mientras sigan cerradas, los días de sus fechas no se tocan.
             'valorizaciones' => Valorizacion::where('proyecto_id', $proyecto->id)->whereNotNull('cerrado_en')->whereDate('desde', '<=', $r->hasta)->whereDate('hasta', '>=', $r->desde)->orderBy('numero')->get()

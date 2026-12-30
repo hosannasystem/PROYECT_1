@@ -60,13 +60,13 @@ class CronogramaExcel
 
     // ───────────────────────── Leer ─────────────────────────
 
-    /** Las hojas visibles, solo hasta donde puede llegar un cronograma. También las usa PlanillaExcel. @return array<int, Worksheet> */
-    public static function hojas(string $ruta): array
+    /** Las hojas visibles, solo hasta donde puede llegar un cronograma. También las usan PlanillaExcel y RegularizacionExcel. @return array<int, Worksheet> */
+    public static function hojas(string $ruta, int $columnas = self::COLUMNAS_MAXIMO): array
     {
         try {
             $lector = IOFactory::createReaderForFile($ruta);
             $lector->setReadDataOnly(true);
-            $lector->setReadFilter(new class(self::FILAS_MAXIMO + 60, self::COLUMNAS_MAXIMO) implements IReadFilter
+            $lector->setReadFilter(new class(self::FILAS_MAXIMO + 60, $columnas) implements IReadFilter
             {
                 public function __construct(private int $filas, private int $columnas) {}
 

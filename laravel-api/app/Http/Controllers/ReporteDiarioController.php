@@ -10,6 +10,7 @@ use App\Models\Presupuesto;
 use App\Models\Proyecto;
 use App\Models\ReporteDiarioCorreo;
 use App\Services\PanelReporteDiario;
+use App\Services\RegularizacionExcel;
 use App\Services\RegularizacionReportes;
 use App\Services\ReporteDiarioDocumento;
 use App\Services\ReportesDiarios;
@@ -41,9 +42,10 @@ class ReporteDiarioController extends Controller
     private function datosMes(Request $request, Proyecto $proyecto): array
     {
         $actor = $request->user();
+        $llena = $actor instanceof CuentaEmpleado ? ReportesDiarios::llena($actor, $proyecto) : null;
 
         return ReportesDiarios::mes($proyecto, $request->input('mes')) + ['regularizacion' => RegularizacionReportes::vista($proyecto)
-            + ['puede' => $actor instanceof CuentaEmpleado && Presupuesto::editor($actor, $proyecto) !== null]];
+            + ['puede' => $actor instanceof CuentaEmpleado && Presupuesto::editor($actor, $proyecto) !== null, 'llena' => $llena !== null, 'envia' => $llena !== null && ! $llena->digitador]];
     }
 
     /** Control de proyecto abre las fechas pasadas que se van a llenar o corregir. */
@@ -55,6 +57,25 @@ class ReporteDiarioController extends Controller
         RegularizacionReportes::abrir($quien, $proyecto, $x['desde'], $x['hasta'], $x['motivo'] ?? '');
 
         return response()->json($this->datosMes($request, $proyecto));
+    }
+
+    /** Producción: todos los días que se regularizan en un Excel, para llenarlo y subirlo. */
+    public function excelRegularizacion(Request $request, Proyecto $proyecto)
+    {
+        $this->quienLlena($request, $proyecto);
+
+        return self::descarga(RegularizacionExcel::modelo($proyecto));
+    }
+
+    /** Revisa el Excel (sin guardar) o, con guardar = true, lo guarda si no tiene errores; con enviar = true, además lo manda a revisión. */
+    public function subirRegularizacion(Request $request, Proyecto $proyecto)
+    {
+        $quien = $this->quienLlena($request, $proyecto);
+        $request->validate(['archivo' => ['required', 'file', 'max:10240', 'mimes:xlsx,xls'], 'guardar' => ['nullable', 'boolean'], 'enviar' => ['nullable', 'boolean'], 'huella' => ['nullable', 'string']],
+            ['archivo.required' => 'Elige el archivo de Excel.', 'archivo.max' => 'El archivo pesa demasiado (máximo 10 MB).', 'archivo.mimes' => 'El archivo debe ser de Excel (.xlsx o .xls).']);
+        $r = RegularizacionExcel::importar($quien, $proyecto, $request->file('archivo')->getRealPath(), $guardar = $request->boolean('guardar'), $request->boolean('enviar'), $request->input('huella'));
+
+        return $guardar && ! $r['guardado'] ? response()->json(['message' => 'El Excel tiene errores: no se guardó nada.'] + $r, 422) : response()->json($r);
     }
 
     public function terminarRegularizacion(Request $request, Proyecto $proyecto, int $regularizacion)
