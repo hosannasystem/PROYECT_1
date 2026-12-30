@@ -70,14 +70,14 @@ class HorasApu
      * Las horas de cada partida según los reportes diarios aprobados. Son las mismas del tareo y los partes, vistas por
      * partida: no se suman a las de toda la obra.
      *
-     * @return Collection<int, Collection<string, Collection<int, object>>> por partida y clave del recurso: {tipo, descripcion, unidad, fecha, horas, cuadrilla}
+     * @return Collection<int, Collection<string, Collection<int, object>>> por partida y clave del recurso: {tipo, descripcion, unidad, fecha, horas, cuadrilla: la real, cuadrilla_apu, motivo del refuerzo}
      */
     public static function deLosReportes(Proyecto $proyecto): Collection
     {
         return DB::table('reporte_diario_horas as h')->join('reportes_diarios as r', 'r.id', '=', 'h.reporte_diario_id')
             ->where('r.proyecto_id', $proyecto->id)->where('r.estado', ReporteDiario::APROBADO)->where('h.horas', '>', 0)
             ->orderBy('r.fecha')->orderBy('h.orden')
-            ->get(['h.presupuesto_partida_id as partida', 'h.clave', 'h.tipo', 'h.descripcion', 'h.unidad', DB::raw('r.fecha::text AS fecha'), 'h.horas', 'h.cuadrilla_real as cuadrilla'])->groupBy(['partida', 'clave']);
+            ->get(['h.presupuesto_partida_id as partida', 'h.clave', 'h.tipo', 'h.descripcion', 'h.unidad', DB::raw('r.fecha::text AS fecha'), 'h.horas', 'h.cuadrilla_real as cuadrilla', 'h.cuadrilla_apu', 'h.motivo_refuerzo as motivo'])->groupBy(['partida', 'clave']);
     }
 
     /** Los costos por hora que se cambiaron en la pestaña «Horas». @return Collection<string, string> por «grupo|nombre» */

@@ -285,7 +285,7 @@ class ControlGasto
         $lineas = $this->lineas(fn ($q) => $q->where('c.presupuesto_partida_id', $p->id));
         $insumos = $this->insumosDe($p, ApuComplemento::where('presupuesto_partida_id', $p->id)->orderBy('orden')->get(), $lineas);
 
-        $recursos = $this->conHoras($p, $this->recursosDe($p, $this->sumar($insumos, 'costo_apu'), $lineas));
+        $recursos = $this->conHoras($p, $this->recursosDe($p, $this->sumar($insumos, 'costo_apu'), $lineas), PersonalReporteDiario::dePartida($this->proyecto, $p->id));
 
         return [
             'moneda' => $this->presupuesto->moneda,
@@ -302,8 +302,9 @@ class ControlGasto
      * una orden (alquilado) ya cuesta por ella: sus horas se ven y no se cobran otra vez.
      *
      * @param  list<array<string, mixed>>  $recursos
+     * @param  ?Collection<int, object>  $personal  quiénes trabajaron; solo para la ventana de la partida
      */
-    private function conHoras(PresupuestoPartida $p, array $recursos): array
+    private function conHoras(PresupuestoPartida $p, array $recursos, ?Collection $personal = null): array
     {
         $this->reportadas ??= HorasApu::deLosReportes($this->proyecto);
         $this->costos ??= HorasApu::costosCambiados($this->presupuesto);
@@ -313,11 +314,14 @@ class ControlGasto
         $filas = $filas->union($horas->diffKeys($filas)->map(fn ($hs, string $clave) => ['clave' => $clave, 'tipo' => $hs[0]->tipo, 'descripcion' => $hs[0]->descripcion, 'unidad' => $hs[0]->unidad,
             'porcentaje' => null, 'cantidad' => '0.0000', 'precio' => null, 'quitado' => false, 'agregado' => true, 'compras' => collect()] + $this->saldo('0.00', collect())));
 
-        return $filas->map(function (array $x, string $clave) use ($horas) {
+        $personal = ($personal ?? collect())->groupBy('clave');
+
+        return $filas->map(function (array $x, string $clave) use ($horas, $personal) {
             if (! in_array($x['tipo'], HorasApu::TIPOS, true) || $x['porcentaje'] !== null || ! Apu::enHoras($x['unidad'] ?? '')) {
                 return $x;
             }
             $suyas = $horas[$clave] ?? collect();
+            $gente = $personal[$clave] ?? collect();
             $reales = $suyas->reduce(fn ($s, $h) => bcadd($s, $h->horas, 2), '0.00');
             $cambiado = $this->costos[$x['tipo'].'|'.HorasTym::clave($x['descripcion'])] ?? null;
             $costo = $cambiado ?? ($x['precio'] !== null ? Apu::redondear($x['precio'], 2) : ($suyas->isEmpty() ? null : ($this->precios ??= HorasApu::preciosDeLaObra($this->recursosDeLaObra()))[$clave] ?? null));
@@ -327,7 +331,11 @@ class ControlGasto
 
             return array_merge($x, ['gastado' => bcadd($x['gastado'], $gasto, 2), 'saldo' => $saldo, 'pasa_costo' => bccomp($saldo, '0', 2) < 0,
                 'horas' => ['reales' => $reales, 'gasto' => $gasto, 'pasa' => bccomp($reales, $x['cantidad'], 2) > 0, 'costo' => $costo, 'cambiado' => $cambiado !== null, 'con_orden' => $conOrden,
-                    'dias' => $suyas->map(fn ($h) => ['fecha' => $h->fecha, 'horas' => $h->horas, 'cuadrilla' => $h->cuadrilla])->values()]]);
+                    'dias' => $suyas->map(fn ($h) => ['fecha' => $h->fecha, 'horas' => $h->horas, 'cuadrilla' => $h->cuadrilla, 'cuadrilla_apu' => $h->cuadrilla_apu,
+                        'refuerzo' => ReportesDiarios::refuerzo($h->cuadrilla, $h->cuadrilla_apu), 'motivo' => $h->motivo,
+                        'personal' => $gente->where('fecha', $h->fecha)->map(fn ($g) => ['nombre' => $g->nombre, 'horas' => $g->horas])->values()])->values(),
+                    // Cada persona con todas sus horas en esta partida.
+                    'personal' => $gente->groupBy('trabajador_id')->map(fn (Collection $g) => ['nombre' => $g->last()->nombre, 'horas' => $g->reduce(fn ($s, $y) => bcadd($s, $y->horas, 2), '0.00')])->values()]]);
         })->values()->all();
     }
 
@@ -385,6 +393,7 @@ class ControlGasto
 
             return [
                 'clave' => $clave, 'tipo' => $rs[0]->tipo, 'descripcion' => $rs[0]->descripcion, 'unidad' => $rs[0]->unidad,
+                'cuadrilla' => $rs->whereNotNull('cuadrilla')->isEmpty() ? null : $suma('cuadrilla'),
                 'porcentaje' => Apu::esPorcentaje($rs[0]->unidad) ? bcmul($suma('cantidad'), '100', 4) : null,
                 'cantidad' => Apu::redondear(bcmul($suma('cantidad'), $metrado, 12), 4), 'precio' => $rs[0]->precio,
                 'presupuestado' => Apu::redondear(bcmul($suma('parcial'), $metrado, 12), 2),

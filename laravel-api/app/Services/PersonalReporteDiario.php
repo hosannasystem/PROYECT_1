@@ -105,6 +105,13 @@ class PersonalReporteDiario
             ->selectRaw('MAX(x.nombre) nombre, MAX(h.descripcion) cargo, p.item, p.descripcion partida, COUNT(DISTINCT x.reporte_diario_id) dias, SUM(x.horas) horas')->get();
     }
 
+    /** Quiénes trabajaron en una partida, según los reportes aprobados. @return Collection<int, object> {trabajador_id, nombre, clave, fecha, horas} */
+    public static function dePartida(Proyecto $proyecto, int $partidaId): Collection
+    {
+        return self::consulta()->join('reportes_diarios as r', 'r.id', '=', 'x.reporte_diario_id')->where('r.proyecto_id', $proyecto->id)->where('r.estado', ReporteDiario::APROBADO)
+            ->where('x.presupuesto_partida_id', $partidaId)->orderBy('r.fecha')->orderBy('x.orden')->get(['x.trabajador_id', 'x.nombre', 'x.clave', DB::raw('r.fecha::text AS fecha'), 'x.horas']);
+    }
+
     private static function consulta(): Builder
     {
         return DB::table('reporte_diario_personal as x')->join('presupuesto_partidas as p', 'p.id', '=', 'x.presupuesto_partida_id')
