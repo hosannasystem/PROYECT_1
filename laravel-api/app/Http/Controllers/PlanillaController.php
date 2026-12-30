@@ -7,7 +7,9 @@ use App\Models\Planilla;
 use App\Models\Proyecto;
 use App\Models\Trabajador;
 use App\Services\PlanillaExcel;
+use App\Services\PlanillaHoras;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /** «Planilla quincenal»: la sube el administrador corporativo; la ven también el gerente y Recursos Humanos. */
@@ -23,6 +25,21 @@ class PlanillaController extends Controller
         $this->revisarAcceso($request, $proyecto);
 
         return response()->json($this->datos($request, $proyecto));
+    }
+
+    /** «Pagado contra horas» de una quincena, un mes o, sin nada, toda la obra. */
+    public function horas(Request $request, Proyecto $proyecto)
+    {
+        $this->revisarAcceso($request, $proyecto);
+        $f = $request->validate(['mes' => ['nullable', 'date_format:Y-m', 'required_with:quincena'], 'quincena' => ['nullable', 'integer', 'in:1,2']]);
+        [$desde, $hasta] = ['2000-01-01', now('America/Lima')->toDateString()];
+        if ($mes = $f['mes'] ?? null) {
+            $q = (int) ($f['quincena'] ?? 0);
+            [$desde, $hasta] = [$mes.($q === 2 ? '-16' : '-01'), $q === 1 ? "$mes-15" : Carbon::parse("$mes-01")->endOfMonth()->toDateString()];
+        }
+        $planillas = Planilla::where('proyecto_id', $proyecto->id)->whereDate('desde', '>=', $desde)->when($mes, fn ($x) => $x->whereDate('hasta', '<=', $hasta))->orderBy('desde')->get();
+
+        return response()->json(PlanillaHoras::ver($proyecto, $planillas, $desde, max($hasta, $planillas->last()?->hasta->toDateString() ?? '')));
     }
 
     /** Revisa el Excel o, con «guardar», lo guarda. */

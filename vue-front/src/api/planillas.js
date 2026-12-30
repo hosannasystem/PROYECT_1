@@ -15,6 +15,15 @@ export function verPlanillas(quien, proyectoId) {
   return request({ url: `/${quien}/planillas/${proyectoId}`, method: 'get' })
 }
 
+/**
+ * «Pagado contra horas» de una quincena ({ mes: '2026-12', quincena: 1 }), un mes ({ mes }) o toda la obra ({}). Montos y horas como texto con 2 decimales.
+ * { cargos: [{ cargo, personas, pagado, horas_tareo, otras, horas_reporte, sin_partida, costo_hora, precio_apu, al_apu, por_sin_partida, por_precio, sin_horas, sin_pago }], total,
+ *   personas: [{ dni, nombre, cargo, pagado, horas, otras, costo_hora, avisos }], avisos: { tareo_abierto, reportes_sin_aprobar, dias_sin_reporte, sin_planilla: [{ desde, tareo, reporte }] } }
+ */
+export function horasPlanilla(quien, proyectoId, params = {}) {
+  return request({ url: `/${quien}/planillas/${proyectoId}/horas`, method: 'get', params })
+}
+
 /** Revisa el Excel (guardar = false): { desde, hasta, filas: [{ fila, dni, nombre, ingreso, categoria, monto, registrado, errores, avisos }], total, total_excel, errores, avisos, reemplaza, con_errores }; o lo guarda y devuelve lo de verPlanillas. */
 export function importarPlanilla(proyectoId, archivo, guardar = false) {
   const datos = new FormData()

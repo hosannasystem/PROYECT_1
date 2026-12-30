@@ -944,6 +944,7 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
     Route::middleware($mw)->prefix("$actor/planillas")->group(function () {
         Route::get('/opciones', [PlanillaController::class, 'opciones']);
         Route::get('/{proyecto}', [PlanillaController::class, 'show'])->whereNumber('proyecto');
+        Route::get('/{proyecto}/horas', [PlanillaController::class, 'horas'])->whereNumber('proyecto');
     });
 }
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/planillas')->group(function () {

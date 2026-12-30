@@ -269,6 +269,14 @@ class ControlGasto
         return $this->presupuesto->esTym();
     }
 
+    /** La mano de obra de los APUs de esa obra; vacía si no tiene presupuesto con APUs. @return Collection<string, array<string, mixed>> */
+    public static function manoDeObra(Proyecto $proyecto): Collection
+    {
+        $c = self::de($proyecto);
+
+        return ! $c || $c->esTym() ? collect() : HorasApu::manoDeObra($c->recursosDeLaObra());
+    }
+
     private function recursosDeLaObra(): Collection
     {
         return $this->presupuesto->partidas()->where('es_titulo', false)->with('apu.recursos')->get()

@@ -92,6 +92,12 @@ class HorasApu
         return collect(array_keys(self::TIPOS))->flatMap(fn (string $tipo) => self::enHoras($recursos, $tipo)->map(fn ($r) => $r['precio']));
     }
 
+    /** La mano de obra en horas de toda la obra, con su precio promedio. @return Collection<string, array<string, mixed>> por clave */
+    public static function manoDeObra(Collection $recursos): Collection
+    {
+        return self::enHoras($recursos, 'hh');
+    }
+
     /** Los recursos de ese tipo que se miden en horas, sumados en toda la obra. @return Collection<string, array<string, mixed>> por clave */
     private static function enHoras(Collection $recursos, string $tipo): Collection
     {

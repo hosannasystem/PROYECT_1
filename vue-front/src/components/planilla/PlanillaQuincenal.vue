@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Upload, Delete } from '@element-plus/icons-vue'
 import SubirPlanilla from './SubirPlanilla.vue'
+import PagadoContraHoras from './PagadoContraHoras.vue'
 import { opcionesPlanilla, verPlanillas, quitarPlanilla } from '@/api/planillas'
 import { numeroS10, sumarMontos } from '@/utils/presupuesto'
 import { fechaCorta } from '@/utils/cronograma'
@@ -17,10 +18,12 @@ const proyectoId = ref(null)
 const datos = ref(null)
 const cargando = ref(false)
 const periodo = ref('todo') // «2026-12» | todo
-const vista = ref('personas') // personas | cargos | planillas
+const vista = ref('personas') // personas | cargos | horas | planillas
 const buscar = ref('')
 const subir = ref(false)
 
+/** Al subir otra vez una quincena, el cuadro de horas se vuelve a pedir. */
+const versiones = computed(() => datos.value?.planillas.map((p) => p.id).join())
 const proyecto = computed(() => proyectos.value.find((p) => p.id === proyectoId.value))
 const meses = computed(() => [...new Set((datos.value?.planillas || []).map((p) => p.desde.slice(0, 7)))])
 /** En un mes, sus quincenas; en toda la obra, sus meses. */
@@ -135,6 +138,7 @@ async function quitar(p) {
         <el-radio-group v-model="vista" data-vista>
           <el-radio-button value="personas">Por persona ({{ personas.length }})</el-radio-button>
           <el-radio-button value="cargos">Por cargo</el-radio-button>
+          <el-radio-button value="horas">Pagado contra horas</el-radio-button>
           <el-radio-button value="planillas">Planillas subidas ({{ datos.planillas.length }})</el-radio-button>
         </el-radio-group>
         <el-input v-if="vista === 'personas'" v-model="buscar" clearable :prefix-icon="Search" placeholder="Buscar DNI, nombre o cargo" class="!w-72" data-buscar />
@@ -157,6 +161,8 @@ async function quitar(p) {
         <el-table-column label="Total" column-key="total" min-width="130" align="right"><template #default="{ row }"><b>{{ numeroS10(row.total) }}</b></template></el-table-column>
         <el-table-column label="% del total" width="110" align="right"><template #default="{ row }">{{ totalPeriodo ? `${numeroS10((row.total * 100) / totalPeriodo)} %` : '' }}</template></el-table-column>
       </el-table>
+
+      <PagadoContraHoras v-else-if="vista === 'horas'" :key="versiones" :quien="quien" :proyecto-id="datos.proyecto.id" :periodo="periodo" />
 
       <el-table v-else :data="[...datos.planillas].reverse()" row-key="id" border size="small" data-planillas>
         <el-table-column label="Quincena" min-width="230"><template #default="{ row }">{{ nombreQuincena(row.desde) }}<div class="text-xs text-gray-500">{{ fechaCorta(row.desde) }} al {{ fechaCorta(row.hasta) }}</div></template></el-table-column>
