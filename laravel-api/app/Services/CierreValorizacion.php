@@ -17,7 +17,7 @@ use Illuminate\Validation\ValidationException;
  * El camino de una valorización abierta: Control de proyecto ajusta metrados
  * con su motivo y la cierra; el residente le da su conformidad o la observa y
  * vuelve a abrirse. Se cierran en orden. Al cerrar quedan fijos sus metrados,
- * precios y montos (MontosValorizacion), y los reportes diarios de sus fechas; con la conformidad ya no hay vuelta atrás.
+ * precios, montos y pago (MontosValorizacion, PagoValorizacion), y los reportes diarios de sus fechas; con la conformidad ya no hay vuelta atrás.
  */
 class CierreValorizacion
 {
@@ -73,6 +73,16 @@ class CierreValorizacion
         });
     }
 
+    /** Descuentos y reajustes de una valorización. @param  array<string, mixed>  $x */
+    public static function pago(Proyecto $proyecto, int $id, int $cambios, array $x): void
+    {
+        self::con($proyecto, $id, $cambios, function (Valorizacion $v, Presupuesto $p, Collection $todas) use ($proyecto, $x) {
+            self::exigirAbierta($v);
+            $v->forceFill(PagoValorizacion::revisar($x) + ['cambios' => $v->cambios + 1])->save();
+            PagoValorizacion::exigirPosible($proyecto, $p, $todas, $v);
+        });
+    }
+
     public static function cerrar(Empleado $quien, Proyecto $proyecto, int $id, int $cambios): void
     {
         self::con($proyecto, $id, $cambios, function (Valorizacion $v, Presupuesto $p, Collection $todas) use ($quien, $proyecto) {
@@ -81,13 +91,14 @@ class CierreValorizacion
                 self::error('valorizacion', $impide);
             }
             $cobro = MontosValorizacion::porCerrar($proyecto, $p, $todas, $v);
+            $pago = PagoValorizacion::porCerrar(PagoValorizacion::todas($proyecto, $p, $todas)[$v->id]);
             $filas = ResumenMetrados::filas($proyecto, $p, $todas)->where('es_titulo', false)
                 ->map(fn ($f) => ['valorizacion_id' => $v->id, 'presupuesto_partida_id' => $f['id'], 'propuesto' => $f['propuesto']->{$v->numero} ?? '0', 'metrado' => $f['ejecutado']->{$v->numero} ?? '0'] + $cobro['partidas'][$f['id']])
                 ->filter(fn ($x) => (float) $x['propuesto'] > 0 || (float) $x['metrado'] > 0);
             foreach ($filas->chunk(1000) as $grupo) {
                 DB::table('valorizacion_metrados')->insert($grupo->values()->all());
             }
-            $v->forceFill($cobro['montos'] + ['cerrado_por' => $quien->id, 'cerrado_nombre' => mb_strtoupper($quien->nombre_completo), 'cerrado_en' => now(), 'cambios' => $v->cambios + 1,
+            $v->forceFill($cobro['montos'] + $pago + ['cerrado_por' => $quien->id, 'cerrado_nombre' => mb_strtoupper($quien->nombre_completo), 'cerrado_en' => now(), 'cambios' => $v->cambios + 1,
                 'observado_por' => null, 'observado_nombre' => null, 'observado_en' => null, 'observacion' => null])->save();
         });
     }
@@ -141,7 +152,7 @@ class CierreValorizacion
             return 'Primero falta la conformidad de los gastos generales, en «Presupuesto base»: de ahí salen los montos que se cobran.';
         }
 
-        return null;
+        return PagoValorizacion::noAlcanza(PagoValorizacion::todas($proyecto, $p, $todas)[$v->id]);
     }
 
     /** La valorización cerrada que tiene ese día: sus reportes diarios ya no se cambian. */
@@ -163,7 +174,8 @@ class CierreValorizacion
     {
         DB::table('valorizacion_metrados')->where('valorizacion_id', $v->id)->delete();
         $v->forceFill(['cerrado_por' => null, 'cerrado_nombre' => null, 'cerrado_en' => null, 'cambios' => $v->cambios + 1,
-            'costo_directo' => null, 'gastos_generales' => null, 'utilidad' => null, 'igv' => null] + $mas)->save();
+            'costo_directo' => null, 'gastos_generales' => null, 'utilidad' => null, 'igv' => null,
+            'amortizacion_directo' => null, 'amortizacion_materiales' => null, 'retencion_porcentaje' => null] + $mas)->save();
     }
 
     /** Uno a la vez por obra; con $cambios, solo si nadie la cambió mientras se veía. */

@@ -30,6 +30,8 @@ class Valorizacion extends Model
     {
         return ['numero' => 'integer', 'dia_corte' => 'integer', 'desde' => 'date', 'hasta' => 'date',
             'otros_costos' => 'decimal:2', 'costo_directo' => 'decimal:2', 'gastos_generales' => 'decimal:2', 'utilidad' => 'decimal:2', 'igv' => 'decimal:2',
+            'descuento_directo' => 'decimal:2', 'descuento_materiales' => 'decimal:2', 'deductivos' => 'decimal:2', 'reajustes' => 'decimal:2',
+            'amortizacion_directo' => 'decimal:2', 'amortizacion_materiales' => 'decimal:2', 'retencion_porcentaje' => 'decimal:2',
             'cambios' => 'integer', 'cerrado_en' => 'datetime', 'conforme_en' => 'datetime', 'observado_en' => 'datetime'];
     }
 

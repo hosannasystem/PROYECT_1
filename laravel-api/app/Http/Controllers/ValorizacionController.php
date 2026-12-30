@@ -10,9 +10,11 @@ use App\Models\Proyecto;
 use App\Models\Valorizacion;
 use App\Services\CierreValorizacion;
 use App\Services\MontosValorizacion;
+use App\Services\PagoValorizacion;
 use App\Services\ResumenMetrados;
 use App\Services\ResumenMetradosDocumento;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * «Resumen de metrados»: Control de proyecto abre cada valorización con sus
@@ -110,12 +112,37 @@ class ValorizacionController extends Controller
         return response()->json($this->datosMontos($request, $proyecto, $valorizacion));
     }
 
+    public function pago(Request $request, Proyecto $proyecto, int $valorizacion)
+    {
+        PresupuestoController::editor($request, $proyecto);
+        CierreValorizacion::pago($proyecto, $valorizacion, self::cambios($request), $request->only(['directo', 'materiales', 'deductivos', 'deductivos_motivo', 'reajustes', 'reajustes_motivo']));
+
+        return response()->json($this->datosMontos($request, $proyecto, $valorizacion));
+    }
+
+    /** Retención y adelantos de la obra. */
+    public function condiciones(Request $request, Proyecto $proyecto)
+    {
+        $editor = PresupuestoController::editor($request, $proyecto);
+        $request->validate(['valorizacion' => ['nullable', 'integer']]);
+        DB::transaction(function () use ($request, $proyecto, $editor) {
+            Presupuesto::where('proyecto_id', $proyecto->id)->lockForUpdate()->first();
+            Cronograma::presupuesto($proyecto);
+            PagoValorizacion::guardarCondiciones($editor, $proyecto, $request->only(['retencion', 'adelanto_directo', 'adelanto_materiales']));
+        });
+
+        return response()->json($this->datosMontos($request, $proyecto, $request->integer('valorizacion') ?: null));
+    }
+
     private function datosMontos(Request $request, Proyecto $proyecto, ?int $id): array
     {
         $presupuesto = Presupuesto::where('proyecto_id', $proyecto->id)->first();
         $todas = Valorizacion::where('proyecto_id', $proyecto->id)->orderBy('numero')->get();
         $v = $id ? $todas->firstWhere('id', $id) : ($todas->first(fn ($x) => ! $x->conforme_en) ?? $todas->last());
         abort_if($id && ! $v, 404, 'Esa valorización ya no existe. Vuelve a cargar la página.');
+
+        $edita = $presupuesto?->esConforme() && $request->user() instanceof CuentaEmpleado && Presupuesto::editor($request->user(), $proyecto) !== null;
+        $pagos = $presupuesto ? PagoValorizacion::todas($proyecto, $presupuesto, $todas) : collect();
 
         return [
             'proyecto' => PresupuestoController::proyecto($proyecto, $proyecto->proyecto_padre_id ? Proyecto::whereKey($proyecto->proyecto_padre_id)->value('codigo') : null),
@@ -125,8 +152,11 @@ class ValorizacionController extends Controller
             'otros' => $v ? ['monto' => $v->otros_costos, 'maximo' => MontosValorizacion::otrosLibre($presupuesto, $todas, $v)] : null,
             // Sin ellos solo se cobraría el costo directo.
             'sin_gastos' => $presupuesto !== null && $presupuesto->gastos_total === null,
-            'puede_editar' => $v !== null && ! $v->cerrado_en && $presupuesto->esConforme() && $request->user() instanceof CuentaEmpleado && Presupuesto::editor($request->user(), $proyecto) !== null,
-        ] + ($v ? MontosValorizacion::de($proyecto, $presupuesto, $todas, $v) : ['filas' => [], 'pie' => []]);
+            'pagos' => $pagos->values(),
+            'condiciones' => PagoValorizacion::condiciones($proyecto, $pagos),
+            'puede_editar' => $edita && $v !== null && ! $v->cerrado_en,
+            'puede_condiciones' => (bool) $edita,
+        ] + ($v ? array_diff_key(MontosValorizacion::de($proyecto, $presupuesto, $todas, $v), ['por_valorizacion' => 1]) : ['filas' => [], 'pie' => []]);
     }
 
     /** El resumen hasta esa valorización, en Excel o PDF. */

@@ -27,7 +27,7 @@ export function ajustarMetrado(proyectoId, id, datos) {
   return request({ url: `/empleado/valorizaciones/${proyectoId}/${id}/ajustar`, method: 'post', data: datos })
 }
 
-/** accion: 'cerrar' | 'reabrir' (Control de proyecto) | 'revisar' (residente, con { conforme, observacion }). cambios: el que tenía en pantalla. */
+/** accion: 'cerrar' | 'reabrir' (Control de proyecto) | 'revisar' (residente, con { conforme, observacion }) | 'otros' | 'pago' (devuelven lo mismo que verMontos). cambios: el que tenía en pantalla. */
 export function avanzarValorizacion(proyectoId, v, accion, datos = {}) {
   return request({ url: `/empleado/valorizaciones/${proyectoId}/${v.id}/${accion}`, method: 'post', data: { cambios: v.cambios, ...datos } })
 }
@@ -41,8 +41,15 @@ export function descargarMetrados(quien, proyectoId, id, formato) {
  * Cuánto se cobra en una valorización (sin id, la que toca cerrar o la última):
  * { proyecto, moneda, valorizaciones: [{ id, numero, desde, hasta, estado, cambios }], valorizacion_id, otros: { monto, maximo }, sin_gastos, puede_editar,
  *   filas: [{ id, item, nivel, es_titulo, descripcion, unidad, metrado, precio, presupuesto, anterior, actual, acumulado, saldo, metrado_anterior, … }],
- *   pie: [{ clave, concepto, porcentaje, presupuesto, anterior, actual, acumulado, saldo }] }
+ *   pie: [{ clave, concepto, porcentaje, presupuesto, anterior, actual, acumulado, saldo }],
+ *   pagos: [de cada una: { id, numero, valorizacion, reajustes, bruta, directo, materiales, deductivos, neta, igv, total, retencion, cancelar, propuesto_directo, escrito_directo, … }],
+ *   condiciones: { retencion, adelantos: [{ clave: 'directo' | 'materiales', recibido, descontado, saldo }] }, puede_condiciones }
  */
 export function verMontos(quien, proyectoId, id) {
   return request({ url: `/${quien}/valorizaciones/${proyectoId}/montos`, method: 'get', params: id ? { valorizacion: id } : {}, timeout: 60000 })
+}
+
+/** Lo del contrato de la obra: { retencion, adelanto_directo, adelanto_materiales, valorizacion: la que se ve }. Devuelve lo mismo que verMontos. */
+export function guardarCondiciones(proyectoId, datos) {
+  return request({ url: `/empleado/valorizaciones/${proyectoId}/condiciones`, method: 'post', data: datos })
 }

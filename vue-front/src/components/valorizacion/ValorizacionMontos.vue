@@ -2,6 +2,8 @@
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, EditPen } from '@element-plus/icons-vue'
+import PagoValorizacion from './PagoValorizacion.vue'
+import CuadroValorizaciones from './CuadroValorizaciones.vue'
 import { opcionesPresupuesto } from '@/api/presupuestos'
 import { verMontos, avanzarValorizacion } from '@/api/valorizaciones'
 import { nombreProyecto, numeroS10, claseNivel, simboloMoneda } from '@/utils/presupuesto'
@@ -11,8 +13,8 @@ import { coincideTexto } from '@/utils/texto'
 
 /**
  * «Valorización»: cuánto se cobra en cada una. Los metrados vienen del «Resumen
- * de metrados», donde también se ajustan y se cierra; aquí solo se escriben los
- * «otros costos» del mes.
+ * de metrados», donde también se ajustan y se cierra; aquí se escriben los otros
+ * costos, los adelantos, los descuentos y la retención.
  */
 const props = defineProps({ quien: { type: String, default: 'empleado' } })
 const proyectos = ref([])
@@ -20,6 +22,7 @@ const proyectoId = ref(null)
 const valorizacionId = ref(null)
 const datos = ref(null)
 const cargando = ref(false)
+const vista = ref('montos') // montos | pago | todas
 const mostrar = ref('avance') // avance | todas
 const buscar = ref('')
 
@@ -38,7 +41,7 @@ const COLUMNAS = [['anterior', 'Acumulado anterior'], ['actual', 'Valorización 
 const columnas = computed(() => COLUMNAS.filter(([c]) => c !== 'anterior' || v.value?.numero > 1))
 const pct = (parte, total) => (Number(total) > 0 ? `${numeroS10((Number(parte) / Number(total)) * 100)} %` : '')
 const clase = (f) => [claseNivel(f.es_titulo ? f.nivel : 9), f.es_titulo ? 'font-semibold' : '']
-const actual = computed(() => Object.fromEntries((datos.value?.pie || []).map((x) => [x.clave, x.actual])))
+const actual = computed(() => ({ ...Object.fromEntries((datos.value?.pie || []).map((x) => [x.clave, x.actual])), cancelar: datos.value?.pagos.find((p) => p.id === datos.value.valorizacion_id)?.cancelar }))
 
 onMounted(async () => {
   cargando.value = true
@@ -122,12 +125,21 @@ async function cambiarOtros() {
         <el-alert v-if="datos.sin_gastos" class="!mb-3" type="warning" show-icon :closable="false" title="Esta obra no tiene gastos generales registrados: solo se está cobrando lo que sale en el resumen de abajo. Se suben en «Presupuesto base»." data-sin-gastos />
 
         <div class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4" data-tarjetas>
-          <div v-for="[c, t] in [['costo_directo', 'Costo directo'], ['subtotal', 'Subtotal sin IGV'], ['igv', 'IGV'], ['total', 'Total a valorizar']]" :key="c" class="rounded-lg border border-gray-200 px-4 py-3 dark:border-gray-700">
+          <div v-for="[c, t] in [['costo_directo', 'Costo directo'], ['subtotal', 'Valorización sin IGV'], ['total', 'Valorización con IGV'], ['cancelar', 'Total a cancelar']]" :key="c" class="rounded-lg border border-gray-200 px-4 py-3 dark:border-gray-700">
             <div class="text-xs text-gray-500">{{ t }}</div>
             <div class="text-base font-semibold" :data-tarjeta="c">{{ simboloMoneda(datos.moneda) }} {{ numeroS10(actual[c]) }}</div>
           </div>
         </div>
 
+        <el-radio-group v-model="vista" class="mb-4" data-vista>
+          <el-radio-button value="montos">Montos</el-radio-button>
+          <el-radio-button value="pago">Pago</el-radio-button>
+          <el-radio-button value="todas">Todas las valorizaciones</el-radio-button>
+        </el-radio-group>
+
+        <PagoValorizacion v-if="vista === 'pago'" :key="v.id" :datos="datos" :valorizacion="v" @guardado="poner" />
+        <CuadroValorizaciones v-else-if="vista === 'todas'" :datos="datos" />
+        <template v-else>
         <h3 class="mb-2 text-sm font-semibold">Resumen de la valorización {{ v.numero }}</h3>
         <el-table :data="datos.pie" row-key="clave" border size="small" class="mb-5" :row-class-name="({ row }) => (['subtotal', 'total'].includes(row.clave) ? 'font-semibold' : '')" data-pie>
           <el-table-column label="Concepto" min-width="210">
@@ -165,6 +177,7 @@ async function cambiarOtros() {
             <el-table-column label="%" width="75" align="right"><template #default="{ row }">{{ Number(row[c]) ? pct(row[c], row.presupuesto) : '' }}</template></el-table-column>
           </el-table-column>
         </el-table>
+        </template>
       </template>
       <el-empty v-else description="Todavía no hay ninguna valorización: se abre en «Resumen de metrados»." data-sin-valorizacion>
         <el-button type="primary" @click="$router.push(`/${quien}/resumen-metrados`)">Ir al Resumen de metrados</el-button>

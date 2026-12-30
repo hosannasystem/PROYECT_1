@@ -17,3 +17,5 @@ export const textoCorte = (v) => (v.dia_corte ? `Corte el día ${v.dia_corte}` :
 
 /** Cómo se dice cada estado y el color de su etiqueta. */
 export const ESTADOS_VALORIZACION = { abierta: ['Abierta', 'primary'], observada: ['Observada', 'danger'], cerrada: ['Cerrada: falta conformidad', 'warning'], conforme: ['Conforme', 'success'] }
+
+export const NOMBRE_ADELANTO = { directo: 'Adelanto directo', materiales: 'Adelanto de materiales' }

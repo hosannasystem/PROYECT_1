@@ -931,7 +931,8 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/valoriza
     Route::delete('/{proyecto}/{valorizacion}', [ValorizacionController::class, 'quitar'])->whereNumber(['proyecto', 'valorizacion']);
     Route::get('/{proyecto}/{valorizacion}/{formato}', [ValorizacionController::class, 'documento'])->whereNumber(['proyecto', 'valorizacion'])->whereIn('formato', ['excel', 'pdf']);
     Route::get('/{proyecto}/montos', [ValorizacionController::class, 'montos'])->whereNumber('proyecto');
-    foreach (['ajustar', 'otros', 'cerrar', 'reabrir', 'revisar'] as $accion) {
+    Route::post('/{proyecto}/condiciones', [ValorizacionController::class, 'condiciones'])->whereNumber('proyecto');
+    foreach (['ajustar', 'otros', 'pago', 'cerrar', 'reabrir', 'revisar'] as $accion) {
         Route::post("/{proyecto}/{valorizacion}/$accion", [ValorizacionController::class, $accion])->whereNumber(['proyecto', 'valorizacion']);
     }
 });

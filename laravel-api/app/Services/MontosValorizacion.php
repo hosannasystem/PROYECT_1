@@ -29,7 +29,7 @@ class MontosValorizacion
      * La valorización $v con su presupuesto, lo anterior, lo actual, lo acumulado y el saldo.
      *
      * @param  Collection<int, Valorizacion>  $todas  de la 1 a la última
-     * @return array{filas: list<array<string, mixed>>, pie: list<array<string, mixed>>}
+     * @return array{filas: list<array<string, mixed>>, pie: list<array<string, mixed>>, por_valorizacion: array<int, array<string, string>>}  por_valorizacion: lo del pie de cada una, por id
      */
     public static function de(Proyecto $proyecto, Presupuesto $presupuesto, Collection $todas, Valorizacion $v): array
     {
@@ -63,7 +63,7 @@ class MontosValorizacion
                 'metrado_anterior' => $antes, 'metrado_actual' => bcsub($hecho, $antes, 4), 'metrado_acumulado' => $hecho, 'metrado_saldo' => $f['saldo']];
         }
 
-        return ['filas' => self::conTitulos($filas), 'pie' => self::pie($presupuesto, $vals, $directo)];
+        return ['filas' => self::conTitulos($filas)] + self::pie($presupuesto, $vals, $directo);
     }
 
     /** Lo que se guarda al cerrar: el precio y monto de cada partida, y los del pie. @return array{partidas: Collection, montos: array<string, string>} */
@@ -121,6 +121,7 @@ class MontosValorizacion
         $r = $presupuesto->resumen();
         $claves = ['costo_directo', 'gastos_generales', 'utilidad', 'otros_costos', 'subtotal', 'igv', 'total'];
         $anterior = $actual = array_fill_keys($claves, self::CERO);
+        $cada = [];
         foreach ($vals as $v) {
             foreach ($claves as $c) {
                 $anterior[$c] = bcadd($anterior[$c], $actual[$c], 2);
@@ -140,18 +141,18 @@ class MontosValorizacion
             $x['subtotal'] = array_reduce(['costo_directo', 'gastos_generales', 'utilidad', 'otros_costos'], fn ($t, $c) => bcadd($t, $x[$c], 2), self::CERO);
             $x['igv'] ??= Apu::redondear(bcmul($x['subtotal'], (string) Orden::IGV, 6), 2);
             $x['total'] = bcadd($x['subtotal'], $x['igv'], 2);
-            $actual = $x;
+            $actual = $cada[$v->id] = $x;
         }
         $pct = fn (?string $p) => $p === null ? null : (float) $p;
         $nombres = ['costo_directo' => ['Costo directo', null], 'gastos_generales' => ['Gastos generales', $pct($r['gastos_porcentaje'])], 'utilidad' => ['Utilidad', $pct($r['utilidad_porcentaje'])],
             'otros_costos' => ['Otros costos', null], 'subtotal' => ['Subtotal', null], 'igv' => ['IGV', Orden::IGV * 100], 'total' => ['Total', null]];
 
-        return array_map(function (string $c) use ($r, $anterior, $actual, $nombres) {
+        return ['por_valorizacion' => $cada, 'pie' => array_map(function (string $c) use ($r, $anterior, $actual, $nombres) {
             $acumulado = bcadd($anterior[$c], $actual[$c], 2);
             $total = $r[$c] ?? self::CERO;
 
             return ['clave' => $c, 'concepto' => $nombres[$c][0], 'porcentaje' => $nombres[$c][1], 'presupuesto' => bcadd($total, '0', 2), 'anterior' => $anterior[$c], 'actual' => $actual[$c],
                 'acumulado' => $acumulado, 'saldo' => bcsub($total, $acumulado, 2)];
-        }, $claves);
+        }, $claves)];
     }
 }
