@@ -37,7 +37,7 @@ const deGastos = computed(() => props.filas.some((f) => f.duracion !== undefined
       <el-table-column label="Duración" width="90" align="right"><template #default="{ row }"><span :data-duracion-gasto="row.item">{{ numeroS10(row.duracion, 4) }}</span></template></el-table-column>
     </template>
     <el-table-column label="Pedidos" width="75" align="center"><template #default="{ row }">{{ row.compras.length || '' }}</template></el-table-column>
-    <el-table-column label="Presupuestado" width="130" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestado) }}</template></el-table-column>
+    <el-table-column label="Costo presupuestado" width="130" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestado) }}</template></el-table-column>
     <el-table-column label="Gastado" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.gastado) }}</template></el-table-column>
     <el-table-column label="En trámite" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.en_tramite) }}</template></el-table-column>
     <el-table-column label="Saldo" width="120" align="right"><template #default="{ row }"><b :class="{ 'text-red-600': row.pasa }" :data-saldo-gasto="row.item">{{ numeroS10(row.saldo) }}</b></template></el-table-column>

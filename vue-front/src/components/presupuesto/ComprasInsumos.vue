@@ -6,10 +6,10 @@ import { numeroS10 } from '@/utils/presupuesto'
 import { useFiltrosColumna } from '@/composables/useFiltrosColumna'
 import FiltroColumna from '@/components/presupuesto/FiltroColumna.vue'
 
-/** Cada material del presupuesto: lo previsto contra lo pedido y lo comprado, y cuánto falta. Solo cantidades, en la unidad del APU. */
+/** Cada material del presupuesto: lo presupuestado contra lo pedido y lo comprado, y cuánto falta. Solo cantidades, en la unidad del APU. */
 const props = defineProps({ quien: { type: String, default: 'empleado' }, proyectoId: { type: Number, required: true } })
 const ESTADOS = [
-  { valor: 'pasa', texto: 'Pasa lo previsto', tipo: 'danger' },
+  { valor: 'pasa', texto: 'Pasa lo presupuestado', tipo: 'danger' },
   { valor: 'sin_pedir', texto: 'Sin pedir', tipo: 'info' },
   { valor: 'falta_pedir', texto: 'Falta pedir', tipo: 'warning' },
   { valor: 'falta_comprar', texto: 'Falta comprar', tipo: 'primary' },
@@ -19,8 +19,8 @@ const ESTADO = Object.fromEntries(ESTADOS.map((e) => [e.valor, e]))
 const COLUMNAS = [
   { clave: 'insumo', titulo: 'Material', minimo: 220, ordenar: true },
   { clave: 'unidad', titulo: 'Unidad', ancho: 95, ordenar: true },
-  { clave: 'previsto', titulo: 'Previsto', ancho: 115, numero: true },
-  { clave: 'pedido', titulo: 'Pedido', ancho: 110, numero: true },
+  { clave: 'previsto', titulo: 'Cantidad presupuestada', ancho: 135, numero: true },
+  { clave: 'pedido', titulo: 'Cantidad pedida', ancho: 110, numero: true },
   { clave: 'comprado', titulo: 'Comprado', ancho: 120, numero: true },
   { clave: 'falta_pedir', titulo: 'Falta pedir', ancho: 120, numero: true },
   { clave: 'falta_comprar', titulo: 'Pedido sin comprar', ancho: 130, numero: true },
@@ -75,8 +75,8 @@ const fecha = (f) => f.split('-').reverse().join('/')
               <el-table :data="row.partidas" border size="small" data-compras-partidas>
                 <el-table-column label="Partida" prop="item" width="110" />
                 <el-table-column label="Nombre de la partida" prop="descripcion" min-width="220" />
-                <el-table-column label="Previsto" width="110" align="right"><template #default="{ row: p }">{{ numeroS10(p.previsto, 4) }}</template></el-table-column>
-                <el-table-column label="Pedido" width="110" align="right"><template #default="{ row: p }"><span :class="{ 'font-semibold text-red-600': p.pasa }">{{ numeroS10(p.pedido, 4) }}</span></template></el-table-column>
+                <el-table-column label="Cantidad presupuestada" width="115" align="right"><template #default="{ row: p }">{{ numeroS10(p.previsto, 4) }}</template></el-table-column>
+                <el-table-column label="Cantidad pedida" width="110" align="right"><template #default="{ row: p }"><span :class="{ 'font-semibold text-red-600': p.pasa }">{{ numeroS10(p.pedido, 4) }}</span></template></el-table-column>
                 <el-table-column label="Comprado" width="110" align="right"><template #default="{ row: p }">{{ numeroS10(p.comprado, 4) }}</template></el-table-column>
               </el-table>
               <el-table v-if="row.pedidos.length" :data="row.pedidos" border size="small" data-compras-pedidos>

@@ -27,7 +27,7 @@ const notas = computed(() => notasHoras(datos.value, tipo.value))
 const tarjetas = computed(() => {
   const t = d.value.total
   return [
-    { clave: 'presupuestadas', texto: 'Presupuestado', valor: dinero(t.monto), abajo: `${numeroS10(t.presupuestadas)} horas` },
+    { clave: 'presupuestadas', texto: 'Costo presupuestado', valor: dinero(t.monto), abajo: `${numeroS10(t.presupuestadas)} horas` },
     { clave: 'reales', texto: hh.value ? (Number(t.pagado) ? 'Gastado (planilla y tareo)' : 'Gastado (tareo)') : 'Gastado (equipos propios)', valor: dinero(t.gasto), abajo: `${numeroS10(t.reales)} horas${hh.value ? '' : ', con las de los alquilados'}` },
     { clave: 'saldo', texto: 'Saldo', valor: dinero(t.saldo_monto), abajo: `${numeroS10(t.saldo)} horas`, rojo: Number(t.saldo_monto) < 0 },
     { clave: 'avance', texto: 'Horas usadas', valor: Number(t.presupuestadas) ? `${numeroS10((Number(t.reales) * 100) / Number(t.presupuestadas))} %` : '—' },
@@ -172,11 +172,11 @@ async function guardarEditado() {
           <el-table-column label="Recurso de los APUs" min-width="220">
             <template #default="{ row }"><span :data-fila-horas="row.recurso">{{ row.recurso }}</span> <el-tag v-if="row.pasa" size="small" type="danger" data-pasa-horas>Pasa las horas</el-tag></template>
           </el-table-column>
-          <el-table-column label="Horas previstas" width="115" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestadas) }}</template></el-table-column>
+          <el-table-column label="Horas presupuestadas" width="115" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestadas) }}</template></el-table-column>
           <el-table-column label="Horas reales" width="105" align="right"><template #default="{ row }"><b :data-reales="row.recurso">{{ numeroS10(row.reales) }}</b></template></el-table-column>
           <el-table-column label="Usado" width="80" align="right"><template #default="{ row }">{{ row.avance === null ? '' : `${row.avance} %` }}</template></el-table-column>
           <el-table-column label="Precio APU" width="95" align="right"><template #default="{ row }">{{ numeroS10(row.precio, 4) }}</template></el-table-column>
-          <el-table-column label="Presupuestado" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.monto) }}</template></el-table-column>
+          <el-table-column label="Costo presupuestado" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.monto) }}</template></el-table-column>
           <el-table-column label="Gastado" width="110" align="right"><template #default="{ row }"><span :data-gasto-horas="row.recurso">{{ numeroS10(row.gasto) }}</span></template></el-table-column>
           <el-table-column label="Saldo" width="110" align="right"><template #default="{ row }"><b :class="{ 'text-red-600': Number(row.saldo_monto) < 0 }">{{ numeroS10(row.saldo_monto) }}</b></template></el-table-column>
         </el-table>

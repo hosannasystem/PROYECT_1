@@ -321,7 +321,7 @@ async function bajar() {
                   </td>
                   <td class="num">{{ numeroS10(complementoDe(r).cubre, 4) }}<div v-if="complementoDe(r).falta" class="text-red-600" data-falta>No alcanza</div></td>
                   <td />
-                  <td class="num">{{ Number(complementoDe(r).costo) ? numeroS10(complementoDe(r).costo) : '' }}<div v-if="complementoDe(r).pasa_costo" class="text-amber-700 dark:text-amber-400" data-pasa>Pasa lo previsto</div></td>
+                  <td class="num">{{ Number(complementoDe(r).costo) ? numeroS10(complementoDe(r).costo) : '' }}<div v-if="complementoDe(r).pasa_costo" class="text-amber-700 dark:text-amber-400" data-pasa>Pasa lo presupuestado</div></td>
                   <td v-if="editando" />
                 </tr>
                 </template>

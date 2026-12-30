@@ -121,7 +121,7 @@ async function guardar() {
       <div class="flex flex-wrap gap-x-8 gap-y-1 rounded bg-gray-100 dark:bg-gray-800 p-3 mb-3 text-sm">
         <div><span class="text-gray-500">Insumo del APU</span><br /><b>{{ insumo.insumo }}</b></div>
         <div><span class="text-gray-500">Necesita toda la partida</span><br /><b data-necesita>{{ numeroS10(insumo.necesita, 4) }} {{ insumo.unidad }}</b></div>
-        <div><span class="text-gray-500">Costo previsto en el APU</span><br /><b>{{ simbolo }} {{ numeroS10(insumo.costo_apu) }}</b></div>
+        <div><span class="text-gray-500">Costo presupuestado en el APU</span><br /><b>{{ simbolo }} {{ numeroS10(insumo.costo_apu) }}</b></div>
       </div>
 
       <div v-if="ayuda" class="flex flex-wrap items-end gap-2 mb-3 text-xs" data-calculo>
@@ -174,7 +174,7 @@ async function guardar() {
 
       <div v-if="filas.length" class="space-y-2 mt-3">
         <el-alert v-if="cubre && falta > 0.00005" type="warning" show-icon :closable="false" :title="`No alcanza: faltan ${numeroS10(falta, 4)} ${insumo.unidad} de los ${numeroS10(insumo.necesita, 4)} que necesita la partida. Puedes guardarlo igual.`" data-aviso="falta" />
-        <el-alert v-if="pasa > 0.005" type="warning" show-icon :closable="false" :title="`Cuesta ${simbolo} ${numeroS10(pasa)} más que lo previsto en el APU. Puedes guardarlo igual.`" data-aviso="pasa" />
+        <el-alert v-if="pasa > 0.005" type="warning" show-icon :closable="false" :title="`Cuesta ${simbolo} ${numeroS10(pasa)} más que lo presupuestado en el APU. Puedes guardarlo igual.`" data-aviso="pasa" />
       </div>
       <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" class="mt-3" data-error-complemento />
     </div>

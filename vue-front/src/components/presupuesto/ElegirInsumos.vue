@@ -123,8 +123,8 @@ function otro() {
               <div v-if="row.insumo.reemplazado" class="text-xs" data-reemplazado>No se pide: usa su detalle</div>
               <div v-else-if="row.insumo.detalle_de" class="text-xs text-green-700 dark:text-green-400">Detalle de {{ row.insumo.detalle_de }}</div>
             </template></el-table-column>
-          <el-table-column label="Previsto" width="120" align="right"><template #default="{ row }"><span v-if="row.insumo.detalle" class="text-gray-500" data-detalle-insumo>Detalle<template v-if="Number(row.insumo.referencia)">: {{ numeroS10(row.insumo.referencia, 4) }} {{ row.insumo.unidad }}</template></span><template v-else>{{ numeroS10(row.insumo.necesita, 4) }} {{ row.insumo.unidad }}</template></template></el-table-column>
-          <el-table-column label="Ya pedido" width="120" align="right">
+          <el-table-column label="Cantidad presupuestada" width="120" align="right"><template #default="{ row }"><span v-if="row.insumo.detalle" class="text-gray-500" data-detalle-insumo>Detalle<template v-if="Number(row.insumo.referencia)">: {{ numeroS10(row.insumo.referencia, 4) }} {{ row.insumo.unidad }}</template></span><template v-else>{{ numeroS10(row.insumo.necesita, 4) }} {{ row.insumo.unidad }}</template></template></el-table-column>
+          <el-table-column label="Cantidad ya pedida" width="120" align="right">
             <template #default="{ row }"><span :data-pedido="row.insumo.insumo" :class="{ 'text-red-600 font-semibold': !row.insumo.detalle && pedidoTotal(row.insumo) > Number(row.insumo.previsto) }">{{ numeroS10(pedidoTotal(row.insumo), 4) }} {{ row.insumo.unidad }}</span></template>
           </el-table-column>
           <el-table-column label="Se pide como" min-width="200">
@@ -153,7 +153,7 @@ function otro() {
                 <div v-else-if="row.detalle_de" class="text-xs text-green-700 dark:text-green-400">Detalle de {{ row.detalle_de }}</div>
               </template>
             </el-table-column>
-            <el-table-column label="Previsto" width="130" align="right"><template #default="{ row }">{{ row.detalle ? (row.referencia ? `${numeroS10(row.referencia, 4)} ${row.unidad}` : 'Detalle') : row.previsto === null ? 'Por monto' : `${numeroS10(row.previsto, 4)} ${row.unidad}` }}</template></el-table-column>
+            <el-table-column label="Cantidad presupuestada" width="130" align="right"><template #default="{ row }">{{ row.detalle ? (row.referencia ? `${numeroS10(row.referencia, 4)} ${row.unidad}` : 'Detalle') : row.previsto === null ? 'Por monto' : `${numeroS10(row.previsto, 4)} ${row.unidad}` }}</template></el-table-column>
             <el-table-column label="Ya pedido" min-width="230">
               <template #default="{ row }">
                 <div v-for="(x, i) in row.pedidos" :key="i" class="leading-4" data-recurso-pedido>{{ x.requerimiento }}: {{ numeroS10(x.cantidad, 3) }} {{ x.unidad }} · {{ x.descripcion }}</div>

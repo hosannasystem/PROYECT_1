@@ -38,7 +38,7 @@ const PARTES = [['utilidad', 'De la utilidad'], ['partida', 'De partidas'], ['ga
         <div class="text-lg font-semibold" :class="{ 'text-red-600': t.rojo }" :data-total-fuera="t.clave">{{ dinero(t.valor) }}</div>
       </div>
     </div>
-    <p class="mb-3 text-sm text-gray-500">La utilidad que queda solo descuenta estas compras: no cuenta si alguna partida gasta más o menos de lo previsto.<template v-if="deOtros.length"> Otras compras por {{ dinero(sumar(deOtros)) }} salen de partidas o gastos generales y ya están en su saldo.</template></p>
+    <p class="mb-3 text-sm text-gray-500">La utilidad que queda solo descuenta estas compras: no cuenta si alguna partida gasta más o menos de lo presupuestado.<template v-if="deOtros.length"> Otras compras por {{ dinero(sumar(deOtros)) }} salen de partidas o gastos generales y ya están en su saldo.</template></p>
     <el-alert v-if="datos.compras.some((f) => f.monto === null)" class="!mb-3" type="warning" show-icon :closable="false" title="Hay compras en otra moneda que no se sumaron porque falta el tipo de cambio de su fecha. Pide a Contabilidad o Logística que lo registre." />
     <template v-if="datos.compras.length">
       <h3 class="mb-1 font-semibold">Por centro de costo</h3>

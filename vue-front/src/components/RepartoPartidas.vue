@@ -5,7 +5,7 @@ import { numeroS10, grupoDeRecurso } from '@/utils/presupuesto'
 
 /**
  * Un ítem que se pide para varias partidas: cuántas son y, al abrirlo, cuánto
- * va a cada una. Lo que pasa lo previsto o está fuera de presupuesto se ve
+ * va a cada una. Lo que pasa lo presupuestado o está fuera de presupuesto se ve
  * siempre. Solo para el personal: el proveedor no ve estas cantidades.
  */
 const props = defineProps({
@@ -31,7 +31,7 @@ const obra = (p) => (props.conObra ? p.partida.presupuesto?.proyecto?.codigo : '
       <div v-if="redondeado" class="border-t border-gray-200 dark:border-gray-700 py-1 text-gray-500" data-redondeo>Las partidas piden {{ cantidad(pedido) }}; se redondeó a {{ cantidad(total) }}.</div>
     </template>
     <template v-for="p in repartos" :key="p.id">
-      <div v-if="p.excede" class="text-red-600" data-excede>Partida {{ p.partida.item }}: pasa lo previsto en {{ numeroS10(p.excede, 4) }} {{ p.insumo_unidad }}</div>
+      <div v-if="p.excede" class="text-red-600" data-excede>Partida {{ p.partida.item }}: pasa lo presupuestado en {{ numeroS10(p.excede, 4) }} {{ p.insumo_unidad }}</div>
       <div v-if="p.fuera_presupuesto" class="text-amber-700 dark:text-amber-400" data-fuera>Partida {{ p.partida.item }}: fuera de presupuesto</div>
     </template>
   </div>

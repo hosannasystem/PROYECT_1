@@ -101,7 +101,7 @@ const soltar = (clave) => emit('enlazar', [{ clave, partida_id: null }], `${clav
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="Presupuestadas" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestadas) }}</template></el-table-column>
+        <el-table-column label="Horas presupuestadas" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestadas) }}</template></el-table-column>
         <el-table-column label="Reales" width="105" align="right"><template #default="{ row }"><b :data-reales="row.item">{{ numeroS10(row.reales) }}</b></template></el-table-column>
         <el-table-column label="Saldo" width="110" align="right"><template #default="{ row }"><span :class="{ 'font-semibold text-red-600': row.pasa }">{{ numeroS10(row.saldo) }}</span></template></el-table-column>
         <el-table-column label="Usado" width="85" align="right"><template #default="{ row }">{{ row.avance === null ? '' : `${row.avance} %` }}</template></el-table-column>

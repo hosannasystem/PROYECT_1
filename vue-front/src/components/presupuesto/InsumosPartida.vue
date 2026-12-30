@@ -15,7 +15,7 @@ import ComprasInsumos from '@/components/presupuesto/ComprasInsumos.vue'
  * partida, con filtro en cada columna. Los totales de arriba son los de lo
  * filtrado. Las partidas que no valorizan se ven en gris y no suman.
  * Las otras listas: «Resumen», cada insumo una sola vez (ResumenInsumos.vue), y
- * «Previsto y comprado» (ComprasInsumos.vue).
+ * «Presupuestado y comprado» (ComprasInsumos.vue).
  */
 const props = defineProps({ quien: { type: String, default: 'empleado' }, proyectoId: { type: Number, required: true }, codigo: { type: String, default: '' } })
 const datos = ref(null)
@@ -113,7 +113,7 @@ const redondeo = computed(() => {
         <el-radio-group v-model="lista" size="small" data-lista-insumos>
           <el-radio-button value="partidas">Por partida</el-radio-button>
           <el-radio-button value="resumen">Resumen: cada insumo una vez</el-radio-button>
-          <el-radio-button value="compras">Previsto y comprado</el-radio-button>
+          <el-radio-button value="compras">Presupuestado y comprado</el-radio-button>
         </el-radio-group>
         <el-button size="small" :icon="Download" :loading="bajando" data-boton="excel-insumos" @click="bajarExcel">Descargar insumos en Excel</el-button>
       </div>

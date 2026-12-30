@@ -103,7 +103,7 @@ const tarjetas = computed(() => {
   t.gastado = sumar([t.gastado, sinPartida.value])
   t.saldo = sumar([t.saldo, -sinPartida.value])
   return [
-    { clave: 'presupuestado', texto: 'Presupuestado', valor: t.presupuestado },
+    { clave: 'presupuestado', texto: 'Costo presupuestado', valor: t.presupuestado },
     { clave: 'gastado', texto: conHoras.value ? 'Gastado (órdenes aprobadas y horas)' : 'Gastado (órdenes aprobadas)', valor: t.gastado },
     { clave: 'en_tramite', texto: 'En trámite (por aprobar o recibido sin orden)', valor: t.en_tramite },
     { clave: 'saldo', texto: 'Saldo', valor: t.saldo, rojo: Number(t.saldo) < 0 },
@@ -173,7 +173,7 @@ function abrir(p) {
               </template>
             </el-table-column>
             <el-table-column label="Metrado" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.metrado, 4) }} {{ row.unidad }}</template></el-table-column>
-            <el-table-column label="Presupuestado" column-key="presupuestado" width="130" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestado) }}</template></el-table-column>
+            <el-table-column label="Costo presupuestado" column-key="presupuestado" width="130" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestado) }}</template></el-table-column>
             <el-table-column label="Gastado" column-key="gastado" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.gastado) }}</template></el-table-column>
             <el-table-column label="En trámite" column-key="en_tramite" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.en_tramite) }}</template></el-table-column>
             <el-table-column label="Saldo" column-key="saldo" width="120" align="right"><template #default="{ row }"><b :class="{ 'text-red-600': Number(row.saldo) < 0 }">{{ numeroS10(row.saldo) }}</b></template></el-table-column>

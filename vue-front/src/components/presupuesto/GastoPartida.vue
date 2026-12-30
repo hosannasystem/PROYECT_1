@@ -56,7 +56,7 @@ const cuadrillaReal = (row) => {
 const segun = (row) => (!row.horas || row.horas.con_orden || !Number(row.horas.reales) || row.tipo !== 'mano_obra' ? '' : !Number(row.horas.horas_pagadas) ? 'estimado' : Number(row.horas.horas_pagadas) < Number(row.horas.reales) ? 'en parte estimado' : 'pagado')
 const conRefuerzo = (row) => row.horas.dias.some((d) => d.refuerzo > 0)
 const NOMBRES = 3 // los demás salen al abrir la fila
-const TOTALES = { presupuestado: 'Presupuestado', gastado: 'Gastado', en_tramite: 'En trámite', saldo: 'Saldo' }
+const TOTALES = { presupuestado: 'Costo presupuestado', gastado: 'Gastado', en_tramite: 'En trámite', saldo: 'Saldo' }
 const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
 </script>
 
@@ -82,8 +82,8 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
           <el-table-column label="Insumo" min-width="170">
             <template #default="{ row }">{{ row.insumo }} <span class="text-gray-500">({{ row.unidad }})</span><div v-if="row.quitado" class="text-xs text-gray-500">Ya no está en el APU</div></template>
           </el-table-column>
-          <el-table-column label="Previsto" width="95" align="right"><template #default="{ row }">{{ row.detalle ? 'Detalle' : numeroS10(row.necesita, 4) }}</template></el-table-column>
-          <el-table-column label="Pedido" width="95" align="right"><template #default="{ row }"><span :class="{ 'text-red-600 font-semibold': row.pasa_cantidad }">{{ numeroS10(row.pedido, 4) }}</span></template></el-table-column>
+          <el-table-column label="Cantidad presupuestada" width="115" align="right"><template #default="{ row }">{{ row.detalle ? 'Detalle' : numeroS10(row.necesita, 4) }}</template></el-table-column>
+          <el-table-column label="Cantidad pedida" width="90" align="right"><template #default="{ row }"><span :class="{ 'text-red-600 font-semibold': row.pasa_cantidad }">{{ numeroS10(row.pedido, 4) }}</span></template></el-table-column>
           <el-table-column label="Precio APU" width="95" align="right"><template #default="{ row }">{{ numeroS10(row.precio_apu, 4) }}</template></el-table-column>
           <el-table-column label="Precio de compra" width="135" align="right">
             <template #default="{ row }">
@@ -94,7 +94,7 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="Presupuestado" column-key="presupuestado" width="115" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestado) }}</template></el-table-column>
+          <el-table-column label="Costo presupuestado" column-key="presupuestado" width="115" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestado) }}</template></el-table-column>
           <el-table-column label="Gastado" column-key="gastado" width="105" align="right"><template #default="{ row }"><span :data-gastado="row.insumo">{{ numeroS10(row.gastado) }}</span></template></el-table-column>
           <el-table-column label="En trámite" column-key="en_tramite" width="105" align="right"><template #default="{ row }">{{ numeroS10(row.en_tramite) }}</template></el-table-column>
           <el-table-column label="Saldo" column-key="saldo" width="105" align="right">
@@ -148,10 +148,10 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
                 </template>
               </el-table-column>
             </template>
-            <el-table-column label="Previsto" column-key="previstas" :width="s.valor === 'mano_obra' ? 90 : 190" align="right"><template #default="{ row }">{{ row.porcentaje === null ? numeroS10(row.cantidad, 4) : `${numeroS10(row.porcentaje, 2)} % de la mano de obra` }}</template></el-table-column>
+            <el-table-column :label="s.porHoras ? 'Horas presupuestadas' : 'Cantidad presupuestada'" column-key="previstas" :width="s.valor === 'mano_obra' ? 115 : 190" align="right"><template #default="{ row }">{{ row.porcentaje === null ? numeroS10(row.cantidad, 4) : `${numeroS10(row.porcentaje, 2)} % de la mano de obra` }}</template></el-table-column>
             <el-table-column v-if="s.porHoras" label="Horas reales" column-key="reales" :width="s.valor === 'mano_obra' ? 95 : 110" align="right"><template #default="{ row }"><span v-if="row.horas" :class="{ 'text-red-600 font-semibold': row.horas.pasa }" :data-horas-reales="row.descripcion">{{ numeroS10(row.horas.reales) }}</span></template></el-table-column>
             <el-table-column label="Precio APU" :width="s.valor === 'mano_obra' ? 90 : 120" align="right"><template #default="{ row }">{{ row.porcentaje === null ? numeroS10(row.precio, 4) : '' }}</template></el-table-column>
-            <el-table-column label="Presupuestado" column-key="presupuestado" width="115" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestado) }}</template></el-table-column>
+            <el-table-column label="Costo presupuestado" column-key="presupuestado" width="115" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestado) }}</template></el-table-column>
             <el-table-column label="Gastado" column-key="gastado" width="105" align="right"><template #default="{ row }"><span :data-gastado="row.descripcion">{{ numeroS10(row.gastado) }}</span><div v-if="segun(row)" class="text-xs" :class="segun(row) === 'pagado' ? 'text-green-700 dark:text-green-400' : 'text-gray-500'" :data-segun="row.descripcion">{{ segun(row) }}</div></template></el-table-column>
             <el-table-column v-if="s.valor !== 'mano_obra'" label="En trámite" column-key="en_tramite" width="105" align="right"><template #default="{ row }">{{ numeroS10(row.en_tramite) }}</template></el-table-column>
             <el-table-column label="Saldo" column-key="saldo" width="105" align="right">

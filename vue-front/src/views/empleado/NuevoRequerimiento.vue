@@ -19,7 +19,7 @@ import { quedaPorPedir, pedidoEnFilas, pasaPrevisto, partesDe, sumaPartes, total
  * Al guardar queda «Pendiente de aprobación».
  *
  * PRODUCCIÓN y RESIDENTE, si su obra tiene presupuesto, eligen los materiales
- * por partida: cada fila recuerda su insumo y avisa si pasa lo previsto. Lo
+ * por partida: cada fila recuerda su insumo y avisa si pasa lo presupuestado. Lo
  * que no está en un APU se puede pedir y queda «fuera de presupuesto».
  * También los subcontratos, los equipos alquilados y las herramientas de su APU,
  * en materiales o en servicios: se controlan por monto.
@@ -178,7 +178,7 @@ function agregarInsumos(lista, recursos) {
 function agregarOtro(partida) {
   ponerNuevas([{ ...filaNueva(), modo: esMaterial.value ? 'catalogo' : 'mano', presupuesto_partida_id: partida.id, _partida: partida, centro_costo: partida.centro_costo || '' }])
 }
-/** Vuelve a leer lo previsto y lo pedido de las filas enlazadas (al abrir lo guardado por un digitador). */
+/** Vuelve a leer lo presupuestado y lo pedido de las filas enlazadas (al abrir lo guardado por un digitador). */
 async function leerInsumos() {
   const cargas = filas.value.flatMap(partesDe)
   const ids = [...new Set(cargas.map((f) => f.presupuesto_partida_id))]
@@ -387,7 +387,7 @@ async function guardar() {
   }
   const aprobador = lugar.value?.aprobadores?.join(' → ') || ''
   const [pasan, fuera] = [enviar.filter((f) => partesDe(f).some((p) => pasa(p) > 0)).length, enviar.filter((f) => f.centro_adicional_id || partesDe(f).some(fueraDePresupuesto)).length]
-  const avisos = [pasan && `${pasan} ${pasan === 1 ? 'ítem pasa' : 'ítems pasan'} lo previsto en el presupuesto`, fuera && `${fuera} ${fuera === 1 ? 'está' : 'están'} fuera de presupuesto`].filter(Boolean).join(' y ')
+  const avisos = [pasan && `${pasan} ${pasan === 1 ? 'ítem pasa' : 'ítems pasan'} lo presupuestado en el presupuesto`, fuera && `${fuera} ${fuera === 1 ? 'está' : 'están'} fuera de presupuesto`].filter(Boolean).join(' y ')
   try {
     await ElMessageBox.confirm(
       `${avisos ? `Atención: ${avisos}. Se puede enviar igual; quien aprueba lo verá. ` : ''}Se enviará el requerimiento con ${enviar.length} ${enviar.length === 1 ? 'ítem' : 'ítems'}${aprobador ? ` para que lo apruebe: ${aprobador}` : ''}. Después ya no podrás cambiarlo (sí anularlo mientras esté pendiente).`,
@@ -545,15 +545,15 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
               </template>
               <div v-if="err(row, 'material_id') || err(row, 'descripcion')" class="msg-error">{{ err(row, 'material_id') || err(row, 'descripcion') }}</div>
               <div v-if="row._partida" class="text-xs text-gray-500 leading-4 mt-0.5" data-de-partida>
-                {{ row._partida.item }} {{ row._partida.descripcion }}<template v-if="row._insumo"> · <b>{{ row._insumo.insumo }}</b>: <template v-if="row._insumo.detalle">detalle del APU</template><template v-else>previsto {{ numeroS10(row._insumo.previsto, 4) }} {{ row._insumo.unidad }}</template>, ya pedido {{ numeroS10(row._insumo.pedido, 4) }}</template>
+                {{ row._partida.item }} {{ row._partida.descripcion }}<template v-if="row._insumo"> · <b>{{ row._insumo.insumo }}</b>: <template v-if="row._insumo.detalle">detalle del APU</template><template v-else>presupuestado {{ numeroS10(row._insumo.previsto, 4) }} {{ row._insumo.unidad }}</template>, ya pedido {{ numeroS10(row._insumo.pedido, 4) }}</template>
               </div>
-              <div v-if="pasa(row) > 0" class="text-xs text-red-600 leading-4" data-aviso-pasa>Pasa lo previsto en {{ numeroS10(pasa(row), 4) }} {{ row._insumo.unidad }}. Se puede pedir igual.</div>
+              <div v-if="pasa(row) > 0" class="text-xs text-red-600 leading-4" data-aviso-pasa>Pasa lo presupuestado en {{ numeroS10(pasa(row), 4) }} {{ row._insumo.unidad }}. Se puede pedir igual.</div>
               <el-tag v-if="fueraDePresupuesto(row)" size="small" type="warning" data-fuera>Fuera de presupuesto</el-tag>
               <div v-if="row.partes.length" class="mt-1 space-y-1" data-partes>
                 <div v-for="p in row.partes" :key="`${p.presupuesto_partida_id}|${p.insumo_clave}|${p.compra_clave}`" class="rounded border border-gray-200 dark:border-gray-700 px-2 py-1" :data-parte="p._partida?.item">
                   <div class="flex items-start gap-2">
                     <div class="flex-1 text-xs text-gray-500 leading-4">
-                      <b>{{ p._partida?.item }}</b> {{ p._partida?.descripcion }}<template v-if="p._insumo"> · <b>{{ p._insumo.insumo }}</b>: <template v-if="p._insumo.detalle">detalle del APU</template><template v-else>previsto {{ numeroS10(p._insumo.previsto, 4) }} {{ p._insumo.unidad }}</template>, ya pedido {{ numeroS10(p._insumo.pedido, 4) }}</template><template v-if="p.recurso_clave"> · {{ grupoDeRecurso(p.recurso_clave) }}: <b>{{ recursoDe(p)?.recurso }}</b></template>
+                      <b>{{ p._partida?.item }}</b> {{ p._partida?.descripcion }}<template v-if="p._insumo"> · <b>{{ p._insumo.insumo }}</b>: <template v-if="p._insumo.detalle">detalle del APU</template><template v-else>presupuestado {{ numeroS10(p._insumo.previsto, 4) }} {{ p._insumo.unidad }}</template>, ya pedido {{ numeroS10(p._insumo.pedido, 4) }}</template><template v-if="p.recurso_clave"> · {{ grupoDeRecurso(p.recurso_clave) }}: <b>{{ recursoDe(p)?.recurso }}</b></template>
                     </div>
                     <el-button :icon="Delete" link size="small" type="danger" title="Quitar esta partida" @click="quitarParte(row, p)" />
                   </div>
@@ -562,7 +562,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
                     <span class="text-xs text-gray-500">{{ unidadDe(row) }}</span>
                     <el-input v-model="p.centro_costo" size="small" maxlength="50" placeholder="Centro de costo" class="!w-36" @input="(v) => (p.centro_costo = v.toUpperCase())" />
                   </div>
-                  <div v-if="pasa(p) > 0" class="text-xs text-red-600 leading-4" data-aviso-pasa>Pasa lo previsto en {{ numeroS10(pasa(p), 4) }} {{ p._insumo.unidad }}. Se puede pedir igual.</div>
+                  <div v-if="pasa(p) > 0" class="text-xs text-red-600 leading-4" data-aviso-pasa>Pasa lo presupuestado en {{ numeroS10(pasa(p), 4) }} {{ p._insumo.unidad }}. Se puede pedir igual.</div>
                   <el-tag v-if="fueraDePresupuesto(p)" size="small" type="warning" data-fuera>Fuera de presupuesto</el-tag>
                 </div>
               </div>

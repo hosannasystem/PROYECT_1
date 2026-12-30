@@ -21,7 +21,7 @@ class ComprasInsumos
 {
     /** estado => cómo se lee. */
     public const ESTADOS = [
-        'pasa' => 'Pasa lo previsto',
+        'pasa' => 'Pasa lo presupuestado',
         'sin_pedir' => 'Sin pedir',
         'falta_pedir' => 'Falta pedir',
         'falta_comprar' => 'Falta comprar',

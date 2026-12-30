@@ -14,7 +14,7 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 /**
  * Excel de «Insumos»: la hoja «INSUMOS POR PARTIDA» con el modelo de Control de
  * proyecto (el cuadro de arriba cambia con los filtros), «RESUMEN DE INSUMOS»,
- * con cada insumo una sola vez, y «PREVISTO Y COMPRADO». Es un reporte: no se vuelve a subir.
+ * con cada insumo una sola vez, y «PRESUPUESTADO Y COMPRADO». Es un reporte: no se vuelve a subir.
  */
 class InsumosHoja
 {
@@ -171,11 +171,11 @@ class InsumosHoja
 
     private static function compras(Worksheet $hoja, array $datos): void
     {
-        $hoja->setTitle('PREVISTO Y COMPRADO');
-        $hoja->setCellValue('A1', 'MATERIALES: lo previsto en los APUs contra lo pedido y lo comprado, en la unidad del APU')
+        $hoja->setTitle('PRESUPUESTADO Y COMPRADO');
+        $hoja->setCellValue('A1', 'MATERIALES: lo presupuestado en los APUs contra lo pedido y lo comprado, en la unidad del APU')
             ->setCellValue('A2', 'Cuenta lo pedido con «Elegir por partida». Comprado = con orden aprobada o enviada al proveedor.');
         $hoja->getStyle('A1')->getFont()->setBold(true)->setSize(13);
-        $hoja->fromArray(['MATERIAL', 'UNIDAD DE MEDIDA', 'PREVISTO', 'PEDIDO', 'COMPRADO', 'FALTA PEDIR', 'PEDIDO SIN COMPRAR', 'ESTADO'], null, 'A4');
+        $hoja->fromArray(['MATERIAL', 'UNIDAD DE MEDIDA', 'CANTIDAD PRESUPUESTADA', 'CANTIDAD PEDIDA', 'COMPRADO', 'FALTA PEDIR', 'PEDIDO SIN COMPRAR', 'ESTADO'], null, 'A4');
         $f = 4;
         foreach ($datos['filas'] as $x) {
             $f++;
@@ -194,7 +194,7 @@ class InsumosHoja
         $hoja->getStyle('C5:G'.max($f, 5))->getNumberFormat()->setFormatCode('#,##0.00##');
         $hoja->setAutoFilter('A4:H'.max($f, 5));
         $hoja->freezePane('A5');
-        self::anchos($hoja, ['A' => 46, 'B' => 14, 'C' => 14, 'D' => 14, 'E' => 14, 'F' => 14, 'G' => 16, 'H' => 20]);
+        self::anchos($hoja, ['A' => 46, 'B' => 14, 'C' => 18, 'D' => 14, 'E' => 14, 'F' => 14, 'G' => 16, 'H' => 24]);
     }
 
     /** Unidades que Excel no distingue (HH y hh): una sola, para no sumar dos veces. */

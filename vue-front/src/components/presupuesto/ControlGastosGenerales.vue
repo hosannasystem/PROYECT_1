@@ -58,7 +58,7 @@ const tarjetas = computed(() => [
       <el-table :data="datos.no_se_compran" border size="small" class="max-w-3xl">
         <el-table-column label="Ítem" prop="item" width="80" />
         <el-table-column :label="nombre" prop="descripcion" min-width="260" />
-        <el-table-column label="Presupuestado" width="130" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestado) }}</template></el-table-column>
+        <el-table-column label="Costo presupuestado" width="130" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestado) }}</template></el-table-column>
       </el-table>
     </section>
   </div>
