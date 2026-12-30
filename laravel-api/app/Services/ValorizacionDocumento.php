@@ -173,7 +173,7 @@ class ValorizacionDocumento
 
     private static function hojaPartidas(Worksheet $h, array $d): void
     {
-        foreach (['A' => 1, 'B' => 22, 'C' => 52, 'D' => 7, 'E' => 11, 'F' => 11, 'G' => 14] as $c => $ancho) {
+        foreach (['A' => 1, 'B' => 22, 'C' => 64, 'D' => 7, 'E' => 11, 'F' => 11, 'G' => 14] as $c => $ancho) {
             $h->getColumnDimension($c)->setWidth($ancho);
         }
         $cols = [];
