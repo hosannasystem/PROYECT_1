@@ -1053,6 +1053,8 @@ foreach (['empleado' => ['actor:empleado'], 'staff' => ['actor:staff', 'permissi
         Route::get('/opciones', [ReporteObraController::class, 'opciones']);
         Route::get('/{proyecto}/gastos', [ReporteObraController::class, 'gastos'])->whereNumber('proyecto');
         Route::get('/{proyecto}/gastos/{formato}', [ReporteObraController::class, 'documentoGastos'])->whereNumber('proyecto')->whereIn('formato', ['excel', 'pdf']);
+        Route::get('/{proyecto}/valorizado', [ReporteObraController::class, 'valorizado'])->whereNumber('proyecto');
+        Route::get('/{proyecto}/valorizado/{formato}', [ReporteObraController::class, 'documentoValorizado'])->whereNumber('proyecto')->whereIn('formato', ['excel', 'pdf']);
     });
 }
 

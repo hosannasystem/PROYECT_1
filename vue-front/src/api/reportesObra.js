@@ -16,7 +16,16 @@ export function verReporteGastos(quien, proyectoId, fechas = {}) {
   return request({ url: `/${quien}/reportes/${proyectoId}/gastos`, method: 'get', params: fechas, timeout: 60000 })
 }
 
-/** formato: 'excel' | 'pdf'. */
-export function descargarReporteGastos(quien, proyectoId, formato, fechas) {
-  return request({ url: `/${quien}/reportes/${proyectoId}/gastos/${formato}`, method: 'get', params: fechas, responseType: 'blob', timeout: 120000 })
+/** Lo valorizado, sin IGV; cada valorización en la fecha en que cierra. { moneda, desde, hasta,
+ *   total: { contrato, periodo, acumulado, saldo, avance: %, neto, gastado, resultado } (los tres últimos, acumulados),
+ *   valorizaciones: [{ id, numero, desde, hasta, estado, valorizado, acumulado, programado y ejecutado: { periodo: %, acumulado: %, monto_acumulado } | null, diferencia, neto: con reajustes y deductivos, gastado: en sus fechas, resultado, …_acumulado, pago }],
+ *   pago: totales de esas fechas, adelantos: [{ clave, recibido, descontado, saldo }], partidas: [{ id, item, descripcion, presupuesto, periodo, acumulado, saldo, avance }],
+ *   avisos: { hay, sin_cerrar: [n.º], sin_cronograma, sin_gastos, gasto_espera, avance_espera, corte, sin_cambio, sin_planilla } } */
+export function verReporteValorizado(quien, proyectoId, fechas = {}) {
+  return request({ url: `/${quien}/reportes/${proyectoId}/valorizado`, method: 'get', params: fechas, timeout: 60000 })
+}
+
+/** cual: 'gastos' | 'valorizado'; formato: 'excel' | 'pdf'. */
+export function descargarReporte(quien, proyectoId, cual, formato, fechas) {
+  return request({ url: `/${quien}/reportes/${proyectoId}/${cual}/${formato}`, method: 'get', params: fechas, responseType: 'blob', timeout: 120000 })
 }

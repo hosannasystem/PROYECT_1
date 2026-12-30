@@ -410,7 +410,7 @@ export default [
     meta: { actor: 'empleado', perfil: 've_presupuesto' },
   },
   {
-    // «Reportes»: lo gastado entre dos fechas.
+    // «Reportes»: lo gastado y lo valorizado entre dos fechas.
     path: '/empleado/reportes',
     name: 'empleado-reportes',
     component: () => import('@/views/empleado/Reportes.vue'),

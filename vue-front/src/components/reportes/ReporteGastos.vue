@@ -1,53 +1,21 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
-import { ElMessage } from 'element-plus'
-import { Download, Printer } from '@element-plus/icons-vue'
-import FechasReporte from './FechasReporte.vue'
+import CabeceraReporte from './CabeceraReporte.vue'
 import ColumnasTiempo from './ColumnasTiempo.vue'
 import ContraPresupuesto from './ContraPresupuesto.vue'
-import { verReporteGastos, descargarReporteGastos } from '@/api/reportesObra'
-import { numeroS10, simboloMoneda } from '@/utils/presupuesto'
+import { useReporte } from '@/composables/useReporte'
+import { verReporteGastos } from '@/api/reportesObra'
+import { numeroS10 } from '@/utils/presupuesto'
 import { fechaCorta } from '@/utils/cronograma'
 import { mesTexto } from '@/utils/horasObra'
 import { nombreQuincena } from '@/utils/planilla'
-import { descargarArchivo } from '@/utils/descargarArchivo'
 
 /** Reporte de gastos entre dos fechas: las cuentas de «Control del gasto», con la fecha de cada gasto. */
 const props = defineProps({ quien: { type: String, default: 'empleado' }, proyecto: { type: Object, required: true } })
-const datos = ref(null)
-const cargando = ref(false)
-const bajando = ref('')
 const todas = ref(false)
 const PRIMERAS = 10
-
-let pedido = 0
-async function cargar(fechas = {}) {
-  const n = ++pedido
-  cargando.value = true
-  try {
-    const r = await verReporteGastos(props.quien, props.proyecto.id, fechas)
-    if (n === pedido) datos.value = r
-  } catch (e) {
-    if (n === pedido) ElMessage.error(e?.response?.data?.message || 'No se pudo cargar el reporte.')
-  } finally {
-    if (n === pedido) cargando.value = false
-  }
-}
-watch(() => props.proyecto.id, () => { datos.value = null; todas.value = false; cargar() }, { immediate: true })
-
-async function bajar(formato) {
-  bajando.value = formato
-  const { desde, hasta } = datos.value
-  try {
-    descargarArchivo(await descargarReporteGastos(props.quien, props.proyecto.id, formato, { desde, hasta }), `reporte-gastos-${props.proyecto.codigo}-${desde}-al-${hasta}.${formato === 'pdf' ? 'pdf' : 'xlsx'}`)
-  } catch {
-    ElMessage.error('No se pudo descargar. Inténtalo otra vez.')
-  } finally {
-    bajando.value = ''
-  }
-}
-
-const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
+const { datos, cargando, cargar, dinero } = useReporte(props, verReporteGastos)
+watch(() => props.proyecto.id, () => (todas.value = false))
 const rojo = (v) => ({ 'text-red-600 dark:text-red-400': Number(v) < 0 })
 const tarjetas = computed(() => {
   const t = datos.value.total
@@ -83,13 +51,7 @@ const listas = computed(() => [
 <template>
   <div v-loading="cargando" class="min-h-40">
     <template v-if="datos">
-      <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <FechasReporte :desde="datos.desde" :hasta="datos.hasta" @cambio="cargar" />
-        <div>
-          <el-button :icon="Download" :loading="bajando === 'excel'" data-bajar="excel" @click="bajar('excel')">Excel</el-button>
-          <el-button :icon="Printer" :loading="bajando === 'pdf'" data-bajar="pdf" @click="bajar('pdf')">PDF</el-button>
-        </div>
-      </div>
+      <CabeceraReporte :quien="quien" :proyecto="proyecto" cual="gastos" :datos="datos" @cambio="cargar" />
       <div class="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
         <div v-for="t in tarjetas" :key="t.clave" class="tarjeta">
           <div class="text-xs text-gray-500">{{ t.texto }}</div>
