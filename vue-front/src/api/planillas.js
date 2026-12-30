@@ -36,7 +36,12 @@ export function quitarPlanilla(proyectoId, id, mensual = false) {
   return request({ url: `/empleado/planillas/${proyectoId}/${mensual ? 'mensual/' : ''}${id}`, method: 'delete' })
 }
 
-/** Régimen general: { proyecto, planillas: [{ id, mes: '2026-12', nomina, total, archivo, subido_nombre, subido_en }] por mes, personas: [{ dni, nombre, ingreso, pagos: [{ planilla_id, cargo, monto }] }], puede_subir } */
+/** A qué gasto general va cada persona. filas: [{ dni, elegido, gasto_id }]; elegido sin gasto_id: no tiene línea. Devuelve lo de verPlanillasMensuales. */
+export function guardarPersonalMensual(proyectoId, filas) {
+  return request({ url: `/empleado/planillas/${proyectoId}/mensual/personal`, method: 'put', data: { filas } })
+}
+
+/** Régimen general: { proyecto, planillas: [{ id, mes: '2026-12', nomina, total, archivo, subido_nombre, subido_en }] por mes, personas: [{ dni, nombre, ingreso, cargo: el último, pagos: [{ planilla_id, cargo, monto }], gasto: { elegido, gasto_id: null si no tiene línea, sugerido } }], lineas: [{ id, item, descripcion, grupo, presupuestado }] de los gastos generales, puede_subir } */
 export function verPlanillasMensuales(quien, proyectoId) {
   return request({ url: `/${quien}/planillas/${proyectoId}/mensual`, method: 'get' })
 }

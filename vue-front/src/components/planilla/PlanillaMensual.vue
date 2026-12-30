@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Upload, Delete } from '@element-plus/icons-vue'
 import SubirPlanilla from './SubirPlanilla.vue'
+import PersonalGasto from './PersonalGasto.vue'
 import { verPlanillasMensuales, quitarPlanilla } from '@/api/planillas'
 import { numeroS10, sumarMontos } from '@/utils/presupuesto'
 import { fechaCorta } from '@/utils/cronograma'
@@ -14,7 +15,7 @@ const props = defineProps({ quien: { type: String, default: 'empleado' }, proyec
 const datos = ref(null)
 const cargando = ref(false)
 const periodo = ref('todo') // «2026-12» | todo
-const vista = ref('personas') // personas | planillas
+const vista = ref('personas') // personas | gastos | planillas
 const buscar = ref('')
 const subir = ref(false)
 
@@ -26,6 +27,7 @@ const personas = computed(() => (datos.value?.personas || []).map((p) => {
   return { ...p, cargos: [...new Set(pagos.map((x) => x.cargo).filter(Boolean))].join(', '), montos: Object.fromEntries(pagos.map((x) => [x.planilla_id, x.monto])), total: sumarMontos(pagos.map((x) => x.monto)), obra: sumarMontos(p.pagos.map((x) => x.monto)), esta: pagos.length > 0 }
 }).filter((p) => p.esta))
 const encontradas = computed(() => personas.value.filter((p) => !buscar.value.trim() || coincideTexto(`${p.dni} ${p.nombre} ${p.cargos}`, buscar.value)))
+const porElegir = computed(() => (datos.value?.personas || []).filter((p) => !p.gasto.elegido).length)
 const sinCargo = computed(() => personas.value.filter((p) => !p.cargos).length)
 const tarjetas = computed(() => [
   ...(enTodo.value ? [] : [['mes', `Total de ${mesTexto(periodo.value)}`, sumarMontos(suyas.value.map((p) => p.total))]]),
@@ -85,17 +87,18 @@ async function quitar(p) {
         </div>
       </div>
       <div class="mb-3 flex flex-wrap items-center gap-3">
-        <el-select v-model="periodo" class="!w-52" aria-label="Periodo" data-periodo-mensual>
+        <el-select v-if="vista !== 'gastos'" v-model="periodo" class="!w-52" aria-label="Periodo" data-periodo-mensual>
           <el-option v-for="p in [...datos.planillas].reverse()" :key="p.mes" :value="p.mes" :label="mesTexto(p.mes)" />
           <el-option value="todo" label="Toda la obra" />
         </el-select>
         <el-radio-group v-model="vista" data-vista-mensual>
           <el-radio-button value="personas">Por persona ({{ personas.length }})</el-radio-button>
+          <el-radio-button value="gastos">A qué gasto general va{{ porElegir ? ` (${porElegir} por elegir)` : '' }}</el-radio-button>
           <el-radio-button value="planillas">Planillas subidas ({{ datos.planillas.length }})</el-radio-button>
         </el-radio-group>
         <el-input v-if="vista === 'personas'" v-model="buscar" clearable :prefix-icon="Search" placeholder="Buscar DNI, nombre o cargo" class="!w-72" />
       </div>
-      <el-alert v-if="vista === 'personas' && sinCargo" class="!mb-3" type="warning" show-icon :closable="false" :title="`${sinCargo === 1 ? '1 persona no tiene' : `${sinCargo} personas no tienen`} cargo. Escríbelo en tu Excel y vuelve a subirlo: servirá para saber a qué gasto general va.`" data-sin-cargo />
+      <el-alert v-if="vista === 'personas' && sinCargo" class="!mb-3" type="warning" show-icon :closable="false" :title="`${sinCargo === 1 ? '1 persona no tiene' : `${sinCargo} personas no tienen`} cargo. Escríbelo en tu Excel y vuelve a subirlo: así el sistema propone a qué gasto general va.`" data-sin-cargo />
 
       <el-table v-if="vista === 'personas'" :key="periodo" :data="encontradas" row-key="dni" border size="small" max-height="65vh" show-summary :summary-method="pie" empty-text="Nadie coincide" data-personas-mensual>
         <el-table-column label="DNI" prop="dni" width="100" fixed />
@@ -106,6 +109,8 @@ async function quitar(p) {
         <el-table-column :label="enTodo ? 'Total de la obra' : 'Costo del mes'" column-key="total" min-width="125" align="right"><template #default="{ row }"><b>{{ numeroS10(row.total) }}</b></template></el-table-column>
         <el-table-column v-if="!enTodo" label="Acumulado obra" column-key="obra" min-width="125" align="right"><template #default="{ row }">{{ numeroS10(row.obra) }}</template></el-table-column>
       </el-table>
+
+      <PersonalGasto v-else-if="vista === 'gastos'" :datos="datos" @guardado="(r) => (datos = r)" />
 
       <el-table v-else :data="[...datos.planillas].reverse()" row-key="id" border size="small" data-planillas-mensuales>
         <el-table-column label="Mes" min-width="160"><template #default="{ row }">{{ mesTexto(row.mes) }}</template></el-table-column>

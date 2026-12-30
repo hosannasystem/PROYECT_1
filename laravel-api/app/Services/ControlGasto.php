@@ -31,6 +31,8 @@ use Illuminate\Support\Facades\DB;
  * - La hora de mano de obra cuesta lo que se pagó: en las quincenas con planilla, el costo real por hora
  *   de su cargo (PlanillaHoras) reemplaza al precio del APU; en las demás, ese precio la estima. Lo pagado
  *   que no llega a una partida queda en el total de la obra.
+ * - Los gastos generales llevan además lo pagado en las planillas mensuales (PersonalGastoGeneral), cada
+ *   persona en su línea; lo de quien no tiene línea va aparte y también suma.
  * - Gastado: órdenes aprobadas o enviadas al proveedor. En trámite: las que
  *   todavía están en borrador, por aprobar o rechazadas, y lo que el almacén
  *   ya recibió y todavía no tiene orden (al precio acordado).
@@ -83,7 +85,7 @@ class ControlGasto
             'fuera' => ['utilidad' => $this->utilidad($fuera), 'compras' => $fuera->sortByDesc('fecha')->values()],
             'moneda' => $this->presupuesto->moneda,
             'tym' => $this->presupuesto->esTym(),
-            'gastos_generales' => $this->porMonto($this->presupuesto->gastos()->get(), 'presupuesto_gasto_id'),
+            'gastos_generales' => $this->porMonto($this->presupuesto->gastos()->get(), 'presupuesto_gasto_id', $this->personal()),
             'sin_partida' => $this->saldo('0.00', $sinPartida) + ['compras' => $sinPartida->sortByDesc('orden_id')->values()->map(fn ($l) => $this->lineaVista($l))],
         ];
         if ($comun['tym']) {
@@ -153,11 +155,13 @@ class ControlGasto
      * Gastos generales (y el costo directo en TYM), por monto: lo presupuestado
      * contra las órdenes de los pedidos cargados a cada fila. Lo que no se
      * compra (sueldos) va aparte, solo con lo presupuestado. En TYM, lo
-     * «Reembolsable» también va aparte: el cliente paga el gasto real.
+     * «Reembolsable» también va aparte: el cliente paga el gasto real. Una
+     * línea con personal de la planilla mensual se compara siempre.
      *
      * @param  Collection<int, PresupuestoPartida|PresupuestoGasto>  $todas
+     * @param  ?Collection<int, array<string, mixed>>  $personal  lo pagado por línea; en 0, lo que no tiene línea
      */
-    private function porMonto(Collection $todas, string $columna): array
+    private function porMonto(Collection $todas, string $columna, ?Collection $personal = null): array
     {
         $titulos = $todas->where('nivel', 1)->pluck('descripcion', 'item');
         $todas = $todas->where('es_titulo', false)->values();
@@ -166,20 +170,42 @@ class ControlGasto
         $todas = $todas->filter(fn ($g) => ($g->valoriza ?? true) || isset($lineas[$g->id]));
         $vista = fn ($g) => $g->only(['id', 'item', 'descripcion', 'unidad']) + ['grupo' => $g->nivel > 1 ? $titulos->get(strtok($g->item, '.')) : null, 'valoriza' => (bool) ($g->valoriza ?? true)];
 
-        [$compra, $aparte] = $todas->partition(fn ($g) => $g->se_compra);
-        [$reembolsa, $propias] = $compra->map(function ($g) use ($lineas, $vista) {
+        $personal ??= collect();
+        [$compra, $aparte] = $todas->partition(fn ($g) => $g->se_compra || $personal->has($g->id));
+        [$reembolsa, $propias] = $compra->map(function ($g) use ($lineas, $vista, $personal) {
             $suyas = $lineas[$g->id] ?? collect();
             $v = $vista($g);
-            $saldo = $this->saldo($v['valoriza'] ? $g->parcial : '0.00', $suyas);
+            $saldo = $this->conPersonal($this->saldo($v['valoriza'] ? $g->parcial : '0.00', $suyas), $personal->get($g->id));
 
             return $v + $saldo + ['pasa' => bccomp($saldo['saldo'], '0', 2) < 0, 'compras' => $suyas->map(fn ($l) => $this->lineaVista($l))->values()];
         })->partition(fn ($f) => $this->presupuesto->esTym() && Presupuesto::esReembolsable($f['unidad']))->map->values()->all();
 
-        return $this->conTotal($propias) + [
+        $r = $this->conTotal($propias);
+        $sinLinea = $personal->has(0) ? $this->conPersonal($this->saldo('0.00', collect()), $personal[0]) : null;
+        foreach ($sinLinea ? ['gastado', 'saldo'] : [] as $c) {
+            $r['total'][$c] = bcadd($r['total'][$c], $sinLinea[$c], 2);
+        }
+
+        return $r + [
+            'personal_sin_linea' => $sinLinea,
             'reembolsables' => $this->conTotal($reembolsa),
             'no_se_compran' => $aparte->values()->map(fn ($g) => $vista($g) + ['presupuestado' => $g->parcial]),
             'no_se_compran_total' => $this->sumar($aparte, 'parcial'),
         ];
+    }
+
+    /** Lo pagado en las planillas mensuales: están en soles y son de la obra principal. */
+    private function personal(): Collection
+    {
+        return $this->presupuesto->moneda === 'PEN' && $this->proyecto->proyecto_padre_id === null ? PersonalGastoGeneral::pagado($this->proyecto) : collect();
+    }
+
+    /** Suma a lo gastado en órdenes lo pagado al personal de esa línea. */
+    private function conPersonal(array $saldo, ?array $personal): array
+    {
+        $pagado = $personal['monto'] ?? '0.00';
+
+        return array_merge($saldo, ['gastado' => bcadd($saldo['gastado'], $pagado, 2), 'saldo' => bcsub($saldo['saldo'], $pagado, 2), 'personal' => $personal]);
     }
 
     /**
