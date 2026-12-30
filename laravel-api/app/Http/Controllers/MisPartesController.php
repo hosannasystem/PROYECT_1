@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\CuentaTrabajador;
 use App\Models\EquipoAsignacion;
 use App\Models\EquipoParte;
+use App\Services\ParteEquipoPdf;
 use App\Services\PartesEquipos;
 use Illuminate\Http\Request;
 
@@ -21,6 +22,13 @@ class MisPartesController extends Controller
         $this->suyo($request->user(), $parte);
 
         return response()->json(['parte' => $this->hoja($parte)]);
+    }
+
+    public function pdf(Request $request, EquipoParte $parte, ParteEquipoPdf $pdf)
+    {
+        $this->suyo($request->user(), $parte);
+
+        return $pdf->descargar($parte);
     }
 
     public function empezar(Request $request)

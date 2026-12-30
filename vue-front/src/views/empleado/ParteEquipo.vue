@@ -4,6 +4,7 @@ import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
 import FormParte from '@/components/equipos/FormParte.vue'
 import HojaParte from '@/components/equipos/HojaParte.vue'
 import CabeceraParte from '@/components/equipos/CabeceraParte.vue'
+import BotonPartePdf from '@/components/equipos/BotonPartePdf.vue'
 import DecidirHoja from '@/components/equipos/DecidirHoja.vue'
 import { verParteObra, guardarParteObra, borrarParteObra, decidirParteObra } from '@/api/partesEquipos'
 import { useParteDiario } from '@/composables/useParteDiario'
@@ -42,6 +43,7 @@ const decidir = (accion, datos = {}) => enviar(() => decidirParteObra(parte.valu
           <CabeceraParte :parte="parte" solo-motivo />
           <el-alert v-if="parte.situacion === 'por_aceptar'" type="warning" show-icon :closable="false" data-espera-operador>Falta que {{ parte.operador }} lo acepte desde su celular.</el-alert>
           <el-alert v-if="parte.situacion === 'por_aprobar' && !parte.espera_a" type="warning" show-icon :closable="false" data-sin-opcion>El gerente todavía no eligió quién aprueba los partes de este proyecto («Aprobación de equipos»).</el-alert>
+          <div class="flex justify-end"><BotonPartePdf :parte="parte" quien="empleado" /></div>
           <HojaParte :parte="parte" :logo="logo" />
           <DecidirHoja :hoja="parte" nombre="el parte" :errores="errores" :guardando="guardando" :preguntar="preguntar" :decidir="decidir" @llenar="editando = true" @borrar="borrar" @limpiar="errores = {}" />
         </template>

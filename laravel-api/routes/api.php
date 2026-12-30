@@ -197,6 +197,7 @@ Route::middleware(['auth:sanctum', 'actor:trabajador'])->prefix('trabajador')->g
     Route::get('/partes', [MisPartesController::class, 'index']);
     Route::post('/partes', [MisPartesController::class, 'empezar']);
     Route::get('/partes/{parte}', [MisPartesController::class, 'ver'])->whereNumber('parte');
+    Route::get('/partes/{parte}/pdf', [MisPartesController::class, 'pdf'])->whereNumber('parte');
     Route::put('/partes/{parte}', [MisPartesController::class, 'guardar'])->whereNumber('parte');
     Route::post('/partes/{parte}/aceptar', [MisPartesController::class, 'aceptar'])->whereNumber('parte');
     Route::delete('/partes/{parte}', [MisPartesController::class, 'borrar'])->whereNumber('parte');
@@ -1428,6 +1429,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/partes-e
     Route::get('/proyecto/{proyecto}/por-llenar', [ParteEquipoController::class, 'porLlenar'])->whereNumber('proyecto');
     Route::post('/proyecto/{proyecto}', [ParteEquipoController::class, 'empezar'])->whereNumber('proyecto');
     Route::get('/{parte}', [ParteEquipoController::class, 'ver'])->whereNumber('parte');
+    Route::get('/{parte}/pdf', [ParteEquipoController::class, 'pdf'])->whereNumber('parte');
     Route::put('/{parte}', [ParteEquipoController::class, 'guardar'])->whereNumber('parte');
     Route::delete('/{parte}', [ParteEquipoController::class, 'borrar'])->whereNumber('parte');
     Route::post('/{parte}/aceptar', [ParteEquipoController::class, 'aceptar'])->whereNumber('parte');

@@ -4,6 +4,7 @@ import TrabajadorLayout from '@/layouts/TrabajadorLayout.vue'
 import FormParte from '@/components/equipos/FormParte.vue'
 import HojaParte from '@/components/equipos/HojaParte.vue'
 import CabeceraParte from '@/components/equipos/CabeceraParte.vue'
+import BotonPartePdf from '@/components/equipos/BotonPartePdf.vue'
 import { verParte, guardarParte, borrarParte, aceptarParte } from '@/api/partesEquipos'
 import { useParteDiario } from '@/composables/useParteDiario'
 import { COLOR_SITUACION } from '@/utils/partesEquipos'
@@ -45,6 +46,7 @@ const aceptar = () => enviar(() => aceptarParte(parte.value.id, parte.value.vers
           <div v-if="parte.situacion === 'por_aceptar'" class="rounded-2xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 p-4 text-sm text-amber-800 dark:text-amber-300" data-por-aceptar>
             <b>{{ parte.digitado.nombre }} llenó este parte por ti.</b> Revísalo: si está bien, acéptalo; si hay un error, corrígelo.
           </div>
+          <div class="flex justify-end"><BotonPartePdf :parte="parte" quien="trabajador" /></div>
           <HojaParte :parte="parte" :logo="logo" />
           <div class="flex flex-col sm:flex-row gap-2 [&_.el-button]:!ml-0">
             <el-button v-if="parte.situacion === 'por_aceptar'" type="success" size="large" :loading="guardando" data-boton="aceptar" @click="aceptar">Aceptar</el-button>

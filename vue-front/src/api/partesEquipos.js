@@ -12,6 +12,11 @@ export function verParte(id) {
   return request({ url: `${BASE}/${id}`, method: 'get' })
 }
 
+/** La hoja en PDF. quien: 'trabajador' (el suyo) | 'empleado' (los de su obra) */
+export function partePdf(quien, id) {
+  return request({ url: `${quien === 'trabajador' ? BASE : OBRA}/${id}/pdf`, method: 'get', responseType: 'blob', timeout: 60000 })
+}
+
 export function empezarParte(asignacionId, fecha) {
   return request({ url: BASE, method: 'post', data: { asignacion_id: asignacionId, fecha } })
 }

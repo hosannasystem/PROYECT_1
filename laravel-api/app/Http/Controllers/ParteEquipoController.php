@@ -6,6 +6,7 @@ use App\Models\EquipoAsignacion;
 use App\Models\EquipoParte;
 use App\Models\Proyecto;
 use App\Services\AprobacionPartes;
+use App\Services\ParteEquipoPdf;
 use App\Services\PartesEquipos;
 use Illuminate\Http\Request;
 
@@ -56,6 +57,13 @@ class ParteEquipoController extends Controller
         $this->revisar($request, $parte->proyecto);
 
         return $this->hoja($request, $parte);
+    }
+
+    public function pdf(Request $request, EquipoParte $parte, ParteEquipoPdf $pdf)
+    {
+        $this->revisar($request, $parte->proyecto);
+
+        return $pdf->descargar($parte);
     }
 
     public function guardar(Request $request, EquipoParte $parte)
