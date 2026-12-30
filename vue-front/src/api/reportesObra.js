@@ -1,8 +1,8 @@
 import request from '@/utils/request'
 
-// «Reportes» de una obra entre dos fechas. quien: 'empleado' (los que ven su presupuesto) | 'staff' (gerente).
+// «Reportes» de una obra entre dos fechas. quien: 'empleado' (los que ven su presupuesto y, solo el de personal, RRHH) | 'staff' (gerente).
 
-/** { proyectos: [{ id, codigo, nombre, es_adicional, padre_codigo }] } con presupuesto. */
+/** { proyectos: [{ id, codigo, nombre, es_adicional, padre_codigo, reportes: ['gastos', 'valorizado', 'personal'] los que ve }] } */
 export function opcionesReportes(quien) {
   return request({ url: `/${quien}/reportes/opciones`, method: 'get' })
 }
@@ -25,7 +25,19 @@ export function verReporteValorizado(quien, proyectoId, fechas = {}) {
   return request({ url: `/${quien}/reportes/${proyectoId}/valorizado`, method: 'get', params: fechas, timeout: 60000 })
 }
 
-/** cual: 'gastos' | 'valorizado'; formato: 'excel' | 'pdf'. */
+/** El personal, según el tareo, los reportes diarios aprobados y las planillas. { desde, hasta, por: 'dia' | 'mes', con_pagos: ve lo de cada persona, con_mensual,
+ *   total: { personas, en_tareo, promedio: por día con gente, dias, horas, costo | null, asistio, faltas, justificadas, porcentaje },
+ *   columnas: [cargo], tiempo: [{ clave, personas, horas, dias, cargos: [uno por columna] }], cargos: [{ cargo, personas, dias, horas }],
+ *   letras: [{ id, abreviatura, descripcion }], meses: [{ mes, abierto, personas, letras: { id: días }, asistio, faltas, justificadas, porcentaje }],
+ *   horas_total, horas_cargos: [{ cargo, …}] y partidas: [{ id, item, descripcion, obra: código si es un adicional, reales, apu, diferencia, uso: % }],
+ *   planilla: { quincenas: [{ desde, personas, monto | null }], cargos, mensual: [{ mes, personas, monto }] },
+ *   personas: [{ quien, nombre, dni, cargo, horas, asistio, faltas, justificadas, porcentaje, pagado | null, en_tareo }],
+ *   ingresos y salidas: [{ nombre, dni, cargo, ingreso, salida }], avisos: { sin_planilla: [quincenas], sin_reporte: días, sin_tareo: días, horas_tareo } } */
+export function verReportePersonal(quien, proyectoId, fechas = {}) {
+  return request({ url: `/${quien}/reportes/${proyectoId}/personal`, method: 'get', params: fechas, timeout: 60000 })
+}
+
+/** cual: 'gastos' | 'valorizado' | 'personal'; formato: 'excel' | 'pdf'. */
 export function descargarReporte(quien, proyectoId, cual, formato, fechas) {
   return request({ url: `/${quien}/reportes/${proyectoId}/${cual}/${formato}`, method: 'get', params: fechas, responseType: 'blob', timeout: 120000 })
 }

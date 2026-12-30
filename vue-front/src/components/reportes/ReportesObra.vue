@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import ReporteGastos from './ReporteGastos.vue'
 import ReporteValorizado from './ReporteValorizado.vue'
+import ReportePersonal from './ReportePersonal.vue'
 import { opcionesReportes } from '@/api/reportesObra'
 import { nombreProyecto } from '@/utils/presupuesto'
 
@@ -10,17 +11,22 @@ import { nombreProyecto } from '@/utils/presupuesto'
 const props = defineProps({ quien: { type: String, default: 'empleado' } })
 const proyectos = ref([])
 const proyectoId = ref(null)
-const cual = ref('gastos')
+const elegido = ref('gastos')
 const REPORTES = {
   gastos: { texto: 'Gastos', titulo: 'Reporte de gastos', que: 'Lo gastado en la obra entre dos fechas. Todo sin IGV.', vista: ReporteGastos },
   valorizado: { texto: 'Valorizado', titulo: 'Reporte de lo valorizado', que: 'Las valorizaciones que cierran entre dos fechas, contra lo programado y lo gastado. Sin IGV.', vista: ReporteValorizado },
+  personal: { texto: 'Personal', titulo: 'Reporte del personal', que: 'Quiénes trabajaron entre dos fechas, su asistencia, sus horas y lo que costaron.', vista: ReportePersonal },
 }
 const cargando = ref(true)
 const proyecto = computed(() => proyectos.value.find((p) => p.id === proyectoId.value))
+/** Los de la obra elegida; sin elegir, los que ve en alguna. */
+const suyos = computed(() => Object.keys(REPORTES).filter((k) => (proyecto.value ? [proyecto.value] : proyectos.value).some((p) => p.reportes.includes(k))))
+const cual = computed({ get: () => (suyos.value.includes(elegido.value) ? elegido.value : suyos.value[0] || 'gastos'), set: (k) => (elegido.value = k) })
 onMounted(async () => {
   try {
     proyectos.value = (await opcionesReportes(props.quien)).proyectos
     if (proyectos.value.length === 1) proyectoId.value = proyectos.value[0].id
+    else if (proyectos.value.filter((p) => p.reportes.includes('gastos')).length === 1) proyectoId.value = proyectos.value.find((p) => p.reportes.includes('gastos')).id
   } catch (e) {
     ElMessage.error(e?.response?.data?.message || 'No se pudieron cargar las obras.')
   } finally {
@@ -40,10 +46,10 @@ onMounted(async () => {
         <el-option v-for="p in proyectos" :key="p.id" :value="p.id" :label="nombreProyecto(p)" />
       </el-select>
     </div>
-    <el-radio-group v-model="cual" class="mb-4" data-cual-reporte>
-      <el-radio-button v-for="(r, k) in REPORTES" :key="k" :value="k" :data-reporte="k">{{ r.texto }}</el-radio-button>
+    <el-radio-group v-if="suyos.length > 1" v-model="cual" class="mb-4" data-cual-reporte>
+      <el-radio-button v-for="k in suyos" :key="k" :value="k" :data-reporte="k">{{ REPORTES[k].texto }}</el-radio-button>
     </el-radio-group>
     <component :is="REPORTES[cual].vista" v-if="proyecto" :quien="quien" :proyecto="proyecto" />
-    <el-empty v-else-if="!cargando" :description="proyectos.length ? 'Elige un proyecto' : 'Todavía no hay proyectos con presupuesto'" />
+    <el-empty v-else-if="!cargando" :description="proyectos.length ? 'Elige un proyecto' : 'Todavía no hay proyectos'" />
   </div>
 </template>

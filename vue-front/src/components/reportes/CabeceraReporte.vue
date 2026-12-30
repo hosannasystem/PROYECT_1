@@ -10,7 +10,7 @@ import { descargarArchivo } from '@/utils/descargarArchivo'
 const props = defineProps({
   quien: { type: String, required: true },
   proyecto: { type: Object, required: true },
-  cual: { type: String, required: true }, // 'gastos' | 'valorizado'
+  cual: { type: String, required: true }, // 'gastos' | 'valorizado' | 'personal'
   datos: { type: Object, required: true },
 })
 defineEmits(['cambio'])

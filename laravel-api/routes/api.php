@@ -1047,12 +1047,14 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/fuera-pr
     Route::get('/{presupuesto}/destinos', [FueraPresupuestoController::class, 'destinos'])->whereNumber('presupuesto');
     Route::post('/{presupuesto}/decidir', [FueraPresupuestoController::class, 'decidir'])->whereNumber('presupuesto');
 });
-// «Reportes»: los mismos que ven el presupuesto de la obra; el gerente, desde /staff.
+// «Reportes»: los mismos que ven el presupuesto de la obra y, solo el de personal, Recursos Humanos; el gerente, desde /staff.
 foreach (['empleado' => ['actor:empleado'], 'staff' => ['actor:staff', 'permission:proyectos.administrar']] as $quien => $permisos) {
     Route::middleware(['auth:sanctum', ...$permisos])->prefix("$quien/reportes")->group(function () {
         Route::get('/opciones', [ReporteObraController::class, 'opciones']);
         Route::get('/{proyecto}/gastos', [ReporteObraController::class, 'gastos'])->whereNumber('proyecto');
         Route::get('/{proyecto}/gastos/{formato}', [ReporteObraController::class, 'documentoGastos'])->whereNumber('proyecto')->whereIn('formato', ['excel', 'pdf']);
+        Route::get('/{proyecto}/personal', [ReporteObraController::class, 'personal'])->whereNumber('proyecto');
+        Route::get('/{proyecto}/personal/{formato}', [ReporteObraController::class, 'documentoPersonal'])->whereNumber('proyecto')->whereIn('formato', ['excel', 'pdf']);
         Route::get('/{proyecto}/valorizado', [ReporteObraController::class, 'valorizado'])->whereNumber('proyecto');
         Route::get('/{proyecto}/valorizado/{formato}', [ReporteObraController::class, 'documentoValorizado'])->whereNumber('proyecto')->whereIn('formato', ['excel', 'pdf']);
     });

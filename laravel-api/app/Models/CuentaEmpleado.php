@@ -206,7 +206,7 @@ class CuentaEmpleado extends Authenticatable
             // «Stock de mi área»: solo si lo que pidió su área tiene stock en algún almacén.
             'stock_mi_area' => AlcanceStock::de($this, 'area')?->tieneStock() ?? false,
             // «Presupuesto base»: residente de obra, Control de proyecto y administrador corporativo.
-            've_presupuesto' => Presupuesto::veAlguno($this),
+            've_presupuesto' => $vePresupuesto = Presupuesto::veAlguno($this),
             // «Cronograma»: los que esperan su conformidad como residente.
             'cronogramas_por_conformar' => Cronograma::porConformar($this),
             // «Resumen de metrados»: las cerradas que esperan su conformidad y las observadas que debe corregir.
@@ -219,7 +219,9 @@ class CuentaEmpleado extends Authenticatable
             'configura_vales' => $corporativo = AprobacionPrecios::administradoresCorporativos($this->empresa_id)->where('cuenta_empleado_id', $this->id)->exists(),
             've_control_gasto' => $corporativo,
             // «Planilla quincenal»: la sube el administrador corporativo; Recursos Humanos la ve.
-            've_planillas' => $corporativo || Trabajador::proyectosDe($this)->isNotEmpty(),
+            've_planillas' => $vePlanillas = $corporativo || Trabajador::proyectosDe($this)->isNotEmpty(),
+            // «Reportes»: con el presupuesto, todos; con las planillas, el de personal.
+            've_reportes' => $vePresupuesto || $vePlanillas,
             // «Fuera de presupuesto»: compras que esperan que decida de dónde salen.
             'fuera_por_decidir' => $corporativo ? FueraPresupuesto::pendientes($this->empresa_id) : 0,
             // «Vales de salida»: trabaja en un área de proyecto cuyo proyecto tiene almacén.

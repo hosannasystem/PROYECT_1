@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Empresa;
 use Illuminate\Support\Carbon;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Chart\Chart;
 use PhpOffice\PhpSpreadsheet\Chart\DataSeries;
@@ -43,6 +44,12 @@ abstract class ReporteObraDocumento
         return ['nombre' => "$nombre.xlsx", 'contenido' => $contenido];
     }
 
+    /** 2 → B, 28 → AB. */
+    protected static function col(int $n): string
+    {
+        return Coordinate::stringFromColumnIndex($n);
+    }
+
     protected static function simbolo(array $d): string
     {
         return $d['moneda'] === 'USD' ? 'US$' : 'S/';
@@ -60,7 +67,7 @@ abstract class ReporteObraDocumento
         $h->setShowGridlines(false);
         $h->getColumnDimension('A')->setWidth(1);
         foreach ($anchos as $i => $ancho) {
-            $h->getColumnDimension(chr(ord('B') + $i))->setWidth($ancho);
+            $h->getColumnDimension(self::col($i + 2))->setWidth($ancho);
         }
         ReporteDiarioDocumento::logo($h, $empresa, 'B1', 105, 40);
         $h->mergeCells('B1:B2')->mergeCells("C1:{$ultima}2");
@@ -106,9 +113,9 @@ abstract class ReporteObraDocumento
     protected static function titulos(Worksheet $h, int $f, array $titulos): void
     {
         foreach (array_values($titulos) as $i => $t) {
-            self::texto($h, chr(ord('B') + $i).$f, $t);
+            self::texto($h, self::col($i + 2).$f, $t);
         }
-        $rango = "B$f:".chr(ord('A') + count($titulos)).$f;
+        $rango = "B$f:".self::col(count($titulos) + 1).$f;
         $s = $h->getStyle($rango);
         $s->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
         self::fondo($h, $rango, '1F497D');

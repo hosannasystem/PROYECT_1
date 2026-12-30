@@ -410,11 +410,11 @@ export default [
     meta: { actor: 'empleado', perfil: 've_presupuesto' },
   },
   {
-    // «Reportes»: lo gastado y lo valorizado entre dos fechas.
+    // «Reportes»: lo gastado, lo valorizado y el personal entre dos fechas (RRHH, solo el personal).
     path: '/empleado/reportes',
     name: 'empleado-reportes',
     component: () => import('@/views/empleado/Reportes.vue'),
-    meta: { actor: 'empleado', perfil: 've_presupuesto' },
+    meta: { actor: 'empleado', perfil: 've_reportes' },
   },
   {
     // «Control del gasto»: solo el administrador corporativo (muestra precios).
