@@ -48,7 +48,8 @@ const materiales = computed(() => {
   })
 })
 const detallesPedidos = (row) => row.detalles.filter((x) => Number(x.pedido))
-const detallesComprados = (row) => row.detalles.filter((x) => x.precio_compra !== null)
+/** Los precios de esos detalles, en su mismo orden; vacío si ninguno se compró. */
+const preciosDetalle = (row) => (detallesPedidos(row).some((x) => x.precio_compra !== null) ? detallesPedidos(row) : [])
 const detallesSinPedir = (row) => row.detalles.filter((x) => !x.compras.length).map((x) => `${x.insumo} (${x.unidad})`).join(', ')
 const pasaPrecio = (row, x) => row.precio_apu !== null && x.unidad === row.unidad && Number(x.precio_compra) > Number(row.precio_apu)
 const MONTOS = ['presupuestado', 'gastado', 'en_tramite', 'saldo']
@@ -100,22 +101,22 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
             </template>
           </el-table-column>
           <el-table-column label="Insumo" min-width="170">
-            <template #default="{ row }">{{ row.insumo }} <span class="text-gray-500">({{ row.unidad }})</span><div v-if="row.quitado" class="text-xs text-gray-500">Ya no está en el APU</div></template>
+            <template #default="{ row }">{{ row.insumo }} <span class="text-gray-500">({{ row.unidad }})</span><div v-if="row.quitado" class="text-xs text-gray-500">Ya no está en el APU</div><div v-for="x in detallesPedidos(row)" :key="x.insumo + x.unidad" class="text-xs text-gray-500" data-nombre-detalle>Pedido como {{ x.insumo }} ({{ x.unidad }})</div></template>
           </el-table-column>
           <el-table-column label="Cantidad presupuestada" width="115" align="right"><template #default="{ row }">{{ row.detalle ? 'Detalle' : numeroS10(row.necesita, 4) }}</template></el-table-column>
-          <el-table-column label="Cantidad pedida" width="125" align="right">
+          <el-table-column label="Cantidad pedida" width="90" align="right">
             <template #default="{ row }">
               <span v-if="Number(row.pedido) || !detallesPedidos(row).length" :class="{ 'text-red-600 font-semibold': row.pasa_cantidad }">{{ numeroS10(row.pedido, 4) }}</span>
-              <div v-for="x in detallesPedidos(row)" :key="x.insumo + x.unidad" class="leading-4" data-pedido-detalle>{{ numeroS10(x.pedido, 4) }}<div class="text-xs text-gray-500">{{ x.unidad }} de {{ x.insumo }}</div></div>
+              <div v-for="x in detallesPedidos(row)" :key="x.insumo + x.unidad" class="leading-4" data-pedido-detalle>{{ numeroS10(x.pedido, 4) }}<div class="text-xs text-gray-500">{{ x.unidad }}</div></div>
             </template>
           </el-table-column>
           <el-table-column label="Precio APU" width="95" align="right"><template #default="{ row }">{{ numeroS10(row.precio_apu, 4) }}</template></el-table-column>
           <el-table-column label="Precio de compra" width="135" align="right">
             <template #default="{ row }">
               <span v-if="row.precio_compra !== null" :class="{ 'text-red-600 font-semibold': pasaPrecio(row, row) }">{{ numeroS10(row.precio_compra, 4) }}</span>
-              <div v-for="x in detallesComprados(row)" :key="x.insumo + x.unidad" class="leading-4" data-precio-detalle>
-                <span :class="{ 'text-red-600 font-semibold': pasaPrecio(row, x) }">{{ numeroS10(x.precio_compra, 4) }}</span>
-                <div class="text-xs text-gray-500">por {{ x.unidad }} de {{ x.insumo }}</div>
+              <div v-for="x in preciosDetalle(row)" :key="x.insumo + x.unidad" class="leading-4" data-precio-detalle>
+                <span :class="{ 'text-red-600 font-semibold': pasaPrecio(row, x) }">{{ x.precio_compra === null ? '—' : numeroS10(x.precio_compra, 4) }}</span>
+                <div class="text-xs text-gray-500">por {{ x.unidad }}</div>
               </div>
             </template>
           </el-table-column>
