@@ -37,7 +37,7 @@ function poner(id, campo, v) {
 }
 const ESTILO = 'rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-2 py-1.5 text-center text-sm'
 const CAJA = `w-14 ${ESTILO}`
-const CAJA_H = `w-24 ${ESTILO}`
+const CAJA_H = `w-[4.6rem] ${ESTILO}`
 </script>
 
 <template>
