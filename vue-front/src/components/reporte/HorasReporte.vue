@@ -14,6 +14,7 @@ const props = defineProps({
   otros: { type: Array, default: () => [] },
   personal: { type: Array, default: () => [] }, // los trabajadores de la obra
   avisos: { type: Object, default: () => ({}) },
+  reparto: { type: Object, default: () => ({}) }, // de repartoPersonal
   errores: { type: Object, default: () => ({}) },
 })
 const TIPOS = { mano_obra: 'Mano de obra', equipo: 'Equipo' }
@@ -92,7 +93,7 @@ const demas = (f) => f.reales > f.apu
             {{ row.descripcion }}
             <span class="text-xs text-gray-500">{{ TIPOS[row.tipo] }}</span>
             <el-button v-if="row.agregado" link type="danger" size="small" :icon="Delete" class="ml-1" aria-label="Quitar" @click="quitar(row.partida, row.clave)" />
-            <PersonalReporte v-if="row.tipo === 'mano_obra' && (edita || gente(row).length)" :gente="gente(row)" :cargo="row.descripcion" :lista="personal" :avisos="avisos" :edita="edita" @cambio="sumar(row)" />
+            <PersonalReporte v-if="row.tipo === 'mano_obra' && (edita || gente(row).length)" :gente="gente(row)" :cargo="row.descripcion" :lista="personal" :avisos="avisos" :reparto="reparto" :edita="edita" @cambio="sumar(row)" />
             <template v-if="refuerzo(row)">
               <el-input v-if="edita" v-model="escrito[row.partida.id].refuerzo[row.clave]" size="small" maxlength="200" placeholder="Motivo del refuerzo (opcional)" class="mt-1 max-w-80" :data-motivo-refuerzo="row.descripcion" @input="delete errores[row.partida.id]" />
               <div v-else-if="row.motivo_refuerzo" class="text-xs text-gray-500" :data-motivo-refuerzo="row.descripcion">Refuerzo: {{ row.motivo_refuerzo }}</div>

@@ -46,14 +46,24 @@ export function horasPersona(v) {
   const n = horasEscritas(v)
   return n === null || (n > 0 && n <= 24) ? n : NaN
 }
-/** Lo que hay que avisar de cada trabajador según su tareo de ese día. gente: [{ trabajador_id, horas }] de todas las partidas. */
-export function avisosPersonal(lista, gente) {
-  const van = {}
-  for (const g of gente) van[g.trabajador_id] = (van[g.trabajador_id] || 0) + (horasPersona(g.horas) || 0)
+const dosDecimales = (n) => Math.round(n * 100) / 100
+/**
+ * Cómo se reparte el día de cada trabajador. puestos: [{ trabajador_id, horas, item, cargo }] de todas las partidas.
+ * Por id: { puestos, total (con lo de otras obras), quedan: horas de su tareo sin repartir (negativo si se pasa; null sin tareo o si no asistió) }.
+ */
+export function repartoPersonal(lista, puestos) {
+  return Object.fromEntries(lista.map((t) => {
+    const suyos = puestos.filter((x) => x.trabajador_id === t.id)
+    const total = dosDecimales(suyos.reduce((s, x) => s + (horasPersona(x.horas) || 0), Number(t.otras_horas)))
+    return [t.id, { puestos: suyos, total, quedan: t.tareo?.asistio ? dosDecimales(Number(t.tareo.horas) - total) : null }]
+  }))
+}
+/** Lo que hay que avisar de cada trabajador según su tareo de ese día. reparto: el de repartoPersonal. */
+export function avisosPersonal(lista, reparto) {
   const avisos = {}
   for (const t of lista) {
-    if (!(t.id in van)) continue
-    const total = Math.round((van[t.id] + Number(t.otras_horas)) * 100) / 100
+    const { puestos, total } = reparto[t.id]
+    if (!puestos.length) continue
     if (t.tareo && !t.tareo.asistio) avisos[t.id] = `En el tareo de este día figura «${t.tareo.letra}».`
     else if (total > (t.tareo ? Number(t.tareo.horas) : 24)) avisos[t.id] = `Suma ${total} horas en el día${t.tareo ? ` y su tareo tiene ${Number(t.tareo.horas)}` : ''}.`
   }

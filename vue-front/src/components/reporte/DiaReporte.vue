@@ -11,9 +11,10 @@ import { useFiltrosColumna } from '@/composables/useFiltrosColumna'
 import FiltroColumna from '@/components/presupuesto/FiltroColumna.vue'
 import HorasReporte from './HorasReporte.vue'
 import ConsumoPartida from './ConsumoPartida.vue'
+import PersonalDelDia from './PersonalDelDia.vue'
 import FotosReporte from './FotosReporte.vue'
 import ComentariosReporte from './ComentariosReporte.vue'
-import { ESTADOS_REPORTE, fechaConDia, fechaHora, avanceDe, metradoEscrito, avisosPersonal, conVale, consumeDeMas } from '@/utils/reporteDiario'
+import { ESTADOS_REPORTE, fechaConDia, fechaHora, avanceDe, metradoEscrito, repartoPersonal, avisosPersonal, conVale, consumeDeMas } from '@/utils/reporteDiario'
 import { useAuthStore } from '@/stores/AuthStore'
 
 /** El reporte de un día: las partidas que tocan, su metrado de hoy y la revisión de Control de proyecto. */
@@ -103,8 +104,13 @@ function abrirConsumo(p) {
   consumo.value = p
   verConsumo.value = true
 }
-/** Avisos del personal: sus horas de todas las partidas contra su tareo. */
-const avisos = computed(() => avisosPersonal(datos.value?.personal || [], conMetrado.value.flatMap((p) => (edita.value ? Object.values(escrito[p.id].personal).flat() : p.personal))))
+/** Las horas de cada trabajador en todas las partidas del día, contra su tareo. */
+const reparto = computed(() => repartoPersonal(datos.value?.personal || [], conMetrado.value.flatMap((p) => {
+  const cargos = Object.fromEntries([...p.recursos, ...p.horas, ...escrito[p.id].otros].map((x) => [x.clave, x.descripcion]))
+  const gente = edita.value ? Object.entries(escrito[p.id].personal).flatMap(([clave, g]) => g.map((x) => ({ ...x, clave }))) : p.personal
+  return gente.map((x) => ({ trabajador_id: x.trabajador_id, horas: x.horas, item: p.item, cargo: cargos[x.clave] }))
+})))
+const avisos = computed(() => avisosPersonal(datos.value?.personal || [], reparto.value))
 const foto = () => JSON.stringify(Object.entries(escrito).filter(([, x]) => String(x.metrado).trim() !== '').map(([id, x]) => [id, x.metrado, x.motivo, ...[x.horas, x.cuadrilla, x.refuerzo].map((y) => Object.entries(y).filter(([, h]) => !vacio(h))), Object.entries(x.personal).filter(([, g]) => g.length), Object.entries(x.insumos).filter(([, n]) => !vacio(n)), x.herramientas.filter((h) => !vacio(h.nombre) || !vacio(h.cantidad))]))
 const sucio = () => (edita.value && foto() !== guardado) || !!cuadroComentarios.value?.sucio()
 const sinComentar = computed(() => (datos.value?.comentarios || []).filter((x) => !x.texto).map((x) => x.titulo))
@@ -308,7 +314,8 @@ onBeforeRouteLeave(salir)
 
       <FotosReporte v-if="vioFotos" v-show="hoja === 'fotos'" ref="cuadroFotos" :quien="quien" :proyecto-id="proyecto.id" :fecha="fecha" :fotos="datos.fotos" :max="datos.max_fotos" :cambios="r?.cambios ?? 0" :edita="edita" :correos="r?.correos ?? ''" :correo-en="r?.correo_en ?? ''" @cambio="anexos" />
       <ComentariosReporte v-show="hoja === 'comentarios'" ref="cuadroComentarios" :proyecto-id="proyecto.id" :fecha="fecha" :comentarios="datos.comentarios" @cambio="anexos" />
-      <HorasReporte v-if="hoja === 'horas'" :partidas="conHoras" :escrito="escrito" :edita="edita" :otros="datos.otros_recursos" :personal="datos.personal" :avisos="avisos" :errores="erroresHoras" />
+      <HorasReporte v-if="hoja === 'horas'" :partidas="conHoras" :escrito="escrito" :edita="edita" :otros="datos.otros_recursos" :personal="datos.personal" :avisos="avisos" :reparto="reparto" :errores="erroresHoras" />
+      <PersonalDelDia v-if="hoja === 'horas'" :lista="datos.personal" :reparto="reparto" :avisos="avisos" :adicional="!!proyecto.es_adicional" />
       <el-table v-show="hoja === 'metrados'" :data="visibles" row-key="id" border size="small" max-height="62vh" data-partidas>
         <el-table-column min-width="110" show-overflow-tooltip><template #header><FiltroColumna v-bind="encabezado('grupo')" @update:model-value="(v) => filtrar('grupo', v)" /></template><template #default="{ row }">{{ row.grupo }}</template></el-table-column>
         <el-table-column prop="item" width="90"><template #header><FiltroColumna v-bind="encabezado('item')" @update:model-value="(v) => filtrar('item', v)" /></template></el-table-column>
@@ -352,7 +359,7 @@ onBeforeRouteLeave(salir)
           <el-option v-for="p in otras" :key="p.id" :value="p.id" :label="`${p.item} ${p.descripcion}`" />
         </el-select>
       </div>
-      <ConsumoPartida v-model="verConsumo" :partida="consumo" :escrito="escrito" :edita="edita" :otros="datos.otros_recursos" :errores="erroresHoras" :personal="datos.personal" :avisos="avisos" :errores-insumos="erroresInsumos" />
+      <ConsumoPartida v-model="verConsumo" :partida="consumo" :escrito="escrito" :edita="edita" :otros="datos.otros_recursos" :errores="erroresHoras" :personal="datos.personal" :avisos="avisos" :reparto="reparto" :errores-insumos="erroresInsumos" />
     </template>
   </div>
 </template>
