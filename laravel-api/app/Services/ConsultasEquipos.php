@@ -25,7 +25,8 @@ use Illuminate\Validation\ValidationException;
  * - Solo cuentan los partes que el operador ya realizó (o aceptó), aunque
  *   falte aprobarlos. «sin_contar» dice cuántos quedaron fuera.
  * - Puntos de engrase: solo las hojas aprobadas; «aviso» dice cuántas faltan.
- * - Todos los reportes son una tabla igual (columnas, filas, totales), para que
+ * - El resumen de horómetro va aparte (ResumenHorometro).
+ * - Todos los demás reportes son una tabla igual (columnas, filas, totales), para que
  *   la pantalla, el PDF y el Excel muestren lo mismo.
  */
 class ConsultasEquipos
@@ -310,7 +311,7 @@ class ConsultasEquipos
         return $desde === null ? $q : $q->whereBetween($campo, [$desde, $hasta]);
     }
 
-    private static function equipo(Proyecto $p, mixed $id): ?Equipo
+    public static function equipo(Proyecto $p, mixed $id): ?Equipo
     {
         if (MasterEquipos::texto($id) === null) {
             return null;
@@ -321,7 +322,7 @@ class ConsultasEquipos
     }
 
     /** @return array{0: ?string, 1: ?string} */
-    private static function fechas(mixed $desde, mixed $hasta, bool $obligatorias): array
+    public static function fechas(mixed $desde, mixed $hasta, bool $obligatorias): array
     {
         if (! $obligatorias && MasterEquipos::texto($desde) === null && MasterEquipos::texto($hasta) === null) {
             return [null, null];

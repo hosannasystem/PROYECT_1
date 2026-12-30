@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\PerteneceAEmpresa;
 use App\Services\AccesoAcciones;
 use App\Services\AccesoActas;
+use App\Services\AccesoConsultas;
 use App\Services\AccesoFuerzaLaboral;
 use App\Services\AccesoHistorial;
 use App\Services\AccesoKardexEpp;
@@ -198,6 +199,8 @@ class CuentaEmpleado extends Authenticatable
             'engrases_pendientes' => EngrasesEquipos::pendientes($this),
             // «Actas de inspección»: personal de equipos (las llena), y administradores, Producción y Control de proyecto (solo ver).
             've_actas_equipos' => AccesoActas::proyectos($this)->isNotEmpty(),
+            // «Consultas de equipos»: los mismos, y el Residente solo el resumen de horómetro.
+            've_consultas_equipos' => AccesoConsultas::proyectos($this)->isNotEmpty(),
             'actas_pendientes' => ActasEquipos::pendientes($this),
             // «Operadores de equipos»: jefe de equipos, asistente y Producción asignan; el controlador mira.
             've_operadores_equipos' => OperadoresEquipos::proyectos($this)->isNotEmpty(),

@@ -138,10 +138,14 @@ const NAV = computed(() => {
   if (authStore.empleado?.ve_actividades_control && !opciones.includes(ACTIVIDADES_CONTROL)) opciones.push(ACTIVIDADES_CONTROL)
   // «Mantenimiento de equipos» y «Puntos de engrase»: los mismos que «Equipos».
   if (opciones.includes(EQUIPOS)) opciones.splice(opciones.indexOf(EQUIPOS) + 1, 0, { to: '/empleado/mantenimiento-equipos', label: 'Mantenimiento', icon: Tools, pendientes: authStore.empleado.mantenimientos_pendientes }, { to: '/empleado/engrases-equipos', label: 'Puntos de engrase', icon: Operation, pendientes: authStore.empleado.engrases_pendientes })
-  // «Actas de inspección» y «Consultas de equipos»: personal de equipos, administradores, Producción y Control de proyecto.
+  // «Actas de inspección» y «Consultas de equipos»: personal de equipos, administradores, Producción y Control de proyecto. El Residente, solo consultas.
   if (authStore.empleado?.ve_actas_equipos) {
     const i = opciones.findIndex((o) => o.to === '/empleado/engrases-equipos')
-    opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/actas-equipos', label: 'Actas de inspección', icon: DocumentChecked, pendientes: authStore.empleado.actas_pendientes }, { to: '/empleado/consultas-equipos', label: 'Consultas de equipos', icon: DataLine })
+    opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/actas-equipos', label: 'Actas de inspección', icon: DocumentChecked, pendientes: authStore.empleado.actas_pendientes })
+  }
+  if (authStore.empleado?.ve_consultas_equipos) {
+    const i = opciones.findIndex((o) => o.to === '/empleado/actas-equipos')
+    opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/consultas-equipos', label: 'Consultas de equipos', icon: DataLine })
   }
   // «Partes de equipos» y «Paradas de equipos»: personal de equipos, Producción, Residente y Control de proyecto.
   if (authStore.empleado?.ve_partes_equipos) {

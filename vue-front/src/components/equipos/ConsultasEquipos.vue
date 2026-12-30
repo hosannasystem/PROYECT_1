@@ -2,12 +2,13 @@
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { opcionesConsultas, verConsulta, descargarConsulta } from '@/api/consultasEquipos'
+import ResumenHorometro from '@/components/equipos/ResumenHorometro.vue'
 import { descargarArchivo } from '@/utils/descargarArchivo'
 import { errorDe } from '@/utils/trasladoAlmacen'
 
 /**
  * «Consultas de equipos» (solo ver): estado de hoy, combustible, horas, km e
- * historial de un equipo, con filtro por fechas y equipo, y Excel y PDF.
+ * historial de un equipo, y resumen de horómetro, con filtro por fechas y equipo, y Excel y PDF.
  */
 const props = defineProps({
   quien: { type: String, required: true }, // 'empleado' | 'staff'
@@ -15,7 +16,7 @@ const props = defineProps({
   solo: { type: String, default: null },
   proyecto: { type: Number, default: null },
 })
-const REPORTES = [['estado', 'Estado de equipos'], ['combustible', 'Combustible'], ['horas', 'Horas trabajadas'], ['km', 'Km recorridos'], ['engrase', 'Puntos de engrase'], ['historial', 'Historial del equipo']]
+const REPORTES = [['estado', 'Estado de equipos'], ['combustible', 'Combustible'], ['horas', 'Horas trabajadas'], ['horometro', 'Resumen de horómetro'], ['km', 'Km recorridos'], ['engrase', 'Puntos de engrase'], ['historial', 'Historial del equipo']]
 const cargando = ref(true)
 const bajando = ref('')
 const proyectos = ref([])
@@ -24,12 +25,18 @@ const reporte = ref(props.solo || 'estado')
 const equipoId = ref(null)
 const equipos = ref([])
 const fechas = ref(null)
+const hoy = ref('')
 const d = ref(null)
 const aviso = ref('')
 const conFechas = computed(() => reporte.value !== 'estado')
-// En horas solo hay pesados y en km, livianos.
+// Estos reportes son de un solo equipo.
+const deUno = computed(() => ['historial', 'horometro'].includes(reporte.value))
+// El Residente solo ve el resumen de horómetro.
+const reportes = computed(() => REPORTES.filter(([r]) => proyectos.value.find((p) => p.id === proyectoId.value)?.reportes.includes(r)))
+const hayDatos = computed(() => (reporte.value === 'horometro' ? !!d.value?.resumen : !!d.value?.filas.length))
+// En horas y horómetro solo hay pesados y en km, livianos.
 const delReporte = computed(() => {
-  const tipo = { horas: 'pesado', km: 'liviano' }[reporte.value]
+  const tipo = { horas: 'pesado', horometro: 'pesado', km: 'liviano' }[reporte.value]
   return equipos.value.filter((e) => !tipo || e.tipo === tipo)
 })
 const filtro = () => ({
@@ -49,6 +56,11 @@ async function cargar() {
     if (n !== pedido) return
     d.value = r
     equipos.value = r.equipos
+    // El resumen es de un equipo: se abre con el primero.
+    if (reporte.value === 'horometro' && !equipoId.value && delReporte.value.length) {
+      equipoId.value = (delReporte.value.find((e) => e.activo) || delReporte.value[0]).id
+      await cargar()
+    }
   } catch (e) {
     if (n === pedido) aviso.value = Object.values(e?.response?.data?.errors || {})[0]?.[0] || errorDe(e, 'No se pudo cargar el reporte.')
   } finally {
@@ -59,17 +71,20 @@ function cambiarProyecto() {
   equipoId.value = null
   equipos.value = []
   if (reporte.value === 'historial') reporte.value = 'estado'
+  if (!reportes.value.some(([r]) => r === reporte.value)) reporte.value = reportes.value[0][0]
   cargar()
 }
 function cambiarReporte(r) {
   reporte.value = r
+  if (r !== 'historial' && !fechas.value) fechas.value = [`${hoy.value.slice(0, 8)}01`, hoy.value]
   if (!delReporte.value.some((e) => e.id === equipoId.value)) equipoId.value = null
   cargar()
 }
+const nombreArchivo = () => (reporte.value === 'horometro' ? `resumen-horometro-${d.value.resumen.codigo}-${d.value.resumen.desde}-${d.value.resumen.hasta}` : `equipos-${reporte.value}`)
 async function descargar(formato) {
   bajando.value = formato
   try {
-    descargarArchivo(await descargarConsulta(props.quien, proyectoId.value, reporte.value, formato, filtro()), `equipos-${reporte.value}.${formato === 'pdf' ? 'pdf' : 'xlsx'}`)
+    descargarArchivo(await descargarConsulta(props.quien, proyectoId.value, reporte.value, formato, filtro()), `${nombreArchivo()}.${formato === 'pdf' ? 'pdf' : 'xlsx'}`)
   } catch (e) {
     // El motivo llega dentro del archivo (Blob).
     let motivo = ''
@@ -86,7 +101,9 @@ onMounted(async () => {
     const r = await opcionesConsultas(props.quien)
     proyectos.value = r.proyectos
     proyectoId.value = props.proyecto || r.proyectos[0].id
+    hoy.value = r.hoy
     fechas.value = [`${r.hoy.slice(0, 8)}01`, r.hoy]
+    if (!props.solo) reporte.value = reportes.value[0][0]
     await cargar()
   } catch (e) {
     cargando.value = false
@@ -108,16 +125,16 @@ const aLaDerecha = (c) => (['numero', 'minutos'].includes(c.clase) ? 'text-right
       <el-option v-for="p in proyectos" :key="p.id" :value="p.id" :label="`${p.codigo} — ${p.nombre}`" />
     </el-select>
     <div v-if="proyectoId && !solo" class="flex flex-wrap gap-2 mb-3">
-      <button v-for="[r, x] in REPORTES" :key="r" type="button" :class="[BOTON, reporte === r ? 'bg-[#002060] border-[#002060] text-white' : 'border-gray-300 dark:border-gray-700']" :data-reporte="r" @click="cambiarReporte(r)">{{ x }}</button>
+      <button v-for="[r, x] in reportes" :key="r" type="button" :class="[BOTON, reporte === r ? 'bg-[#002060] border-[#002060] text-white' : 'border-gray-300 dark:border-gray-700']" :data-reporte="r" @click="cambiarReporte(r)">{{ x }}</button>
     </div>
     <div v-if="proyectoId" class="flex flex-wrap items-center gap-2 mb-3 [&_.el-button]:!ml-0">
-      <el-select v-model="equipoId" :clearable="reporte !== 'historial'" filterable :placeholder="reporte === 'historial' ? 'Elige un equipo' : 'Todos los equipos'" class="!w-full sm:!w-72" data-campo="equipo" @change="cargar">
+      <el-select v-model="equipoId" :clearable="!deUno" filterable :placeholder="deUno ? 'Elige un equipo' : 'Todos los equipos'" class="!w-full sm:!w-72" data-campo="equipo" @change="cargar">
         <el-option v-for="e in delReporte" :key="e.id" :value="e.id" :label="`${e.codigo} — ${e.nombre}${e.activo ? '' : ' (ya no está activo)'}`" />
       </el-select>
       <div v-if="conFechas" class="w-full sm:w-72" data-campo="fechas">
         <el-date-picker v-model="fechas" type="daterange" format="DD/MM/YYYY" value-format="YYYY-MM-DD" start-placeholder="Desde" end-placeholder="Hasta" :clearable="reporte === 'historial'" unlink-panels class="!w-full" @change="cargar" />
       </div>
-      <template v-if="d?.filas.length">
+      <template v-if="hayDatos">
         <el-button type="success" plain :loading="bajando === 'pdf'" :disabled="!!bajando" data-boton="pdf" @click="descargar('pdf')">Descargar en PDF</el-button>
         <el-button type="success" plain :loading="bajando === 'excel'" :disabled="!!bajando" data-boton="excel" @click="descargar('excel')">Descargar en Excel</el-button>
       </template>
@@ -126,7 +143,11 @@ const aLaDerecha = (c) => (['numero', 'minutos'].includes(c.clase) ? 'text-right
     <div v-loading="cargando" class="min-h-40 space-y-3">
       <p v-if="aviso" class="text-sm text-red-600" data-aviso>{{ aviso }}</p>
       <p v-else-if="!cargando && proyectoId && !d" class="text-sm text-gray-500" data-elige>Elige un equipo para ver todo lo que pasó con él.</p>
-      <template v-if="d">
+      <template v-else-if="reporte === 'horometro'">
+        <ResumenHorometro v-if="d?.resumen" :r="d.resumen" />
+        <p v-else-if="d && !cargando" class="text-sm text-gray-500" data-vacio>No hay equipos pesados en este proyecto.</p>
+      </template>
+      <template v-else-if="d">
         <div v-if="d.totales.length" class="rounded-xl bg-[#0070c0] text-white px-4 py-3 font-semibold" data-totales>{{ d.totales.join(' · ') }}</div>
         <p v-if="d.aviso" class="text-sm text-amber-600" data-sin-contar>{{ d.aviso }}</p>
         <p v-if="!d.filas.length" class="text-sm text-gray-500" data-vacio>{{ reporte === 'estado' ? 'No hay equipos en este proyecto.' : 'No hay datos en esas fechas.' }}</p>

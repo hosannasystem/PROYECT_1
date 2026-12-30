@@ -1415,10 +1415,12 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
     });
 }
 
-// «Consultas de equipos» (solo ver): estado, combustible, horas, km e historial. Los mismos que ven las actas.
+// «Consultas de equipos» (solo ver): estado, combustible, horas, km e historial (los mismos que ven las actas) y resumen de horómetro (también el Residente).
 foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sanctum', 'actor:staff', 'permission:empleados.administrar']] as $actor => $mw) {
     Route::middleware($mw)->prefix("$actor/consultas-equipos")->group(function () {
         Route::get('/opciones', [ConsultaEquipoController::class, 'opciones']);
+        Route::get('/proyecto/{proyecto}/horometro', [ConsultaEquipoController::class, 'horometro'])->whereNumber('proyecto');
+        Route::get('/proyecto/{proyecto}/horometro/{formato}', [ConsultaEquipoController::class, 'horometroArchivo'])->whereNumber('proyecto')->whereIn('formato', ['pdf', 'excel']);
         Route::get('/proyecto/{proyecto}/{reporte}', [ConsultaEquipoController::class, 'ver'])->whereNumber('proyecto');
         Route::get('/proyecto/{proyecto}/{reporte}/pdf', [ConsultaEquipoController::class, 'pdf'])->whereNumber('proyecto');
         Route::get('/proyecto/{proyecto}/{reporte}/excel', [ConsultaEquipoController::class, 'excel'])->whereNumber('proyecto');
