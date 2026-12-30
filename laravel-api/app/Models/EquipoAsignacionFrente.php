@@ -15,7 +15,7 @@ class EquipoAsignacionFrente extends Model
 
     protected function casts(): array
     {
-        return ['desde' => 'date:Y-m-d', 'hasta' => 'date:Y-m-d'];
+        return ['desde' => 'date:Y-m-d', 'hasta' => 'date:Y-m-d', 'horas' => 'float'];
     }
 
     public function actividad(): BelongsTo

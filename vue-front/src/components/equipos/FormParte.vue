@@ -3,7 +3,8 @@ import { ref, computed, watch } from 'vue'
 import { Plus, Delete } from '@element-plus/icons-vue'
 import CampoParte from '@/components/equipos/CampoParte.vue'
 import MarcarConHoras from '@/components/equipos/MarcarConHoras.vue'
-import { medida, horas } from '@/utils/partesEquipos'
+import ResumenHoras from '@/components/equipos/ResumenHoras.vue'
+import { medida, horas, num, redondo, encendido } from '@/utils/partesEquipos'
 import { fechaCorta } from '@/utils/requerimiento'
 
 /**
@@ -25,6 +26,8 @@ const abastecimientoVacio = () => ({ fecha: props.parte.fecha, unidad: 'GALÓN',
 const t = (v) => (v === null || v === undefined ? '' : String(v))
 const textos = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, t(v)]))
 const marcas = (filas) => Object.fromEntries(filas.map((x) => [x.id, x.minutos ? { horas: String(Math.floor(x.minutos / 60)), minutos: String(x.minutos % 60).padStart(2, '0') } : { horas: '', minutos: '' }]))
+// Los tiempos: el horómetro de cada tramo, y en horas y minutos lo que fue con el motor apagado.
+const marcasTiempos = (filas) => Object.fromEntries(filas.map((x) => [x.id, { ...marcas([{ id: x.id, minutos: x.apagado }])[x.id], tramos: x.tramos.map(([a, b]) => ({ inicial: String(a), final: String(b) })) }]))
 const pesado = computed(() => props.parte.tipo === 'pesado')
 const mide = computed(() => medida(props.parte.tipo))
 const leer = (p) => ({
@@ -33,7 +36,7 @@ const leer = (p) => ({
   combustible: textos(p.combustible),
   viajes: p.viajes.length ? p.viajes.map(textos) : [viajeVacio()],
   actividades: marcas(p.actividades),
-  tiempos: marcas(p.tiempos),
+  tiempos: marcasTiempos(p.tiempos),
   abastecimientos: p.abastecimientos.map(textos),
   observaciones: t(p.observaciones),
 })
@@ -44,8 +47,6 @@ watch(f, () => emit('cambio', JSON.stringify(f.value) !== base), { deep: true })
 
 const abierto = computed(() => ['sin_terminar', 'observado'].includes(props.parte.situacion))
 const err = (c) => props.errores[c]?.[0] || ''
-const num = (v) => (/^\d+(\.\d+)?$/.test(String(v).trim()) ? Number(v) : null)
-const redondo = (n) => Math.round(n * 100) / 100
 const total = computed(() => {
   const [i, n] = [num(f.value.lectura_inicial), num(f.value.lectura_final)]
   return i === null || n === null || n < i ? null : redondo(n - i)
@@ -53,12 +54,21 @@ const total = computed(() => {
 const sumaKm = computed(() => redondo(f.value.viajes.reduce((s, v) => s + (num(v.km) || 0), 0)))
 // Una fila recién agregada y sin llenar no cuenta («1» viaje ya viene puesto).
 const llena = (v) => [v.descripcion, v.origen, v.destino, v.km].some((x) => String(x).trim())
-const minutosDe = (m) => (num(m.horas) || 0) * 60 + (num(m.minutos) || 0)
+const apagadoDe = (m) => (num(m.horas) || 0) * 60 + (num(m.minutos) || 0)
+const minutosDe = (m) => apagadoDe(m) + Math.round(encendido(m.tramos) * 60)
 const suma = (marcados) => Object.values(marcados).reduce((s, m) => s + minutosDe(m), 0)
 // Igual que el servidor: T, o el tiempo no productivo que más duró.
 const estado = computed(() => {
   const t = (props.parte.opciones?.tiempos || []).filter((x) => minutosDe(f.value.tiempos[x.id] || {}) > 0)
   return t.reduce((a, b) => (!a || minutosDe(f.value.tiempos[b.id]) > minutosDe(f.value.tiempos[a.id]) ? b : a), null) || { codigo: 'T', nombre: 'TRABAJANDO' }
+})
+// Mientras llena: el mismo cálculo que guarda el servidor (EquipoParte::resumenHoras).
+const resumen = computed(() => {
+  const marcados = Object.values(f.value.tiempos)
+  const enc = redondo(marcados.reduce((s, m) => s + encendido(m.tramos), 0))
+  const asignadas = props.parte.horas.asignadas
+  const productivas = pesado.value && total.value !== null ? redondo(total.value - enc) : null
+  return { asignadas, encendido: enc, apagado: redondo(marcados.reduce((s, m) => s + apagadoDe(m), 0) / 60), productivas, diferencia: asignadas === null || productivas === null ? null : redondo(productivas - asignadas) }
 })
 const lista = (marcados) => Object.entries(marcados).map(([id, m]) => ({ id: Number(id), ...m }))
 function guardar(terminar) {
@@ -70,6 +80,15 @@ const TITULO = 'font-semibold text-[#0070c0] dark:text-sky-400'
 
 <template>
   <form class="space-y-4" :data-form="`parte-${parte.tipo}`" @submit.prevent="guardar(false)">
+    <section :class="TARJETA" data-horas-asignadas>
+      <div class="flex items-center justify-between gap-3">
+        <h2 :class="TITULO">Horas asignadas</h2>
+        <b class="text-lg">{{ parte.horas.asignadas === null ? '—' : `${parte.horas.asignadas} h` }}</b>
+      </div>
+      <div v-for="(x, i) in parte.horas.detalle" :key="i" class="flex justify-between gap-3 text-sm"><span><b>{{ x.codigo }}</b> {{ x.nombre }}</span><span class="whitespace-nowrap">{{ x.horas }} h</span></div>
+      <p v-if="!parte.horas.detalle.length" class="text-xs text-gray-500">Producción todavía no asignó horas para este día.</p>
+    </section>
+
     <section :class="TARJETA">
       <h2 :class="TITULO">{{ mide.titulo }}</h2>
       <div class="grid grid-cols-2 gap-3">
@@ -127,9 +146,9 @@ const TITULO = 'font-semibold text-[#0070c0] dark:text-sky-400'
 
     <section :class="TARJETA">
       <h2 :class="TITULO">Tiempo no productivo</h2>
-      <p class="text-xs text-gray-500">Solo si el equipo estuvo parado. Marca por qué y pon cuánto tiempo.</p>
+      <p class="text-xs text-gray-500">Solo si el equipo estuvo parado. Marca por qué y pon {{ pesado ? 'el horómetro inicial y final. Si el motor estaba apagado, el horómetro no avanza: pon las horas y minutos.' : 'cuánto tiempo.' }}</p>
       <div v-if="err('tiempos')" class="text-xs text-red-500" data-error>{{ err('tiempos') }}</div>
-      <MarcarConHoras v-model="f.tiempos" nombre="tiempos" obligatorio color="#2e75b6" :opciones="parte.opciones.tiempos" :errores="errores" />
+      <MarcarConHoras v-model="f.tiempos" nombre="tiempos" obligatorio :horometro="pesado" color="#2e75b6" :opciones="parte.opciones.tiempos" :errores="errores" />
       <div class="flex justify-between items-center gap-3 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm">
         <span>ESTADO DE EQUIPO <span class="block text-xs text-gray-500">Se pone solo</span></span>
         <b class="text-right" :class="estado.codigo === 'T' ? 'text-green-700 dark:text-green-400' : 'text-red-600'" data-estado>{{ estado.codigo }} · {{ estado.nombre }}</b>
@@ -160,6 +179,11 @@ const TITULO = 'font-semibold text-[#0070c0] dark:text-sky-400'
     <section :class="TARJETA">
       <h2 :class="TITULO">Observaciones</h2>
       <el-input v-model="f.observaciones" type="textarea" :rows="3" maxlength="1000" placeholder="NO LLEGÓ LA CISTERNA" data-campo="observaciones" />
+    </section>
+
+    <section :class="TARJETA">
+      <h2 :class="TITULO">Resumen de horas</h2>
+      <ResumenHoras :horas="resumen" :total="total" :pesado="pesado" />
     </section>
 
     <div class="flex flex-col sm:flex-row gap-2 [&_.el-button]:!ml-0">

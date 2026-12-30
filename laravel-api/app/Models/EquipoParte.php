@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\HojaAprobable;
 use App\Models\Concerns\PerteneceAEmpresa;
+use App\Services\FrentesOperadores;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
@@ -27,7 +28,7 @@ class EquipoParte extends Model
     protected function casts(): array
     {
         return ['fecha' => 'date:Y-m-d', 'lectura_inicial' => 'float', 'lectura_final' => 'float', 'realizado_en' => 'datetime',
-            'digitado_en' => 'datetime', 'aprobado_en' => 'datetime', 'observado' => 'boolean', 'paso' => 'integer', 'version' => 'integer'];
+            'digitado_en' => 'datetime', 'aprobado_en' => 'datetime', 'observado' => 'boolean', 'paso' => 'integer', 'version' => 'integer', 'asignadas' => 'array'];
     }
 
     public function viajes(): HasMany
@@ -59,6 +60,32 @@ class EquipoParte extends Model
     public function total(): ?float
     {
         return $this->lectura_inicial === null || $this->lectura_final === null ? null : round($this->lectura_final - $this->lectura_inicial, 2);
+    }
+
+    /** Lo que Producción le asignó ese día; al terminar el parte queda como estaba. */
+    public function horasAsignadas(): array
+    {
+        return $this->realizado_en || $this->digitado_en ? $this->asignadas ?? [] : FrentesOperadores::horasDe($this->asignacion, $this->fecha->toDateString());
+    }
+
+    /**
+     * Horas asignadas contra trabajadas. El tiempo muerto con el motor
+     * encendido se resta del horómetro; con el motor apagado no, porque el
+     * horómetro no avanzó. En los livianos no hay horómetro.
+     */
+    public function resumenHoras(): array
+    {
+        $detalle = $this->horasAsignadas();
+        $asignadas = $detalle === [] ? null : round(array_sum(array_column($detalle, 'horas')), 2);
+        $encendido = round($this->tiempos->sum(fn ($t) => EquipoParteTiempo::encendido($t->tramos)), 2);
+        $productivas = $this->tipo !== 'pesado' || $this->total() === null ? null : round($this->total() - $encendido, 2);
+
+        return [
+            'detalle' => $detalle, 'asignadas' => $asignadas, 'encendido' => $encendido,
+            'apagado' => round($this->tiempos->sum(fn ($t) => $t->apagado()) / 60, 2),
+            'productivas' => $productivas,
+            'diferencia' => $asignadas === null || $productivas === null ? null : round($productivas - $asignadas, 2),
+        ];
     }
 
     /** Lo último que marcó el equipo antes de esa fecha y turno. */
@@ -103,7 +130,8 @@ class EquipoParte extends Model
             'abastecimientos' => $this->abastecimientos->map(fn ($a) => $a->only(['unidad', 'cantidad', 'interno', 'externo', 'vale']) + ['fecha' => $a->fecha->toDateString()]),
             'viajes' => $this->viajes->map->only(['descripcion', 'origen', 'destino', 'km', 'viajes']),
             'actividades' => $this->actividades->map(fn ($a) => ['id' => $a->control_actividad_id] + $a->only(['grupo', 'codigo', 'nombre', 'minutos'])),
-            'tiempos' => $this->tiempos->map(fn ($t) => ['id' => $t->equipo_tiempo_id] + $t->only(['grupo', 'codigo', 'nombre', 'minutos'])),
+            'tiempos' => $this->tiempos->map(fn ($t) => ['id' => $t->equipo_tiempo_id] + $t->only(['grupo', 'codigo', 'nombre', 'minutos']) + ['tramos' => $t->tramos ?? [], 'apagado' => $t->apagado()]),
+            'horas' => $this->resumenHoras(),
             'estado_nombre' => $this->estado === EquipoTiempo::TRABAJANDO ? 'TRABAJANDO' : $this->tiempos->firstWhere('codigo', $this->estado)?->nombre,
             'observaciones' => $this->observaciones,
         ];

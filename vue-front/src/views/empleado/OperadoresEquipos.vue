@@ -73,23 +73,24 @@ function proponer(equipo, asignacion) {
   const suyas = designadasHoy(equipo)
   return tenia.length ? tenia : suyas.length === 1 ? [suyas[0].id] : []
 }
+const horasDe = (asignacion) => Object.fromEntries((asignacion?.frentes || []).map((f) => [f.actividad_id, f.horas === null ? '' : String(f.horas)]))
 const conFrente = (a) => a.frentes.some((f) => !f.aviso)
 const frente = ref(null) // { equipo, asignacion, actividades, desde }
 function abrirFrente(equipo, asignacion) {
   errores.value = {}
-  frente.value = { equipo, asignacion, actividades: proponer(equipo, asignacion), desde: d.value.hoy }
+  frente.value = { equipo, asignacion, actividades: proponer(equipo, asignacion), horas: horasDe(asignacion), desde: d.value.hoy }
 }
-const guardarFrente = () => enviar(() => cambiarFrente(frente.value.asignacion.id, { actividades: frente.value.actividades, desde: frente.value.desde }), () => (frente.value = null))
+const guardarFrente = () => enviar(() => cambiarFrente(frente.value.asignacion.id, { actividades: frente.value.actividades, horas: frente.value.horas, desde: frente.value.desde }), () => (frente.value = null))
 
 // ── Asignar o cambiar ──
 const asignar = ref(null) // { equipo, turno, actual, trabajador_id, desde }
 function abrirAsignar(equipo, t) {
   errores.value = {}
-  asignar.value = { equipo, turno: t, actual: t.asignacion, trabajador_id: null, desde: d.value.hoy, actividades: proponer(equipo, t.asignacion) }
+  asignar.value = { equipo, turno: t, actual: t.asignacion, trabajador_id: null, desde: d.value.hoy, actividades: proponer(equipo, t.asignacion), horas: horasDe(t.asignacion) }
 }
 // Primero los que manejan ese tipo de equipo.
 const operadores = computed(() => [...(d.value?.operadores || [])].sort((a, b) => (b.maneja === asignar.value?.equipo.tipo) - (a.maneja === asignar.value?.equipo.tipo)))
-const guardarAsignar = () => enviar(() => asignarOperador(asignar.value.equipo.id, { trabajador_id: asignar.value.trabajador_id, turno: asignar.value.turno.turno, desde: asignar.value.desde, actividades: asignar.value.actividades }), () => (asignar.value = null))
+const guardarAsignar = () => enviar(() => asignarOperador(asignar.value.equipo.id, { trabajador_id: asignar.value.trabajador_id, turno: asignar.value.turno.turno, desde: asignar.value.desde, actividades: asignar.value.actividades, horas: asignar.value.horas }), () => (asignar.value = null))
 
 // ── Dejar el turno sin operador ──
 const terminar = ref(null) // { equipo, asignacion, hasta }
@@ -168,7 +169,7 @@ async function abrirHistorial(e) {
                   <div v-if="!row.turnos[i].asignacion.trabajador_activo" class="text-xs text-amber-600"><el-icon class="align-middle"><WarningFilled /></el-icon> Ya no está activo en la obra</div>
                   <div class="mt-1 text-xs" data-frente>
                     <div v-for="f in row.turnos[i].asignacion.frentes" :key="f.codigo">
-                      <span class="text-gray-500">Va a</span> <b>{{ f.codigo }}</b> {{ f.nombre }}
+                      <span class="text-gray-500">Va a</span> <b>{{ f.codigo }}</b> {{ f.nombre }}<b v-if="f.horas"> · {{ f.horas }} h por día</b>
                       <span v-if="f.aviso" class="text-amber-600">({{ f.aviso }}: elige otra)</span>
                     </div>
                     <div v-if="!conFrente(row.turnos[i].asignacion)" class="text-amber-600"><el-icon class="align-middle"><WarningFilled /></el-icon> Sin frente designado</div>
@@ -221,7 +222,7 @@ async function abrirHistorial(e) {
           <el-date-picker v-model="asignar.desde" type="date" format="DD/MM/YYYY" value-format="YYYY-MM-DD" :clearable="false" class="!w-full" />
           <div v-if="err('desde')" class="text-xs text-red-500 mt-1" data-error>{{ err('desde') }}</div>
         </div>
-        <ElegirFrente v-model="asignar.actividades" :opciones="opcionesFrente(asignar.equipo)" :designadas="!!designadasHoy(asignar.equipo).length" :error="err('actividades')" />
+        <ElegirFrente v-model="asignar.actividades" v-model:horas="asignar.horas" :error-horas="err('horas')" :opciones="opcionesFrente(asignar.equipo)" :designadas="!!designadasHoy(asignar.equipo).length" :error="err('actividades')" />
       </div>
       <template #footer>
         <el-button :disabled="guardando" @click="asignar = null">Cancelar</el-button>
@@ -232,7 +233,7 @@ async function abrirHistorial(e) {
     <el-dialog :model-value="!!frente" :title="frente ? `Frente de trabajo · ${frente.equipo.codigo}` : ''" width="min(480px, 94vw)" append-to-body @close="frente = null">
       <div v-if="frente" class="space-y-3" data-ventana="frente">
         <p class="text-sm"><b>{{ frente.asignacion.nombre }}</b> sigue con el equipo en el turno {{ frente.asignacion.turno }}: solo cambia a dónde va.</p>
-        <ElegirFrente v-model="frente.actividades" :opciones="opcionesFrente(frente.equipo)" :designadas="!!designadasHoy(frente.equipo).length" :error="err('actividades')" />
+        <ElegirFrente v-model="frente.actividades" v-model:horas="frente.horas" :error-horas="err('horas')" :opciones="opcionesFrente(frente.equipo)" :designadas="!!designadasHoy(frente.equipo).length" :error="err('actividades')" />
         <div>
           <label class="block text-sm mb-1">Desde</label>
           <el-date-picker v-model="frente.desde" type="date" format="DD/MM/YYYY" value-format="YYYY-MM-DD" :clearable="false" class="!w-full" />
@@ -278,7 +279,7 @@ async function abrirHistorial(e) {
           <p v-if="!historial.asignaciones.length" class="text-sm text-gray-400">Todavía no tuvo operadores.</p>
           <ul class="text-sm space-y-1">
             <li v-for="a in historial.asignaciones" :key="a.id"><b>{{ a.nombre }}</b> ({{ a.turno }}) · {{ a.hasta ? `del ${fechaCorta(a.desde)} al ${fechaCorta(a.hasta)}` : `desde el ${fechaCorta(a.desde)}` }} · asignó {{ a.asignado_nombre }}<span v-if="a.terminado_nombre">, terminó {{ a.terminado_nombre }}</span>
-              <div v-for="(f, n) in a.frentes" :key="n" class="pl-4 text-xs text-gray-500" data-frente-historial>Frente <b>{{ f.codigo }}</b> {{ f.nombre }} · {{ f.hasta ? `del ${fechaCorta(f.desde)} al ${fechaCorta(f.hasta)}` : `desde el ${fechaCorta(f.desde)}` }} · designó {{ f.designado_nombre }}{{ f.terminado_nombre ? ` · cambió ${f.terminado_nombre}` : '' }}</div>
+              <div v-for="(f, n) in a.frentes" :key="n" class="pl-4 text-xs text-gray-500" data-frente-historial>Frente <b>{{ f.codigo }}</b> {{ f.nombre }}{{ f.horas ? ` · ${f.horas} h por día` : '' }} · {{ f.hasta ? `del ${fechaCorta(f.desde)} al ${fechaCorta(f.hasta)}` : `desde el ${fechaCorta(f.desde)}` }} · designó {{ f.designado_nombre }}{{ f.terminado_nombre ? ` · cambió ${f.terminado_nombre}` : '' }}</div>
             </li>
           </ul>
         </div>

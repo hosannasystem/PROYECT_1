@@ -37,7 +37,7 @@ class OperadorEquipoController extends Controller
     public function asignar(Request $request, Equipo $equipo)
     {
         $this->revisar($request, $equipo->proyecto, 'asigna');
-        $a = OperadoresEquipos::asignar($request->user(), $equipo, $request->only(['trabajador_id', 'turno', 'desde', 'actividades']));
+        $a = OperadoresEquipos::asignar($request->user(), $equipo, $request->only(['trabajador_id', 'turno', 'desde', 'actividades', 'horas']));
 
         return $this->respuesta($request, $equipo->proyecto, "{$equipo->codigo}: ahora lo maneja {$a->nombre_completo}.");
     }
@@ -46,7 +46,7 @@ class OperadorEquipoController extends Controller
     {
         $proyecto = $asignacion->equipo->proyecto;
         $this->revisar($request, $proyecto, 'asigna');
-        OperadoresEquipos::cambiarFrente($request->user(), $asignacion, $request->only(['actividades', 'desde']));
+        OperadoresEquipos::cambiarFrente($request->user(), $asignacion, $request->only(['actividades', 'horas', 'desde']));
 
         return $this->respuesta($request, $proyecto, "Frente de trabajo de {$asignacion->nombre_completo} guardado.");
     }

@@ -16,12 +16,12 @@ export function historialEquipo(equipoId) {
   return request({ url: `${BASE}/equipo/${equipoId}/historial`, method: 'get' })
 }
 
-/** datos: { trabajador_id, turno: 'dia' | 'noche', desde, actividades: [id] } */
+/** datos: { trabajador_id, turno: 'dia' | 'noche', desde, actividades: [id], horas: { [id]: horas } } */
 export function asignarOperador(equipoId, datos) {
   return request({ url: `${BASE}/equipo/${equipoId}/asignar`, method: 'post', data: datos })
 }
 
-/** Mueve al operador a otras actividades sin quitarlo: { actividades: [id], desde } */
+/** Mueve al operador a otras actividades sin quitarlo: { actividades: [id], horas: { [id]: horas por día }, desde } */
 export function cambiarFrente(id, datos) {
   return request({ url: `${BASE}/asignacion/${id}/frente`, method: 'post', data: datos })
 }

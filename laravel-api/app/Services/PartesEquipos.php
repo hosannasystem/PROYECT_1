@@ -9,6 +9,7 @@ use App\Models\Equipo;
 use App\Models\EquipoAsignacion;
 use App\Models\EquipoParada;
 use App\Models\EquipoParte;
+use App\Models\EquipoParteTiempo;
 use App\Models\EquipoTiempo;
 use App\Models\Proyecto;
 use Illuminate\Support\Collection;
@@ -29,7 +30,10 @@ use Illuminate\Validation\ValidationException;
  * - Los dos: actividades de control (el liviano, si quiere: ya tiene sus viajes),
  *   las asignadas a su equipo o, si no hay, todas las vigentes. Primero sale el
  *   frente al que lo mandaron ese día (FrentesOperadores).
- * - Los dos: tiempos no productivos; el estado del equipo es T, o el código del
+ * - Las horas asignadas las pone Producción (FrentesOperadores); el parte
+ *   guarda las de ese día al terminarlo.
+ * - Los dos: tiempos no productivos, en horas y minutos; el pesado también por
+ *   horómetro inicial y final si el motor estaba encendido. El estado del equipo es T, o el código del
  *   tiempo no productivo que más duró.
  * - El número lo da el sistema, por proyecto. Sin terminar se puede borrar.
  */
@@ -196,7 +200,10 @@ class PartesEquipos
             });
             $opciones = self::opciones($p);
             $actividades = self::marcados($d['actividades'] ?? null, 'actividades', $opciones['actividades'], $p->actividades()->get()->keyBy('control_actividad_id'), false, $errores);
-            $tiempos = self::marcados($d['tiempos'] ?? null, 'tiempos', $opciones['tiempos'], $p->tiempos()->get()->keyBy('equipo_tiempo_id'), true, $errores);
+            $tiempos = self::marcados($d['tiempos'] ?? null, 'tiempos', $opciones['tiempos'], $p->tiempos()->get()->keyBy('equipo_tiempo_id'), true, $errores, $pesado);
+            if ($pesado) {
+                self::revisarTramos($tiempos, $inicial, $final, $errores);
+            }
             $hoy = ActividadesControl::hoy();
             $abastecimientos = self::filas($d['abastecimientos'] ?? null, 'abastecimientos', $errores, function (array $f, string $campo) use (&$errores, $hoy) {
                 $r = [
@@ -254,6 +261,9 @@ class PartesEquipos
                 $p->{"combustible_$campo"} = $valor;
             }
             $p->observaciones = $observaciones;
+            if ($p->realizado_en === null) {
+                $p->asignadas = FrentesOperadores::horasDe($p->asignacion, $p->fecha->toDateString());
+            }
             // El que más duró (si empatan, el primero de la lista).
             $p->estado = collect($tiempos)->sortByDesc('minutos')->first()['codigo'] ?? EquipoTiempo::TRABAJANDO;
             if ($controlador) {
@@ -361,12 +371,13 @@ class PartesEquipos
     }
 
     /**
-     * Lee lo marcado: [{id, horas, minutos}], una vez cada uno, en el orden de la lista.
+     * Lee lo marcado: [{id, horas, minutos, tramos}], una vez cada uno, en el orden de la lista.
+     * Los tramos ([{inicial, final}], de horómetro) se suman a las horas y minutos.
      *
      * @param  Collection  $opciones  lo que se puede marcar
      * @param  Collection  $antes  lo que el parte ya tenía, por id
      */
-    private static function marcados(mixed $filas, string $nombre, Collection $opciones, Collection $antes, bool $conHoras, array &$errores): array
+    private static function marcados(mixed $filas, string $nombre, Collection $opciones, Collection $antes, bool $conHoras, array &$errores, bool $conTramos = false): array
     {
         $filas ??= [];
         if (! is_array($filas) || collect($filas)->contains(fn ($f) => ! is_array($f) || ! is_numeric($f['id'] ?? null))) {
@@ -389,17 +400,71 @@ class PartesEquipos
             if ($total === null || $total > 1440) {
                 $errores["$nombre.{$o['id']}"] = 'Horas de 0 a 24 y minutos de 0 a 59.';
                 $total = null; // no cuenta en la suma
-            } elseif ($total === 0 && $conHoras) {
-                $errores["$nombre.{$o['id']}"] = 'Pon cuánto tiempo fue.';
+            }
+            $tramos = $conTramos ? self::tramos($f['tramos'] ?? null, "$nombre.{$o['id']}", $errores) : [];
+            if ($total !== null && ! isset($errores["$nombre.{$o['id']}"])) {
+                $total += (int) round(EquipoParteTiempo::encendido($tramos) * 60);
+            }
+            if ($total !== null && $total > 1440) {
+                $errores["$nombre.{$o['id']}"] = 'Son más de 24 horas.';
+            } elseif ($total === 0 && $conHoras && ! isset($errores["$nombre.{$o['id']}"])) {
+                $errores["$nombre.{$o['id']}"] = $conTramos ? 'Pon el horómetro inicial y final, o cuánto tiempo fue.' : 'Pon cuánto tiempo fue.';
             }
             $copia = $antes->get($o['id'])?->only(['grupo', 'codigo', 'nombre']) ?? array_intersect_key($o, array_flip(['grupo', 'codigo', 'nombre']));
-            $r[] = [$llave => $o['id'], 'minutos' => $total ?: null] + $copia;
+            $r[] = [$llave => $o['id'], 'minutos' => $total ?: null] + ($conTramos ? ['tramos' => $tramos ?: null] : []) + $copia;
         }
         if (! isset($errores[$nombre]) && collect($r)->sum('minutos') > 1440) {
             $errores[$nombre] = 'Entre todos suman más de 24 horas.';
         }
 
         return $r;
+    }
+
+    /** @return list<array{0: float, 1: float}> los que están llenos, en orden */
+    private static function tramos(mixed $filas, string $campo, array &$errores): array
+    {
+        $filas ??= [];
+        if (! is_array($filas) || count($filas) > 20) {
+            $errores[$campo] = 'Máximo 20 tramos de horómetro.';
+
+            return [];
+        }
+        $r = [];
+        foreach ($filas as $f) {
+            $malos = [];
+            $i = self::numero($f['inicial'] ?? null, 9999999, 'x', $malos);
+            $n = self::numero($f['final'] ?? null, 9999999, 'x', $malos);
+            if ($i === null && $n === null && $malos === []) {
+                continue;
+            }
+            if ($malos !== [] || $i === null || $n === null || $n <= $i) {
+                $errores[$campo] ??= $malos !== [] ? 'Horómetro: solo números, con punto para los decimales (1011.5).'
+                    : ($i === null ? 'Falta el horómetro inicial.' : ($n === null ? 'Falta el horómetro final.' : 'El horómetro final debe ser mayor que el inicial.'));
+
+                continue;
+            }
+            $r[] = [$i, $n];
+        }
+        sort($r);
+
+        return $r;
+    }
+
+    /** Los tramos van dentro del horómetro del turno y no se cruzan entre sí, tampoco entre motivos. */
+    private static function revisarTramos(array $tiempos, ?float $inicial, ?float $final, array &$errores): void
+    {
+        $todos = collect($tiempos)->flatMap(fn ($t) => collect($t['tramos'] ?? [])->map(fn ($x) => [...$x, $t]))->sortBy(fn ($x) => $x[0])->values();
+        $antes = null;
+        foreach ($todos as $x) {
+            [$i, $n, $t] = $x;
+            $campo = "tiempos.{$t['equipo_tiempo_id']}";
+            if (($inicial !== null && $i < $inicial) || ($final !== null && $n > $final)) {
+                $errores[$campo] ??= "De $i a $n está fuera del horómetro del turno (".($inicial ?? '…').' a '.($final ?? '…').').';
+            } elseif ($antes && $i < $antes[1]) {
+                $errores[$campo] ??= "De $i a $n se cruza con otro tramo: {$antes[2]['codigo']}, de {$antes[0]} a {$antes[1]}.";
+            }
+            $antes = $antes && $antes[1] > $n ? $antes : $x;
+        }
     }
 
     /** Número con hasta 2 decimales y punto. «19,500» no se adivina: se avisa. */

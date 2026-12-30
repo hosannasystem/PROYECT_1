@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import FirmasHoja from '@/components/equipos/FirmasHoja.vue'
+import ResumenHoras from '@/components/equipos/ResumenHoras.vue'
 import { fechaCorta } from '@/utils/requerimiento'
 import { medida, horas, porGrupo } from '@/utils/partesEquipos'
 
@@ -61,11 +62,16 @@ const CELDA = 'border border-gray-200 dark:border-gray-700 px-2 py-1'
         <tbody>
           <template v-for="[g, filas] in porGrupo(parte.tiempos)" :key="g">
             <tr class="bg-[#2e75b6] text-white font-medium"><td class="px-2 py-1" colspan="3">{{ g }}</td></tr>
-            <tr v-for="t in filas" :key="t.id"><td :class="CELDA"><b>{{ t.codigo }}</b></td><td :class="CELDA">{{ t.nombre }}</td><td :class="CELDA">{{ horas(t.minutos) }}</td></tr>
+            <tr v-for="t in filas" :key="t.id"><td :class="CELDA"><b>{{ t.codigo }}</b></td><td :class="CELDA">{{ t.nombre }}<div v-if="t.tramos.length" class="text-xs text-gray-500" data-tramos-hoja>Horómetro: {{ t.tramos.map(([a, b]) => `${a} a ${b}`).join(' · ') }}{{ t.apagado ? ` · motor apagado ${horas(t.apagado)}` : '' }}</div></td><td :class="CELDA">{{ horas(t.minutos) }}</td></tr>
           </template>
           <tr v-if="!parte.tiempos.length"><td colspan="3" :class="CELDA" class="text-center text-gray-400">Ninguno</td></tr>
         </tbody>
       </table>
+    </div>
+
+    <div class="sm:w-1/2" data-hoja-horas>
+      <div class="bg-[#002060] text-white px-2 py-1 font-medium">RESUMEN DE HORAS</div>
+      <ResumenHoras :horas="parte.horas" :total="parte.total" :pesado="parte.tipo === 'pesado'" />
     </div>
 
     <div v-if="parte.tipo !== 'pesado'" class="overflow-x-auto">

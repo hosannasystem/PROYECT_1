@@ -72,7 +72,7 @@ const paraEntregar = (r) => r.items.map((i) => ({ id: i.id, descripcion: i.descr
         <div v-if="!e.hasta" class="rounded-xl px-3 py-2 text-sm" :class="e.frentes.length ? 'bg-sky-50 dark:bg-sky-950/40' : 'bg-gray-50 dark:bg-gray-800/50 text-gray-500'" data-mi-frente>
           <template v-if="e.frentes.length">
             <div class="font-semibold">Tu frente de trabajo</div>
-            <div v-for="f in e.frentes" :key="f.actividad_id"><b>{{ f.codigo }}</b> {{ f.nombre }} <span class="text-xs text-gray-500">desde el {{ fechaCorta(f.desde) }}</span></div>
+            <div v-for="f in e.frentes" :key="f.actividad_id"><b>{{ f.codigo }}</b> {{ f.nombre }}<b v-if="f.horas"> · {{ f.horas }} h por día</b> <span class="text-xs text-gray-500">desde el {{ fechaCorta(f.desde) }}</span></div>
           </template>
           <template v-else>Todavía no te designaron un frente de trabajo: pregunta en Producción.</template>
         </div>

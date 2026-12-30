@@ -108,7 +108,7 @@ class OperadoresEquipos
     {
         return self::equipo($e) + [
             'asignaciones' => EquipoAsignacion::where('equipo_id', $e->id)->with(['trabajador', 'frentes'])->orderByDesc('desde')->orderByDesc('id')->get()->map(fn ($a) => self::asignacion($a) + [
-                'frentes' => $a->frentes->reverse()->values()->map(fn ($f) => $f->only(['codigo', 'nombre', 'designado_nombre', 'terminado_nombre']) + ['desde' => $f->desde->toDateString(), 'hasta' => $f->hasta?->toDateString()]),
+                'frentes' => $a->frentes->reverse()->values()->map(fn ($f) => $f->only(['codigo', 'nombre', 'horas', 'designado_nombre', 'terminado_nombre']) + ['desde' => $f->desde->toDateString(), 'hasta' => $f->hasta?->toDateString()]),
             ]),
             'recepciones' => EquipoRecepcion::where('equipo_id', $e->id)->with(['asignacion', 'items'])->orderByDesc('id')->get()->map->paraLista(),
         ];
@@ -165,7 +165,7 @@ class OperadoresEquipos
 
     // ── Asignar ──
 
-    /** @param  array<string, mixed>  $d  {trabajador_id, turno, desde, actividades: list<int>} */
+    /** @param  array<string, mixed>  $d  {trabajador_id, turno, desde, actividades: list<int>, horas: {id: horas}} */
     public static function asignar(CuentaEmpleado $quien, Equipo $equipo, array $d): EquipoAsignacion
     {
         return self::conEquipo($equipo, function (Equipo $equipo) use ($quien, $d) {
@@ -217,13 +217,13 @@ class OperadoresEquipos
             $a->desde = $desde;
             $a->asignado_nombre = $quien->nombreCompleto();
             $a->save();
-            FrentesOperadores::poner($quien, $a, $d['actividades'] ?? null, $desde);
+            FrentesOperadores::poner($quien, $a, $d['actividades'] ?? null, $d['horas'] ?? null, $desde);
 
             return $a;
         });
     }
 
-    /** Mueve al operador a otro frente sin quitarlo. @param  array<string, mixed>  $d  {actividades: list<int>, desde} */
+    /** Mueve al operador a otro frente sin quitarlo. @param  array<string, mixed>  $d  {actividades: list<int>, horas: {id: horas}, desde} */
     public static function cambiarFrente(CuentaEmpleado $quien, EquipoAsignacion $asignacion, array $d): void
     {
         self::conEquipo($asignacion->equipo, function (Equipo $equipo) use ($quien, $asignacion, $d) {
@@ -235,7 +235,7 @@ class OperadoresEquipos
             if ($desde === null || $desde > ActividadesControl::hoy()) {
                 self::lanzar(['desde' => $desde === null ? 'Elige desde qué fecha.' : 'La fecha no puede ser futura.']);
             }
-            FrentesOperadores::poner($quien, $a, $d['actividades'] ?? null, $desde);
+            FrentesOperadores::poner($quien, $a, $d['actividades'] ?? null, $d['horas'] ?? null, $desde);
         });
     }
 
