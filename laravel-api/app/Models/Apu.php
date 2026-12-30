@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\PedidoPorPartida;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -15,9 +16,9 @@ use Illuminate\Validation\ValidationException;
  *   rendimiento (el de MO o el de EQ);
  * - recursos en «%MO»: precio = suma de la mano de obra de la partida;
  * - parcial = cantidad × precio; precio de la partida = suma de parciales.
- * Un material sin precio es «solo detalle»: no suma y su cantidad es la
- * escrita, sin multiplicarla por el metrado. Si es detalle de otro material
- * (detalle_de), se pide el detalle y no el original.
+ * Un recurso «solo detalle» no tiene precio: no suma y su cantidad es la
+ * escrita, sin multiplicarla por el metrado. Es detalle de otro de su sección
+ * (detalle_de): en los materiales se pide el detalle y no el original.
  * El precio de la partida en el presupuesto es el de su APU.
  */
 class Apu extends Model
@@ -84,7 +85,7 @@ class Apu extends Model
                 $r['precio'] = '0.000000';
             }
             $rendimiento = $r['tipo'] === 'mano_obra' ? $rendimientoMo : $rendimientoEq;
-            if (self::porCuadrilla($r, $rendimiento)) {
+            if (! ($r['detalle'] ?? false) && self::porCuadrilla($r, $rendimiento)) {
                 $r['cantidad'] = self::redondear(bcdiv(bcmul((string) $r['cuadrilla'], $jornada, 12), $rendimiento, 12), 8);
             }
             if (! self::esPorcentaje($r['unidad'])) {
@@ -170,13 +171,18 @@ class Apu extends Model
                 'cantidad' => $numero($x['cantidad'] ?? null, 8, "$clave.cantidad", "$donde: la cantidad"),
                 'precio' => $numero($x['precio'] ?? null, 6, "$clave.precio", "$donde: el precio"),
             ];
-            $recurso['detalle'] = $tipo === 'material' && ! self::esPorcentaje($unidad) && $texto($x['precio'] ?? null) === '';
+            // Un material sin precio es detalle; los demás, solo si se agregó como detalle: así no se escapa un precio olvidado.
+            $recurso['detalle'] = $tipo === 'material' ? ! self::esPorcentaje($unidad) && $texto($x['precio'] ?? null) === '' : (bool) ($x['detalle'] ?? false);
             if ($recurso['detalle']) {
+                if (self::esPorcentaje($unidad)) {
+                    $errores["$clave.unidad"] = "$donde: un detalle no va en porcentaje. Escribe su unidad (UND, HH…).";
+                }
                 $recurso['precio'] = '0.000000';
+                $recurso['cuadrilla'] = null;
                 $recurso['cantidad'] ??= '0.00000000';
                 $recurso['detalle_de'] = is_numeric($x['detalle_de'] ?? null) ? (int) $x['detalle_de'] : null; // qué fila; abajo, su clave
-            } elseif ($tipo === 'material' && ! self::esPorcentaje($unidad)) {
-                $originales[$i] = ApuComplemento::clave($nombre, $unidad);
+            } elseif ($tipo !== 'material' || ! self::esPorcentaje($unidad)) {
+                $originales[$i] = [$tipo, ApuComplemento::clave($nombre, $unidad)];
             }
             if ($recurso['cantidad'] === null && ! self::porCuadrilla($recurso, $tipo === 'mano_obra' ? $r['rendimiento_mo'] : $r['rendimiento_eq'])) {
                 $errores["$clave.cantidad"] ??= "$donde: falta la cantidad".($recurso['cuadrilla'] !== null ? ' (o el rendimiento, para calcularla con la cuadrilla).' : '.');
@@ -191,8 +197,13 @@ class Apu extends Model
             $r['recursos'][] = $recurso;
         }
         foreach ($r['recursos'] as &$recurso) {
+            // Un material puede ser detalle de ninguno; los demás necesitan otro con precio en su sección, como en el Excel.
+            if ($recurso['detalle'] && $recurso['tipo'] !== 'material' && ! in_array($recurso['tipo'], array_column($originales, 0), true)) {
+                $errores['recursos'] = "«{$recurso['descripcion']}»: en ".self::TIPOS[$recurso['tipo']].' no hay un recurso con precio del que sea detalle. Agrégalo «Con precio».';
+            }
             if (($recurso['detalle_de'] ?? null) !== null) {
-                $recurso['detalle_de'] = $originales[$recurso['detalle_de']] ?? null;
+                [$tipo, $clave] = $originales[$recurso['detalle_de']] ?? [null, null];
+                $recurso['detalle_de'] = $tipo === $recurso['tipo'] ? $clave : null; // solo de su misma sección
             }
         }
         unset($recurso);
@@ -243,10 +254,10 @@ class Apu extends Model
                 $apu->actualizado_por = $quien->id;
                 $apu->actualizado_nombre = $quien->nombre_completo;
                 $apu->save();
-                // El Excel no dice de qué material es cada detalle: se conserva lo que había.
-                $tenian = $apu->recursos()->where('detalle', true)->get()->mapWithKeys(fn (ApuRecurso $r) => [ApuComplemento::clave($r->descripcion, $r->unidad) => $r->detalle_de]);
+                // El Excel no dice de qué recurso es cada detalle: se conserva lo que había.
+                $tenian = $apu->recursos()->where('detalle', true)->get()->mapWithKeys(fn (ApuRecurso $r) => [PedidoPorPartida::claveRecurso($r) => $r->detalle_de]);
                 $apu->recursos()->delete();
-                $apu->ponerRecursos(array_map(fn ($r) => ($r['detalle'] ?? false) ? $r + ['detalle_de' => $tenian[ApuComplemento::clave($r['descripcion'], $r['unidad'])] ?? null] : $r, $a['recursos']), $jornada);
+                $apu->ponerRecursos(array_map(fn ($r) => ($r['detalle'] ?? false) ? $r + ['detalle_de' => $tenian[$r['tipo'].'|'.ApuComplemento::clave($r['descripcion'], $r['unidad'])] ?? null] : $r, $a['recursos']), $jornada);
             }
             // Los que no vinieron siguen, pero con la jornada de ahora.
             $venian = array_column($apus, 'partida_id');

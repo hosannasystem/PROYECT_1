@@ -55,6 +55,12 @@ class ApusExcel
             } elseif ($b['item'] !== '') {
                 $vistos[$partida?->item ?? $b['item']] = $b['fila'];
             }
+            // Sin precio es un detalle de otro de su sección; si no hay otro, le falta el precio.
+            foreach ($b['recursos'] as $r) {
+                if (($r['detalle'] ?? false) && $r['tipo'] !== 'material' && ! array_filter($b['recursos'], fn ($x) => $x['tipo'] === $r['tipo'] && ! $x['detalle'])) {
+                    $errores[] = "Fila {$r['fila']}: «{$r['descripcion']}»: falta el precio.";
+                }
+            }
             if (! $errores && (! $partida || $partida->es_titulo || ! $b['recursos'])) {
                 $sinPartida[] = ['fila' => $b['fila'], 'item' => $b['item'], 'nombre' => $b['nombre'],
                     'motivo' => ! $partida ? 'no está en el presupuesto' : ($partida->es_titulo ? 'en el presupuesto es un título' : 'no tiene recursos')];
@@ -286,8 +292,9 @@ class ApusExcel
             if ($unidad === '' || mb_strlen($unidad) > 20) {
                 $error("$donde: ".($unidad === '' ? 'falta la unidad de medida.' : 'la unidad tiene más de 20 caracteres.'));
             }
-            $r['detalle'] = $tipo === 'material' && isset($col['precio']) && $r['precio'] === null && ! Apu::esPorcentaje($unidad);
+            $r['detalle'] = isset($col['precio']) && $r['precio'] === null && ! Apu::esPorcentaje($unidad);
             if ($r['detalle']) {
+                $r['cuadrilla'] = null;
                 $r['precio'] = '0';
                 $r['cantidad'] ??= '0';
             }

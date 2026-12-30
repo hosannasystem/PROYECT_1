@@ -53,16 +53,18 @@ export function porCuadrilla(r, rendimiento) {
   )
 }
 
-/** Material sin precio: solo detalle. No suma y su cantidad no se multiplica por el metrado. */
-export const esDetalle = (r) => r.tipo === 'material' && !esPorcentaje(r.unidad) && String(r.precio ?? '').trim() === ''
+/** Solo detalle: el material sin precio y, en las demás secciones, el que se agregó como detalle. No suma y su cantidad no se multiplica por el metrado. */
+export const esDetalle = (r) => (r.tipo === 'material' ? !esPorcentaje(r.unidad) && String(r.precio ?? '').trim() === '' : !!r.sinPrecio)
 
 const primeraPalabra = (t) => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase().split(/\s+/)[0]
-/** Los materiales del APU que pueden tener detalles. */
-export const originales = (recursos) => recursos.filter((r) => r.tipo === 'material' && !esPorcentaje(r.unidad) && !esDetalle(r))
-/** El único material que empieza con la misma palabra (ESMALTE VERDE → ESMALTE), o undefined. */
+/** Los recursos de esa sección del APU que pueden tener detalles. */
+export const originales = (recursos, tipo) => recursos.filter((r) => r.tipo === tipo && !(tipo === 'material' && esPorcentaje(r.unidad)) && !esDetalle(r))
+/** El único de su sección que empieza con la misma palabra (ESMALTE VERDE → ESMALTE) o, si no es material, el único que hay (PALA → HERRAMIENTAS MANUALES); si no, undefined. */
 export function originalParecido(detalle, recursos) {
   const p = primeraPalabra(detalle.descripcion)
-  const hay = p.length > 2 ? originales(recursos).filter((r) => primeraPalabra(r.descripcion) === p) : []
+  const suyos = originales(recursos, detalle.tipo)
+  if (detalle.tipo !== 'material' && suyos.length === 1) return suyos[0]
+  const hay = p.length > 2 ? suyos.filter((r) => primeraPalabra(r.descripcion) === p) : []
   return hay.length === 1 ? hay[0] : undefined
 }
 
@@ -70,12 +72,12 @@ export function originalParecido(detalle, recursos) {
 export function calcularApu(recursos, rendimientoMo, rendimientoEq, jornada) {
   const r = recursos.map((x) => {
     const rend = x.tipo === 'mano_obra' ? rendimientoMo : rendimientoEq
-    const cantidad = porCuadrilla(x, rend) ? redondeo((num(x.cuadrilla) * jornada) / num(rend), 8) : num(x.cantidad)
+    const cantidad = !esDetalle(x) && porCuadrilla(x, rend) ? redondeo((num(x.cuadrilla) * jornada) / num(rend), 8) : num(x.cantidad)
     return { ...x, cantidad, precio: num(x.precio), parcial: redondeo(cantidad * num(x.precio), 6) }
   })
   const manoObra = redondeo(r.filter((x) => x.tipo === 'mano_obra' && !esPorcentaje(x.unidad)).reduce((s, x) => s + x.parcial, 0), 6)
   for (const x of r) {
-    if (esPorcentaje(x.unidad)) {
+    if (esPorcentaje(x.unidad) && !esDetalle(x)) {
       x.precio = manoObra
       x.parcial = redondeo(x.cantidad * manoObra, 6)
     }

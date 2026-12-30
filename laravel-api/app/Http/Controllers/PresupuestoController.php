@@ -19,6 +19,7 @@ use App\Services\HorasTym;
 use App\Services\InsumosHoja;
 use App\Services\InsumosPartida;
 use App\Services\ModificatoriaHoja;
+use App\Services\PedidoPorPartida;
 use App\Services\TymExcel;
 use App\Services\TymHoja;
 use Illuminate\Http\Request;
@@ -547,8 +548,8 @@ class PresupuestoController extends Controller
     {
         $apu = $partida->apu()->with('recursos')->first();
         // De qué fila es cada detalle (por su lugar en la lista, como lo manda la pantalla).
-        $originales = $apu?->recursos->values()->map(fn ($r) => $r->tipo === 'material' && ! $r->detalle ? ApuComplemento::clave($r->descripcion, $r->unidad) : null)->all() ?? [];
-        $filaDe = fn (?string $clave) => $clave !== null && ($i = array_search($clave, $originales, true)) !== false ? $i : null;
+        $originales = $apu?->recursos->values()->map(fn ($r) => $r->detalle ? null : PedidoPorPartida::claveRecurso($r))->all() ?? [];
+        $filaDe = fn ($r) => $r->detalle_de !== null && ($i = array_search("{$r->tipo}|{$r->detalle_de}", $originales, true)) !== false ? $i : null;
 
         return [
             'partida' => $partida->only(['id', 'item', 'descripcion', 'unidad', 'metrado', 'precio', 'parcial']),
@@ -557,7 +558,7 @@ class PresupuestoController extends Controller
             'complementos' => ApuComplemento::dePartida($partida),
             'apu' => $apu ? $apu->only(['rendimiento_unidad', 'rendimiento_mo', 'rendimiento_eq', 'precio', 'actualizado_nombre']) + [
                 'actualizado_en' => $apu->updated_at?->toIso8601String(),
-                'recursos' => $apu->recursos->map(fn ($r) => $r->only(['tipo', 'descripcion', 'unidad', 'cuadrilla', 'cantidad', 'precio', 'parcial', 'detalle']) + ['detalle_de' => $filaDe($r->detalle_de)])->values(),
+                'recursos' => $apu->recursos->map(fn ($r) => $r->only(['tipo', 'descripcion', 'unidad', 'cuadrilla', 'cantidad', 'precio', 'parcial', 'detalle']) + ['detalle_de' => $filaDe($r)])->values(),
             ] : null,
         ];
     }

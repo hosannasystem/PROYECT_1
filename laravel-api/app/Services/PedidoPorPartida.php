@@ -167,7 +167,7 @@ class PedidoPorPartida
      */
     public static function recursos(PresupuestoPartida $partida, Collection $unidades): Collection
     {
-        return ($partida->apu?->recursos ?? collect())->whereIn('tipo', self::POR_MONTO)->sortBy(fn (ApuRecurso $r) => array_search($r->tipo, self::POR_MONTO, true))->groupBy(fn (ApuRecurso $r) => self::claveRecurso($r))
+        return ($partida->apu?->recursos ?? collect())->whereIn('tipo', self::POR_MONTO)->where('detalle', false)->sortBy(fn (ApuRecurso $r) => array_search($r->tipo, self::POR_MONTO, true))->groupBy(fn (ApuRecurso $r) => self::claveRecurso($r))
             ->map(function (Collection $rs, string $clave) use ($partida, $unidades) {
                 $porcentaje = Apu::esPorcentaje($rs[0]->unidad);
 

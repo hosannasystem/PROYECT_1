@@ -590,7 +590,7 @@ class ControlGasto
             return [];
         }
         $metrado = $p->metrado ?? '0';
-        $filas = $p->apu->recursos->where('tipo', '<>', 'material')->groupBy(fn (ApuRecurso $r) => PedidoPorPartida::claveRecurso($r))->map(function (Collection $rs, string $clave) use ($metrado) {
+        $filas = $p->apu->recursos->where('tipo', '<>', 'material')->where('detalle', false)->groupBy(fn (ApuRecurso $r) => PedidoPorPartida::claveRecurso($r))->map(function (Collection $rs, string $clave) use ($metrado) {
             $suma = fn (string $c) => $rs->reduce(fn (string $s, ApuRecurso $r) => bcadd($s, $r->$c, 8), '0');
 
             return [

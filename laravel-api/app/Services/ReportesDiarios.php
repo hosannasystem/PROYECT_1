@@ -426,7 +426,7 @@ class ReportesDiarios
     /** Los cargos y equipos del APU que se miden en horas, sin precio: primero la mano de obra. @return Collection<string, array<string, mixed>> por clave */
     private static function recursos(PresupuestoPartida $p): Collection
     {
-        return ($p->apu?->recursos ?? collect())->filter(fn (ApuRecurso $r) => in_array($r->tipo, ['mano_obra', 'equipo'], true) && Apu::enHoras($r->unidad))
+        return ($p->apu?->recursos ?? collect())->filter(fn (ApuRecurso $r) => ! $r->detalle && in_array($r->tipo, ['mano_obra', 'equipo'], true) && Apu::enHoras($r->unidad))
             ->sortBy(fn (ApuRecurso $r) => $r->tipo === 'mano_obra' ? 0 : 1)->groupBy(fn (ApuRecurso $r) => PedidoPorPartida::claveRecurso($r))
             ->map(fn (Collection $rs, string $clave) => ['clave' => $clave, 'tipo' => $rs[0]->tipo, 'descripcion' => $rs[0]->descripcion, 'unidad' => $rs[0]->unidad,
                 'cuadrilla' => $rs->whereNotNull('cuadrilla')->isEmpty() ? null : $rs->reduce(fn ($s, $r) => bcadd($s, $r->cuadrilla ?? '0', 4), '0'),
