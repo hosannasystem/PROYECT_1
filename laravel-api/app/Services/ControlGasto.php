@@ -66,6 +66,9 @@ class ControlGasto
 
     private ?Collection $fuera = null;
 
+    /** Lo que resumen() encontró, para ponerle fecha a cada gasto (movimientos). */
+    private array $vistas = [];
+
     private function __construct(private readonly Presupuesto $presupuesto, private readonly Proyecto $proyecto) {}
 
     public static function de(Proyecto $proyecto): ?self
@@ -96,6 +99,7 @@ class ControlGasto
         $complementos = ApuComplemento::whereIn('presupuesto_partida_id', $partidas->pluck('id'))->orderBy('orden')->get()->groupBy('presupuesto_partida_id');
         $lineas = $this->lineas(fn ($q) => $q->whereIn('c.presupuesto_partida_id', $partidas->pluck('id')))->groupBy('presupuesto_partida_id');
 
+        $this->vistas['partidas'] = $lineas->flatten(1);
         $todos = collect();
         $filas = $partidas->map(function (PresupuestoPartida $p) use ($complementos, $lineas, $todos) {
             $suyas = $lineas[$p->id] ?? collect();
@@ -103,7 +107,9 @@ class ControlGasto
             $presupuestado = $this->sumar($insumos, 'costo_apu');
             $recursos = $this->recursosDe($p, $presupuestado, $suyas);
             $todos->push(...$recursos);
-            $grupos = $this->grupos($insumos, $this->conHoras($p, $recursos), $suyas);
+            $conHoras = $this->conHoras($p, $recursos);
+            $this->vistas['horas'][$p->id] = collect($conHoras)->whereNotNull('horas');
+            $grupos = $this->grupos($insumos, $conHoras, $suyas);
 
             // Sueltos van los de los materiales, como en `total`.
             $material = $grupos['material'] ?? $this->saldo('0.00', collect()) + ['pasa_costo' => false, 'pasa_cantidad' => false, 'fuera' => 0];
@@ -112,6 +118,7 @@ class ControlGasto
         })->filter()->values();
 
         $horas = HorasApu::ver($this->proyecto, $this->presupuesto, $todos, $this->tarifas());
+        $this->vistas['obra'] = $horas;
         $deHoras = collect(HorasApu::TIPOS)->mapWithKeys(function (string $grupo, string $tipo) use ($horas, $filas) {
             $suyos = $filas->map(fn ($f) => $f['grupos'][$grupo] ?? null)->filter();
             [$total, $enPartidas, $enPlanilla] = [$horas[$tipo]['total'], $this->sumar($suyos, 'gasto_horas'), $this->sumar($suyos, 'gasto_planilla')];
@@ -173,6 +180,7 @@ class ControlGasto
 
         $personal ??= collect();
         [$compra, $aparte] = $todas->partition(fn ($g) => $g->se_compra || $personal->has($g->id));
+        $this->vistas[$columna] = $lineas->only($compra->pluck('id')->all())->flatten(1);
         [$reembolsa, $propias] = $compra->map(function ($g) use ($lineas, $vista, $personal) {
             $suyas = $lineas[$g->id] ?? collect();
             $v = $vista($g);
@@ -285,6 +293,107 @@ class ControlGasto
         $usada = ($fuera ?? $this->fuera(true))->filter(fn ($f) => ($f['decision']['destino'] ?? null) === 'utilidad')->reduce(fn ($s, $f) => bcadd($s, $f['monto'] ?? '0', 2), '0.00');
 
         return ['prevista' => $prevista, 'usada' => $usada, 'queda' => bcsub($prevista, $usada, 2)];
+    }
+
+    /**
+     * Cada gasto con su fecha, para los reportes entre dos fechas; todos juntos suman lo mismo que resumen().
+     * - Lo comprado: la fecha de su orden o, si no la tiene, la de su llegada.
+     * - Las horas: el día trabajado. Lo pagado en las planillas se reparte por igual entre los días de su quincena o mes.
+     *
+     * @return array{resumen: array, movimientos: Collection<int, array{fecha: string, monto: string, gastado: bool, grupo: string, partida_id: ?int, gasto_id: ?int, linea: ?object}>, sin_cambio: Collection<int, string>}
+     */
+    public function movimientos(): array
+    {
+        $this->vistas = [];
+        $r = $this->resumen();
+        $m = collect();
+        $sinCambio = collect();
+        $lineas = function (Collection $ls, callable $grupo) use ($m, $sinCambio) {
+            foreach ($ls->filter(fn ($l) => $l->orden_id !== null || $l->recibido !== null) as $l) {
+                $l->monto === null ? $sinCambio->push($l->orden_fecha)
+                    : $m->push(['fecha' => $l->orden_fecha, 'monto' => $l->monto, 'gastado' => in_array($l->orden_estado, self::GASTADO, true), 'grupo' => $grupo($l), 'partida_id' => $l->presupuesto_partida_id, 'gasto_id' => $l->presupuesto_gasto_id, 'linea' => $l]);
+            }
+        };
+        $dias = function (array $porDia, string $grupo, ?int $partida = null, ?int $gasto = null) use ($m) {
+            foreach ($porDia as $fecha => $monto) {
+                if (bccomp($monto, '0', 2) !== 0) {
+                    $m->push(['fecha' => $fecha, 'monto' => $monto, 'gastado' => true, 'grupo' => $grupo, 'partida_id' => $partida, 'gasto_id' => $gasto, 'linea' => null]);
+                }
+            }
+        };
+
+        $lineas($this->lineasFuera()->filter(fn ($l) => $l->presupuesto_partida_id === null && $l->presupuesto_gasto_id === null), fn () => 'fuera');
+        $lineas($this->vistas['presupuesto_gasto_id'], fn () => 'gastos_generales');
+        foreach ([...$r['gastos_generales']['filas'], ['id' => null, 'personal' => $r['gastos_generales']['personal_sin_linea']['personal'] ?? null]] as $f) {
+            foreach ($f['personal']['meses'] ?? [] as $x) {
+                $dias(RepartoPorDias::entre($x['monto'], "{$x['mes']}-01", Carbon::parse("{$x['mes']}-01")->endOfMonth()->toDateString()), 'gastos_generales', null, $f['id']);
+            }
+        }
+        if ($r['tym']) {
+            $reembolsables = $r['costo_directo']['reembolsables']['filas']->pluck('id')->flip();
+            $lineas($this->vistas['presupuesto_partida_id'], fn ($l) => $reembolsables->has($l->presupuesto_partida_id) ? 'reembolsable' : 'costo_directo');
+
+            return ['resumen' => $r, 'movimientos' => $m, 'sin_cambio' => $sinCambio];
+        }
+
+        $lineas($this->vistas['partidas'], self::grupoDe(...));
+        foreach (HorasApu::TIPOS as $tipo => $grupo) {
+            foreach ([false, true] as $planilla) {
+                $suma = [];
+                foreach ($this->vistas['horas'] ?? [] as $partida => $recursos) {
+                    $dias($porDia = $this->horasPorDia($recursos->where('tipo', $grupo), $planilla), $grupo, $partida);
+                    $suma = RepartoPorDias::sumar($suma, $porDia);
+                }
+                // Lo de toda la obra que no llegó a una partida: la misma diferencia de los totales, día por día.
+                $obra = $planilla ? $this->pagadoPorDia($tipo) : $this->estimadoPorDia($tipo);
+                if ($planilla && $grupo === 'mano_obra' && $this->proyecto->proyecto_padre_id === null && $this->tarifas()->isNotEmpty()) {
+                    foreach (Proyecto::where('proyecto_padre_id', $this->proyecto->id)->get() as $p) {
+                        $suyo = self::de($p);
+                        if ($suyo && ! $suyo->esTym()) {
+                            $suyo->resumen();
+                            foreach ($suyo->vistas['horas'] ?? [] as $recursos) {
+                                $suma = RepartoPorDias::sumar($suma, $suyo->horasPorDia($recursos->where('tipo', $grupo), true));
+                            }
+                        }
+                    }
+                }
+                $falta = RepartoPorDias::sumar($obra, array_map(fn ($x) => bcsub('0', $x, 2), $suma));
+                if (bccomp(RepartoPorDias::total($falta), '0', 2) > 0) {
+                    $dias($falta, $grupo);
+                }
+            }
+        }
+
+        return ['resumen' => $r, 'movimientos' => $m, 'sin_cambio' => $sinCambio];
+    }
+
+    /** Lo que cuestan las horas de esos recursos cada día, en quincenas con o sin planilla. @return array<string, string> */
+    private function horasPorDia(Collection $recursos, bool $planilla): array
+    {
+        return $recursos->reduce(function (array $s, array $x) use ($planilla) {
+            $h = $x['horas'];
+            $pesos = collect($h['dias'])->where('cubierto', $planilla)->groupBy('fecha')->map(fn ($g) => $g->sum(fn ($d) => (float) $d['horas'] * (float) $d['costo']))->all();
+
+            return RepartoPorDias::sumar($s, RepartoPorDias::segun($planilla ? $h['gasto_planilla'] : bcsub($h['gasto'], $h['gasto_planilla'], 2), $pesos));
+        }, []);
+    }
+
+    /** Las horas de toda la obra que se estiman con el precio por hora. @return array<string, string> */
+    private function estimadoPorDia(string $tipo): array
+    {
+        $horas = HorasApu::porDia($this->proyecto, $tipo)->filter(fn ($h) => $tipo !== 'hh' || PlanillaHoras::deFecha($this->tarifas(), $h['fecha']) === null)->groupBy('clave');
+
+        return $this->vistas['obra'][$tipo]['filas']->flatMap(fn ($f) => $f['quienes'])->reduce(fn (array $s, array $q) => RepartoPorDias::sumar($s,
+            RepartoPorDias::segun($q['gasto_estimado'], ($horas[$q['clave']] ?? collect())->groupBy('fecha')->map(fn ($g) => (float) $g->sum('horas'))->all())), []);
+    }
+
+    /** Lo pagado en las planillas a los cargos que van a un recurso del APU. @return array<string, string> */
+    private function pagadoPorDia(string $tipo): array
+    {
+        $claves = $this->vistas['obra'][$tipo]['filas']->flatMap(fn ($f) => $f['quienes'])->pluck('clave')->flip();
+
+        return $tipo !== 'hh' ? [] : $this->tarifas()->reduce(fn (array $s, array $t) => RepartoPorDias::sumar($s,
+            RepartoPorDias::entre(HorasTym::sumar($t['pagos']->filter(fn ($p) => $claves->has(HorasTym::clave($p->categoria)))->map(fn ($p) => ['monto' => $p->monto]), 'monto'), $t['desde'], $t['hasta'])), []);
     }
 
     private function conTotal(Collection $filas): array
@@ -424,7 +533,7 @@ class ControlGasto
             return array_merge($x, ['gastado' => bcadd($x['gastado'], $gasto, 2), 'saldo' => $saldo, 'pasa_costo' => bccomp($saldo, '0', 2) < 0,
                 'horas' => ['reales' => $reales, 'gasto' => $gasto, 'pasa' => bccomp($reales, $x['cantidad'], 2) > 0, 'costo' => $costo, 'cambiado' => $cambiado !== null, 'con_orden' => $conOrden,
                     'gasto_planilla' => $gastoPlanilla, 'horas_pagadas' => $conReal->reduce(fn ($s, $h) => bcadd($s, $h->horas, 2), '0.00'),
-                    'dias' => $suyas->map(fn ($h) => ['fecha' => $h->fecha, 'horas' => $h->horas, 'real' => $h->costo_real !== null, 'costo' => ($c = $h->costo_real ?? $costo) === null ? null : Apu::redondear($c, 2), 'cuadrilla' => $h->cuadrilla, 'cuadrilla_apu' => $h->cuadrilla_apu,
+                    'dias' => $suyas->map(fn ($h) => ['fecha' => $h->fecha, 'horas' => $h->horas, 'cubierto' => $h->cubierto, 'real' => $h->costo_real !== null, 'costo' => ($c = $h->costo_real ?? $costo) === null ? null : Apu::redondear($c, 2), 'cuadrilla' => $h->cuadrilla, 'cuadrilla_apu' => $h->cuadrilla_apu,
                         'refuerzo' => ReportesDiarios::refuerzo($h->cuadrilla, $h->cuadrilla_apu), 'motivo' => $h->motivo,
                         'personal' => $gente->where('fecha', $h->fecha)->map(fn ($g) => ['nombre' => $g->nombre, 'horas' => $g->horas])->values()])->values(),
                     // Cada persona con todas sus horas en esta partida.

@@ -410,6 +410,13 @@ export default [
     meta: { actor: 'empleado', perfil: 've_presupuesto' },
   },
   {
+    // «Reportes»: lo gastado entre dos fechas.
+    path: '/empleado/reportes',
+    name: 'empleado-reportes',
+    component: () => import('@/views/empleado/Reportes.vue'),
+    meta: { actor: 'empleado', perfil: 've_presupuesto' },
+  },
+  {
     // «Control del gasto»: solo el administrador corporativo (muestra precios).
     path: '/empleado/control-gasto',
     name: 'empleado-control-gasto',

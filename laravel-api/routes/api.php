@@ -24,6 +24,7 @@ use App\Http\Controllers\ConformidadAlmacenController;
 use App\Http\Controllers\ConformidadProveedorController;
 use App\Http\Controllers\ConsultaEquipoController;
 use App\Http\Controllers\ControlGastoController;
+use App\Http\Controllers\ReporteObraController;
 use App\Http\Controllers\CorreoEnvioController;
 use App\Http\Controllers\CorreoRecepcionController;
 use App\Http\Controllers\CotizacionController;
@@ -1046,6 +1047,15 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/fuera-pr
     Route::get('/{presupuesto}/destinos', [FueraPresupuestoController::class, 'destinos'])->whereNumber('presupuesto');
     Route::post('/{presupuesto}/decidir', [FueraPresupuestoController::class, 'decidir'])->whereNumber('presupuesto');
 });
+// «Reportes»: los mismos que ven el presupuesto de la obra; el gerente, desde /staff.
+foreach (['empleado' => ['actor:empleado'], 'staff' => ['actor:staff', 'permission:proyectos.administrar']] as $quien => $permisos) {
+    Route::middleware(['auth:sanctum', ...$permisos])->prefix("$quien/reportes")->group(function () {
+        Route::get('/opciones', [ReporteObraController::class, 'opciones']);
+        Route::get('/{proyecto}/gastos', [ReporteObraController::class, 'gastos'])->whereNumber('proyecto');
+        Route::get('/{proyecto}/gastos/{formato}', [ReporteObraController::class, 'documentoGastos'])->whereNumber('proyecto')->whereIn('formato', ['excel', 'pdf']);
+    });
+}
+
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/control-gasto')->group(function () {
     Route::put('/{proyecto}/horas', [ControlGastoController::class, 'guardarHoras'])->whereNumber('proyecto');
     Route::get('/opciones', [ControlGastoController::class, 'opciones']);

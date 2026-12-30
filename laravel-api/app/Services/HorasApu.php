@@ -144,6 +144,22 @@ class HorasApu
             });
     }
 
+    /** Las horas de cada día por cargo del tareo o equipo de los partes, con las mismas claves de ver(). @return Collection<int, array{clave: string, fecha: string, horas: string}> */
+    public static function porDia(Proyecto $p, string $tipo): Collection
+    {
+        if ($tipo === 'hm') {
+            return EquipoParte::where('equipo_partes.proyecto_id', $p->id)->where('equipo_partes.tipo', 'pesado')->whereNotNull('realizado_en')->toBase()
+                ->join('equipos as e', 'e.id', '=', 'equipo_partes.equipo_id')->join('equipo_datos as d', 'd.id', '=', 'e.equipo_dato_id')
+                ->selectRaw('equipo_nombre, d.condicion, fecha::date::text AS fecha, lectura_final - lectura_inicial AS horas')->get()
+                ->map(fn ($f) => ['clave' => (HorasTym::clave($f->equipo_nombre) ?: 'SIN NOMBRE').($f->condicion === 'alquilado' ? ' (ALQUILADO)' : ''), 'fecha' => $f->fecha, 'horas' => $f->horas]);
+        }
+
+        return $p->proyecto_padre_id !== null ? collect() : DB::table('tareo_dias as d')->join('tareo_trabajadores as tt', 'tt.id', '=', 'd.tareo_trabajador_id')->join('tareos as t', 't.id', '=', 'tt.tareo_id')
+            ->where('t.proyecto_id', $p->id)->whereNotNull('tt.trabajador_id')->where('d.horas', '>', 0)->whereIn('d.rrhh_leyenda_tareo_id', HistorialTrabajador::letras($p->empresa_id)[0] ?: [0])
+            ->selectRaw('tt.cargo, tt.categoria, d.fecha::text AS fecha, d.horas')->get()
+            ->map(fn ($f) => ['clave' => HorasTym::clave($f->cargo ?: ($f->categoria ?: 'SIN CARGO')) ?: 'SIN CARGO', 'fecha' => $f->fecha, 'horas' => $f->horas]);
+    }
+
     private static function comparar(Collection $recursos, Collection $guardado, Collection $horas): array
     {
         $porNombre = $recursos->reverse()->mapWithKeys(fn ($r) => [HorasTym::clave($r['recurso']) => $r['clave']]);
