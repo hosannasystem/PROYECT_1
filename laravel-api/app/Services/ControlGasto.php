@@ -168,7 +168,8 @@ class ControlGasto
         $lineas = $this->lineas(fn ($q) => $q->whereIn("c.$columna", $todas->pluck('id')))->groupBy($columna);
         // Lo que ya no se valoriza solo se ve si tiene pedidos, sin nada presupuestado.
         $todas = $todas->filter(fn ($g) => ($g->valoriza ?? true) || isset($lineas[$g->id]));
-        $vista = fn ($g) => $g->only(['id', 'item', 'descripcion', 'unidad']) + ['grupo' => $g->nivel > 1 ? $titulos->get(strtok($g->item, '.')) : null, 'valoriza' => (bool) ($g->valoriza ?? true)];
+        $vista = fn ($g) => $g->only(['id', 'item', 'descripcion', 'unidad']) + ['grupo' => $g->nivel > 1 ? $titulos->get(strtok($g->item, '.')) : null, 'valoriza' => (bool) ($g->valoriza ?? true)]
+            + ($g instanceof PresupuestoGasto ? ['duracion' => $g->duracion] : []);
 
         $personal ??= collect();
         [$compra, $aparte] = $todas->partition(fn ($g) => $g->se_compra || $personal->has($g->id));

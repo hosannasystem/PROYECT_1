@@ -1,10 +1,13 @@
 <script setup>
+import { computed } from 'vue'
 import ComprasGasto from './ComprasGasto.vue'
 import { numeroS10, simboloMoneda } from '@/utils/presupuesto'
 import { mesTexto } from '@/utils/horasObra'
 
 /** Filas del control por monto. Al abrir la flecha, sus requerimientos y órdenes, y lo pagado en la planilla mensual. */
-defineProps({ filas: { type: Array, required: true }, moneda: { type: String, default: 'PEN' }, nombre: { type: String, required: true } })
+const props = defineProps({ filas: { type: Array, required: true }, moneda: { type: String, default: 'PEN' }, nombre: { type: String, required: true } })
+/** Solo los gastos generales llevan duración. */
+const deGastos = computed(() => props.filas.some((f) => f.duracion !== undefined))
 </script>
 
 <template>
@@ -29,6 +32,10 @@ defineProps({ filas: { type: Array, required: true }, moneda: { type: String, de
         <el-tag v-if="row.sin_cambio" size="small" type="danger">Falta tipo de cambio</el-tag>
       </template>
     </el-table-column>
+    <template v-if="deGastos">
+      <el-table-column label="Unidad" width="75" align="center"><template #default="{ row }"><span :data-unidad-gasto="row.item">{{ row.unidad }}</span></template></el-table-column>
+      <el-table-column label="Duración" width="90" align="right"><template #default="{ row }"><span :data-duracion-gasto="row.item">{{ numeroS10(row.duracion, 4) }}</span></template></el-table-column>
+    </template>
     <el-table-column label="Pedidos" width="75" align="center"><template #default="{ row }">{{ row.compras.length || '' }}</template></el-table-column>
     <el-table-column label="Presupuestado" width="130" align="right"><template #default="{ row }">{{ numeroS10(row.presupuestado) }}</template></el-table-column>
     <el-table-column label="Gastado" width="120" align="right"><template #default="{ row }">{{ numeroS10(row.gastado) }}</template></el-table-column>
