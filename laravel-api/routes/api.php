@@ -80,6 +80,7 @@ use App\Http\Controllers\PreciosProveedorController;
 use App\Http\Controllers\CronogramaController;
 use App\Http\Controllers\ValorizacionController;
 use App\Http\Controllers\ReporteDiarioController;
+use App\Http\Controllers\PlanillaController;
 use App\Http\Controllers\PresupuestoController;
 use App\Http\Controllers\ProveedorController;
 use App\Http\Controllers\ProyectoController;
@@ -936,6 +937,18 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/valoriza
     foreach (['ajustar', 'otros', 'pago', 'cerrar', 'reabrir', 'revisar'] as $accion) {
         Route::post("/{proyecto}/{valorizacion}/$accion", [ValorizacionController::class, $accion])->whereNumber(['proyecto', 'valorizacion']);
     }
+});
+
+// «Planilla quincenal»: la sube el administrador corporativo; Recursos Humanos y el gerente solo ven.
+foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sanctum', 'actor:staff', 'permission:empleados.administrar']] as $actor => $mw) {
+    Route::middleware($mw)->prefix("$actor/planillas")->group(function () {
+        Route::get('/opciones', [PlanillaController::class, 'opciones']);
+        Route::get('/{proyecto}', [PlanillaController::class, 'show'])->whereNumber('proyecto');
+    });
+}
+Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/planillas')->group(function () {
+    Route::post('/{proyecto}/importar', [PlanillaController::class, 'importar'])->whereNumber('proyecto');
+    Route::delete('/{proyecto}/{planilla}', [PlanillaController::class, 'quitar'])->whereNumber(['proyecto', 'planilla']);
 });
 
 // «Reporte diario»: Producción lo llena, Control de proyecto lo revisa; el residente y el gerente solo ven.

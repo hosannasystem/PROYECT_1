@@ -60,8 +60,8 @@ class CronogramaExcel
 
     // ───────────────────────── Leer ─────────────────────────
 
-    /** Las hojas visibles, solo hasta donde puede llegar un cronograma. @return array<int, Worksheet> */
-    private static function hojas(string $ruta): array
+    /** Las hojas visibles, solo hasta donde puede llegar un cronograma. También las usa PlanillaExcel. @return array<int, Worksheet> */
+    public static function hojas(string $ruta): array
     {
         try {
             $lector = IOFactory::createReaderForFile($ruta);
@@ -183,7 +183,7 @@ class CronogramaExcel
     }
 
     /** Las fechas de un texto: 27/11, 27/11/2026, 2026-11-27 o el número con que Excel guarda una fecha. @return list<array{0: int, 1: int, 2: ?int}> */
-    private static function fechas(string $t): array
+    public static function fechas(string $t): array
     {
         if (preg_match('/^\d{5}(\.\d+)?$/', $t) && $t >= 36526 && $t <= 73050) {
             $x = Date::excelToDateTimeObject((float) $t);

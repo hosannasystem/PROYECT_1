@@ -417,6 +417,13 @@ export default [
     meta: { actor: 'empleado', perfil: 've_control_gasto' },
   },
   {
+    // «Planilla quincenal»: lo que costó cada trabajador.
+    path: '/empleado/planillas',
+    name: 'empleado-planillas',
+    component: () => import('@/views/empleado/Planillas.vue'),
+    meta: { actor: 'empleado', perfil: 've_planillas' },
+  },
+  {
     // «Centros de costo adicionales»: los escribe el administrador corporativo.
     path: '/empleado/centros-adicionales',
     name: 'empleado-centros-adicionales',

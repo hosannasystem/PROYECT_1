@@ -163,6 +163,8 @@ const NAV = computed(() => {
   if (authStore.empleado?.ve_presupuesto) opciones.push({ to: '/empleado/resumen-metrados', label: 'Resumen de metrados', icon: Histogram, pendientes: authStore.empleado.valorizaciones_pendientes }, { to: '/empleado/valorizacion', label: 'Valorización', icon: Money })
   // «Control del gasto» y «Flujo de vales»: solo el administrador corporativo.
   if (authStore.empleado?.ve_control_gasto) opciones.push({ to: '/empleado/control-gasto', label: 'Control del gasto', icon: DataAnalysis }, { to: '/empleado/centros-adicionales', label: 'Centros de costo adicionales', icon: Collection }, { to: '/empleado/fuera-presupuesto', label: 'Fuera de presupuesto', icon: Wallet, pendientes: authStore.empleado.fuera_por_decidir })
+  // «Planilla quincenal»: la sube el administrador corporativo; Recursos Humanos solo la ve.
+  if (authStore.empleado?.ve_planillas) opciones.push({ to: '/empleado/planillas', label: 'Planilla quincenal', icon: Money })
   if (authStore.empleado?.configura_vales) opciones.push({ to: '/empleado/flujo-vales', label: 'Flujo de vales', icon: Share })
   // «Mis requerimientos» lo tienen todos los empleados.
   // «Por aprobar» solo para quien aprueba (su área está en un flujo o reemplaza a alguien).

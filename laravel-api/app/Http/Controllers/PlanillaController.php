@@ -1,0 +1,92 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Empleado;
+use App\Models\Planilla;
+use App\Models\Proyecto;
+use App\Models\Trabajador;
+use App\Services\PlanillaExcel;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+/** «Planilla quincenal»: la sube el administrador corporativo; la ven también el gerente y Recursos Humanos. */
+class PlanillaController extends Controller
+{
+    public function opciones(Request $request)
+    {
+        return response()->json(['proyectos' => Planilla::proyectos($request->user())->map(fn (Proyecto $p) => $p->only(['id', 'codigo', 'nombre']))->values()]);
+    }
+
+    public function show(Request $request, Proyecto $proyecto)
+    {
+        $this->revisarAcceso($request, $proyecto);
+
+        return response()->json($this->datos($request, $proyecto));
+    }
+
+    /** Revisa el Excel o, con «guardar», lo guarda. */
+    public function importar(Request $request, Proyecto $proyecto)
+    {
+        $quien = $this->administrador($request, $proyecto);
+        $request->validate(['archivo' => ['required', 'file', 'max:10240', 'mimes:xlsx,xls'], 'guardar' => ['nullable', 'boolean']], [
+            'archivo.required' => 'Elige el archivo de Excel.', 'archivo.max' => 'El archivo pesa demasiado (máximo 10 MB).', 'archivo.mimes' => 'El archivo debe ser de Excel (.xlsx o .xls).',
+        ]);
+        $archivo = $request->file('archivo');
+        $leido = PlanillaExcel::revisar($archivo->getRealPath(), $proyecto);
+        if (! $request->boolean('guardar')) {
+            return response()->json($leido);
+        }
+        if ($leido['con_errores']) {
+            return response()->json(['message' => 'La planilla tiene errores: corrígelos en tu Excel y vuelve a subirla. No se guardó nada.'] + $leido, 422);
+        }
+        Planilla::guardar($quien, $proyecto, $leido, $archivo->getClientOriginalName());
+
+        return response()->json($this->datos($request, $proyecto));
+    }
+
+    public function quitar(Request $request, Proyecto $proyecto, int $planilla)
+    {
+        $this->administrador($request, $proyecto);
+        Planilla::where('proyecto_id', $proyecto->id)->findOrFail($planilla)->delete();
+
+        return response()->json($this->datos($request, $proyecto));
+    }
+
+    private function revisarAcceso(Request $request, Proyecto $proyecto): void
+    {
+        abort_unless(Planilla::proyectos($request->user())->contains('id', $proyecto->id), 403, 'Solo el administrador corporativo, Recursos Humanos y el gerente ven la planilla de una obra.');
+    }
+
+    private function administrador(Request $request, Proyecto $proyecto): Empleado
+    {
+        $this->revisarAcceso($request, $proyecto);
+        $quien = Planilla::sube($request->user());
+        abort_unless($quien, 403, 'La planilla la sube solo el administrador corporativo.');
+
+        return $quien;
+    }
+
+    private function datos(Request $request, Proyecto $proyecto): array
+    {
+        $planillas = Planilla::where('proyecto_id', $proyecto->id)->orderBy('desde')->get();
+        $filas = DB::table('planilla_trabajadores')->whereIn('planilla_id', $planillas->pluck('id'))->orderBy('nombre')->get()->groupBy('dni');
+        $registrados = Trabajador::where('proyecto_id', $proyecto->id)->whereIn('dni', $filas->keys()->map(fn ($d) => (string) $d))->pluck('dni')->flip();
+        $orden = $planillas->pluck('id')->flip();
+
+        return [
+            'proyecto' => $proyecto->only(['id', 'codigo', 'nombre']),
+            'planillas' => $planillas->map(fn (Planilla $p) => $p->only(['id', 'nomina', 'total', 'archivo', 'subido_nombre']) + [
+                'desde' => $p->desde->toDateString(), 'hasta' => $p->hasta->toDateString(), 'subido_en' => $p->created_at->toIso8601String()])->all(),
+            // Una por persona; sus datos, los de su última quincena. La categoría puede cambiar de una quincena a otra.
+            'personas' => $filas->map(function ($g, $dni) use ($registrados, $orden) {
+                $g = $g->sortBy(fn ($x) => $orden[$x->planilla_id])->values();
+                $u = $g->last();
+
+                return ['dni' => (string) $dni, 'nombre' => $u->nombre, 'ingreso' => $u->ingreso, 'registrado' => $registrados->has($dni),
+                    'pagos' => $g->map(fn ($x) => ['planilla_id' => $x->planilla_id, 'categoria' => $x->categoria, 'monto' => $x->monto])];
+            })->sortBy('nombre')->values(),
+            'puede_subir' => Planilla::sube($request->user()) !== null,
+        ];
+    }
+}

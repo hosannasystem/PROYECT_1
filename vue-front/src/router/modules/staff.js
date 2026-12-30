@@ -138,6 +138,13 @@ export default [
     meta: { actor: 'staff', permission: 'proyectos.administrar' },
   },
   {
+    // «Planilla quincenal»: lo que costó cada trabajador.
+    path: '/staff/planillas',
+    name: 'staff-planillas',
+    component: () => import('@/views/staff/Planillas.vue'),
+    meta: { actor: 'staff', permission: 'empleados.administrar' },
+  },
+  {
     path: '/staff/control-gasto',
     name: 'staff-control-gasto',
     component: () => import('@/views/staff/ControlGasto.vue'),
