@@ -174,6 +174,7 @@ class ReportesDiarios
         $partidas = [];
         $todas = Cronograma::presupuesto($proyecto)->partidas()->with('apu.recursos')->orderBy('orden')->get();
         $insumos = ConsumoReporteDiario::insumos($proyecto, $todas, $reporte);
+        $partes = HorasActividades::delDia($proyecto, $fecha);
         foreach ($todas as $p) {
             if ($p->nivel === 1) {
                 $grupo = "{$p->item}. {$p->descripcion}";
@@ -193,6 +194,7 @@ class ReportesDiarios
                 'programado' => bcadd($enPeriodo, '0', 4), 'meta' => $dias ? bcdiv($enPeriodo, (string) $dias, 4) : null,
                 'anterior' => $hecho, 'hoy' => $hoy[$p->id]->metrado ?? null, 'motivo' => $hoy[$p->id]->motivo ?? null,
                 'recursos' => self::recursos($p)->values(),
+                'partes_equipos' => $partes[$p->item] ?? [], // lo que dicen los partes diarios de los equipos
                 'horas' => ($horas[$p->id] ?? collect())->map(fn ($h) => ['clave' => $h->clave, 'tipo' => $h->tipo, 'descripcion' => $h->descripcion, 'unidad' => $h->unidad, 'apu' => $h->horas_apu, 'reales' => $h->horas,
                     'cuadrilla' => $h->cuadrilla_apu, 'cuadrilla_real' => $h->cuadrilla_real, 'motivo_refuerzo' => $h->motivo_refuerzo])->values(),
                 'personal' => ($personal[$p->id] ?? collect())->map(fn ($x) => ['clave' => $x->clave, 'trabajador_id' => $x->trabajador_id, 'nombre' => $x->nombre, 'horas' => $x->horas])->values(),

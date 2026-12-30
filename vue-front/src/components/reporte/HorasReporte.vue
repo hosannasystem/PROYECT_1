@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { Delete } from '@element-plus/icons-vue'
 import { numeroS10 } from '@/utils/presupuesto'
-import { horasApu, horasEscritas, horasPersona, cuadrillaEscrita, refuerzoDe } from '@/utils/reporteDiario'
+import { horasApu, horasEscritas, horasPersona, partesDe, partesSinFila, cuadrillaEscrita, refuerzoDe } from '@/utils/reporteDiario'
 import PersonalReporte from './PersonalReporte.vue'
 
 /** Horas de cada partida con metrado hoy: a la izquierda las del APU para ese metrado, a la derecha las reales. */
@@ -86,6 +86,19 @@ const delTotal = (f) => {
 const redondo = (n) => Math.round(n * 100) / 100
 /** Las horas reales de un cargo con las de sus detalles. */
 const conDetalles = (f) => detallesDe(f).reduce((s, d) => s + (d.reales || 0), f.reales || 0)
+/** Lo que dicen los partes diarios de ese equipo en la partida; sus horas son null si no hay o el operador no las repartió. */
+const partes = (f) => (f.agregar || f.tipo !== 'equipo' ? [] : partesDe(f.partida.partes_equipos, f.descripcion))
+const horasParte = (f) => {
+  const con = partes(f).filter((x) => x.horas !== null)
+  return con.length ? redondo(con.reduce((s, x) => s + x.horas, 0)) : null
+}
+function usarParte(f) {
+  props.escrito[f.partida.id].horas[f.clave] = String(horasParte(f))
+  delete props.errores[f.partida.id]
+}
+/** Equipos con parte en la partida que no están en su lista. */
+const sinFila = computed(() => props.partidas.flatMap((p) => partesSinFila(p.partes_equipos, filas.value.filter((f) => f.partida.id === p.id && f.tipo === 'equipo').map((f) => f.descripcion)).map((x) => ({ ...x, item: p.item }))))
+const detalleParte = (x) => `Parte n.º ${x.numero} · ${x.codigo} · ${x.operador} · turno ${x.turno.toLowerCase()}${x.aprobado ? '' : ' · por aprobar'}`
 const demas = (f) => redondo(conDetalles(f)) > f.apu
 </script>
 
@@ -93,14 +106,14 @@ const demas = (f) => redondo(conDetalles(f)) > f.apu
   <div data-horas>
     <p v-if="edita && !sola" class="mb-2 text-sm text-gray-600 dark:text-gray-300">Escribe las horas que de verdad se trabajaron en cada partida. Si un cargo o equipo no trabajó, escribe 0. Lo que trabajó un detalle cuenta contra las horas de su original.</p>
     <el-table :data="filas" row-key="id" border size="small" max-height="55vh" :span-method="juntar" data-tabla-horas>
-      <el-table-column v-if="!sola" label="Partida" min-width="260">
+      <el-table-column v-if="!sola" label="Partida" min-width="200">
         <template #default="{ row }">
           <b>{{ row.partida.item }}</b> {{ row.partida.descripcion }}
           <div class="text-xs text-gray-500">Metrado de hoy: {{ numeroS10(edita ? escrito[row.partida.id].metrado : row.partida.hoy, 4) }} {{ row.partida.unidad }}</div>
           <div v-if="errores[row.partida.id]" class="text-xs text-red-600 dark:text-red-400" data-error-horas>{{ errores[row.partida.id] }}</div>
         </template>
       </el-table-column>
-      <el-table-column label="Cargo o equipo" min-width="210">
+      <el-table-column label="Cargo o equipo" min-width="190">
         <template #default="{ row }">
           <el-select v-if="row.agregar" :model-value="null" filterable size="small" placeholder="Agregar otro cargo o equipo" :data-agregar-recurso="row.partida.item" @change="(c) => agregar(row.partida, c)">
             <el-option v-for="o in porAgregar(row.partida)" :key="o.clave" :value="o.clave" :label="`${o.descripcion} (${TIPOS[o.tipo].toLowerCase()})`" />
@@ -120,7 +133,7 @@ const demas = (f) => redondo(conDetalles(f)) > f.apu
       </el-table-column>
       <el-table-column label="Und." width="55"><template #default="{ row }">{{ row.unidad }}</template></el-table-column>
       <el-table-column label="Cuadrilla APU" width="85" align="right"><template #default="{ row }"><span v-if="!row.agregar" :data-cuadrilla="row.descripcion">{{ numeroS10(enApu(row)?.cuadrilla) || '-' }}</span></template></el-table-column>
-      <el-table-column label="Cuadrilla real" width="105" align="right">
+      <el-table-column label="Cuadrilla real" width="95" align="right">
         <template #default="{ row }">
           <template v-if="!row.agregar && row.tipo === 'mano_obra'">
             <b v-if="!edita || gente(row).length" title="Cuántas personas trabajaron" :data-cuadrilla-real="row.descripcion">{{ cuadrillaReal(row) ?? '' }}</b>
@@ -129,9 +142,19 @@ const demas = (f) => redondo(conDetalles(f)) > f.apu
           </template>
         </template>
       </el-table-column>
-      <el-table-column :label="sola ? `APU total (${numeroS10(partidas[0].metrado, 4)} ${partidas[0].unidad})` : 'APU total de la partida'" width="125" align="right"><template #default="{ row }"><span v-if="!row.agregar" :data-horas-total="row.descripcion">{{ delTotal(row) }}</span></template></el-table-column>
-      <el-table-column v-if="!sola" label="APU de hoy" width="105" align="right"><template #default="{ row }">{{ row.agregar ? '' : originalDe(row) ? '-' : numeroS10(row.apu) }}</template></el-table-column>
-      <el-table-column label="Horas reales" width="125" align="right">
+      <el-table-column :label="sola ? `APU total (${numeroS10(partidas[0].metrado, 4)} ${partidas[0].unidad})` : 'APU total de la partida'" width="115" align="right"><template #default="{ row }"><span v-if="!row.agregar" :data-horas-total="row.descripcion">{{ delTotal(row) }}</span></template></el-table-column>
+      <el-table-column v-if="!sola" label="APU de hoy" width="80" align="right"><template #default="{ row }">{{ row.agregar ? '' : originalDe(row) ? '-' : numeroS10(row.apu) }}</template></el-table-column>
+      <el-table-column label="Parte diario del equipo" width="130" align="right">
+        <template #default="{ row }">
+          <template v-if="partes(row).length">
+            <b v-if="horasParte(row) !== null" :data-horas-parte="`${row.partida.item} ${row.descripcion}`">{{ numeroS10(horasParte(row)) }}</b>
+            <div v-for="x in partes(row)" :key="x.numero" class="text-xs text-gray-500" :title="detalleParte(x)">N.º {{ x.numero }} · {{ x.codigo }}<span v-if="x.horas === null" class="text-amber-600 dark:text-amber-400"> · sin repartir</span><span v-if="!x.aprobado" class="text-amber-600 dark:text-amber-400"> · por aprobar</span></div>
+            <el-button v-if="edita && horasParte(row) !== null && row.reales !== horasParte(row)" link type="primary" size="small" :data-usar-parte="`${row.partida.item} ${row.descripcion}`" @click="usarParte(row)">Usar estas horas</el-button>
+          </template>
+          <template v-else-if="row.tipo === 'equipo'">-</template>
+        </template>
+      </el-table-column>
+      <el-table-column label="Horas reales" width="105" align="right">
         <template #default="{ row }">
           <template v-if="row.agregar" />
           <b v-else-if="edita && row.tipo === 'mano_obra' && gente(row).length" title="La suma de las horas de su personal" :data-suma="`${row.partida.item} ${row.descripcion}`">{{ numeroS10(row.reales) }}</b>
@@ -139,11 +162,14 @@ const demas = (f) => redondo(conDetalles(f)) > f.apu
           <b v-else>{{ numeroS10(row.reales) }}</b>
         </template>
       </el-table-column>
-      <el-table-column v-if="!sola" label="Diferencia" width="110" align="right">
+      <el-table-column v-if="!sola" label="Diferencia" width="95" align="right">
         <template #default="{ row }"><span v-if="!row.agregar && !originalDe(row) && conDetalles(row) >= 0 && (row.reales !== null || conDetalles(row) > 0)" :data-diferencia="`${row.partida.item} ${row.descripcion}`" :class="{ 'text-amber-600 dark:text-amber-400': demas(row) }">{{ demas(row) ? '+' : '' }}{{ numeroS10(redondo(conDetalles(row) - row.apu)) }}</span></template>
       </el-table-column>
       <template #empty>{{ edita ? 'Primero escribe el metrado de hoy en «Metrados».' : 'Este reporte no tiene horas.' }}</template>
     </el-table>
+    <p v-for="x in sinFila" :key="`${x.item} ${x.numero}`" class="mt-2 text-sm text-amber-600 dark:text-amber-400" data-parte-sin-fila>
+      {{ x.equipo }} trabajó en la {{ x.item }}{{ x.horas === null ? '' : ` ${numeroS10(x.horas)} h` }} según su parte diario, pero no está en la lista de equipos de la partida. {{ detalleParte(x) }}.
+    </p>
     <template v-if="totales.length && !sola">
       <h3 class="mb-2 mt-4 text-sm font-semibold">Total del día</h3>
       <el-table :data="totales" row-key="clave" border size="small" class="max-w-2xl" data-total-horas>

@@ -7,6 +7,7 @@ use App\Models\EquipoAsignacion;
 use App\Models\EquipoAsignacionFrente;
 use App\Models\EquipoParte;
 use App\Models\Proyecto;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -38,10 +39,25 @@ class HorasActividades
         ]])->all();
     }
 
-    /** Una fila por parte y actividad (la que hizo o la que tenía asignada), lo último primero. */
-    private static function filas(Proyecto $proyecto, Collection $actividades): Collection
+    /**
+     * Lo que trabajó cada equipo ese día, por código de actividad (el ítem de
+     * su partida). «horas» es null si el operador no repartió sus horas.
+     *
+     * @return array<string, list<array<string, mixed>>>
+     */
+    public static function delDia(Proyecto $proyecto, string $fecha): array
     {
-        $partes = EquipoParte::where('proyecto_id', $proyecto->id)->whereNotNull('realizado_en')->with(['actividades', 'tiempos'])
+        $actividades = ControlActividad::where('proyecto_id', $proyecto->id)->pluck('id', 'codigo');
+        $filas = self::filas($proyecto, $actividades, $fecha);
+
+        return $actividades->map(fn ($id) => ($filas[$id] ?? collect())->reject(fn ($f) => $f['trabajadas'] === 0.0)
+            ->map(fn ($f) => ['horas' => $f['trabajadas']] + Arr::only($f, ['numero', 'turno', 'codigo', 'equipo', 'operador', 'aprobado']))->values()->all())->filter()->all();
+    }
+
+    /** Una fila por parte y actividad (la que hizo o la que tenía asignada), lo último primero. */
+    private static function filas(Proyecto $proyecto, Collection $actividades, ?string $fecha = null): Collection
+    {
+        $partes = EquipoParte::where('proyecto_id', $proyecto->id)->whereNotNull('realizado_en')->when($fecha, fn ($q) => $q->whereDate('fecha', $fecha))->with(['actividades', 'tiempos'])
             ->orderByDesc('fecha')->orderByDesc('numero')->get();
 
         return $partes->flatMap(function (EquipoParte $p) use ($actividades) {

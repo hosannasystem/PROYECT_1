@@ -33,6 +33,12 @@ export function horasEscritas(v) {
   return t === '' ? null : /^\d{1,5}(\.\d{1,2})?$/.test(t) ? Number(t) : NaN
 }
 
+const mismoNombre = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim()
+/** Los partes diarios del equipo con ese nombre. */
+export const partesDe = (partes, equipo) => (partes || []).filter((x) => mismoNombre(x.equipo) === mismoNombre(equipo))
+/** Los de equipos que no están en la lista. */
+export const partesSinFila = (partes, equipos) => (partes || []).filter((x) => !equipos.some((e) => mismoNombre(e) === mismoNombre(x.equipo)))
+
 /** Cuántas personas trabajaron: null si está vacío (o 0), NaN si no es un entero. */
 export function cuadrillaEscrita(v) {
   const t = String(v ?? '').trim()
