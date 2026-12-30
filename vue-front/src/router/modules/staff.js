@@ -363,6 +363,12 @@ export default [
     meta: { actor: 'staff', permission: 'aprobaciones.administrar' },
   },
   {
+    path: '/staff/flujo-valorizacion-proveedor',
+    name: 'staff-flujo-valorizacion-proveedor',
+    component: () => import('@/views/staff/FlujoValorizacionProveedor.vue'),
+    meta: { actor: 'staff', permission: 'aprobaciones.administrar' },
+  },
+  {
     path: '/staff/usuarios',
     name: 'staff-usuarios',
     component: () => import('@/views/staff/Usuarios.vue'),

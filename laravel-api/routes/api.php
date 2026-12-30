@@ -80,6 +80,7 @@ use App\Http\Controllers\PreciosCotizarController;
 use App\Http\Controllers\PreciosProveedorController;
 use App\Http\Controllers\CronogramaController;
 use App\Http\Controllers\ValorizacionController;
+use App\Http\Controllers\ValorizacionProveedorFlujoController;
 use App\Http\Controllers\ReporteDiarioController;
 use App\Http\Controllers\PlanillaController;
 use App\Http\Controllers\PlanillaMensualController;
@@ -547,6 +548,9 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:aprobaciones.admin
     Route::get('/staff/aprobacion-equipos', [EquipoFlujoController::class, 'index']);
     Route::put('/staff/aprobacion-equipos/{proyecto}', [EquipoFlujoController::class, 'guardar'])->whereNumber('proyecto');
     Route::put('/staff/aprobacion-equipos/{proyecto}/correo', [EquipoFlujoController::class, 'guardarCorreo'])->whereNumber('proyecto');
+    // Valorización a proveedores: quién la elabora y quién la aprueba en cada proyecto (A a E).
+    Route::get('/staff/flujo-valorizacion-proveedor', [ValorizacionProveedorFlujoController::class, 'index']);
+    Route::put('/staff/flujo-valorizacion-proveedor/{proyecto}', [ValorizacionProveedorFlujoController::class, 'guardar'])->whereNumber('proyecto');
     Route::get('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'index']);
     Route::post('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'store']);
     Route::put('/staff/reemplazos-aprobacion/{reemplazo}', [ReemplazoAprobacionController::class, 'update']);
