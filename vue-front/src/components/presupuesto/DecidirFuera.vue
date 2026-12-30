@@ -2,10 +2,18 @@
 import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { destinosFuera, decidirFuera } from '@/api/fueraPresupuesto'
+import { decidirCentro } from '@/api/centrosAdicionales'
 import { numeroS10, simboloMoneda } from '@/utils/presupuesto'
 
-/** De dónde sale el dinero de una o varias compras (de la misma obra) que no están en el presupuesto. */
-const props = defineProps({ compras: { type: Array, required: true } })
+/**
+ * De dónde sale el dinero de una o varias compras (de la misma obra) que no están
+ * en el presupuesto o, con `centro`, de todo lo que se pida a ese centro adicional.
+ */
+const props = defineProps({
+  compras: { type: Array, default: () => [] },
+  centro: { type: Object, default: null }, // { id, item, descripcion, decision, presupuesto_id, moneda }
+})
+const obra = computed(() => props.centro || props.compras[0])
 const emit = defineEmits(['guardado'])
 const visible = defineModel({ type: Boolean, default: false })
 const destinos = ref(null)
@@ -22,16 +30,16 @@ const variosCentros = computed(() => new Set(props.compras.map((c) => c.centro_i
 const centros = computed(() => (destinos.value?.centros || []).filter((c) => c.activo || c.id === centroId.value))
 watch(visible, async (v) => {
   if (!v) return
-  const una = props.compras.length === 1 ? props.compras[0].decision : null
+  const una = props.centro ? props.centro.decision : props.compras.length === 1 ? props.compras[0].decision : null
   destinos.value = null
   errores.value = {}
   destino.value = una?.destino || ''
   destinoId.value = una?.destino_id ?? null
   nota.value = una?.nota || ''
   cambioCentro.value = false
-  centroId.value = variosCentros.value ? null : props.compras[0].centro_id
+  centroId.value = props.centro || variosCentros.value ? null : props.compras[0].centro_id
   try {
-    destinos.value = await destinosFuera(props.compras[0].presupuesto_id)
+    destinos.value = await destinosFuera(obra.value.presupuesto_id)
   } catch (e) {
     visible.value = false
     ElMessage.error(e?.response?.data?.message || 'No se pudieron cargar los saldos.')
@@ -43,7 +51,7 @@ function cambiarDestino() {
 }
 const cent = (v) => Math.round(Number(v || 0) * 100)
 const total = computed(() => props.compras.reduce((s, c) => s + cent(c.monto), 0) / 100)
-const dinero = (v) => `${simboloMoneda(props.compras[0]?.moneda)} ${numeroS10(v)}`
+const dinero = (v) => `${simboloMoneda(obra.value?.moneda)} ${numeroS10(v)}`
 const lista = computed(() => (destino.value === 'partida' ? destinos.value?.partidas : destinos.value?.gastos) || [])
 const elegido = computed(() => (destino.value === 'utilidad' ? null : lista.value.find((x) => x.id === destinoId.value)))
 /** Lo que ya salía de ahí no se descuenta dos veces. */
@@ -56,6 +64,8 @@ const queda = computed(() => (antes.value === null ? null : (cent(antes.value) -
 const sinGastar = computed(() => destino.value === 'partida' && elegido.value && !cent(elegido.value.gastado) && !cent(elegido.value.en_tramite))
 const noAlcanza = computed(() => destino.value === 'partida' && queda.value !== null && queda.value < 0)
 
+/** Quita la del centro: se vuelve a decidir en cada compra. */
+const quitar = () => enviar(() => decidirCentro(props.centro.presupuesto_id, props.centro.id, { destino: null }), 'Ahora se decide en cada compra.')
 async function guardar() {
   errores.value = {
     ...(!destino.value ? { destino: 'Elige de dónde sale.' } : {}),
@@ -63,10 +73,15 @@ async function guardar() {
     ...(destino.value === 'partida' && !nota.value.trim() ? { nota: 'Escribe por qué le sobra a esa partida.' } : {}),
   }
   if (Object.keys(errores.value).length) return
+  const elegidos = { destino: destino.value, destino_id: destinoId.value, nota: nota.value || null }
+  if (props.centro) return enviar(() => decidirCentro(props.centro.presupuesto_id, props.centro.id, elegidos), 'Decisión guardada.')
+  enviar(() => decidirFuera(obra.value.presupuesto_id, { items: props.compras.map((c) => c.id), ...elegidos, ...(cambioCentro.value ? { centro_id: centroId.value || null } : {}) }), 'Decisión guardada.')
+}
+async function enviar(pedido, listo) {
   guardando.value = true
   try {
-    const r = await decidirFuera(props.compras[0].presupuesto_id, { items: props.compras.map((c) => c.id), destino: destino.value, destino_id: destinoId.value, nota: nota.value || null, ...(cambioCentro.value ? { centro_id: centroId.value || null } : {}) })
-    ElMessage.success('Decisión guardada.')
+    const r = await pedido()
+    ElMessage.success(listo)
     visible.value = false
     emit('guardado', r)
   } catch (e) {
@@ -80,14 +95,18 @@ async function guardar() {
 </script>
 
 <template>
-  <el-dialog v-model="visible" title="¿De dónde sale este gasto?" width="min(680px, 96vw)" top="6vh" data-decidir-fuera>
+  <el-dialog v-model="visible" :title="centro ? '¿De dónde sale lo que se pida a este centro?' : '¿De dónde sale este gasto?'" width="min(680px, 96vw)" top="6vh" data-decidir-fuera>
     <div v-loading="!destinos" class="min-h-40 space-y-4">
-      <div class="rounded-lg bg-gray-50 px-3 py-2 dark:bg-gray-800">
+      <div v-if="centro" class="rounded-lg bg-gray-50 px-3 py-2 dark:bg-gray-800" data-centro-decide>
+        <b>{{ centro.item }} {{ centro.descripcion }}</b>
+        <div class="text-sm text-gray-500">Se aplica sola a sus compras cuando la orden se manda a aprobar, y ahora a las que ya esperan. Si no alcanza el saldo o falta el tipo de cambio, esa compra espera en «Fuera de presupuesto». Las ya decididas no cambian.</div>
+      </div>
+      <div v-else class="rounded-lg bg-gray-50 px-3 py-2 dark:bg-gray-800">
         <div v-for="c in compras" :key="c.id" class="flex justify-between gap-3"><span>{{ c.descripcion }}</span><span>{{ c.monto === null ? 'Falta tipo de cambio' : dinero(c.monto) }}</span></div>
         <div v-if="compras.length > 1" class="mt-1 flex justify-between gap-3 border-t pt-1 font-semibold"><span>Total</span><span>{{ dinero(total) }}</span></div>
       </div>
       <template v-if="destinos">
-        <div>
+        <div v-if="!centro">
           <div class="mb-1 text-sm">Centro de costo adicional <span class="text-gray-500">· qué se compró{{ compras.some((c) => c.centro_del_area) ? '' : ' (opcional)' }}</span></div>
           <el-select v-model="centroId" filterable :clearable="!compras.some((c) => c.centro_del_area)" :placeholder="variosCentros ? 'Cada compra conserva el suyo' : 'Elige el centro'" no-data-text="Esta obra todavía no tiene centros" class="w-full" data-elegir-centro @change="() => { cambioCentro = true; delete errores.centro_id }">
             <el-option v-for="c in centros" :key="c.id" :value="c.id" :label="`${c.item} ${c.descripcion}`" />
@@ -111,7 +130,7 @@ async function guardar() {
           <div v-if="errores.destino_id" class="mt-1 text-xs text-red-600">{{ errores.destino_id }}</div>
         </div>
         <div v-if="queda !== null" class="rounded-lg border border-gray-200 px-3 py-2 dark:border-gray-700" data-queda>
-          Queda ahora {{ dinero(antes) }}. Después de esto: <b :class="{ 'text-red-600': queda < 0 }">{{ dinero(queda) }}</b>
+          Queda ahora {{ dinero(antes) }}<template v-if="!centro">. Después de esto: <b :class="{ 'text-red-600': queda < 0 }">{{ dinero(queda) }}</b></template>
         </div>
         <el-alert v-if="noAlcanza" type="error" show-icon :closable="false" title="A esa partida no le alcanza el saldo: elige otra o cárgalo a la utilidad." data-aviso-no-alcanza />
         <el-alert v-else-if="sinGastar" type="warning" show-icon :closable="false" title="Esta partida todavía no tiene ningún gasto: su saldo puede hacer falta cuando se ejecute." data-aviso-sin-gastar />
@@ -123,6 +142,7 @@ async function guardar() {
       </template>
     </div>
     <template #footer>
+      <el-button v-if="centro?.decision" type="danger" plain class="float-left" :loading="guardando" data-quitar-decision @click="quitar">Quitar la decisión</el-button>
       <el-button @click="visible = false">Cancelar</el-button>
       <el-button type="primary" :loading="guardando" :disabled="!destinos || noAlcanza" data-guardar-fuera @click="guardar">Guardar decisión</el-button>
     </template>

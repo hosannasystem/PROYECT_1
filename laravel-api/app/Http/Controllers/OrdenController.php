@@ -302,6 +302,7 @@ class OrdenController extends Controller
             $o->save();
         });
         $orden->refresh();
+        FueraPresupuesto::aplicarCentros($orden);
         $sinAdmin = AprobacionOrdenes::usaAdministrador($modo)
             && ! AprobacionOrdenes::administradoresPara($orden->empresa_id, $orden->proyecto_id)->exists();
 

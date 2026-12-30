@@ -9,6 +9,7 @@ use App\Models\Presupuesto;
 use App\Models\PresupuestoCentro;
 use App\Services\AprobacionPrecios;
 use App\Services\CentrosAdicionales;
+use App\Services\FueraPresupuesto;
 use App\Models\UnidadMedida;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -22,7 +23,7 @@ class CentroAdicionalController extends Controller
         $empresa = $this->quien($request)->empresa_id;
         $obras = Presupuesto::where('empresa_id', $empresa)->with('proyecto:id,codigo,nombre')->get()->sortBy('proyecto.codigo')->values();
 
-        return response()->json(['obras' => $obras->map(fn (Presupuesto $p) => ['id' => $p->id, 'codigo' => $p->proyecto->codigo, 'nombre' => $p->proyecto->nombre, 'conforme' => $p->esConforme()]),
+        return response()->json(['obras' => $obras->map(fn (Presupuesto $p) => ['id' => $p->id, 'codigo' => $p->proyecto->codigo, 'nombre' => $p->proyecto->nombre, 'moneda' => $p->moneda, 'conforme' => $p->esConforme()]),
             'areas' => Area::where('empresa_id', $empresa)->where('tipo', Area::TIPO_PROYECTO)->orderBy('nombre')->get(['id', 'nombre', 'activo']),
             'unidades' => UnidadMedida::where('empresa_id', $empresa)->where('activo', true)->orderBy('nombre')->get(['nombre', 'abreviatura'])]);
     }
@@ -52,6 +53,17 @@ class CentroAdicionalController extends Controller
         CentrosAdicionales::guardar($quien, $presupuesto, $centro, $datos);
 
         return $this->index($request, $presupuesto);
+    }
+
+    /** De dónde sale el dinero de lo que se pida a ese centro; sin destino, se decide en cada compra. */
+    public function decidir(Request $request, Presupuesto $presupuesto, PresupuestoCentro $centro)
+    {
+        $quien = $this->verificar($request, $presupuesto, $centro);
+        $d = $request->validate(['destino' => ['present', 'nullable', Rule::in(FueraPresupuesto::DESTINOS)], 'destino_id' => ['nullable', 'integer'], 'nota' => ['nullable', 'string', 'max:300']],
+            ['destino.*' => 'Elige de dónde sale.', 'nota.max' => 'La nota puede tener como máximo 300 letras.']);
+        $r = CentrosAdicionales::decidir($quien, $centro, $d['destino'], $d['destino_id'] ?? null, $d['nota'] ?? null);
+
+        return response()->json(['centros' => CentrosAdicionales::cuadro($presupuesto)] + $r);
     }
 
     public function eliminar(Request $request, Presupuesto $presupuesto, PresupuestoCentro $centro)

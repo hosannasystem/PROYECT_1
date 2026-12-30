@@ -18,7 +18,8 @@ use Illuminate\Validation\ValidationException;
  * precios. Los escribe el administrador corporativo, por obra. Las áreas de la
  * obra los eligen al pedir; si falta uno, lo llaman para que lo cree.
  * Cada centro puede ser solo de algunas áreas; sin ninguna, es de todas. De dónde
- * sale el dinero se decide después, con el monto de la orden (FueraPresupuesto).
+ * sale el dinero se decide aquí, una vez para todo lo que se le pida, o después,
+ * en cada compra (FueraPresupuesto).
  */
 class CentrosAdicionales
 {
@@ -30,8 +31,8 @@ class CentrosAdicionales
             ->where(fn ($q) => $q->where('i.sin_presupuesto_id', $p->id)->orWhere('d.presupuesto_id', $p->id))
             ->selectRaw('COALESCE(d.presupuesto_centro_id, i.centro_adicional_id) AS centro, COUNT(*) AS n')->groupBy('centro')->pluck('n', 'centro');
 
-        return self::ordenar(PresupuestoCentro::where('presupuesto_id', $p->id)->with('areas:id')->get())
-            ->map(fn (PresupuestoCentro $c) => $c->only(['id', 'item', 'es_titulo', 'descripcion', 'cantidad', 'unidad', 'centro_costo', 'activo']) + ['pedidos' => (int) ($usos[$c->id] ?? 0), 'areas' => $c->areas->pluck('id')->all()]);
+        return self::ordenar(PresupuestoCentro::where('presupuesto_id', $p->id)->with(['areas:id', 'partidaDestino', 'gastoDestino'])->get())
+            ->map(fn (PresupuestoCentro $c) => $c->only(['id', 'item', 'es_titulo', 'descripcion', 'cantidad', 'unidad', 'centro_costo', 'activo']) + ['pedidos' => (int) ($usos[$c->id] ?? 0), 'areas' => $c->areas->pluck('id')->all(), 'decision' => $c->decision()]);
     }
 
     public static function guardar(Empleado $quien, Presupuesto $p, ?PresupuestoCentro $centro, array $d): void
@@ -64,6 +65,36 @@ class CentrosAdicionales
                 $guardado->areas()->sync($d['areas'] ?? []);
             }
         });
+    }
+
+    /**
+     * De dónde sale lo que se pida a ese centro; con $destino null, se vuelve a decidir en cada compra.
+     * Vale para las compras que esperan y las que vengan: las ya decididas no cambian.
+     *
+     * @return array{aplicadas: int, esperan: int} las que esperaban: a cuántas se les puso y cuántas siguen esperando
+     */
+    public static function decidir(Empleado $quien, PresupuestoCentro $centro, ?string $destino, ?int $idDestino, ?string $nota): array
+    {
+        $nota = mb_strtoupper(preg_replace('/\s+/u', ' ', trim((string) $nota))) ?: null;
+        if ($centro->es_titulo) {
+            throw ValidationException::withMessages(['destino' => ['Un grupo no se pide: decide en cada uno de sus centros.']]);
+        }
+        if ($destino === null) {
+            $centro->forceFill(['destino' => null, 'destino_partida_id' => null, 'destino_gasto_id' => null, 'destino_nota' => null, 'destino_por' => null, 'destino_nombre' => null, 'destino_en' => null])->save();
+
+            return ['aplicadas' => 0, 'esperan' => 0];
+        }
+        if ($destino === 'partida' && $nota === null) {
+            throw ValidationException::withMessages(['nota' => ['Escribe por qué le sobra a esa partida.']]);
+        }
+        $destinos = FueraPresupuesto::destinos($quien->empresa_id, $centro->presupuesto_id);
+        if ($destino !== 'utilidad' && ! collect($destinos[$destino === 'partida' ? 'partidas' : 'gastos'])->contains('id', $idDestino)) {
+            throw ValidationException::withMessages(['destino_id' => [$destino === 'partida' ? 'Elige la partida.' : 'Elige el gasto general.']]);
+        }
+        $centro->forceFill(['destino' => $destino, 'destino_partida_id' => $destino === 'partida' ? $idDestino : null, 'destino_gasto_id' => $destino === 'gasto' ? $idDestino : null,
+            'destino_nota' => $nota, 'destino_por' => $quien->id, 'destino_nombre' => mb_strtoupper($quien->nombre_completo), 'destino_en' => now()])->save();
+
+        return FueraPresupuesto::aplicarCentros(centro: $centro);
     }
 
     public static function eliminar(PresupuestoCentro $centro): void

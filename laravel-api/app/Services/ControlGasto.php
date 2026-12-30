@@ -258,7 +258,7 @@ class ControlGasto
             return null;
         }
 
-        return ['destino' => $l->destino, 'destino_id' => $l->destino_partida_id ?? $l->destino_gasto_id, 'nota' => $l->decision_nota, 'nombre' => $l->decidido_nombre, 'en' => Carbon::parse($l->decidido_en)->toIso8601String(),
+        return ['destino' => $l->destino, 'destino_id' => $l->destino_partida_id ?? $l->destino_gasto_id, 'nota' => $l->decision_nota, 'nombre' => $l->decidido_nombre, 'por_centro' => $l->por_centro, 'en' => Carbon::parse($l->decidido_en)->toIso8601String(),
             'texto' => match ($l->destino) {
                 'partida' => "Partida {$l->destino_partida}", 'gasto' => "Gasto general {$l->destino_gasto}", default => 'Utilidad',
             }];
@@ -569,7 +569,7 @@ class ControlGasto
             ->leftJoin('fuera_presupuesto_decisiones as d', 'd.id', '=', 'c.decision_id')->leftJoin('presupuesto_centros as ce', 'ce.id', '=', DB::raw('COALESCE(d.presupuesto_centro_id, i.centro_adicional_id)'))->leftJoin('presupuesto_partidas as dp', 'dp.id', '=', 'd.presupuesto_partida_id')->leftJoin('presupuesto_gastos as dg', 'dg.id', '=', 'd.presupuesto_gasto_id')
             ->where('r.empresa_id', $this->proyecto->empresa_id)->whereNotIn('r.estado', PedidoPorPartida::NO_CUENTAN)->where($filtro)
             ->orderBy('r.fecha')->orderBy('i.id')->orderBy('c.reparto_id')->orderBy('oi.id')
-            ->get(['i.id', 'c.reparto_id', 'c.presupuesto_partida_id', 'c.presupuesto_gasto_id', 'c.insumo_clave', 'c.insumo', 'c.insumo_unidad', 'c.equivale', 'c.recurso_clave', 'c.recurso', 'r.clase', 'i.descripcion', DB::raw("ce.item || ' ' || ce.descripcion AS centro"), 'ce.id as centro_id', 'i.centro_adicional_id', 'c.decision_id', 'd.destino', 'd.nota as decision_nota', 'd.decidido_nombre', 'd.created_at as decidido_en', 'd.presupuesto_partida_id as destino_partida_id', 'd.presupuesto_gasto_id as destino_gasto_id',
+            ->get(['i.id', 'c.reparto_id', 'c.presupuesto_partida_id', 'c.presupuesto_gasto_id', 'c.insumo_clave', 'c.insumo', 'c.insumo_unidad', 'c.equivale', 'c.recurso_clave', 'c.recurso', 'r.clase', 'i.descripcion', DB::raw("ce.item || ' ' || ce.descripcion AS centro"), 'ce.id as centro_id', 'i.centro_adicional_id', 'c.decision_id', 'd.destino', 'd.nota as decision_nota', 'd.por_centro', 'd.decidido_nombre', 'd.created_at as decidido_en', 'd.presupuesto_partida_id as destino_partida_id', 'd.presupuesto_gasto_id as destino_gasto_id',
                 DB::raw("dp.item || ' ' || dp.descripcion AS destino_partida"), DB::raw("dg.item || ' ' || dg.descripcion AS destino_gasto"), 'c.cantidad', 'c.necesita', 'c.antes', 'i.cantidad as item_cantidad', 'u.abreviatura as unidad',
                 'r.correlativo', 'r.codigo_area', 'r.anio', 'r.fecha', 'r.area_nombre', 'r.solicitante_nombre',
                 'oi.cantidad as orden_cantidad', 'oi.precio', 'oi.total', 'o.id as orden_id', 'o.correlativo as orden_correlativo', 'o.anio as orden_anio', 'o.fecha as orden_fecha',

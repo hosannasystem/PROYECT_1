@@ -1038,6 +1038,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/centros-
     Route::get('/{presupuesto}', [CentroAdicionalController::class, 'index'])->whereNumber('presupuesto');
     Route::post('/{presupuesto}', [CentroAdicionalController::class, 'guardar'])->whereNumber('presupuesto');
     Route::put('/{presupuesto}/{centro}', [CentroAdicionalController::class, 'guardar'])->whereNumber(['presupuesto', 'centro']);
+    Route::put('/{presupuesto}/{centro}/destino', [CentroAdicionalController::class, 'decidir'])->whereNumber(['presupuesto', 'centro']);
     Route::delete('/{presupuesto}/{centro}', [CentroAdicionalController::class, 'eliminar'])->whereNumber(['presupuesto', 'centro']);
 });
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/fuera-presupuesto')->group(function () {

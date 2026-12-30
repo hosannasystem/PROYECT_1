@@ -3,6 +3,8 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, FolderAdd, Edit, Delete } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
+import DecidirFuera from '@/components/presupuesto/DecidirFuera.vue'
+import { useAuthStore } from '@/stores/AuthStore'
 import { obrasCentros, verCentros, guardarCentro, eliminarCentro } from '@/api/centrosAdicionales'
 import { numeroS10 } from '@/utils/presupuesto'
 import { useVentanaConCambios } from '@/composables/useVentanaConCambios'
@@ -10,8 +12,10 @@ import { useVentanaConCambios } from '@/composables/useVentanaConCambios'
 /**
  * «Centros de costo adicionales» (administrador corporativo): un cuadro parecido
  * al presupuesto, sin precios, con lo que se compra y no está en él. Las áreas
- * lo eligen al pedir; si falta uno, llaman para que lo cree aquí.
+ * lo eligen al pedir; si falta uno, llaman para que lo cree aquí. También decide
+ * aquí, si quiere, de dónde sale el dinero de cada uno.
  */
+const authStore = useAuthStore()
 const obras = ref([])
 const unidades = ref([])
 const areas = ref([]) // las de proyecto
@@ -89,6 +93,19 @@ async function guardar() {
     guardando.value = false
   }
 }
+const decide = ref(null) // el centro de la ventana «¿De dónde sale?»
+const decidiendo = ref(false)
+function decidir(c) {
+  decide.value = { ...c, presupuesto_id: obraId.value, moneda: obra.value.moneda }
+  decidiendo.value = true
+}
+function decidido(r) {
+  centros.value = r.centros
+  const n = (x) => (x === 1 ? '1 compra que esperaba' : `${x} compras que esperaban`)
+  if (r.aplicadas) ElMessage.info(`Se aplicó también a ${n(r.aplicadas)}.`)
+  if (r.esperan) ElMessage.warning({ message: `Sigue sin decidirse ${n(r.esperan)}: no alcanza el saldo o falta el tipo de cambio. Míralo en «Fuera de presupuesto».`, duration: 8000 })
+  if (r.aplicadas) authStore.fetchUser().catch(() => {}) // el aviso del menú
+}
 async function activar(c) {
   try {
     centros.value = (await guardarCentro(obraId.value, c.id, { ...c, activo: !c.activo })).centros
@@ -115,7 +132,7 @@ async function quitar(c) {
     <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div>
         <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Centros de costo adicionales</h2>
-        <p class="text-sm text-gray-500 dark:text-gray-400">Lo que se compra para la obra y no está en su presupuesto. Cada área elige, al hacer su requerimiento, entre los suyos y los que son para todas; el residente ve todos. No lleva precios.</p>
+        <p class="text-sm text-gray-500 dark:text-gray-400">Lo que se compra para la obra y no está en su presupuesto. Cada área elige, al hacer su requerimiento, entre los suyos y los que son para todas; el residente ve todos. No lleva precios. En «Sale de» decides de dónde sale el dinero de lo que se pida.</p>
       </div>
       <el-select v-model="obraId" filterable placeholder="Elige la obra" class="!w-96 max-w-full" data-obra-centros @change="cargar">
         <el-option v-for="o in obras" :key="o.id" :value="o.id" :label="`${o.codigo} — ${o.nombre}`" />
@@ -129,15 +146,24 @@ async function quitar(c) {
         <el-button :icon="FolderAdd" data-nuevo-grupo @click="abrir(null, true)">Agregar grupo</el-button>
       </div>
       <el-table v-loading="cargando" :data="centros" row-key="id" border size="small" empty-text="Este cuadro todavía está vacío" :row-class-name="({ row }) => (row.es_titulo ? 'font-semibold bg-gray-50 dark:bg-gray-800' : '')" data-tabla-centros>
-        <el-table-column label="Ítem" prop="item" width="90" />
-        <el-table-column label="Descripción" min-width="260"><template #default="{ row }"><span :class="{ 'pl-4': !row.es_titulo, 'text-gray-400': !row.activo }">{{ row.descripcion }}</span></template></el-table-column>
-        <el-table-column label="Cantidad" width="110" align="right"><template #default="{ row }">{{ numeroS10(row.cantidad, 4) }}</template></el-table-column>
-        <el-table-column label="Unidad de medida" prop="unidad" width="140" />
-        <el-table-column label="Centro de costo" prop="centro_costo" width="150" />
-        <el-table-column label="Áreas que lo pueden usar" min-width="180"><template #default="{ row }"><template v-if="!row.es_titulo"><span v-if="row.areas.length">{{ nombresAreas(row.areas) }}</span><span v-else class="text-gray-400">Todas</span></template></template></el-table-column>
-        <el-table-column label="Pedidos" width="90" align="right"><template #default="{ row }">{{ row.es_titulo ? '' : row.pedidos }}</template></el-table-column>
-        <el-table-column label="Se puede elegir" width="125" align="center"><template #default="{ row }"><el-switch v-if="!row.es_titulo" :model-value="row.activo" size="small" :aria-label="`Se puede elegir ${row.descripcion}`" @change="activar(row)" /></template></el-table-column>
-        <el-table-column width="100" align="center">
+        <el-table-column label="Ítem" prop="item" width="75" />
+        <el-table-column label="Descripción" min-width="180"><template #default="{ row }"><span :class="{ 'pl-4': !row.es_titulo, 'text-gray-400': !row.activo }">{{ row.descripcion }}</span></template></el-table-column>
+        <el-table-column label="Cantidad" width="80" align="right"><template #default="{ row }">{{ numeroS10(row.cantidad, 4) }}</template></el-table-column>
+        <el-table-column label="Unidad de medida" prop="unidad" width="90" />
+        <el-table-column label="Centro de costo" prop="centro_costo" width="90" />
+        <el-table-column label="Áreas que lo pueden usar" min-width="150"><template #default="{ row }"><template v-if="!row.es_titulo"><span v-if="row.areas.length">{{ nombresAreas(row.areas) }}</span><span v-else class="text-gray-400">Todas</span></template></template></el-table-column>
+        <el-table-column label="Sale de" min-width="230">
+          <template #default="{ row }">
+            <div v-if="!row.es_titulo" class="flex items-center justify-between gap-2">
+              <span v-if="row.decision" :title="row.decision.nota || ''" :data-sale-de="row.item">{{ row.decision.texto }}</span>
+              <span v-else class="text-gray-400" :data-sale-de="row.item">En cada compra</span>
+              <el-button size="small" plain :type="row.decision ? '' : 'primary'" :disabled="!obra.conforme" :data-decidir-centro="row.item" @click="decidir(row)">{{ row.decision ? 'Cambiar' : 'Decidir' }}</el-button>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="Pedidos" width="75" align="right"><template #default="{ row }">{{ row.es_titulo ? '' : row.pedidos }}</template></el-table-column>
+        <el-table-column label="Se puede elegir" width="85" align="center"><template #default="{ row }"><el-switch v-if="!row.es_titulo" :model-value="row.activo" size="small" :aria-label="`Se puede elegir ${row.descripcion}`" @change="activar(row)" /></template></el-table-column>
+        <el-table-column width="90" fixed="right" align="center">
           <template #default="{ row }">
             <el-button :icon="Edit" circle size="small" title="Modificar" :data-editar-centro="row.item" @click="abrir(row)" />
             <el-button v-if="!row.pedidos" :icon="Delete" circle plain type="danger" size="small" title="Eliminar" :data-eliminar-centro="row.item" @click="quitar(row)" />
@@ -146,6 +172,7 @@ async function quitar(c) {
       </el-table>
     </template>
     <el-empty v-else-if="!cargando" :description="obras.length ? 'Elige una obra' : 'Todavía no hay obras con presupuesto'" />
+    <DecidirFuera v-model="decidiendo" :centro="decide" @guardado="decidido" />
 
     <el-dialog v-model="editando" :title="`${actual ? 'Modificar' : 'Agregar'} ${form.es_titulo ? 'grupo' : 'centro de costo'}`" width="min(560px, 96vw)" top="8vh" :before-close="alCerrar" data-editar-centros>
       <el-form label-position="top" @submit.prevent="guardar">

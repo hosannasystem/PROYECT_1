@@ -16,12 +16,38 @@ class PresupuestoCentro extends Model
 
     protected function casts(): array
     {
-        return ['presupuesto_id' => 'integer', 'es_titulo' => 'boolean', 'activo' => 'boolean'];
+        return ['presupuesto_id' => 'integer', 'es_titulo' => 'boolean', 'activo' => 'boolean', 'destino_partida_id' => 'integer', 'destino_gasto_id' => 'integer', 'destino_en' => 'datetime'];
     }
 
     public function presupuesto(): BelongsTo
     {
         return $this->belongsTo(Presupuesto::class);
+    }
+
+    public function partidaDestino(): BelongsTo
+    {
+        return $this->belongsTo(PresupuestoPartida::class, 'destino_partida_id');
+    }
+
+    public function gastoDestino(): BelongsTo
+    {
+        return $this->belongsTo(PresupuestoGasto::class, 'destino_gasto_id');
+    }
+
+    /** De dónde sale el dinero de lo que se le pida; null si se decide en cada compra (o si ya no existe lo elegido). */
+    public function decision(): ?array
+    {
+        $fila = match ($this->destino) {
+            'partida' => $this->partidaDestino, 'gasto' => $this->gastoDestino, default => null,
+        };
+        if ($this->destino === null || ($this->destino !== 'utilidad' && ! $fila)) {
+            return null;
+        }
+
+        return ['destino' => $this->destino, 'destino_id' => $fila?->id, 'nota' => $this->destino_nota, 'nombre' => $this->destino_nombre, 'en' => $this->destino_en->toIso8601String(),
+            'texto' => match ($this->destino) {
+                'partida' => "Partida {$fila->item} {$fila->descripcion}", 'gasto' => "Gasto general {$fila->item} {$fila->descripcion}", default => 'Utilidad',
+            }];
     }
 
     /** Las que lo pueden usar; sin ninguna, todas las de la obra. */
