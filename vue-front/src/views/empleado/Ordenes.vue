@@ -78,7 +78,7 @@ watch(pestana, (v) => {
   cargar()
 })
 
-const generar = (fila) => router.push(fila.recepcion ? { name: 'empleado-orden-recibida', params: { recibido: fila.recepcion.envio_almacen_id } } : { name: 'empleado-orden-nueva', params: { envio: fila.envio_id } })
+const generar = (fila) => router.push(fila.valorizacion ? { name: 'empleado-orden-valorizacion', params: { valorizacion: fila.valorizacion.id } } : fila.recepcion ? { name: 'empleado-orden-recibida', params: { recibido: fila.recepcion.envio_almacen_id } } : { name: 'empleado-orden-nueva', params: { envio: fila.envio_id } })
 const abrir = (fila) => router.push({ name: 'empleado-orden', params: { id: fila.id } })
 
 async function mandarAprobar(fila) {
@@ -119,7 +119,7 @@ onMounted(cargar)
       <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Órdenes</h2>
       <p class="text-sm text-gray-500 dark:text-gray-400">
         Genera la orden de compra o de servicio con los productos que el proveedor ya atendió o, si el requerimiento lleva la
-        orden después, con lo que el almacén recibió conforme en cada guía. El número y la fecha salen solos; luego la envías a aprobación.
+        orden después, con lo que el almacén recibió conforme en cada guía. También la orden de servicio de los equipos alquilados, cuando el proveedor aprueba su valorización. El número y la fecha salen solos; luego la envías a aprobación.
       </p>
     </div>
 
@@ -133,7 +133,7 @@ onMounted(cargar)
         v-model="buscar"
         :prefix-icon="Search"
         clearable
-        :placeholder="pestana === 'por_generar' ? 'N.º de requerimiento, guía, proveedor o RUC' : 'N.º de orden o requerimiento, proveedor o RUC'"
+        :placeholder="pestana === 'por_generar' ? 'N.º de requerimiento, guía, valorización, proveedor o RUC' : 'N.º de orden o requerimiento, proveedor o RUC'"
         class="!w-80"
         data-buscar
         @input="buscarLuego"
@@ -174,13 +174,18 @@ onMounted(cargar)
               <div class="text-xs" :class="row.recepcion.dias >= DIAS_ALERTA ? 'font-semibold text-red-600' : 'text-gray-500'" :data-espera="row.recepcion.guia">{{ esperaTexto(row.recepcion.dias) }}</div>
               <div v-if="row.recepcion.por_regularizar.length" class="text-xs text-amber-600">Falta quedar conforme: {{ row.recepcion.por_regularizar.length }}</div>
             </template>
+            <template v-else-if="row.valorizacion">
+              <el-tag size="small" type="success" :data-valorizacion="row.valorizacion.id">Alquiler de equipos</el-tag>
+              <div class="text-xs">{{ fechaCorta(row.valorizacion.desde) }} al {{ fechaCorta(row.valorizacion.hasta) }}</div>
+              <div class="text-xs font-semibold">{{ row.valorizacion.simbolo }} {{ dinero(row.valorizacion.pagar) }}</div>
+            </template>
             <span v-else class="text-xs text-gray-500">Lo que atendió el proveedor</span>
           </template>
         </el-table-column>
         <el-table-column label="PRODUCTOS PARA LA ORDEN" width="110" align="center" prop="productos" />
         <el-table-column label="GENERAR ORDEN" width="150" align="center">
           <template #default="{ row }">
-            <el-button type="primary" size="small" :data-generar="row.recepcion ? `guia-${row.recepcion.guia}` : row.envio_id" @click="generar(row)">Clic para generar</el-button>
+            <el-button type="primary" size="small" :data-generar="row.valorizacion ? `valorizacion-${row.valorizacion.id}` : row.recepcion ? `guia-${row.recepcion.guia}` : row.envio_id" @click="generar(row)">Clic para generar</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -250,7 +255,7 @@ onMounted(cargar)
 
       <div v-if="vacio" class="p-8 text-center text-sm text-gray-500" data-vacio>
         <template v-if="pestana === 'por_generar'">
-          {{ buscar ? 'Nada con esa búsqueda.' : 'No hay productos atendidos esperando orden. Aparecen cuando un proveedor da OK en «Requerimientos por atender» o cuando el almacén recibe conforme una guía sin orden.' }}
+          {{ buscar ? 'Nada con esa búsqueda.' : 'No hay productos atendidos esperando orden. Aparecen cuando un proveedor da OK en «Requerimientos por atender» o cuando el almacén recibe conforme una guía sin orden, y cuando un proveedor de equipos aprueba su valorización.' }}
         </template>
         <template v-else>No hay órdenes{{ buscar ? ' con esa búsqueda' : ' en esta pestaña' }}.</template>
       </div>

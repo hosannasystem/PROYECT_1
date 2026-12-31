@@ -47,6 +47,18 @@ class ValorizacionProveedor extends Model
         return $this->hasMany(ValorizacionProveedorPaso::class)->orderBy('id');
     }
 
+    /** Órdenes de servicio que se generaron con ella (a lo más una vigente). */
+    public function ordenes(): HasMany
+    {
+        return $this->hasMany(Orden::class);
+    }
+
+    /** «VALORIZACIÓN 01», donde las demás órdenes dicen el número de requerimiento. */
+    public function nombreCorto(): string
+    {
+        return 'VALORIZACIÓN '.str_pad((string) $this->numero, 2, '0', STR_PAD_LEFT);
+    }
+
     /** ¿Todavía la puede cambiar quien elabora? */
     public function abierta(): bool
     {

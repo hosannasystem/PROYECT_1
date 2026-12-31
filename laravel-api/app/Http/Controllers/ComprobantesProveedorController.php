@@ -49,7 +49,7 @@ class ComprobantesProveedorController extends Controller
         $buscar = trim((string) ($request->validate(['buscar' => ['nullable', 'string', 'max:50']])['buscar'] ?? ''));
         $ordenes = Orden::where('empresa_id', $p->empresa_id)->where('proveedor_id', $p->id)->where('estado', Orden::ENVIADA)
             ->when($buscar !== '', fn ($q) => $this->porNumeroOrden($q, $buscar))
-            ->with(['tipoOrden:id,nombre,abreviatura', 'moneda:id,codigo,simbolo', 'requerimiento:id,correlativo,codigo_area,anio', 'proyecto:id,nombre', 'envioAlmacen:id,guia_serie,guia_numero,guia_fecha'])
+            ->with(['tipoOrden:id,nombre,abreviatura', 'moneda:id,codigo,simbolo', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero', 'proyecto:id,nombre', 'envioAlmacen:id,guia_serie,guia_numero,guia_fecha'])
             ->withSum(['comprobantes as facturado' => fn ($q) => $q->where('estado', '<>', Comprobante::ANULADO)], 'monto')
             ->withCount(['comprobantes as comprobantes_vigentes' => fn ($q) => $q->where('estado', '<>', Comprobante::ANULADO)])
             ->orderByDesc('enviada_proveedor_en')->orderByDesc('id')->limit(200)->get();
@@ -60,7 +60,7 @@ class ComprobantesProveedorController extends Controller
             'fecha' => $o->fecha?->format('Y-m-d'),
             'tipo_orden' => $o->tipoOrden?->nombre,
             'tipo_orden_abreviatura' => $o->tipoOrden?->abreviatura,
-            'requerimiento_numero' => $o->requerimiento?->numero,
+            'requerimiento_numero' => $o->origen(),
             'proyecto' => $o->proyecto?->nombre,
             // La guía con la que el almacén recibió el material (órdenes «después de recibir»).
             'guia_recibida' => $o->envioAlmacen ? ['guia' => $o->envioAlmacen->guia, 'serie' => $o->envioAlmacen->guia_serie, 'numero' => $o->envioAlmacen->guia_numero,
@@ -99,7 +99,7 @@ class ComprobantesProveedorController extends Controller
                         ->orWhereHas('orden', fn ($o) => $this->porNumeroOrden($o, $buscar)));
                 }
             })
-            ->with(['orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio']), 'moneda:id,codigo,simbolo'])
+            ->with(['orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero']), 'moneda:id,codigo,simbolo'])
             ->orderByDesc('id')
             ->paginate((int) ($f['por_pagina'] ?? 20));
 
@@ -279,7 +279,7 @@ class ComprobantesProveedorController extends Controller
     /** Una fila (también la usa la pantalla interna de comprobantes recibidos). */
     public static function fila(Comprobante $c): array
     {
-        $c->loadMissing(['orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio']), 'moneda:id,codigo,simbolo']);
+        $c->loadMissing(['orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero']), 'moneda:id,codigo,simbolo']);
 
         return [
             'id' => $c->id,
@@ -292,7 +292,7 @@ class ComprobantesProveedorController extends Controller
             'guia_recibida' => $c->orden?->envioAlmacen?->guia,
             'tipo_orden' => $c->orden?->tipoOrden?->nombre,
             'tipo_orden_abreviatura' => $c->orden?->tipoOrden?->abreviatura,
-            'requerimiento_numero' => $c->orden?->requerimiento?->numero,
+            'requerimiento_numero' => $c->orden?->origen(),
             'tipo_comprobante_id' => $c->tipo_comprobante_id,
             'tipo_comprobante' => $c->tipo_comprobante,
             'serie' => $c->serie,

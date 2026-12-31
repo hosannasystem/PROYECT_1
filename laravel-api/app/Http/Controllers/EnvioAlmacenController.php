@@ -77,8 +77,8 @@ class EnvioAlmacenController extends Controller
         ]);
         $empresaId = $this->cuenta($request)->empresa_id;
         $buscar = trim((string) $request->query('buscar'));
-        // Las hechas con lo recibido no tienen nada por mandar.
-        $base = Orden::where('empresa_id', $empresaId)->where('estado', Orden::ENVIADA)->whereNull('envio_almacen_id')
+        // Las hechas con lo recibido, o con una valorización de equipos, no tienen nada por mandar.
+        $base = Orden::where('empresa_id', $empresaId)->where('estado', Orden::ENVIADA)->whereNull('envio_almacen_id')->whereNull('valorizacion_proveedor_id')
             ->when($buscar !== '', function ($q) use ($buscar) {
                 $like = '%'.str_replace(['%', '_'], ['\%', '\_'], mb_strtoupper($buscar)).'%';
                 if (preg_match('/^0*(\d{1,5})(?:-(\d{4}))?$/', $buscar, $m)) {
@@ -202,6 +202,7 @@ class EnvioAlmacenController extends Controller
         $envio = $this->guardando(fn () => DB::transaction(function () use ($data, $orden, $logistico) {
             $o = Orden::whereKey($orden->id)->lockForUpdate()->first();
             abort_unless($o->estado === Orden::ENVIADA, 409, 'Solo se manda al almacén el material de una orden enviada al proveedor.');
+            $this->sinMaterial($o);
             abort_if($o->envio_almacen_id !== null, 409, 'Esta orden se hizo con material que el almacén ya recibió.');
             $almacen = $this->almacenValido($o->empresa_id, $data['almacen_id']);
             $e = new EnvioAlmacen($this->guia($data));
@@ -700,6 +701,12 @@ class EnvioAlmacenController extends Controller
     {
         abort_unless($orden->empresa_id === $this->cuenta($request)->empresa_id, 404);
         abort_unless($orden->estado === Orden::ENVIADA, 409, 'Solo se manda al almacén el material de una orden enviada al proveedor.');
+        $this->sinMaterial($orden);
+    }
+
+    private function sinMaterial(Orden $orden): void
+    {
+        abort_if($orden->valorizacion_proveedor_id !== null, 409, 'Esta orden es de una valorización de equipos: no lleva material.');
     }
 
     private function verificarEnvio(Request $request, EnvioAlmacen $envio): void

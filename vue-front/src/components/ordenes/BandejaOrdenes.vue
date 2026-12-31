@@ -91,7 +91,7 @@ async function abrir(fila) {
 
 async function descargarRequerimiento(fila) {
   try {
-    await abrirPdf(() => pdfRequerimientoDeOrden(props.actor, fila.id), `requerimiento-${fila.requerimiento_numero}.pdf`)
+    await abrirPdf(() => pdfRequerimientoDeOrden(props.actor, fila.id), `${fila.requerimiento_id ? 'requerimiento-' : ''}${fila.requerimiento_numero}.pdf`)
   } catch {
     ElMessage.error('No se pudo descargar el requerimiento.')
   }

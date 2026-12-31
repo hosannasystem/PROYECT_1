@@ -27,9 +27,11 @@ class OrdenFormato
             'items.unidadMedida:id,nombre,abreviatura',
             'aprobaciones',
             'envioAlmacen',
+            'valorizacion',
             'items.envioAlmacenItem',
         ]);
         $e = $o->envioAlmacen;
+        $v = $o->valorizacion;
         $zona = Requerimiento::ZONA;
         $creado = $o->created_at?->copy()->setTimezone($zona);
 
@@ -64,6 +66,10 @@ class OrdenFormato
                 'solicitante' => $o->requerimiento->solicitante_nombre,
             ] : null,
             'requerimiento_envio_id' => $o->requerimiento_envio_id,
+            // La valorización de equipos de la que salió, con lo que suma o descuenta aparte de las horas.
+            'valorizacion' => $v ? ['id' => $v->id, 'numero' => $v->numero, 'nombre' => $v->nombreCorto(), 'contrato' => $v->hoja['contrato']['numero'], 'desde' => $v->hoja['desde'], 'hasta' => $v->hoja['hasta']] : null,
+            'ajustes' => $o->ajustes ?? [],
+            'igv_pct' => $o->igv_pct ?? Orden::IGV * 100,
             // La guía recibida con la que se hizo, si la orden es «después de recibir».
             'recepcion' => $e ? OrdenDesdeRecepcion::guia($e) : null,
             'moneda' => $o->moneda ? ['id' => $o->moneda->id, 'codigo' => $o->moneda->codigo, 'nombre' => $o->moneda->nombre, 'simbolo' => $o->moneda->simbolo] : null,
@@ -76,8 +82,8 @@ class OrdenFormato
                 'requerimiento_item_id' => $i->requerimiento_item_id,
                 'requerimiento_item_asignacion_id' => $i->requerimiento_item_asignacion_id,
                 'descripcion' => $i->descripcion,
-                'unidad' => $i->unidadMedida?->nombre,
-                'unidad_abreviatura' => $i->unidadMedida?->abreviatura,
+                'unidad' => $i->unidadMedida?->nombre ?? $i->unidad,
+                'unidad_abreviatura' => $i->unidadMedida?->abreviatura ?? $i->unidad,
                 'cantidad' => (float) $i->cantidad,
                 'precio' => (float) $i->precio,
                 'total' => (float) $i->total,

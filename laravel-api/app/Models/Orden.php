@@ -10,7 +10,8 @@ use LogicException;
 
 /**
  * Orden de compra o de servicio. La elabora el logístico con los productos
- * que un proveedor ya atendió (OK) en un requerimiento.
+ * que un proveedor ya atendió (OK) en un requerimiento, o con la valorización
+ * de equipos que el proveedor aprobó (OrdenDesdeValorizacion).
  *
  * Número = correlativo por tipo de orden y año, de 5 cifras (00001-2026).
  * Estados: borrador → por_aprobar → aprobada → enviada (al proveedor).
@@ -87,6 +88,9 @@ class Orden extends Model
             'fecha' => 'date:Y-m-d',
             'requerimiento_id' => 'integer',
             'requerimiento_envio_id' => 'integer',
+            'valorizacion_proveedor_id' => 'integer',
+            'ajustes' => 'array',
+            'igv_pct' => 'float',
             'envio_almacen_id' => 'integer',
             'proveedor_id' => 'integer',
             'proyecto_id' => 'integer',
@@ -123,6 +127,18 @@ class Orden extends Model
     public function envio(): BelongsTo
     {
         return $this->belongsTo(RequerimientoEnvio::class, 'requerimiento_envio_id');
+    }
+
+    /** La valorización de equipos de la que salió, si no sale de un requerimiento. */
+    public function valorizacion(): BelongsTo
+    {
+        return $this->belongsTo(ValorizacionProveedor::class, 'valorizacion_proveedor_id');
+    }
+
+    /** De dónde sale: el número de su requerimiento o «VALORIZACIÓN 01». */
+    public function origen(): ?string
+    {
+        return $this->valorizacion_proveedor_id ? $this->valorizacion->nombreCorto() : $this->requerimiento?->numero;
     }
 
     public function proveedor(): BelongsTo
