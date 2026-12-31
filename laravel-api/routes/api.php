@@ -81,6 +81,7 @@ use App\Http\Controllers\PreciosCotizarController;
 use App\Http\Controllers\PreciosProveedorController;
 use App\Http\Controllers\CronogramaController;
 use App\Http\Controllers\ValorizacionController;
+use App\Http\Controllers\ValorizacionesDelProveedorController;
 use App\Http\Controllers\ValorizacionProveedorController;
 use App\Http\Controllers\ValorizacionProveedorFlujoController;
 use App\Http\Controllers\ReporteDiarioController;
@@ -254,6 +255,12 @@ Route::middleware(['auth:sanctum', 'actor:proveedor'])->prefix('proveedor')->gro
     Route::get('/ordenes/{orden}', [OrdenesProveedorController::class, 'show'])->whereNumber('orden');
     Route::get('/ordenes/{orden}/pdf', [OrdenesProveedorController::class, 'pdf'])->whereNumber('orden');
     // «Mis comprobantes» (Bloque E3): registrar, corregir, enviar (correo con PDF/XML a Correos de recepción) y anular.
+    // Valorizaciones de sus equipos que le envió el logístico: las aprueba o las observa.
+    Route::get('/valorizaciones', [ValorizacionesDelProveedorController::class, 'index']);
+    Route::get('/valorizaciones/{valorizacion}', [ValorizacionesDelProveedorController::class, 'show'])->whereNumber('valorizacion');
+    Route::get('/valorizaciones/{valorizacion}/pdf', [ValorizacionesDelProveedorController::class, 'pdf'])->whereNumber('valorizacion');
+    Route::post('/valorizaciones/{valorizacion}/responder', [ValorizacionesDelProveedorController::class, 'responder'])->whereNumber('valorizacion');
+
     Route::get('/comprobantes/opciones', [ComprobantesProveedorController::class, 'opciones']);
     Route::get('/comprobantes/ordenes', [ComprobantesProveedorController::class, 'ordenes']);
     Route::get('/comprobantes', [ComprobantesProveedorController::class, 'index']);

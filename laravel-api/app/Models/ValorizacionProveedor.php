@@ -23,7 +23,7 @@ class ValorizacionProveedor extends Model
 
     protected function casts(): array
     {
-        return ['fecha' => 'date:Y-m-d', 'desde' => 'date:Y-m-d', 'hasta' => 'date:Y-m-d', 'numero' => 'integer', 'paso' => 'integer', 'version' => 'integer', 'hoja' => 'array', 'aprobada_en' => 'datetime', 'correo_enviado_en' => 'datetime',
+        return ['fecha' => 'date:Y-m-d', 'desde' => 'date:Y-m-d', 'hasta' => 'date:Y-m-d', 'numero' => 'integer', 'paso' => 'integer', 'version' => 'integer', 'hoja' => 'array', 'aprobada_en' => 'datetime', 'correo_enviado_en' => 'datetime', 'proveedor_respondio_en' => 'datetime',
             'adelanto' => 'float', 'amortizacion' => 'float', 'anterior_adelanto' => 'float', 'anterior_amortizacion' => 'float'];
     }
 

@@ -11,7 +11,7 @@
                 <tr><td style="padding:3px 16px 3px 0; color:#6b7280;">{{ $t }}</td><td style="padding:3px 0;"><b>{{ $v }}</b></td></tr>
             @endforeach
         </table>
-        <p style="font-size:14px; margin:0 0 18px;">Adjuntamos el PDF con el detalle y el resumen de horómetro como sustento.</p>
+        <p style="font-size:14px; margin:0 0 18px;">Adjuntamos el PDF con el detalle y el resumen de horómetro como sustento. Si tienes usuario en el portal de proveedores, entra a «Mis valorizaciones» para aprobarla u observarla.</p>
         <p style="font-size:12px; color:#9ca3af; margin:0;">Este correo lo envió el sistema de {{ $empresa->razon_social }}. Por favor no respondas a este mensaje.</p>
     </div>
 </body>
