@@ -973,6 +973,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:tesoreria'])->prefi
     Route::get('/', [PagosTesoreriaController::class, 'index']);
     Route::get('/pdf', [PagosTesoreriaController::class, 'pdf']);
     Route::get('/excel', [PagosTesoreriaController::class, 'excel']);
+    Route::get('/pagados/excel', [PagosTesoreriaController::class, 'excelPagados']);
     Route::get('/{comprobante}/cuentas', [PagosTesoreriaController::class, 'cuentas'])->whereNumber('comprobante');
     Route::post('/{comprobante}/reprogramar', [PagosTesoreriaController::class, 'reprogramar'])->whereNumber('comprobante');
     Route::post('/{comprobante}/pagar', [PagosTesoreriaController::class, 'pagar'])->whereNumber('comprobante');

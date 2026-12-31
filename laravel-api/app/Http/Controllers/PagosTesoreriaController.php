@@ -7,6 +7,7 @@ use App\Models\Empresa;
 use App\Models\PagoProveedor;
 use App\Services\CuentasEmpresa;
 use App\Services\PagosPendientesDocumento;
+use App\Services\PagosRealizadosDocumento;
 use App\Services\PagosTesoreria;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -15,13 +16,18 @@ use Illuminate\Validation\ValidationException;
 /** «Pagar a proveedores» (Tesorería). */
 class PagosTesoreriaController extends Controller
 {
+    /** De cuándo a cuándo se pagó: las dos fechas o ninguna. */
+    private const FECHAS = ['desde' => ['nullable', 'required_with:hasta', 'date_format:Y-m-d'], 'hasta' => ['nullable', 'required_with:desde', 'date_format:Y-m-d', 'after_or_equal:desde']];
+
+    private const FECHAS_MAL = ['desde.*' => 'Elige las dos fechas.', 'hasta.after_or_equal' => 'La segunda fecha no puede ser anterior a la primera.', 'hasta.*' => 'Elige las dos fechas.'];
+
     public function index(Request $request)
     {
-        $f = $request->validate(['vista' => ['nullable', Rule::in(['pendientes', 'pagados'])], 'buscar' => ['nullable', 'string', 'max:100'], 'tipo' => ['nullable', 'string', 'max:100'], 'page' => ['nullable', 'integer', 'min:1']]);
+        $f = $request->validate(['vista' => ['nullable', Rule::in(['pendientes', 'pagados'])], 'buscar' => ['nullable', 'string', 'max:100'], 'tipo' => ['nullable', 'string', 'max:100'], 'page' => ['nullable', 'integer', 'min:1'], ...self::FECHAS], self::FECHAS_MAL);
         $empresa = $request->user()->empresa_id;
         $buscar = (string) ($f['buscar'] ?? '');
 
-        return response()->json(($f['vista'] ?? null) === 'pagados' ? PagosTesoreria::pagados($empresa, $buscar, (int) ($f['page'] ?? 1), $f['tipo'] ?? null) : PagosTesoreria::pendientes($empresa, $buscar, $f['tipo'] ?? null));
+        return response()->json(($f['vista'] ?? null) === 'pagados' ? PagosTesoreria::pagados($empresa, $f, (int) ($f['page'] ?? 1)) : PagosTesoreria::pendientes($empresa, $buscar, $f['tipo'] ?? null));
     }
 
     public function pdf(Request $request, PagosPendientesDocumento $documento)
@@ -37,6 +43,14 @@ class PagosTesoreriaController extends Controller
     public function excel(Request $request, PagosPendientesDocumento $documento)
     {
         return $documento->excel(...$this->porPagar($request));
+    }
+
+    public function excelPagados(Request $request, PagosRealizadosDocumento $documento)
+    {
+        $f = $request->validate(['buscar' => ['nullable', 'string', 'max:100'], 'tipo' => ['nullable', 'string', 'max:100'], ...self::FECHAS], self::FECHAS_MAL);
+        $empresa = $request->user()->empresa_id;
+
+        return $documento->excel(Empresa::findOrFail($empresa), PagosTesoreria::pagadosCompleto($empresa, $f));
     }
 
     /** @return array{0: Empresa, 1: array} */
