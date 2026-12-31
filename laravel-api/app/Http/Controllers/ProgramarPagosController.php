@@ -32,6 +32,13 @@ class ProgramarPagosController extends Controller
         return response()->json(['message' => 'Se quitó la programación.', 'data' => PagosProveedores::quitar($request->user()->empresa_id, $comprobante)]);
     }
 
+    public function glosa(Request $request, int $comprobante)
+    {
+        $d = $request->validate(['glosa' => ['present', 'nullable', 'string', 'max:20000']], ['glosa.*' => 'Esa glosa no es válida.']);
+
+        return response()->json(['message' => 'Glosa guardada.', 'data' => PagosProveedores::glosa($request->user()->empresa_id, $comprobante, (string) $d['glosa'])]);
+    }
+
     public function ordenPdf(Request $request, int $comprobante, OrdenPdf $pdf)
     {
         return $pdf->generar($this->comprobante($request, $comprobante)->orden);

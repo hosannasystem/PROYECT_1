@@ -71,6 +71,12 @@ class Comprobante extends Model
         ];
     }
 
+    /** La glosa que escribió Logística o, si no escribió ninguna, la de la orden. */
+    public function textoGlosa(?int $max = 2): ?string
+    {
+        return $this->glosa ?? $this->orden?->glosa($max);
+    }
+
     public function orden(): BelongsTo
     {
         return $this->belongsTo(Orden::class);

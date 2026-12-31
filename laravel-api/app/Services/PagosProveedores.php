@@ -83,6 +83,25 @@ class PagosProveedores
         return self::una($c->id);
     }
 
+    /** Logística escribe la glosa a su gusto; vacía (o igual a la de la orden) vuelve a salir la de la orden. */
+    public static function glosa(int $empresaId, int $id, string $texto): array
+    {
+        DB::transaction(function () use ($empresaId, $id, $texto) {
+            $c = self::buscar($empresaId, $id, true);
+            abort_unless($c->estado === Comprobante::ENVIADO, 409, 'El proveedor anuló este comprobante.');
+            abort_if($c->programacion?->pagado_en !== null, 409, 'Este comprobante ya está pagado: su glosa no se cambia.');
+            $texto = trim(preg_replace('/\s+/u', ' ', $texto));
+            // La de la orden puede ser más larga (muchos productos): esa no se guarda, sale sola.
+            $propia = $texto !== '' && $texto !== trim(preg_replace('/\s+/u', ' ', (string) $c->orden->glosa(null)));
+            if ($propia && mb_strlen($texto) > 200) {
+                throw ValidationException::withMessages(['glosa' => ['La glosa va hasta 200 letras.']]);
+            }
+            $c->forceFill(['glosa' => $propia ? $texto : null])->save();
+        });
+
+        return self::una($id);
+    }
+
     /** Deja el comprobante otra vez por programar; su número no se vuelve a usar si ya hay otro después. */
     public static function quitar(int $empresaId, int $id): array
     {
@@ -130,8 +149,9 @@ class PagosProveedores
             'origen' => $o->origen(), 'requerimiento' => $o->requerimiento?->numero, 'valorizacion' => $o->valorizacion?->nombreCorto(),
             'area' => $o->requerimiento?->area_nombre ?? ($o->valorizacion_proveedor_id ? 'EQUIPOS ALQUILADOS' : null),
             'proyecto' => $o->proyecto?->codigo,
-            'glosa' => $o->glosa(),
-            'glosa_completa' => $o->glosa(null),
+            'glosa' => $c->textoGlosa(),
+            'glosa_completa' => $c->textoGlosa(null),
+            'glosa_orden' => $o->glosa(null),
             'orden' => ['tipo' => $o->tipoOrden?->abreviatura, 'numero' => $o->numero],
             'proveedor' => $c->proveedor->razon_social, 'ruc' => $c->proveedor->ruc,
             'registro' => $c->numero_registro, 'registrado_en' => $c->created_at?->toIso8601String(), 'enviado_en' => $c->enviado_en?->toIso8601String(),

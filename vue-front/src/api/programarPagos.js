@@ -17,6 +17,11 @@ export function quitarProgramacion(id) {
   return request({ url: `${P}/${id}`, method: 'delete' })
 }
 
+/** La glosa escrita a mano (hasta 200 letras); vacía vuelve la de la orden. */
+export function guardarGlosa(id, glosa) {
+  return request({ url: `${P}/${id}/glosa`, method: 'put', data: { glosa } })
+}
+
 /** cual: 'orden' u 'origen' (el requerimiento o la valorización). */
 export function pdfDePago(id, cual) {
   return request({ url: `${P}/${id}/${cual}-pdf`, method: 'get', responseType: 'blob', timeout: 60000 })
