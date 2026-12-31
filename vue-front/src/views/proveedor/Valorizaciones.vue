@@ -48,8 +48,10 @@ async function abrir(fila) {
     ElMessage.error(e?.response?.data?.message || 'No se pudo abrir la valorización.')
   }
 }
-function respondida(v) {
-  abierta.value = v
+function respondida(r) {
+  // La observada queda en corrección: ya no se abre hasta que la envíen de nuevo.
+  if (r.situacion === 'aprobada') abierta.value = { ...abierta.value, ...r }
+  else viendo.value = false
   cargar()
 }
 const numero = (n) => String(n).padStart(2, '0')
@@ -61,7 +63,7 @@ async function descargar(v) {
   }
 }
 
-const SITUACION = { por_responder: ['Por responder', 'warning'], aprobada: ['Aprobada', 'success'], observada: ['Observada', 'danger'], anulada: ['Anulada', 'info'] }
+const SITUACION = { por_responder: ['Por responder', 'warning'], aprobada: ['Aprobada', 'success'], observada: ['Observada', 'danger'], en_correccion: ['Observada: la están corrigiendo', 'warning'], anulada: ['Anulada', 'info'] }
 const vacio = computed(() => !cargando.value && !filas.value.length)
 onMounted(cargar)
 </script>
@@ -84,9 +86,9 @@ onMounted(cargar)
         <el-table-column label="PROYECTO" prop="proyecto" min-width="160" />
         <el-table-column label="CONTRATO" prop="contrato" min-width="150" />
         <el-table-column label="PERIODO" width="165"><template #default="{ row }">{{ fechaCorta(row.desde) }} al {{ fechaCorta(row.hasta) }}</template></el-table-column>
-        <el-table-column label="TOTAL (INC. IGV)" width="130" align="right"><template #default="{ row }">{{ row.simbolo }} {{ dinero(row.pagar) }}</template></el-table-column>
+        <el-table-column label="TOTAL (INC. IGV)" width="130" align="right"><template #default="{ row }">{{ row.pagar === null ? '—' : `${row.simbolo} ${dinero(row.pagar)}` }}</template></el-table-column>
         <el-table-column label="RECIBIDA" width="100">
-          <template #default="{ row }"><div>{{ fechaHora(row.enviada_en).fecha }}</div><div class="text-xs text-gray-500">{{ fechaHora(row.enviada_en).hora }}</div></template>
+          <template #default="{ row }"><template v-if="row.enviada_en"><div>{{ fechaHora(row.enviada_en).fecha }}</div><div class="text-xs text-gray-500">{{ fechaHora(row.enviada_en).hora }}</div></template><span v-else>—</span></template>
         </el-table-column>
         <el-table-column label="TU RESPUESTA" min-width="170">
           <template #default="{ row }">
@@ -96,8 +98,11 @@ onMounted(cargar)
         </el-table-column>
         <el-table-column label="VALORIZACIÓN" width="190" align="center">
           <template #default="{ row }">
+            <span v-if="!row.enviada_en" class="text-xs text-gray-500">Te llegará corregida</span>
+            <template v-else>
             <el-button size="small" type="primary" :plain="row.situacion !== 'por_responder'" :icon="View" :data-ver="row.id" @click="abrir(row)">{{ row.situacion === 'por_responder' ? 'Responder' : 'Ver' }}</el-button>
             <el-button size="small" :icon="Download" :data-pdf="row.id" @click="descargar(row)">PDF</el-button>
+            </template>
           </template>
         </el-table-column>
       </el-table>

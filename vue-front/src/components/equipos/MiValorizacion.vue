@@ -31,7 +31,7 @@ async function responder() {
   enviando.value = true
   try {
     const r = await responderValorizacion(props.v.id, respuesta.value, comentario.value)
-    ElMessage.success(r.situacion === 'aprobada' ? 'Valorización aprobada.' : 'Observación enviada.')
+    ElMessage.success(r.situacion === 'aprobada' ? 'Valorización aprobada.' : 'Observación enviada. Cuando la corrijan, te llegará de nuevo.')
     respuesta.value = null
     comentario.value = ''
     emit('respondida', r)
