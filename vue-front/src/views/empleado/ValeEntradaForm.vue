@@ -8,6 +8,7 @@ import { opcionesEntrada, pendientesEntrada, verEntrada, crearEntrada, guardarEn
 import { abrirPdf } from '@/utils/abrirPdf'
 import { ESTADO_ENTRADA_TIPO, CONDICION_TIPO, cantidadTexto } from '@/utils/vale'
 import { fechaCorta } from '@/utils/requerimiento'
+import { hoyLima } from '@/utils/envioAlmacen'
 
 /**
  * Vale de ENTRADA del área: devuelve al almacén lo que salió con un vale de
@@ -258,7 +259,7 @@ onMounted(cargar)
           </div>
           <div v-if="salida">
             <div class="text-xs text-gray-500 mb-1">Debía devolverse el</div>
-            <div class="font-semibold" :class="salida.fecha_devolucion < new Date().toISOString().slice(0, 10) && editable ? 'text-red-600' : ''">{{ fechaCorta(salida.fecha_devolucion) }}</div>
+            <div class="font-semibold" :class="salida.fecha_devolucion < hoyLima() && editable ? 'text-red-600' : ''">{{ fechaCorta(salida.fecha_devolucion) }}</div>
           </div>
           <div v-if="editable && filas.length">
             <div class="text-xs text-gray-500 mb-1">Tipo (lo decide el sistema)</div>
