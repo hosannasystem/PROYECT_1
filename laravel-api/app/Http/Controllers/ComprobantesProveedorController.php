@@ -356,6 +356,8 @@ class ComprobantesProveedorController extends Controller
             'informe_fecha' => $c->informe_fecha?->format('Y-m-d'),
             // Si el administrador lo rechazó: por qué.
             'motivo_rechazo' => $c->revision === Comprobante::RECHAZADA ? $c->revision_motivo : null,
+            // Con el pago programado ya no lo puede anular (ver `anular`).
+            'programado' => $c->programacion !== null,
             // Nueva fecha de pago que puso Tesorería. Solo la fecha: su comentario es interno.
             'reprogramado_para' => $c->programacion?->reprogramada_para?->toDateString(),
             // Lo que ya le pagaron: al proveedor y su detracción.

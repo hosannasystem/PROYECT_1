@@ -432,7 +432,7 @@ onMounted(async () => {
               <el-button size="small" type="primary" class="!m-0" :icon="Promotion" :disabled="!opciones.puede_enviar" :data-enviar="c.serie_numero" @click="abrirEnvio(c)">Enviar</el-button>
               <el-button size="small" text type="danger" class="!m-0 !px-1" :icon="Delete" title="Borrar" :data-borrar="c.serie_numero" @click="borrar(c)" />
             </div>
-            <el-button v-else-if="c?.estado === 'enviado' && !c.pago && !c.pago_detraccion" size="small" type="danger" plain :icon="CircleClose" :data-anular="c.serie_numero" @click="anular(c)">Anular</el-button>
+            <el-button v-else-if="c?.estado === 'enviado' && !c.programado && !c.pago && !c.pago_detraccion" size="small" type="danger" plain :icon="CircleClose" :data-anular="c.serie_numero" @click="anular(c)">Anular</el-button>
           </template>
         </el-table-column>
       </el-table>
