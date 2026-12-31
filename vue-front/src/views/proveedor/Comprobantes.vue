@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Search, Plus, Download, Edit, Delete, Promotion, CircleClose, Upload } from '@element-plus/icons-vue'
+import { Search, Download, Edit, Delete, Promotion, CircleClose, Upload } from '@element-plus/icons-vue'
 import { useDebounceFn } from '@vueuse/core'
 import ProveedorLayout from '@/layouts/ProveedorLayout.vue'
 import {
@@ -27,6 +27,7 @@ import { useAuthStore } from '@/stores/AuthStore'
  *   la orden, en PDF.
  * - «Guía»: la que registró Logística al atender el requerimiento y la que el
  *   proveedor puso en su comprobante (la misma no se repite).
+ * - «Fecha reprogramada»: la nueva fecha de pago que puso Tesorería (sin su comentario).
  * - EDITAR mientras
  *   está en borrador y ENVIAR con el PDF y el XML (van por correo a los
  *   correos de recepción de la empresa; no se guardan en el sistema).
@@ -339,7 +340,7 @@ onMounted(async () => {
 
     <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 overflow-hidden">
       <el-table v-loading="cargando" :data="filas" row-key="clave" :span-method="unir" class="tabla-excel" size="small" empty-text=" " data-tabla-comprobantes>
-        <el-table-column label="ÍTEM" prop="item" width="46" align="center" />
+        <el-table-column label="ÍTEM" prop="item" width="42" align="center" />
         <el-table-column label="N.º DE ORDEN" width="112">
           <template #default="{ row: { orden } }">
             <div class="font-mono font-semibold whitespace-nowrap" :data-orden="orden.numero">{{ orden.tipo_orden_abreviatura }} {{ orden.numero }}</div>
@@ -352,14 +353,14 @@ onMounted(async () => {
             </el-link>
           </template>
         </el-table-column>
-        <el-table-column label="DOCUMENTOS" width="110">
+        <el-table-column label="DOCUMENTOS" width="108">
           <template #default="{ row: { orden } }">
             <div v-for="d in documentos(orden)" :key="d.tipo" class="leading-tight py-0.5">
               <el-link type="primary" :icon="Download" class="!text-xs" :title="`Descargar en PDF: ${d.texto.toLowerCase()}`" :data-doc="`${d.tipo}-${orden.numero}`" @click="descargar(d)">{{ d.texto }}</el-link>
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="GUÍA" width="79">
+        <el-table-column label="GUÍA" width="77">
           <template #default="{ row: { orden } }">
             <div v-for="g in orden.guias" :key="`${g.serie}-${g.numero}`" class="py-0.5 leading-tight" :data-guia="`${g.serie}-${g.numero}`">
               <div class="font-medium">{{ g.serie }}-{{ g.numero }}</div>
@@ -377,7 +378,7 @@ onMounted(async () => {
         <el-table-column label="FALTA FACTURAR" width="86" align="right">
           <template #default="{ row: { orden } }"><span :class="orden.pendiente > 0 ? 'font-semibold text-amber-600' : 'text-green-600'">{{ orden.moneda }} {{ dinero(orden.pendiente) }}</span></template>
         </el-table-column>
-        <el-table-column label="COMPROBANTE" min-width="105">
+        <el-table-column label="COMPROBANTE" min-width="101">
           <template #default="{ row: { c, orden } }">
             <div v-if="c" class="leading-tight" :data-comprobante="c.serie_numero">
               <div class="font-medium">{{ c.tipo_comprobante }} {{ c.serie_numero }}</div>
@@ -389,7 +390,7 @@ onMounted(async () => {
             <span v-else class="text-gray-400">Sin registrar</span>
           </template>
         </el-table-column>
-        <el-table-column label="DETRACCIÓN" width="100">
+        <el-table-column label="DETRACCIÓN" width="96">
           <template #default="{ row: { c } }">
             <div v-if="c && c.detraccion !== null" class="text-xs leading-tight">
               <div>{{ tasaTexto(c.detraccion_tasa) }} Detr. {{ dinero(c.detraccion) }}</div>
@@ -399,7 +400,13 @@ onMounted(async () => {
             <span v-else class="text-gray-400">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="ESTADO" width="100">
+        <el-table-column label="FECHA REPROGRAMADA" width="106" align="center">
+          <template #default="{ row: { c } }">
+            <span v-if="c?.reprogramado_para" class="font-semibold text-amber-600" title="Nueva fecha de pago que puso Tesorería" :data-reprogramado="c.serie_numero">{{ fechaCorta(c.reprogramado_para) }}</span>
+            <span v-else class="text-gray-400">—</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="ESTADO" width="96">
           <template #default="{ row: { c } }">
             <template v-if="c">
               <el-tag size="small" :type="ESTADO_TIPO[c.estado]" :data-estado-comprobante="c.serie_numero">{{ ESTADO_TEXTO[c.estado] }}</el-tag>
@@ -417,10 +424,10 @@ onMounted(async () => {
             <span v-else class="text-gray-400">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="ACCIONES" width="180" align="center" fixed="right">
+        <el-table-column label="ACCIONES" width="96" align="center" fixed="right">
           <template #default="{ row: { c, orden, registrar: porRegistrar } }">
-            <el-button v-if="porRegistrar" size="small" type="primary" :icon="Plus" :data-registrar="orden.numero" @click="registrar(orden)">Registrar</el-button>
-            <div v-else-if="c?.estado === 'borrador'" class="flex items-center justify-center gap-1">
+            <el-button v-if="porRegistrar" size="small" type="primary" :data-registrar="orden.numero" @click="registrar(orden)">Registrar</el-button>
+            <div v-else-if="c?.estado === 'borrador'" class="flex flex-col items-center gap-1">
               <el-button size="small" type="success" class="!m-0" :icon="Edit" :data-editar="c.serie_numero" @click="editar(c, orden)">Editar</el-button>
               <el-button size="small" type="primary" class="!m-0" :icon="Promotion" :disabled="!opciones.puede_enviar" :data-enviar="c.serie_numero" @click="abrirEnvio(c)">Enviar</el-button>
               <el-button size="small" text type="danger" class="!m-0 !px-1" :icon="Delete" title="Borrar" :data-borrar="c.serie_numero" @click="borrar(c)" />
