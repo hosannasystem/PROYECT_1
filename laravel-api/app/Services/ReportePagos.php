@@ -35,12 +35,12 @@ class ReportePagos
             ->when($f['proyecto_id'] !== null, fn ($q) => $f['proyecto_id'] ? $q->where('o.proyecto_id', $f['proyecto_id']) : $q->whereNull('o.proyecto_id'))
             ->when($f['cuenta_id'] !== null, fn ($q) => $f['cuenta_id'] ? $q->where('g.cuenta_empresa_id', $f['cuenta_id']) : $q->whereNull('g.cuenta_empresa_id'))
             ->orderBy('g.fecha')->orderBy('g.id')
-            ->selectRaw('g.id, g.fecha, g.tipo, g.monto, g.banco, g.cuenta, g.operacion, g.monto_cuenta, g.registrado_nombre, k.serie, k.numero, k.orden_id, k.glosa, k.proveedor_id, p.razon_social, p.ruc, m.simbolo, o.correlativo, o.anio, t.abreviatura, o.proyecto_id, y.codigo as proyecto, y.nombre as proyecto_nombre, c.banco as de_banco, c.numero as de_numero, c.moneda_id as de_moneda, k.moneda_id, mc.simbolo as de_simbolo')
+            ->selectRaw('g.id, g.fecha, g.tipo, g.monto, g.banco, g.cuenta, g.operacion, g.monto_cuenta, g.registrado_nombre, k.tipo_comprobante, k.serie, k.numero, k.orden_id, k.glosa, k.proveedor_id, p.razon_social, p.ruc, m.simbolo, o.correlativo, o.anio, t.abreviatura, o.proyecto_id, y.codigo as proyecto, y.nombre as proyecto_nombre, c.banco as de_banco, c.numero as de_numero, c.moneda_id as de_moneda, k.moneda_id, mc.simbolo as de_simbolo')
             ->get();
         $ordenes = Orden::with(['tipoOrden:id,nombre', 'items'])->findMany($pagos->pluck('orden_id')->unique())->keyBy('id');
         $filas = $pagos->map(fn ($x) => [
                 'id' => $x->id, 'fecha' => $x->fecha, 'tipo' => $x->tipo, 'pago' => $x->tipo === PagoProveedor::DETRACCION ? 'DETRACCIÓN' : 'AL PROVEEDOR',
-                'proveedor_id' => $x->proveedor_id, 'proveedor' => $x->razon_social, 'ruc' => $x->ruc, 'comprobante' => "$x->serie-$x->numero",
+                'proveedor_id' => $x->proveedor_id, 'proveedor' => $x->razon_social, 'ruc' => $x->ruc, 'comprobante' => "$x->tipo_comprobante $x->serie-$x->numero", 'tipo_comprobante' => $x->tipo_comprobante, 'serie_numero' => "$x->serie-$x->numero",
                 'orden' => trim($x->abreviatura.' '.($x->correlativo === null ? '' : Orden::formatoNumero($x->correlativo, $x->anio))),
                 'glosa' => $x->glosa ?? $ordenes->get($x->orden_id)?->glosa(), 'glosa_completa' => $x->glosa ?? $ordenes->get($x->orden_id)?->glosa(null),
                 'proyecto_id' => $x->proyecto_id, 'proyecto' => $x->proyecto ?? 'SIN PROYECTO', 'proyecto_nombre' => $x->proyecto_nombre,

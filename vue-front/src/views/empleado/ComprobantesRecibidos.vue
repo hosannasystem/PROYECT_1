@@ -108,7 +108,7 @@ onMounted(cargar)
     <div class="mb-4">
       <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Comprobantes recibidos</h2>
       <p class="text-sm text-gray-500 dark:text-gray-400">
-        Facturas y guías que los proveedores enviaron por sus órdenes. El PDF y el XML llegaron por correo a los
+        Comprobantes y guías que los proveedores enviaron por sus órdenes. El PDF y el XML llegaron por correo a los
         «Correos de recepción»; aquí ves qué se envió, cuándo y a quién.
         <span v-if="ve === 'sus_proyectos'" class="font-medium" data-solo-proyectos>Ves solo los de tus proyectos.</span>
       </p>
@@ -256,7 +256,7 @@ onMounted(cargar)
 
       <div v-if="!cargando && !filas.length" class="p-8 text-center text-sm text-gray-500" data-vacio>
         <template v-if="hayFiltros">Nada con esos filtros.</template>
-        <template v-else>Aún no llegan comprobantes. Cuando un proveedor envíe la factura de su orden, aparecerá aquí.</template>
+        <template v-else>Aún no llegan comprobantes. Cuando un proveedor envíe el comprobante de su orden, aparecerá aquí.</template>
       </div>
     </section>
 

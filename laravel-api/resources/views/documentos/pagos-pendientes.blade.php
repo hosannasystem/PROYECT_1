@@ -34,7 +34,7 @@
 </table>
 
 <table class="t">
-    <thead><tr><th style="width: 7%;">N.º DE PROGRAMACIÓN</th><th style="width: 8%;">FECHA DE PAGO</th><th style="width: 15%;">PROVEEDOR</th><th style="width: 10%;">COMPROBANTE / ORDEN</th><th style="width: 8%;">PROYECTO</th><th style="width: 16%;">GLOSA</th><th style="width: 6%;">VENCE</th><th class="d" style="width: 7.5%;">MONTO DE FACTURA</th><th class="d" style="width: 7.5%;">POR PAGAR AL PROVEEDOR</th><th class="d" style="width: 7.5%;">DETRACCIÓN POR PAGAR</th><th class="d" style="width: 7.5%;">SALDO A PAGAR</th></tr></thead>
+    <thead><tr><th style="width: 7%;">N.º DE PROGRAMACIÓN</th><th style="width: 8%;">FECHA DE PAGO</th><th style="width: 15%;">PROVEEDOR</th><th style="width: 10%;">COMPROBANTE / ORDEN</th><th style="width: 8%;">PROYECTO</th><th style="width: 16%;">GLOSA</th><th style="width: 6%;">VENCE</th><th class="d" style="width: 7.5%;">MONTO DE COMPROBANTE</th><th class="d" style="width: 7.5%;">POR PAGAR AL PROVEEDOR</th><th class="d" style="width: 7.5%;">DETRACCIÓN POR PAGAR</th><th class="d" style="width: 7.5%;">SALDO A PAGAR</th></tr></thead>
     <tbody>
     @forelse ($data as $x)
         <tr><td>{{ $x['programacion']['numero'] }}</td><td>{{ $f($x['fecha_pago']) }}<br><span class="gris">{{ $cuando($x['fecha_pago']) }}</span></td><td>{{ $x['proveedor'] }}<br><span class="gris">RUC {{ $x['ruc'] }}</span></td><td>{{ $x['tipo'] }} {{ $x['serie'] }}-{{ $x['numero'] }}<br>{{ $x['orden']['tipo'] }} {{ $x['orden']['numero'] }}</td><td>{{ $x['proyecto'] ?? 'CORPORATIVO' }}</td><td>{{ $x['glosa'] ?? '—' }}</td><td>{{ $f($x['vencimiento']) }}</td><td class="d">{{ $x['moneda'] }} {{ $m($x['monto']) }}</td><td class="d">{{ $x['moneda'] }} {{ $m($x['por_pagar']) }}</td><td class="d">{{ $x['moneda'] }} {{ $m($x['detraccion_por_pagar']) }}</td><td class="d">{{ $x['moneda'] }} {{ $m($x['por_pagar'] + $x['detraccion_por_pagar']) }}</td></tr>
@@ -42,7 +42,7 @@
         <tr><td colspan="11">No hay pagos pendientes.</td></tr>
     @endforelse
     @foreach ($totales as $x)
-        <tr class="total"><td colspan="7">TOTAL {{ $x['moneda'] }} · {{ $x['facturas'] }} {{ $x['facturas'] === 1 ? 'factura' : 'facturas' }}</td><td class="d">{{ $x['moneda'] }} {{ $m($x['monto']) }}</td><td class="d">{{ $x['moneda'] }} {{ $m($x['por_pagar']) }}</td><td class="d">{{ $x['moneda'] }} {{ $m($x['detraccion']) }}</td><td class="d">{{ $x['moneda'] }} {{ $m($x['saldo']) }}</td></tr>
+        <tr class="total"><td colspan="7">TOTAL {{ $x['moneda'] }} · {{ $x['comprobantes'] }} {{ $x['comprobantes'] === 1 ? 'comprobante' : 'comprobantes' }}</td><td class="d">{{ $x['moneda'] }} {{ $m($x['monto']) }}</td><td class="d">{{ $x['moneda'] }} {{ $m($x['por_pagar']) }}</td><td class="d">{{ $x['moneda'] }} {{ $m($x['detraccion']) }}</td><td class="d">{{ $x['moneda'] }} {{ $m($x['saldo']) }}</td></tr>
     @endforeach
     </tbody>
 </table>
@@ -50,10 +50,10 @@
 @if ($proveedores->count() > 1)
     <h2>Por proveedor</h2>
     <table class="t">
-        <thead><tr><th style="width: 30%;">PROVEEDOR</th><th style="width: 12%;">RUC</th><th style="width: 8%;">FACTURAS</th><th class="d" style="width: 12.5%;">MONTO DE FACTURA</th><th class="d" style="width: 12.5%;">POR PAGAR AL PROVEEDOR</th><th class="d" style="width: 12.5%;">DETRACCIÓN POR PAGAR</th><th class="d" style="width: 12.5%;">SALDO A PAGAR</th></tr></thead>
+        <thead><tr><th style="width: 29%;">PROVEEDOR</th><th style="width: 11%;">RUC</th><th style="width: 10%;">COMPROBANTES</th><th class="d" style="width: 12.5%;">MONTO DE COMPROBANTE</th><th class="d" style="width: 12.5%;">POR PAGAR AL PROVEEDOR</th><th class="d" style="width: 12.5%;">DETRACCIÓN POR PAGAR</th><th class="d" style="width: 12.5%;">SALDO A PAGAR</th></tr></thead>
         <tbody>
         @foreach ($proveedores as $x)
-            <tr><td>{{ $x['proveedor'] }}</td><td>{{ $x['ruc'] }}</td><td>{{ $x['facturas'] }}</td><td class="d">{{ $x['moneda'] }} {{ $m($x['monto']) }}</td><td class="d">{{ $x['moneda'] }} {{ $m($x['por_pagar']) }}</td><td class="d">{{ $x['moneda'] }} {{ $m($x['detraccion']) }}</td><td class="d">{{ $x['moneda'] }} {{ $m($x['saldo']) }}</td></tr>
+            <tr><td>{{ $x['proveedor'] }}</td><td>{{ $x['ruc'] }}</td><td>{{ $x['comprobantes'] }}</td><td class="d">{{ $x['moneda'] }} {{ $m($x['monto']) }}</td><td class="d">{{ $x['moneda'] }} {{ $m($x['por_pagar']) }}</td><td class="d">{{ $x['moneda'] }} {{ $m($x['detraccion']) }}</td><td class="d">{{ $x['moneda'] }} {{ $m($x['saldo']) }}</td></tr>
         @endforeach
         </tbody>
     </table>

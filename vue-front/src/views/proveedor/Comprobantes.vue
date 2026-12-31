@@ -473,7 +473,7 @@ onMounted(async () => {
             <el-date-picker v-model="form.fecha_emision" type="date" value-format="YYYY-MM-DD" format="DD/MM/YYYY" class="!w-full" data-fecha />
           </el-form-item>
           <el-form-item label="Fecha de vencimiento" :error="err('fecha_vencimiento')" data-vencimiento>
-            <el-date-picker v-model="form.fecha_vencimiento" type="date" value-format="YYYY-MM-DD" format="DD/MM/YYYY" class="!w-full" placeholder="La de tu factura" :disabled-date="antesDeEmision" />
+            <el-date-picker v-model="form.fecha_vencimiento" type="date" value-format="YYYY-MM-DD" format="DD/MM/YYYY" class="!w-full" placeholder="La de tu comprobante" :disabled-date="antesDeEmision" />
           </el-form-item>
           <el-form-item :label="`Monto (${ordenForm?.moneda || ''})`" :error="err('monto')">
             <el-input-number v-model="form.monto" :min="0" :precision="2" :controls="false" class="!w-full" data-monto />
@@ -498,7 +498,7 @@ onMounted(async () => {
           <el-form-item label="Código de la cuenta de detracciones" :error="err('detraccion_cuenta')">
             <el-input v-model="form.detraccion_cuenta" maxlength="30" data-cuenta />
           </el-form-item>
-          <p class="sm:col-span-4 -mt-2 mb-2 text-xs text-gray-500" data-ayuda-detraccion>Escribe la tasa y lo demás se calcula solo. Si tu factura redondea la detracción, corrígela y el corriente se ajusta.</p>
+          <p class="sm:col-span-4 -mt-2 mb-2 text-xs text-gray-500" data-ayuda-detraccion>Escribe la tasa y lo demás se calcula solo. Si tu comprobante redondea la detracción, corrígela y el corriente se ajusta.</p>
         </div>
 
         <div class="seccion flex items-center justify-between">
