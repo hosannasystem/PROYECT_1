@@ -106,6 +106,7 @@ function usarAcordado(f) {
   escribirPrecio(f)
 }
 
+const deValorizacion = computed(() => !!orden.value?.valorizacion && !esNueva.value) // montos fijos: solo cambia la condición de pago
 const marcadas = computed(() => filas.value.filter((f) => f.marcado))
 const totales = computed(() => calcularTotales(marcadas.value.map((f) => [f.cantidad, f.precio]), form.value.incluye_igv))
 const simbolo = computed(() => opciones.value.monedas.find((m) => m.id === form.value.moneda_id)?.simbolo || '')
@@ -115,6 +116,7 @@ const todasMarcadas = computed({
 })
 
 function datosAEnviar() {
+  if (deValorizacion.value) return { condicion_pago_id: form.value.condicion_pago_id }
   return {
     moneda_id: form.value.moneda_id,
     condicion_pago_id: form.value.condicion_pago_id,
@@ -134,6 +136,7 @@ const vistaPrevia = computed(() => {
   if (!d) return null
   const moneda = opciones.value.monedas.find((m) => m.id === form.value.moneda_id)
   const t = totales.value
+  if (deValorizacion.value) return { ...orden.value, condicion_pago: opciones.value.condiciones_pago.find((c) => c.id === form.value.condicion_pago_id)?.nombre }
   return {
     ...(esNueva.value ? {} : orden.value),
     titulo: `ORDEN DE ${(d.tipo_orden?.nombre || '').toUpperCase()}`,
@@ -225,7 +228,7 @@ async function generar() {
 }
 
 async function guardarCambios() {
-  if (!marcadas.value.length) return ElMessage.warning('Marca al menos un producto.')
+  if (!deValorizacion.value && !marcadas.value.length) return ElMessage.warning('Marca al menos un producto.')
   guardando.value = true
   errores.value = {}
   try {
@@ -264,7 +267,7 @@ async function enviarAprobacion() {
 async function anular() {
   let motivo
   try {
-    ;({ value: motivo } = await ElMessageBox.prompt(`¿Por qué anulas la orden ${orden.value.numero}? Sus productos quedarán libres para otra orden.`, 'Anular orden', {
+    ;({ value: motivo } = await ElMessageBox.prompt(`¿Por qué anulas la orden ${orden.value.numero}? ${deValorizacion.value ? 'Se podrá generar otra con la misma valorización.' : 'Sus productos quedarán libres para otra orden.'}`, 'Anular orden', {
       confirmButtonText: 'Anular', cancelButtonText: 'Cancelar', inputType: 'textarea', inputPlaceholder: 'Motivo',
       inputValidator: (v) => (v && v.trim() ? true : 'Escribe el motivo.'), confirmButtonClass: 'el-button--danger',
     }))
@@ -461,7 +464,7 @@ onMounted(cargar)
             description="Cuando el almacén lo reciba conforme, saldrá otra vez en «Por generar». Si el proveedor ya no lo mandará, usa «Cerrar faltante» en el envío a almacén." />
         </div>
         <div class="grid gap-4 md:grid-cols-3 mb-4">
-          <el-form-item label="Moneda" class="!mb-0" :error="errores.moneda_id?.[0]">
+          <el-form-item v-if="!deValorizacion" label="Moneda" class="!mb-0" :error="errores.moneda_id?.[0]">
             <el-select v-model="form.moneda_id" class="w-full" data-moneda>
               <el-option v-for="m in opciones.monedas" :key="m.id" :value="m.id" :label="`${m.codigo} — ${m.nombre}`" />
             </el-select>
@@ -471,12 +474,13 @@ onMounted(cargar)
               <el-option v-for="c in opciones.condiciones_pago" :key="c.id" :value="c.id" :label="c.nombre" />
             </el-select>
           </el-form-item>
-          <el-form-item label="Precios" class="!mb-0">
+          <el-form-item v-if="!deValorizacion" label="Precios" class="!mb-0">
             <el-switch v-model="form.incluye_igv" active-text="Incluyen IGV" inactive-text="Más IGV" data-igv />
           </el-form-item>
         </div>
 
-        <el-alert v-if="!filas.length" type="info" :closable="false" :title="recepcion ? 'Esta guía ya no tiene productos conformes sin orden.' : 'Este proveedor ya no tiene productos atendidos libres para una orden.'" />
+        <el-alert v-if="deValorizacion" type="info" :closable="false" show-icon title="Las horas, la tarifa y los descuentos son los de la valorización que aprobó el proveedor: no se cambian aquí." data-montos-fijos />
+        <el-alert v-else-if="!filas.length" type="info" :closable="false" :title="recepcion ? 'Esta guía ya no tiene productos conformes sin orden.' : 'Este proveedor ya no tiene productos atendidos libres para una orden.'" />
         <table v-else class="w-full text-sm" data-productos-form>
           <thead class="bg-[#002060] text-white text-xs">
             <tr>
@@ -528,7 +532,7 @@ onMounted(cargar)
           </tbody>
         </table>
 
-        <div v-if="filas.length" class="flex flex-wrap justify-end gap-6 mt-3 text-sm" data-totales-form>
+        <div v-if="filas.length && !deValorizacion" class="flex flex-wrap justify-end gap-6 mt-3 text-sm" data-totales-form>
           <span>Subtotal: <b>{{ simbolo }} {{ dinero(totales.subtotal) }}</b></span>
           <span>IGV (18%): <b>{{ simbolo }} {{ dinero(totales.igv) }}</b></span>
           <span>Total a facturar: <b>{{ simbolo }} {{ dinero(totales.total) }}</b></span>
@@ -540,7 +544,7 @@ onMounted(cargar)
             Generar orden
           </el-button>
           <template v-else>
-            <el-button type="primary" :icon="Check" :loading="guardando" :disabled="!marcadas.length" data-guardar-orden @click="guardarCambios">Guardar cambios</el-button>
+            <el-button type="primary" :icon="Check" :loading="guardando" :disabled="!deValorizacion && !marcadas.length" data-guardar-orden @click="guardarCambios">Guardar cambios</el-button>
             <el-button @click="cancelarEdicion">Cancelar</el-button>
           </template>
           <span class="text-xs text-gray-500 self-center">
@@ -550,7 +554,7 @@ onMounted(cargar)
       </section>
 
       <!-- La orden con el modelo -->
-      <section v-if="(esNueva || editando) ? vistaPrevia && filas.length : orden" class="rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5">
+      <section v-if="(esNueva || editando) ? vistaPrevia && (deValorizacion || filas.length) : orden" class="rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5">
         <div v-if="esNueva || editando" class="text-xs uppercase tracking-wide text-gray-400 mb-2">Vista previa</div>
         <VerOrden :orden="(esNueva || editando) ? vistaPrevia : orden" />
       </section>

@@ -76,8 +76,16 @@ const llevaGerente = computed(() => ['gerente', 'ambos'].includes(modo.value) ||
         <div class="barra">{{ o.proyecto ? 'NOMBRE DEL PROYECTO' : 'REQUERIMIENTO CORPORATIVO' }}</div>
         <div v-if="o.proyecto" class="font-semibold text-center">{{ o.proyecto.nombre }}</div>
         <div v-else class="font-semibold text-center">{{ o.requerimiento?.area }}</div>
-        <div class="sub">NÚMERO DE REQUERIMIENTO</div>
-        <div>{{ o.requerimiento?.numero }}</div>
+        <template v-if="o.valorizacion">
+          <div class="sub">VALORIZACIÓN DE EQUIPOS</div>
+          <div data-orden-valorizacion>N.º {{ String(o.valorizacion.numero).padStart(2, '0') }} · del {{ fechaCorta(o.valorizacion.desde) }} al {{ fechaCorta(o.valorizacion.hasta) }}</div>
+          <div class="sub">CONTRATO DE ALQUILER</div>
+          <div>{{ o.valorizacion.contrato }}</div>
+        </template>
+        <template v-else>
+          <div class="sub">NÚMERO DE REQUERIMIENTO</div>
+          <div>{{ o.requerimiento?.numero }}</div>
+        </template>
         <template v-if="o.recepcion">
           <div class="sub">GUÍA DE REMISIÓN RECIBIDA</div>
           <div data-guia-recibida>{{ o.recepcion.guia }}</div>
@@ -122,8 +130,9 @@ const llevaGerente = computed(() => ['gerente', 'ambos'].includes(modo.value) ||
       <div class="font-semibold text-[#002060] dark:text-blue-300" data-letras>{{ o.total_letras }}</div>
       <table class="min-w-64">
         <tbody>
+          <tr v-for="a in o.ajustes || []" :key="a.concepto" data-ajuste><td class="pr-6">{{ a.concepto }}</td><td class="text-right">{{ a.monto < 0 ? '-' : '' }}{{ simbolo }} {{ dinero(Math.abs(a.monto)) }}</td></tr>
           <tr><td class="pr-6 font-semibold">SUBTOTAL</td><td class="text-right">{{ simbolo }} {{ dinero(o.subtotal) }}</td></tr>
-          <tr><td class="pr-6 font-semibold">IGV (18%)</td><td class="text-right">{{ simbolo }} {{ dinero(o.igv) }}</td></tr>
+          <tr><td class="pr-6 font-semibold">IGV ({{ o.igv_pct ?? 18 }}%)</td><td class="text-right">{{ simbolo }} {{ dinero(o.igv) }}</td></tr>
           <tr class="border-t border-gray-300 dark:border-gray-600">
             <td class="pr-6 font-bold">TOTAL A FACTURAR</td><td class="text-right font-bold">{{ simbolo }} {{ dinero(o.total) }}</td>
           </tr>

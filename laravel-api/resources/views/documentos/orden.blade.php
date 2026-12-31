@@ -101,8 +101,15 @@
             <td>
                 <div class="barra">{{ $o['proyecto'] ? 'NOMBRE DEL PROYECTO' : 'REQUERIMIENTO CORPORATIVO' }}</div>
                 <div class="centro" style="font-weight: bold; margin-top: 2px;">{{ $o['proyecto']['nombre'] ?? ($o['requerimiento']['area'] ?? '') }}</div>
-                <div class="sub">NÚMERO DE REQUERIMIENTO</div>
-                <div>{{ $o['requerimiento']['numero'] ?? '' }}</div>
+                @if ($o['valorizacion'])
+                    <div class="sub">VALORIZACIÓN DE EQUIPOS</div>
+                    <div>N° {{ str_pad($o['valorizacion']['numero'], 2, '0', STR_PAD_LEFT) }} · del {{ date('d/m/Y', strtotime($o['valorizacion']['desde'])) }} al {{ date('d/m/Y', strtotime($o['valorizacion']['hasta'])) }}</div>
+                    <div class="sub">CONTRATO DE ALQUILER</div>
+                    <div>{{ $o['valorizacion']['contrato'] }}</div>
+                @else
+                    <div class="sub">NÚMERO DE REQUERIMIENTO</div>
+                    <div>{{ $o['requerimiento']['numero'] ?? '' }}</div>
+                @endif
                 @if ($o['recepcion'])
                     <div class="sub">GUÍA DE REMISIÓN RECIBIDA</div>
                     <div>{{ $o['recepcion']['guia'] }}</div>
@@ -150,8 +157,11 @@
             </td>
             <td>
                 <table class="tot" style="margin-left: auto;">
+                    @foreach ($o['ajustes'] as $a)
+                        <tr><td>{{ $a['concepto'] }}</td><td class="der">{{ $a['monto'] < 0 ? '-' : '' }}{{ $simbolo }} {{ $dinero(abs($a['monto'])) }}</td></tr>
+                    @endforeach
                     <tr><td><b>SUBTOTAL</b></td><td class="der">{{ $simbolo }} {{ $dinero($o['subtotal']) }}</td></tr>
-                    <tr><td><b>IGV (18%)</b></td><td class="der">{{ $simbolo }} {{ $dinero($o['igv']) }}</td></tr>
+                    <tr><td><b>IGV ({{ $o['igv_pct'] + 0 }}%)</b></td><td class="der">{{ $simbolo }} {{ $dinero($o['igv']) }}</td></tr>
                     <tr class="final"><td>TOTAL A FACTURAR</td><td class="der">{{ $simbolo }} {{ $dinero($o['total']) }}</td></tr>
                 </table>
             </td>

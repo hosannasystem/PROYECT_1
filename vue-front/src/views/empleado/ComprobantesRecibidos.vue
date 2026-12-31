@@ -171,7 +171,7 @@ onMounted(cargar)
           <template #default="{ row }">
             <el-link type="primary" class="font-mono !whitespace-nowrap" title="Descargar la orden en PDF" :data-pdf-orden="row.serie_numero"
               @click="descargarOrden(row)">{{ row.tipo_orden_abreviatura }} {{ row.orden_numero }}</el-link>
-            <div class="text-xs text-gray-500 font-mono whitespace-nowrap">Req. {{ row.requerimiento_numero }}</div>
+            <div class="text-xs text-gray-500 font-mono whitespace-nowrap">{{ row.requerimiento_numero?.startsWith('VAL') ? '' : 'Req. ' }}{{ row.requerimiento_numero }}</div>
           </template>
         </el-table-column>
         <el-table-column label="COMPROBANTE" min-width="140">

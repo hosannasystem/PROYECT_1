@@ -12,6 +12,7 @@ use App\Services\FueraPresupuesto;
 use App\Services\OrdenFormato;
 use App\Services\OrdenPdf;
 use App\Services\RequerimientoPdf;
+use App\Services\ValorizacionProveedorDocumento;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -64,7 +65,7 @@ class AprobacionOrdenController extends Controller
 
         $pagina = $consulta
             ->with(['tipoOrden:id,nombre,abreviatura', 'proveedor:id,codigo,ruc,razon_social', 'moneda:id,codigo,simbolo',
-                'proyecto:id,codigo,nombre', 'requerimiento:id,correlativo,codigo_area,anio,fecha', 'aprobaciones'])
+                'proyecto:id,codigo,nombre', 'requerimiento:id,correlativo,codigo_area,anio,fecha', 'valorizacion:id,numero', 'aprobaciones'])
             ->orderByDesc('enviada_aprobacion_en')->orderByDesc('id')
             ->paginate((int) ($request->query('por_pagina') ?: 20));
 
@@ -109,12 +110,12 @@ class AprobacionOrdenController extends Controller
         return $this->decidir($request, $orden, false, $motivo);
     }
 
-    /** El requerimiento de la orden en PDF (para «Descargar requerimiento»). */
-    public function requerimientoPdf(Request $request, Orden $orden, RequerimientoPdf $pdf)
+    /** El requerimiento de la orden en PDF (para «Descargar requerimiento»), o la valorización de la que salió. */
+    public function requerimientoPdf(Request $request, Orden $orden, RequerimientoPdf $pdf, ValorizacionProveedorDocumento $valorizacion)
     {
         $this->verificar($orden, $this->quien($request));
 
-        return $pdf->generar($orden->requerimiento);
+        return $orden->valorizacion_proveedor_id ? $valorizacion->pdf($orden->valorizacion) : $pdf->generar($orden->requerimiento);
     }
 
     /** La orden en PDF (para «Descargar orden»). */
@@ -259,7 +260,7 @@ class AprobacionOrdenController extends Controller
             'tipo_orden' => $o->tipoOrden?->nombre,
             'tipo_orden_abreviatura' => $o->tipoOrden?->abreviatura,
             'requerimiento_id' => $o->requerimiento_id,
-            'requerimiento_numero' => $o->requerimiento?->numero,
+            'requerimiento_numero' => $o->origen(),
             'requerimiento_fecha' => $o->requerimiento?->fecha?->format('Y-m-d'),
             'ambito' => $o->proyecto_id ? 'proyecto' : 'corporativo',
             'proyecto' => $o->proyecto?->codigo,

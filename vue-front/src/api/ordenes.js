@@ -66,6 +66,15 @@ export function prepararOrdenRecibida(envioAlmacenId) {
   return request({ url: `/empleado/ordenes/preparar-recibido/${envioAlmacenId}`, method: 'get' })
 }
 
+/** La orden de servicio de una valorización de equipos, como quedaría: { data: orden } */
+export function prepararOrdenValorizacion(valorizacionId) {
+  return request({ url: `/empleado/ordenes/preparar-valorizacion/${valorizacionId}`, method: 'get' })
+}
+
+export function generarOrdenValorizacion(valorizacionId, condicionPagoId) {
+  return request({ url: `/empleado/ordenes/valorizacion/${valorizacionId}`, method: 'post', data: { condicion_pago_id: condicionPagoId } })
+}
+
 /** datos: { requerimiento_envio_id | envio_almacen_id (guía recibida), moneda_id, condicion_pago_id, incluye_igv, items: [{ asignacion_id, precio, cotizacion_precio_envio_id }] } */
 export function generarOrden(datos) {
   return request({ url: '/empleado/ordenes', method: 'post', data: datos })

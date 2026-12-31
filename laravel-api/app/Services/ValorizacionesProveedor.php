@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\ContratoAlquiler;
 use App\Models\CuentaEmpleado;
+use App\Models\Orden;
 use App\Models\Proveedor;
 use App\Models\Proyecto;
 use App\Models\User;
@@ -350,6 +351,8 @@ class ValorizacionesProveedor
             self::contrato($p, ValorizacionProveedor::where('proyecto_id', $p->id)->whereKey($id)->value('contrato_alquiler_id'), true);
             $v = self::buscar($p, $id, $version);
             abort_unless($v->estado === 'aprobada', 409, 'Solo se anula una valorización aprobada.');
+            $orden = $v->ordenes()->where('estado', '<>', Orden::ANULADA)->with('tipoOrden')->first();
+            abort_if($orden !== null, 409, 'Ya tiene la orden '.$orden?->numeroConTipo().'. Primero Logística debe anular esa orden.');
             $sigue = ValorizacionProveedor::where('contrato_alquiler_id', $v->contrato_alquiler_id)->where('estado', '!=', 'anulada')->whereKeyNot($v->id)->where('numero', '>', $v->numero)->orderByDesc('numero')->first();
             abort_if($sigue !== null, 409, $sigue?->estado === 'aprobada' ? "Primero hay que anular la n.º {$sigue->numero}: su acumulado cuenta esta." : "Ya se empezó la n.º {$sigue?->numero}, y su acumulado cuenta esta. Quien la elabora debe borrarla primero".($sigue?->estado === 'enviada' ? ', después de que se la devuelvan.' : '.'));
             $v->forceFill(['estado' => 'anulada', 'version' => $v->version + 1])->save();
