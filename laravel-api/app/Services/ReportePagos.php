@@ -40,7 +40,7 @@ class ReportePagos
         $ordenes = Orden::with(['tipoOrden:id,nombre', 'items'])->findMany($pagos->pluck('orden_id')->unique())->keyBy('id');
         $filas = $pagos->map(fn ($x) => [
                 'id' => $x->id, 'fecha' => $x->fecha, 'tipo' => $x->tipo, 'pago' => $x->tipo === PagoProveedor::DETRACCION ? 'DETRACCIÓN' : 'AL PROVEEDOR',
-                'proveedor_id' => $x->proveedor_id, 'proveedor' => $x->razon_social, 'ruc' => $x->ruc, 'comprobante' => "$x->tipo_comprobante $x->serie-$x->numero",
+                'proveedor_id' => $x->proveedor_id, 'proveedor' => $x->razon_social, 'ruc' => $x->ruc, 'comprobante' => "$x->tipo_comprobante $x->serie-$x->numero", 'tipo_comprobante' => $x->tipo_comprobante, 'serie_numero' => "$x->serie-$x->numero",
                 'orden' => trim($x->abreviatura.' '.($x->correlativo === null ? '' : Orden::formatoNumero($x->correlativo, $x->anio))),
                 'glosa' => $x->glosa ?? $ordenes->get($x->orden_id)?->glosa(), 'glosa_completa' => $x->glosa ?? $ordenes->get($x->orden_id)?->glosa(null),
                 'proyecto_id' => $x->proyecto_id, 'proyecto' => $x->proyecto ?? 'SIN PROYECTO', 'proyecto_nombre' => $x->proyecto_nombre,

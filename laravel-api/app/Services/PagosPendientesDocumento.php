@@ -37,9 +37,9 @@ class PagosPendientesDocumento
         $total = fn (int $antes, bool $cuenta) => $d['totales']->map(fn ($x) => ['TOTAL', ...array_fill(0, $antes, null), $x['moneda'], ...($cuenta ? [$x['comprobantes']] : []), ...$suma($x)])->all();
 
         $hojas = [
-            'POR PAGAR' => [[$t('N.º DE PROGRAMACIÓN', 8), $fecha('FECHA DE PAGO'), $t('SITUACIÓN', 10), $t('PROVEEDOR', 22), $t('RUC', 7), $t('COMPROBANTE', 11), $t('ORDEN', 9), $t('PROYECTO', 8), $t('GLOSA', 24), $fecha('VENCE'), $t('MONEDA', 5), ...$sumas],
-                $d['data']->map(fn ($x) => [$x['programacion']['numero'], $x['fecha_pago'], self::cuando($x['fecha_pago'], $d['hoy']), $x['proveedor'], $x['ruc'], "{$x['tipo']} {$x['serie']}-{$x['numero']}", "{$x['orden']['tipo']} {$x['orden']['numero']}", $x['proyecto'] ?? 'CORPORATIVO', $x['glosa_completa'], $x['vencimiento'], $x['moneda'],
-                    $x['monto'], $x['por_pagar'], $x['detraccion_por_pagar'], round($x['por_pagar'] + $x['detraccion_por_pagar'], 2)])->all(), $total(9, false)],
+            'POR PAGAR' => [[$t('N.º DE PROGRAMACIÓN', 8), $fecha('FECHA DE PAGO'), $t('SITUACIÓN', 10), $t('PROVEEDOR', 22), $t('RUC', 7), $t('TIPO DE COMPROBANTE', 9), $t('COMPROBANTE', 8), $t('ORDEN', 9), $t('PROYECTO', 8), $t('GLOSA', 24), $fecha('VENCE'), $t('MONEDA', 5), ...$sumas],
+                $d['data']->map(fn ($x) => [$x['programacion']['numero'], $x['fecha_pago'], self::cuando($x['fecha_pago'], $d['hoy']), $x['proveedor'], $x['ruc'], $x['tipo'], "{$x['serie']}-{$x['numero']}", "{$x['orden']['tipo']} {$x['orden']['numero']}", $x['proyecto'] ?? 'CORPORATIVO', $x['glosa_completa'], $x['vencimiento'], $x['moneda'],
+                    $x['monto'], $x['por_pagar'], $x['detraccion_por_pagar'], round($x['por_pagar'] + $x['detraccion_por_pagar'], 2)])->all(), $total(10, false)],
             'POR PROVEEDOR' => [[$t('PROVEEDOR', 26), $t('RUC', 8), $t('MONEDA', 5), ['titulo' => 'COMPROBANTES', 'ancho' => 9, 'clase' => 'numero'], ...$sumas],
                 $d['proveedores']->map(fn ($x) => [$x['proveedor'], $x['ruc'], $x['moneda'], $x['comprobantes'], ...$suma($x)])->all(), $total(1, true)],
         ];
