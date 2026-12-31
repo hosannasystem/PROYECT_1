@@ -7,8 +7,8 @@ import { fechaCorta } from '@/utils/requerimiento'
 import { dinero } from '@/utils/orden'
 
 /**
- * «Cuentas de la empresa»: la tabla de cuentas con su saldo y, al elegir una,
- * sus movimientos. Las crean el gerente y el administrador corporativo;
+ * «Cuentas de la empresa»: la tabla de cuentas con su saldo (el que se ingresó,
+ * no cambia), lo usado y lo que sobra; al elegir una, sus movimientos. Las crean el gerente y el administrador corporativo;
  * Tesorería anota ingresos, egresos y transferencias. Los pagos a proveedores
  * entran solos desde «Pagar a proveedores».
  */
@@ -164,7 +164,7 @@ onMounted(cargar)
       <div>
         <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Cuentas de la empresa</h2>
         <p class="text-sm text-gray-500 dark:text-gray-400">
-          Elige una cuenta para ver lo que entró y salió. Los pagos a proveedores se descuentan solos.
+          Elige una cuenta para ver lo que entró y salió. Los pagos a proveedores se suman solos al saldo usado.
         </p>
       </div>
       <el-button v-if="administra" type="primary" :icon="Plus" data-nueva-cuenta @click="abrirCuenta(null)">Nueva cuenta</el-button>
@@ -173,23 +173,30 @@ onMounted(cargar)
     <div v-loading="cargando" class="min-h-24">
       <div v-if="totales.length" class="mb-3 flex flex-wrap gap-2 text-sm">
         <span v-for="t in totales" :key="t.moneda" class="rounded-lg px-3 py-1" :class="t.saldo < 0 ? 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-200' : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-200'" :data-total="t.moneda">
-          Saldo total: <b>{{ t.moneda }} {{ dinero(t.saldo) }}</b> en {{ t.cuentas }} {{ t.cuentas === 1 ? 'cuenta' : 'cuentas' }}
+          Saldo sobrante total: <b>{{ t.moneda }} {{ dinero(t.saldo) }}</b> en {{ t.cuentas }} {{ t.cuentas === 1 ? 'cuenta' : 'cuentas' }}
         </span>
       </div>
 
       <el-table v-if="cuentas.length" :data="cuentas" row-key="id" class="tabla-excel mb-4 cursor-pointer" size="small" border data-tabla-cuentas
         :row-class-name="({ row }) => (row.id === elegida ? 'fila-elegida' : row.activo ? '' : 'opacity-60')" @row-click="(row) => elegir(row.id)">
         <el-table-column label="ÍTEM" type="index" width="55" align="center" />
-        <el-table-column label="NOMBRE DEL BANCO" min-width="160">
+        <el-table-column label="NOMBRE DEL BANCO" min-width="135">
           <template #default="{ row }"><button type="button" class="text-left font-semibold" :data-cuenta="row.numero" :aria-pressed="row.id === elegida" @click.stop="elegir(row.id)">{{ row.banco }}</button> <el-tag v-if="!row.activo" size="small" type="info">Inactiva</el-tag></template>
         </el-table-column>
-        <el-table-column label="TIPO" width="110" prop="tipo" />
-        <el-table-column label="NÚMERO DE CUENTA" min-width="150" prop="numero" />
-        <el-table-column label="CCI" min-width="170"><template #default="{ row }">{{ row.cci || '—' }}</template></el-table-column>
-        <el-table-column label="MONEDA" width="80" align="center" prop="moneda_codigo" />
-        <el-table-column label="CÓDIGO DE CUENTA BANCARIA" width="120" align="center"><template #default="{ row }">{{ row.codigo || '—' }}</template></el-table-column>
-        <el-table-column label="CUENTA CONTABLE" width="105" align="center"><template #default="{ row }">{{ row.cuenta_contable || '—' }}</template></el-table-column>
-        <el-table-column label="SALDO" width="135" align="right"><template #default="{ row }"><b :class="row.saldo < 0 ? 'text-red-600' : 'text-[#0070c0]'" :data-saldo="row.numero">{{ row.moneda }} {{ dinero(row.saldo) }}</b></template></el-table-column>
+        <el-table-column label="TIPO" width="100" prop="tipo" />
+        <el-table-column label="NÚMERO DE CUENTA" min-width="115" prop="numero" />
+        <el-table-column label="CCI" min-width="160"><template #default="{ row }">{{ row.cci || '—' }}</template></el-table-column>
+        <el-table-column label="MONEDA" width="72" align="center" prop="moneda_codigo" />
+        <el-table-column label="CÓDIGO DE CUENTA BANCARIA" width="110" align="center"><template #default="{ row }">{{ row.codigo || '—' }}</template></el-table-column>
+        <el-table-column label="CUENTA CONTABLE" width="90" align="center"><template #default="{ row }">{{ row.cuenta_contable || '—' }}</template></el-table-column>
+        <el-table-column label="SALDO" width="120" align="right">
+          <template #default="{ row }">
+            <b class="text-[#0070c0]" :title="`Saldo ingresado al ${fechaCorta(row.saldo_fecha)}`" :data-saldo="row.numero">{{ row.moneda }} {{ dinero(row.saldo_inicial) }}</b>
+            <div v-if="row.entro > 0" class="text-xs leading-tight text-green-600" title="Ingresos y transferencias recibidas desde esa fecha" :data-entro="row.numero">+ {{ dinero(row.entro) }} ingresos</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="SALDO USADO" width="110" align="right"><template #default="{ row }"><span :class="row.usado > 0 ? 'text-red-600' : 'text-gray-400'" :data-usado="row.numero">{{ row.moneda }} {{ dinero(row.usado) }}</span></template></el-table-column>
+        <el-table-column label="SALDO SOBRANTE" width="120" align="right"><template #default="{ row }"><b :class="row.saldo < 0 ? 'text-red-600' : 'text-green-600'" :data-sobrante="row.numero">{{ row.moneda }} {{ dinero(row.saldo) }}</b></template></el-table-column>
         <el-table-column v-if="administra" label="" width="80" align="center"><template #default="{ row }"><el-link type="primary" class="!text-xs" :icon="Edit" :data-editar-cuenta="row.numero" @click.stop="abrirCuenta(row)">Editar</el-link></template></el-table-column>
       </el-table>
       <div v-else-if="!cargando" class="rounded-2xl bg-white p-8 text-center text-sm text-gray-500 ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70" data-vacio>
@@ -266,7 +273,7 @@ onMounted(cargar)
 
     <el-dialog v-model="movVisible" title="Registrar movimiento" width="min(520px, 94vw)">
       <template v-if="actual">
-        <p class="mb-3 text-sm">{{ actual.banco }} {{ actual.numero }} · saldo <b>{{ actual.moneda }} {{ dinero(actual.saldo) }}</b></p>
+        <p class="mb-3 text-sm">{{ actual.banco }} {{ actual.numero }} · saldo sobrante <b>{{ actual.moneda }} {{ dinero(actual.saldo) }}</b></p>
         <el-radio-group v-model="mov.tipo" class="mb-1" data-tipo-mov>
           <el-radio-button v-for="(t, k) in TIPOS" :key="k" :value="k" :disabled="k === 'transferencia' && !otras.length">{{ t }}</el-radio-button>
         </el-radio-group>

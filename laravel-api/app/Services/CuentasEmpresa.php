@@ -22,6 +22,9 @@ use Illuminate\Support\Facades\DB;
  */
 class CuentasEmpresa
 {
+    /** Lo que entró y lo que se usó (en positivo) de los movimientos. */
+    private const SUMAS = 'coalesce(sum(importe) filter (where importe > 0), 0) as entro, coalesce(-sum(importe) filter (where importe < 0), 0) as usado, count(*) as n';
+
     /** Crea y corrige las cuentas (y su saldo inicial). */
     public static function administra(User|CuentaEmpleado $quien): bool
     {
@@ -49,9 +52,9 @@ class CuentasEmpresa
     public static function lista(int $empresaId): Collection
     {
         $cuentas = CuentaEmpresa::where('empresa_id', $empresaId)->with('moneda:id,codigo,simbolo')->orderByDesc('activo')->orderBy('id')->get();
-        $movido = DB::query()->fromSub(self::movimientos($empresaId), 'm')->groupBy('cuenta_id')->selectRaw('cuenta_id, sum(importe) as total, count(*) as n')->get()->keyBy('cuenta_id');
+        $movido = DB::query()->fromSub(self::movimientos($empresaId), 'm')->groupBy('cuenta_id')->selectRaw('cuenta_id, '.self::SUMAS)->get()->keyBy('cuenta_id');
 
-        return $cuentas->map(fn (CuentaEmpresa $c) => self::datos($c, (float) ($movido[$c->id]->total ?? 0), (int) ($movido[$c->id]->n ?? 0)));
+        return $cuentas->map(fn (CuentaEmpresa $c) => self::datos($c, $movido[$c->id] ?? null));
     }
 
     public static function saldo(CuentaEmpresa $c): float
@@ -71,7 +74,7 @@ class CuentasEmpresa
                 'entra' => $m->importe > 0 ? (float) $m->importe : null, 'sale' => $m->importe > 0 ? null : -(float) $m->importe, 'saldo' => $saldo];
         });
 
-        return ['cuenta' => self::datos($c, self::saldo($c) - (float) $c->saldo_inicial, $todos()->count()), 'desde' => $desde, 'hasta' => $hasta, 'saldo_anterior' => $anterior, 'saldo_final' => $saldo,
+        return ['cuenta' => self::datos($c, $todos()->selectRaw(self::SUMAS)->first()), 'desde' => $desde, 'hasta' => $hasta, 'saldo_anterior' => $anterior, 'saldo_final' => $saldo,
             'entra' => round($filas->sum('entra'), 2), 'sale' => round($filas->sum('sale'), 2), 'data' => $filas->reverse()->values()];
     }
 
@@ -108,10 +111,16 @@ class CuentasEmpresa
         return PagosProveedores::hoy();
     }
 
-    private static function datos(CuentaEmpresa $c, float $movido, int $n): array
+    /** @param object|null $m lo que se movió en la cuenta (SUMAS); null si nada */
+    private static function datos(CuentaEmpresa $c, ?object $m): array
     {
+        $entro = round((float) ($m->entro ?? 0), 2);
+        $usado = round((float) ($m->usado ?? 0), 2);
+
         return ['id' => $c->id, 'banco' => $c->banco, 'tipo' => $c->tipo, 'numero' => $c->numero, 'cci' => $c->cci, 'corta' => $c->corta, 'moneda_id' => $c->moneda_id, 'moneda' => $c->moneda->simbolo, 'moneda_codigo' => $c->moneda->codigo, 'codigo' => $c->codigo, 'cuenta_contable' => $c->cuenta_contable,
-            'saldo_inicial' => (float) $c->saldo_inicial, 'saldo_fecha' => $c->saldo_fecha->toDateString(), 'activo' => $c->activo, 'saldo' => round((float) $c->saldo_inicial + $movido, 2), 'movimientos' => $n,
+            'saldo_inicial' => (float) $c->saldo_inicial, 'saldo_fecha' => $c->saldo_fecha->toDateString(), 'activo' => $c->activo, 'movimientos' => (int) ($m->n ?? 0),
+            // saldo = lo que sobra: el saldo inicial, más lo que entró, menos lo usado.
+            'entro' => $entro, 'usado' => $usado, 'saldo' => round((float) $c->saldo_inicial + $entro - $usado, 2),
             'actualizado' => $c->actualizado_nombre];
     }
 
