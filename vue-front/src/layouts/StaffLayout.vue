@@ -7,6 +7,7 @@ import { Sunny, Moon, SwitchButton, Fold, Expand, Menu, Search, CircleClose } fr
 import { useStorage } from '@vueuse/core'
 import { useMenuStaff } from '@/composables/useMenuStaff'
 import { usePorAprobar } from '@/composables/usePorAprobar'
+import { useValorizacionesPendientes } from '@/composables/useValorizacionesPendientes'
 import PerfilDialog from '@/components/PerfilDialog.vue'
 
 const appStore = useAppStore()
@@ -71,7 +72,12 @@ function alternarColapsado() {
 const { porAprobar, refrescar: refrescarPorAprobar } = usePorAprobar()
 onMounted(() => {
   if (puedeVer({ permission: 'requerimientos.aprobar' })) refrescarPorAprobar('staff')
+  if (puedeVer({ permission: 'proyectos.administrar' }) && empresa.value) refrescarValorizaciones()
 })
+// Valorizaciones de equipos por aprobar u observadas por el proveedor.
+const { valorizaciones, refrescar: refrescarValorizaciones } = useValorizacionesPendientes()
+const numeroDe = (item) => (item.badge ? porAprobar.pendientes : item.numero === 'valorizaciones' ? valorizaciones.total : 0)
+const numeroDeCarpeta = (carpeta) => carpeta.items.reduce((s, i) => s + numeroDe(i), 0)
 </script>
 
 <template>
@@ -143,17 +149,18 @@ onMounted(() => {
               <template #title>
                 <el-icon><component :is="item.icon" /></el-icon>
                 <span>{{ item.label }}</span>
+                <span v-if="numeroDeCarpeta(item)" class="ml-1.5 w-2 h-2 shrink-0 rounded-full bg-red-500" :title="`${numeroDeCarpeta(item)} por atender`" data-punto />
               </template>
               <el-menu-item v-for="sub in item.items" :key="sub.to" :index="sub.to">
                 <el-icon><component :is="sub.icon" /></el-icon>
-                <template #title><span class="truncate" :title="sub.label">{{ sub.label }}</span></template>
+                <template #title><span class="flex-1 truncate" :title="sub.label">{{ sub.label }}</span><span v-if="numeroDe(sub)" class="ml-2 min-w-5 px-1.5 rounded-full bg-red-500 text-white text-xs leading-5 text-center" data-numero>{{ numeroDe(sub) }}</span></template>
               </el-menu-item>
             </el-sub-menu>
             <el-menu-item v-else :index="item.to">
               <el-icon><component :is="item.icon" /></el-icon>
               <template #title>
                 <span class="flex-1">{{ item.label }}</span>
-                <span v-if="item.badge && porAprobar.pendientes" class="ml-2 min-w-5 px-1.5 rounded-full bg-red-500 text-white text-xs leading-5 text-center">{{ porAprobar.pendientes }}</span>
+                <span v-if="numeroDe(item)" class="ml-2 min-w-5 px-1.5 rounded-full bg-red-500 text-white text-xs leading-5 text-center" data-numero>{{ numeroDe(item) }}</span>
               </template>
             </el-menu-item>
           </template>

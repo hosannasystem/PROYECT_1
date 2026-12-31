@@ -53,6 +53,12 @@ class ValorizacionProveedor extends Model
         return in_array($this->estado, ['borrador', 'devuelta'], true);
     }
 
+    /** ¿El proveedor la observó y el gerente todavía no la anula? */
+    public function observada(): bool
+    {
+        return $this->estado === 'aprobada' && $this->proveedor_respuesta === 'observada';
+    }
+
     /** A quién le toca aprobar ahora (papel de ValorizacionProveedorFlujo). */
     public function leToca(): ?string
     {

@@ -50,7 +50,7 @@ const NAV = [
       { to: '/staff/actas-equipos', label: 'Actas de inspección', icon: DocumentChecked, permission: 'empleados.administrar' },
       { to: '/staff/consultas-equipos', label: 'Consultas de equipos', icon: DataLine, permission: 'empleados.administrar' },
       { to: '/staff/contratos-alquiler', label: 'Contratos de alquiler', icon: Document, permission: 'proyectos.administrar' },
-      { to: '/staff/valorizacion-equipos', label: 'Valorización de equipos', icon: Money, permission: 'proyectos.administrar' },
+      { to: '/staff/valorizacion-equipos', label: 'Valorización de equipos', icon: Money, permission: 'proyectos.administrar', numero: 'valorizaciones' },
     ],
   },
   {
