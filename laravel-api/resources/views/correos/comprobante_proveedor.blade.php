@@ -14,6 +14,9 @@
             <tr><td style="padding:3px 8px 3px 0; color:#6b7280;">N.º de registro</td><td style="padding:3px 0;">{{ $c->numero_registro }}</td></tr>
             <tr><td style="padding:3px 8px 3px 0; color:#6b7280;">Proveedor</td><td style="padding:3px 0;">{{ $c->proveedor->razon_social }} · RUC {{ $c->proveedor->ruc }}</td></tr>
             <tr><td style="padding:3px 8px 3px 0; color:#6b7280;">Comprobante</td><td style="padding:3px 0;">{{ $c->tipo_comprobante }} {{ $c->serie_numero }} del {{ $c->fecha_emision->format('d/m/Y') }}</td></tr>
+            @if ($c->fecha_vencimiento)
+                <tr><td style="padding:3px 8px 3px 0; color:#6b7280;">Vencimiento</td><td style="padding:3px 0;">{{ $c->fecha_vencimiento->format('d/m/Y') }}</td></tr>
+            @endif
             @if ($c->detraccion !== null)
                 <tr><td style="padding:3px 8px 3px 0; color:#6b7280;">Detracción</td><td style="padding:3px 0;">
                     {{ $c->detraccion_tasa !== null ? rtrim(rtrim($c->detraccion_tasa, '0'), '.').' % · ' : '' }}detracción {{ number_format((float) $c->detraccion, 2) }} · corriente {{ number_format((float) $c->corriente, 2) }} · cuenta {{ $c->detraccion_cuenta }}

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Comprobante;
+use App\Models\CondicionPago;
 use App\Models\CorreoRecepcion;
 use App\Models\Orden;
 use App\Models\PagoProveedor;
@@ -69,6 +70,8 @@ class ComprobantesProveedorController extends Controller
         // Cada comprobante ya conoce su orden: no se vuelve a consultar.
         $ordenes->each(fn (Orden $o) => $o->comprobantes->each->setRelation('orden', $o));
 
+        $dias = CondicionPago::where('empresa_id', $p->empresa_id)->pluck('dias', 'id');
+
         return response()->json(['max_ordenes' => self::MAX_ORDENES, 'rechazados' => $this->rechazados($p), 'data' => $ordenes->map(fn (Orden $o) => [
             'id' => $o->id,
             'enviada' => $o->estado === Orden::ENVIADA,
@@ -81,6 +84,9 @@ class ComprobantesProveedorController extends Controller
             // Para descargar los documentos de la orden.
             'requerimiento_id' => $o->requerimiento_id,
             'valorizacion_id' => $o->valorizacion_proveedor_id,
+            // Para orientar la fecha de vencimiento.
+            'condicion_pago' => $o->condicion_pago,
+            'dias_credito' => (int) ($dias[$o->condicion_pago_id] ?? 0),
             'proyecto' => $o->proyecto?->nombre,
             // La guía con la que el almacén recibió el material (órdenes «después de recibir»).
             'guia_recibida' => $o->envioAlmacen ? ['guia' => $o->envioAlmacen->guia, 'serie' => $o->envioAlmacen->guia_serie, 'numero' => $o->envioAlmacen->guia_numero,
@@ -229,7 +235,7 @@ class ComprobantesProveedorController extends Controller
         ]);
         // Los datos siguen valiendo (otro comprobante pudo usar lo pendiente).
         ReglasComprobante::validar($comprobante->only(['tipo_comprobante_id', 'serie', 'numero', 'monto', 'detraccion_tasa', 'detraccion', 'corriente', 'detraccion_cuenta', 'guia_serie', 'guia_numero', 'informe_numero'])
-            + ['fecha_emision' => $comprobante->fecha_emision->toDateString(), 'guia_fecha' => $comprobante->guia_fecha?->toDateString(), 'informe_fecha' => $comprobante->informe_fecha?->toDateString()],
+            + ['fecha_emision' => $comprobante->fecha_emision->toDateString(), 'fecha_vencimiento' => $comprobante->fecha_vencimiento?->toDateString(), 'guia_fecha' => $comprobante->guia_fecha?->toDateString(), 'informe_fecha' => $comprobante->informe_fecha?->toDateString()],
             $comprobante->orden, $comprobante);
 
         $base = $comprobante->tipo_comprobante.'-'.$comprobante->serie_numero;
@@ -320,6 +326,7 @@ class ComprobantesProveedorController extends Controller
             'numero' => $c->numero,
             'serie_numero' => $c->serie_numero,
             'fecha_emision' => $c->fecha_emision?->format('Y-m-d'),
+            'fecha_vencimiento' => $c->fecha_vencimiento?->format('Y-m-d'),
             'moneda' => $c->moneda?->simbolo,
             'monto' => (float) $c->monto,
             'detraccion_tasa' => $c->detraccion_tasa === null ? null : (float) $c->detraccion_tasa,

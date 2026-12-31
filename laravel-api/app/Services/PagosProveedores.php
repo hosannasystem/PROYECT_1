@@ -116,6 +116,7 @@ class PagosProveedores
         $pagos = ['proveedor' => $pago(PagoProveedor::PROVEEDOR), 'detraccion' => $pago(PagoProveedor::DETRACCION)];
         $credito = (int) ($dias[$o->condicion_pago_id] ?? 0);
         $vence = $p?->vencimiento->toDateString() ?? self::vencimiento($c, $credito);
+        $segunOrden = self::segunOrden($c, $credito);
         $situacion = match (true) {
             $p !== null => 'programado',
             $c->revision === Comprobante::RECHAZADA => 'rechazada',
@@ -134,6 +135,8 @@ class PagosProveedores
             'registro' => $c->numero_registro, 'registrado_en' => $c->created_at?->toIso8601String(), 'enviado_en' => $c->enviado_en?->toIso8601String(),
             'tipo' => $c->tipo_comprobante, 'serie' => $c->serie, 'numero' => $c->numero, 'emision' => $c->fecha_emision->toDateString(),
             'condicion' => $o->condicion_pago, 'dias' => $credito, 'vencimiento' => $vence,
+            // Si lo escribió el proveedor, y qué fecha saldría de la condición de pago.
+            'vence_proveedor' => $c->fecha_vencimiento !== null, 'vence_orden' => $segunOrden,
             // Lo que se paga al proveedor: la detracción va a su cuenta del Banco de la Nación.
             'moneda' => $c->moneda->simbolo, 'monto' => (float) $c->monto, 'detraccion' => $c->detraccion === null ? null : (float) $c->detraccion, 'detraccion_tasa' => $c->detraccion_tasa === null ? null : (float) $c->detraccion_tasa,
             'detraccion_cuenta' => $c->detraccion_cuenta, 'a_pagar' => (float) ($c->corriente ?? $c->monto),
@@ -160,7 +163,13 @@ class PagosProveedores
             'vencido' => $suma($f->filter(fn ($x) => $x['vencimiento'] < $hoy && $x['por_pagar'] > 0)), 'detraccion' => round($f->sum('detraccion'), 2)])->values();
     }
 
+    /** El que escribió el proveedor; en los comprobantes antiguos, el que sale de la condición de pago. */
     private static function vencimiento(Comprobante $c, int $dias): string
+    {
+        return $c->fecha_vencimiento?->toDateString() ?? self::segunOrden($c, $dias);
+    }
+
+    private static function segunOrden(Comprobante $c, int $dias): string
     {
         return $c->fecha_emision->copy()->addDays($dias)->toDateString();
     }

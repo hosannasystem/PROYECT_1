@@ -13,7 +13,8 @@ use Illuminate\Validation\ValidationException;
 /**
  * Reglas del comprobante que registra el proveedor (Bloque E3):
  * - tipo de comprobante activo de la empresa; serie (letras y números, en
- *   MAYÚSCULAS) y número (solo dígitos); fecha de emisión que no sea futura;
+ *   MAYÚSCULAS) y número (solo dígitos); fecha de emisión que no sea futura
+ *   y fecha de vencimiento, que no sea anterior a la emisión;
  * - monto mayor que 0 y que no pase lo que falta facturar de la orden;
  * - detracción opcional: si se llena, detracción + corriente = monto y el
  *   código de la cuenta de detracciones es obligatorio; tasa opcional;
@@ -42,6 +43,7 @@ class ReglasComprobante
             'serie' => ['required', 'string', 'max:10', 'regex:/^[A-Z0-9]+$/'],
             'numero' => ['required', 'string', 'max:20', 'regex:/^\d+$/'],
             'fecha_emision' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.$hoy],
+            'fecha_vencimiento' => ['required', 'date_format:Y-m-d', 'after_or_equal:fecha_emision'],
             'monto' => ['required', 'numeric', 'gt:0', 'max:999999999999', 'decimal:0,2'],
             'detraccion_tasa' => ['nullable', 'numeric', 'gt:0', 'max:100', 'decimal:0,2'],
             'detraccion' => ['nullable', 'numeric', 'gt:0', 'max:999999999999', 'decimal:0,2'],
@@ -60,6 +62,8 @@ class ReglasComprobante
             'numero.regex' => 'El número lleva solo dígitos.',
             'fecha_emision.required' => 'Escribe la fecha de emisión.',
             'fecha_emision.before_or_equal' => 'La fecha de emisión no puede ser futura.',
+            'fecha_vencimiento.required' => 'Escribe la fecha de vencimiento.',
+            'fecha_vencimiento.after_or_equal' => 'La fecha de vencimiento no puede ser anterior a la emisión.',
             'monto.required' => 'Escribe el monto.',
             'monto.gt' => 'El monto debe ser mayor que 0.',
             'monto.decimal' => 'El monto lleva hasta 2 decimales.',
@@ -142,6 +146,7 @@ class ReglasComprobante
             'serie' => $d['serie'],
             'numero' => $d['numero'],
             'fecha_emision' => $d['fecha_emision'],
+            'fecha_vencimiento' => $d['fecha_vencimiento'],
             'monto' => round((float) $d['monto'], 2),
             'detraccion_tasa' => $d['detraccion_tasa'] === null ? null : round((float) $d['detraccion_tasa'], 2),
             'detraccion' => $d['detraccion'] === null ? null : round((float) $d['detraccion'], 2),
@@ -173,6 +178,7 @@ class ReglasComprobante
             'serie' => $texto($datos['serie'] ?? null),
             'numero' => $texto($datos['numero'] ?? null, false),
             'fecha_emision' => $num($datos['fecha_emision'] ?? null),
+            'fecha_vencimiento' => $num($datos['fecha_vencimiento'] ?? null),
             'monto' => $num($datos['monto'] ?? null),
             'detraccion_tasa' => $num($datos['detraccion_tasa'] ?? null),
             'detraccion' => $num($datos['detraccion'] ?? null),

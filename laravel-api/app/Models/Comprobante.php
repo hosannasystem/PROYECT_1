@@ -42,7 +42,7 @@ class Comprobante extends Model
 
     /** Lo demás (empresa, número, orden, proveedor, estado, envío) lo fija el sistema. */
     protected $fillable = [
-        'tipo_comprobante_id', 'serie', 'numero', 'fecha_emision', 'monto',
+        'tipo_comprobante_id', 'serie', 'numero', 'fecha_emision', 'fecha_vencimiento', 'monto',
         'detraccion_tasa', 'detraccion', 'corriente', 'detraccion_cuenta',
         'guia_serie', 'guia_numero', 'guia_fecha', 'informe_numero', 'informe_fecha',
     ];
@@ -55,6 +55,7 @@ class Comprobante extends Model
             'correlativo' => 'integer',
             'anio' => 'integer',
             'fecha_emision' => 'date:Y-m-d',
+            'fecha_vencimiento' => 'date:Y-m-d',
             'guia_fecha' => 'date:Y-m-d',
             'informe_fecha' => 'date:Y-m-d',
             'monto' => 'decimal:2',
