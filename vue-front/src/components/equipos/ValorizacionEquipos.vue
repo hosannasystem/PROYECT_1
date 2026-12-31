@@ -4,10 +4,12 @@ import { ElMessage } from 'element-plus'
 import { opcionesValorizacionEquipos, listaValorizacionEquipos, nuevaValorizacionEquipos, verValorizacionEquipos } from '@/api/valorizacionProveedor'
 import FichaValorizacionEquipos from '@/components/equipos/FichaValorizacionEquipos.vue'
 import DescargarValorizacionEquipos from '@/components/equipos/DescargarValorizacionEquipos.vue'
+import { useAuthStore } from '@/stores/AuthStore'
 import { errorDe } from '@/utils/trasladoAlmacen'
 
 /** «Valorización de equipos» (a proveedores): las de cada contrato de alquiler. Quién la elabora y aprueba lo dice la opción A a E del proyecto. */
 const props = defineProps({ quien: { type: String, required: true } }) // 'empleado' | 'staff'
+const authStore = useAuthStore()
 const cargando = ref(true)
 const abriendo = ref('')
 const proyectos = ref([])
@@ -27,6 +29,7 @@ async function cargar() {
   }
 }
 async function cambio() {
+  if (props.quien === 'empleado') authStore.fetchUser().catch(() => {}) // el número del menú
   proyectos.value = (await opcionesValorizacionEquipos(props.quien)).proyectos
   cargar()
 }
