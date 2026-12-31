@@ -4,12 +4,14 @@ import { ElMessage } from 'element-plus'
 import { opcionesValorizacionEquipos, listaValorizacionEquipos, nuevaValorizacionEquipos, verValorizacionEquipos } from '@/api/valorizacionProveedor'
 import FichaValorizacionEquipos from '@/components/equipos/FichaValorizacionEquipos.vue'
 import DescargarValorizacionEquipos from '@/components/equipos/DescargarValorizacionEquipos.vue'
+import { useValorizacionesPendientes } from '@/composables/useValorizacionesPendientes'
 import { useAuthStore } from '@/stores/AuthStore'
 import { errorDe } from '@/utils/trasladoAlmacen'
 
 /** «Valorización de equipos» (a proveedores): las de cada contrato de alquiler. Quién la elabora y aprueba lo dice la opción A a E del proyecto. */
 const props = defineProps({ quien: { type: String, required: true } }) // 'empleado' | 'staff'
 const authStore = useAuthStore()
+const { poner: ponerNumero } = useValorizacionesPendientes() // el del menú del gerente
 const cargando = ref(true)
 const abriendo = ref('')
 const proyectos = ref([])
@@ -31,11 +33,13 @@ async function cargar() {
 async function cambio() {
   if (props.quien === 'empleado') authStore.fetchUser().catch(() => {}) // el número del menú
   proyectos.value = (await opcionesValorizacionEquipos(props.quien)).proyectos
+  if (props.quien === 'staff') ponerNumero(proyectos.value)
   cargar()
 }
 onMounted(async () => {
   try {
     proyectos.value = (await opcionesValorizacionEquipos(props.quien)).proyectos
+    if (props.quien === 'staff') ponerNumero(proyectos.value)
     // Se abre donde algo espera por esa persona.
     proyectoId.value = (proyectos.value.find((p) => p.pendientes) || proyectos.value[0]).id
     await cargar()
@@ -90,8 +94,8 @@ const TD = 'border border-gray-200 dark:border-gray-700 px-2 py-1.5'
                 <tbody>
                   <tr v-for="x in c.valorizaciones" :key="x.id" :data-valorizacion="x.numero" :class="x.estado === 'anulada' && 'text-gray-400'">
                     <td :class="TD">{{ x.numero }}</td><td :class="TD" class="whitespace-nowrap">{{ fecha(x.desde) }} al {{ fecha(x.hasta) }}</td><td :class="TD" class="text-right">{{ num(x.horas) }}</td><td :class="[TD, x.estado === 'anulada' && 'line-through']" class="text-right whitespace-nowrap">{{ c.simbolo }} {{ num(x.pagar) }}</td>
-                    <td :class="TD"><el-tag size="small" :type="TIPO[x.estado]">{{ x.estado_texto }}<template v-if="x.le_toca">: {{ x.le_toca }}</template></el-tag><div v-if="x.enviada_proveedor_en" class="text-xs text-gray-500" data-lista-enviada>Enviada al proveedor</div></td>
-                    <td :class="TD" class="whitespace-nowrap"><el-button size="small" :type="x.me_toca || x.por_enviar ? 'primary' : ''" :loading="abriendo === `v${x.id}`" data-boton="ver" @click="ver(x)">{{ x.por_enviar ? 'Enviar al proveedor' : x.me_toca ? 'Revisar' : d.puede_elaborar && ['borrador', 'devuelta'].includes(x.estado) ? 'Continuar' : 'Ver' }}</el-button>
+                    <td :class="TD"><el-tag size="small" :type="TIPO[x.estado]">{{ x.estado_texto }}<template v-if="x.le_toca">: {{ x.le_toca }}</template></el-tag><div v-if="x.enviada_proveedor_en" class="text-xs text-gray-500" data-lista-enviada>Enviada al proveedor</div><el-tag v-if="x.respuesta" size="small" class="mt-1" :type="x.estado === 'anulada' ? 'info' : x.respuesta.es === 'aprobada' ? 'success' : 'danger'" :title="x.respuesta.comentario || ''" data-lista-respuesta>{{ x.respuesta.es === 'aprobada' ? 'Aprobada por el proveedor' : 'Observada por el proveedor' }}</el-tag></td>
+                    <td :class="TD" class="whitespace-nowrap"><el-button size="small" :type="x.me_toca || x.por_enviar || x.por_resolver ? 'primary' : ''" :loading="abriendo === `v${x.id}`" data-boton="ver" @click="ver(x)">{{ x.por_enviar ? 'Enviar al proveedor' : x.me_toca || x.por_resolver ? 'Revisar' : d.puede_elaborar && ['borrador', 'devuelta'].includes(x.estado) ? 'Continuar' : 'Ver' }}</el-button>
                       <DescargarValorizacionEquipos v-if="x.estado === 'aprobada'" class="ml-2" size="small" :quien="quien" :proyecto="proyectoId" :id="x.id" :nombre="`Valorizacion ${String(x.numero).padStart(2, '0')} ${c.proveedor}`" /></td>
                   </tr>
                 </tbody>

@@ -88,11 +88,11 @@ class ValorizacionesProveedor
         return $o !== null && in_array(Flujo::OPCIONES[$o]['elabora'], self::papeles($actor, $p), true);
     }
 
-    /** Lo que espera a esa persona: por aprobar, devuelta para corregir, o aprobada para enviar al proveedor. */
+    /** Lo que espera a esa persona: por aprobar, devuelta para corregir, aprobada para enviar al proveedor, u observada por él (la resuelve el gerente). */
     public static function pendientes(CuentaEmpleado|User $actor, ?Proyecto $p = null): int
     {
-        return ValorizacionProveedor::where('empresa_id', $actor->empresa_id)->where(fn ($q) => $q->whereIn('estado', ['enviada', 'devuelta'])->orWhere(fn ($x) => $x->where('estado', 'aprobada')->whereNull('correo_enviado_en')))->when($p, fn ($q) => $q->where('proyecto_id', $p->id))->with('proyecto')->get()
-            ->filter(fn (ValorizacionProveedor $v) => $v->estado === 'devuelta' ? self::elabora($actor, $v->proyecto) : in_array($v->leToca() ?? Flujo::LOGISTICO, self::papeles($actor, $v->proyecto), true))->count();
+        return ValorizacionProveedor::where('empresa_id', $actor->empresa_id)->where(fn ($q) => $q->whereIn('estado', ['enviada', 'devuelta'])->orWhere(fn ($x) => $x->where('estado', 'aprobada')->where(fn ($y) => $y->whereNull('correo_enviado_en')->orWhere('proveedor_respuesta', 'observada'))))->when($p, fn ($q) => $q->where('proyecto_id', $p->id))->with('proyecto')->get()
+            ->filter(fn (ValorizacionProveedor $v) => $v->estado === 'devuelta' ? self::elabora($actor, $v->proyecto) : in_array($v->leToca() ?? ($v->observada() ? Flujo::GERENTE : Flujo::LOGISTICO), self::papeles($actor, $v->proyecto), true))->count();
     }
 
     // ── Ver ──
@@ -120,7 +120,7 @@ class ValorizacionesProveedor
                         return ['id' => $v->id, 'numero' => $v->numero, 'desde' => $h['desde'], 'hasta' => $h['hasta'], 'estado' => $v->estado, 'estado_texto' => ValorizacionProveedor::ESTADOS[$v->estado],
                             'horas' => round(array_sum(array_column($h['equipos'], 'horas')), 2), 'pagar' => $h['pie']['actual']['pagar'],
                             'le_toca' => $v->leToca() ? Flujo::NOMBRES[$v->leToca()] : null, 'me_toca' => in_array($v->leToca(), $papeles, true),
-                            'enviada_proveedor_en' => $v->correo_enviado_en?->toIso8601String(), 'por_enviar' => $v->estado === 'aprobada' && $v->correo_enviado_en === null && in_array(Flujo::LOGISTICO, $papeles, true)];
+                            'enviada_proveedor_en' => $v->correo_enviado_en?->toIso8601String(), 'respuesta' => self::respuesta($v), 'por_resolver' => $v->observada() && in_array(Flujo::GERENTE, $papeles, true), 'por_enviar' => $v->estado === 'aprobada' && $v->correo_enviado_en === null && in_array(Flujo::LOGISTICO, $papeles, true)];
                     })->values(),
                 ];
             }),
@@ -144,9 +144,16 @@ class ValorizacionesProveedor
                 'puede' => in_array(Flujo::LOGISTICO, self::papeles($actor, $p), true), 'correo' => self::correoProveedor($v),
                 'enviado_en' => $v->correo_enviado_en?->toIso8601String(), 'destino' => $v->correo_destino, 'por' => $v->correo_enviado_por, 'error' => $v->correo_error,
             ],
+            'respuesta' => self::respuesta($v),
             'motivo' => in_array($v->estado, ['devuelta', 'anulada'], true) ? $v->pasos->last()?->motivo : null,
             'pasos' => $v->pasos->map(fn (ValorizacionProveedorPaso $x) => ['papel' => Flujo::NOMBRES[$x->papel] ?? 'Proveedor', 'accion' => ValorizacionProveedorPaso::ACCIONES[$x->accion], 'nombre' => $x->nombre, 'motivo' => $x->motivo, 'cuando' => $x->created_at->toIso8601String()]),
         ];
+    }
+
+    /** Lo que respondió el proveedor en su portal. */
+    private static function respuesta(ValorizacionProveedor $v): ?array
+    {
+        return $v->proveedor_respuesta === null ? null : ['es' => $v->proveedor_respuesta, 'comentario' => $v->proveedor_comentario, 'cuando' => $v->proveedor_respondio_en->toIso8601String()];
     }
 
     /** Lo que se necesita para empezar una nueva de ese contrato, con el periodo que sigue. */
@@ -186,7 +193,7 @@ class ValorizacionesProveedor
         }
         $v = new ValorizacionProveedor(['fecha' => $hoy, 'numero' => $ultima ? $ultima->numero + 1 : $a->numero] + $a->only($a->getFillable()));
 
-        return ['copiada' => ['numero' => $a->numero, 'motivo' => $a->pasos->last()->motivo]] + self::formulario(self::unir($v, $p, $c, $a->items));
+        return ['copiada' => ['numero' => $a->numero, 'motivo' => $a->pasos->last()->motivo, 'observacion' => $a->proveedor_respuesta === 'observada' ? $a->proveedor_comentario : null]] + self::formulario(self::unir($v, $p, $c, $a->items));
     }
 
     // ── Guardar ──

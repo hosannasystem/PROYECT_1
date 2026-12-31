@@ -104,7 +104,7 @@ async function devolver() {
 }
 async function anular() {
   const e = v.value.enviada_a
-  const texto = `Dejará de contar y se podrá hacer otra con el mismo número y periodo. No se puede deshacer.${e ? ` OJO: ya se envió a ${e.destino} el ${cuando(e.cuando)}; avisa al proveedor que no la facture.` : ''}`
+  const texto = `Dejará de contar y se podrá hacer otra con el mismo número y periodo. No se puede deshacer.${e ? ` OJO: ya se envió a ${e.destino} el ${cuando(e.cuando)}; avisa al proveedor que no la facture.${v.value.respuesta?.es === 'aprobada' ? ' Él ya la aprobó.' : ''}` : ''}`
   try {
     const { value } = await ElMessageBox.prompt(texto, `¿Anular la valorización n.º ${hoja.value.numero}?`, { confirmButtonText: 'Sí, anular', cancelButtonText: 'No', type: 'warning', inputType: 'textarea', inputPlaceholder: 'Motivo', inputValidator: (x) => (!!x?.trim() && x.length <= 500) || 'Escribe el motivo (máximo 500 letras).' })
     hacer('anular', () => accionValorizacionEquipos(props.quien, props.proyecto, v.value, 'anular', value), 'Valorización anulada.')
@@ -151,7 +151,8 @@ const CAJA = 'rounded-xl border border-gray-200 dark:border-gray-700 bg-white da
       </span>
     </div>
     <el-alert v-if="v.motivo" type="error" show-icon :closable="false" :title="`${v.estado_texto}: ${v.motivo}`" data-motivo />
-    <el-alert v-if="v.copiada" type="info" show-icon :closable="false" :title="`Se copió lo digitado en la n.º ${v.copiada.numero}, que se anuló: «${v.copiada.motivo}». La tarifa sale del contrato de hoy. Revisa todo antes de enviarla.`" data-copiada />
+    <el-alert v-if="v.copiada" type="info" show-icon :closable="false" :title="`Se copió lo digitado en la n.º ${v.copiada.numero}, que se anuló: «${v.copiada.motivo}». La tarifa sale del contrato de hoy. Revisa todo antes de enviarla.`" :description="v.copiada.observacion ? `El proveedor había observado: «${v.copiada.observacion}»` : ''" data-copiada />
+    <el-alert v-if="v.respuesta && v.estado === 'aprobada'" :type="v.respuesta.es === 'aprobada' ? 'success' : 'error'" show-icon :closable="false" :title="`El proveedor la ${v.respuesta.es === 'aprobada' ? 'aprobó' : 'observó'} el ${cuando(v.respuesta.cuando)}${v.respuesta.comentario ? `: «${v.respuesta.comentario}»` : '.'}`" :description="v.respuesta.es === 'aprobada' ? '' : v.puede_anular ? 'Si tiene razón, anúlala para que la rehagan. Si no, déjala como está: el proveedor todavía puede aprobarla.' : 'La resuelve el gerente.'" data-respuesta-proveedor />
 
     <div :class="CAJA" class="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-3 text-sm">
       <div class="space-y-1">
