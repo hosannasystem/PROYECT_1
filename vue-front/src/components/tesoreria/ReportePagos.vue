@@ -1,7 +1,7 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Document, Download } from '@element-plus/icons-vue'
+import { Document, Download, Search } from '@element-plus/icons-vue'
 import { verReportePagos, descargarReportePagos } from '@/api/reportePagos'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { descargarArchivo } from '@/utils/descargarArchivo'
@@ -15,33 +15,47 @@ import { dinero } from '@/utils/orden'
  */
 const props = defineProps({ quien: { type: String, required: true } }) // 'empleado' | 'staff'
 
-const POR_PAGINA = 50
 const datos = ref(null)
 const cargando = ref(false)
 const vista = ref('pagos')
 const pagina = ref(1)
 const fechas = ref(null)
-const filtro = ref({ proveedor_id: null, proyecto_id: null, cuenta_id: null, tipo: null })
+const sinFiltros = () => ({ buscar: '', proveedor_id: null, proyecto_id: null, cuenta_id: null, tipo: null, pago: null })
+const filtro = ref(sinFiltros())
+const hayFiltros = computed(() => Object.values(filtro.value).some((v) => v !== null && v !== undefined && v !== ''))
 const params = computed(() => Object.fromEntries(Object.entries({ desde: fechas.value?.[0], hasta: fechas.value?.[1], ...filtro.value }).filter(([, v]) => v !== null && v !== undefined && v !== '')))
-const visibles = computed(() => (datos.value?.data || []).slice((pagina.value - 1) * POR_PAGINA, pagina.value * POR_PAGINA))
 const grupo = computed(() => (vista.value === 'proveedores' ? datos.value?.proveedores : datos.value?.proyectos) || [])
-const hayPagos = computed(() => !!datos.value?.data.length)
+const hayPagos = computed(() => !!datos.value?.total)
 
 let pedido = 0
-async function cargar() {
+let espera = null
+async function cargar(pag = 1) {
+  clearTimeout(espera)
   const n = ++pedido
   cargando.value = true
   try {
-    const r = await verReportePagos(props.quien, params.value)
+    const r = await verReportePagos(props.quien, { ...params.value, pagina: pag })
     if (n !== pedido) return
     datos.value = r
     fechas.value = [r.desde, r.hasta]
-    pagina.value = 1
+    pagina.value = r.pagina
   } catch (e) {
     if (n === pedido) ElMessage.error(Object.values(e?.response?.data?.errors || {})[0]?.[0] || e?.response?.data?.message || 'No se pudo cargar el reporte.')
   } finally {
     if (n === pedido) cargando.value = false
   }
+}
+
+// Busca solo, un momento después de dejar de escribir.
+function buscar() {
+  clearTimeout(espera)
+  espera = setTimeout(() => cargar(), 400)
+}
+onBeforeUnmount(() => clearTimeout(espera))
+
+function limpiar() {
+  filtro.value = sinFiltros()
+  cargar()
 }
 
 const bajando = ref('')
@@ -70,7 +84,7 @@ function atajo(meses) {
   cargar()
 }
 
-onMounted(cargar)
+onMounted(() => cargar())
 </script>
 
 <template>
@@ -87,26 +101,32 @@ onMounted(cargar)
     </div>
 
     <div class="mb-3 flex flex-wrap items-center gap-2">
-      <el-date-picker v-model="fechas" type="daterange" value-format="YYYY-MM-DD" format="DD/MM/YYYY" range-separator="a" start-placeholder="Desde" end-placeholder="Hasta" :clearable="false" class="!w-64 !grow-0" @change="cargar" />
+      <el-input v-model="filtro.buscar" clearable :maxlength="100" :prefix-icon="Search" placeholder="Buscar por RUC, proveedor, comprobante u operación" class="!w-[26rem] max-w-full" data-buscar @input="buscar" @keyup.enter="cargar()" />
+      <el-date-picker v-model="fechas" type="daterange" value-format="YYYY-MM-DD" format="DD/MM/YYYY" range-separator="a" start-placeholder="Desde" end-placeholder="Hasta" :clearable="false" class="!w-64 !grow-0" @change="cargar()" />
       <el-button-group>
         <el-button data-atajo="mes" @click="atajo(0)">Este mes</el-button>
         <el-button data-atajo="anterior" @click="atajo(1)">Mes anterior</el-button>
         <el-button data-atajo="año" @click="atajo('año')">Este año</el-button>
       </el-button-group>
-      <el-select v-model="filtro.proveedor_id" clearable filterable placeholder="Todos los proveedores" class="!w-48" data-filtro="proveedor" @change="cargar">
+      <el-select v-model="filtro.proveedor_id" clearable filterable placeholder="Todos los proveedores" class="!w-48" data-filtro="proveedor" @change="cargar()">
         <el-option v-for="o in datos?.opciones.proveedores || []" :key="o.id" :value="o.id" :label="o.texto" />
       </el-select>
-      <el-select v-model="filtro.tipo" clearable placeholder="Todos los comprobantes" class="!w-52" data-filtro="tipo" @change="cargar">
+      <el-select v-model="filtro.tipo" clearable placeholder="Todos los comprobantes" class="!w-52" data-filtro="tipo" @change="cargar()">
         <el-option v-for="t in datos?.opciones.tipos || []" :key="t" :value="t" :label="t" />
       </el-select>
-      <el-select v-model="filtro.proyecto_id" clearable filterable placeholder="Todos los proyectos" class="!w-48" data-filtro="proyecto" @change="cargar">
+      <el-select v-model="filtro.pago" clearable placeholder="Proveedor y detracción" class="!w-48" data-filtro="pago" @change="cargar()">
+        <el-option value="proveedor" label="Solo al proveedor" />
+        <el-option value="detraccion" label="Solo detracciones" />
+      </el-select>
+      <el-select v-model="filtro.proyecto_id" clearable filterable placeholder="Todos los proyectos" class="!w-48" data-filtro="proyecto" @change="cargar()">
         <el-option v-for="o in datos?.opciones.proyectos || []" :key="o.id" :value="o.id" :label="o.texto" />
         <el-option :value="0" label="Sin proyecto" />
       </el-select>
-      <el-select v-model="filtro.cuenta_id" clearable filterable placeholder="Todas las cuentas" class="!w-48" data-filtro="cuenta" @change="cargar">
+      <el-select v-model="filtro.cuenta_id" clearable filterable placeholder="Todas las cuentas" class="!w-48" data-filtro="cuenta" @change="cargar()">
         <el-option v-for="o in datos?.opciones.cuentas || []" :key="o.id" :value="o.id" :label="o.texto" />
         <el-option :value="0" label="Sin cuenta registrada" />
       </el-select>
+      <el-button v-if="hayFiltros" link type="primary" data-limpiar @click="limpiar">Limpiar filtros</el-button>
     </div>
 
     <div v-loading="cargando" class="min-h-24">
@@ -125,7 +145,7 @@ onMounted(cargar)
       </el-radio-group>
 
       <section class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
-        <el-table v-if="vista === 'pagos'" :data="visibles" row-key="id" class="tabla-excel" size="small" border :empty-text="cargando ? ' ' : 'No hay pagos con estos filtros.'" data-tabla-pagos>
+        <el-table v-if="vista === 'pagos'" :data="datos?.data || []" row-key="id" class="tabla-excel" size="small" border :empty-text="cargando ? ' ' : 'No hay pagos con estos filtros.'" data-tabla-pagos>
           <el-table-column label="FECHA" width="85"><template #default="{ row }">{{ fechaCorta(row.fecha) }}</template></el-table-column>
           <el-table-column label="PROVEEDOR" min-width="130"><template #default="{ row }"><div class="leading-tight">{{ row.proveedor }}</div><div class="text-xs text-gray-500">RUC {{ row.ruc }}</div></template></el-table-column>
           <el-table-column label="COMPROBANTE" width="102"><template #default="{ row }"><div class="text-[11px] leading-tight text-gray-500">{{ row.tipo_comprobante }}</div><div class="leading-tight">{{ row.serie_numero }}</div></template></el-table-column>
@@ -146,8 +166,8 @@ onMounted(cargar)
             <template #default="{ row }"><component :is="c === 'total' ? 'b' : 'span'">{{ row.moneda }} {{ dinero(row[c]) }}</component></template>
           </el-table-column>
         </el-table>
-        <div v-if="vista === 'pagos' && (datos?.data.length || 0) > POR_PAGINA" class="flex justify-end px-4 py-3">
-          <el-pagination v-model:current-page="pagina" :page-size="POR_PAGINA" :total="datos.data.length" layout="total, prev, pager, next" />
+        <div v-if="vista === 'pagos' && (datos?.total || 0) > datos?.por_pagina" class="flex justify-end px-4 py-3">
+          <el-pagination :current-page="pagina" :page-size="datos.por_pagina" :total="datos.total" layout="total, prev, pager, next, jumper" data-paginas @current-change="cargar" />
         </div>
       </section>
     </div>
