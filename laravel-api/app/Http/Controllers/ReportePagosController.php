@@ -48,7 +48,7 @@ class ReportePagosController extends Controller
     {
         abort_unless(ReportePagos::ve($request->user()), 403, 'El reporte de pagos lo ven Tesorería, Contabilidad, el gerente y el administrador corporativo.');
         $f = $request->validate(['desde' => ['nullable', 'required_with:hasta', 'date_format:Y-m-d'], 'hasta' => ['nullable', 'required_with:desde', 'date_format:Y-m-d', 'after_or_equal:desde'],
-            'proveedor_id' => ['nullable', 'integer', 'min:1'], 'proyecto_id' => ['nullable', 'integer', 'min:0'], 'cuenta_id' => ['nullable', 'integer', 'min:0']],
+            'proveedor_id' => ['nullable', 'integer', 'min:1'], 'proyecto_id' => ['nullable', 'integer', 'min:0'], 'cuenta_id' => ['nullable', 'integer', 'min:0'], 'tipo' => ['nullable', 'string', 'max:100']],
             ['desde.*' => 'Elige las dos fechas.', 'hasta.after_or_equal' => 'La segunda fecha no puede ser anterior a la primera.', 'hasta.*' => 'Elige las dos fechas.', '*' => 'Ese filtro no es válido.']);
         $hoy = PagosProveedores::hoy();
         $f['desde'] ??= substr($hoy, 0, 8).'01';
@@ -57,6 +57,6 @@ class ReportePagosController extends Controller
             throw ValidationException::withMessages(['hasta' => ['Elige como máximo un año.']]);
         }
 
-        return $f + ['proveedor_id' => null, 'proyecto_id' => null, 'cuenta_id' => null];
+        return $f + ['proveedor_id' => null, 'proyecto_id' => null, 'cuenta_id' => null, 'tipo' => null];
     }
 }

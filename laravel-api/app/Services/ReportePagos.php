@@ -27,11 +27,12 @@ class ReportePagos
         return CuentasEmpresa::ve($quien) || ($quien instanceof CuentaEmpleado && $quien->usaModulo('contabilidad'));
     }
 
-    /** @param array{desde: string, hasta: string, proveedor_id: ?int, proyecto_id: ?int, cuenta_id: ?int} $f  0 en proyecto o cuenta = los que no tienen */
+    /** @param array{desde: string, hasta: string, proveedor_id: ?int, proyecto_id: ?int, cuenta_id: ?int, tipo: ?string} $f  0 en proyecto o cuenta = los que no tienen */
     public static function ver(int $empresaId, array $f): array
     {
         $pagos = self::base($empresaId)->whereBetween('g.fecha', [$f['desde'], $f['hasta']])
             ->when($f['proveedor_id'], fn ($q, $id) => $q->where('k.proveedor_id', $id))
+            ->when($f['tipo'], fn ($q, $t) => $q->where('k.tipo_comprobante', $t))
             ->when($f['proyecto_id'] !== null, fn ($q) => $f['proyecto_id'] ? $q->where('o.proyecto_id', $f['proyecto_id']) : $q->whereNull('o.proyecto_id'))
             ->when($f['cuenta_id'] !== null, fn ($q) => $f['cuenta_id'] ? $q->where('g.cuenta_empresa_id', $f['cuenta_id']) : $q->whereNull('g.cuenta_empresa_id'))
             ->orderBy('g.fecha')->orderBy('g.id')
@@ -62,7 +63,7 @@ class ReportePagos
     {
         $de = fn (string $id, string $texto) => self::base($empresaId)->whereNotNull($id)->distinct()->selectRaw("$id as id, $texto as texto")->orderBy('texto')->get();
 
-        return ['proveedores' => $de('p.id', "p.razon_social || ' · ' || p.ruc"), 'proyectos' => $de('y.id', "y.codigo || ' · ' || y.nombre"), 'cuentas' => $de('c.id', "c.banco || ' · ' || c.numero || ' · ' || mc.simbolo")];
+        return ['tipos' => PagosProveedores::tiposComprobante($empresaId), 'proveedores' => $de('p.id', "p.razon_social || ' · ' || p.ruc"), 'proyectos' => $de('y.id', "y.codigo || ' · ' || y.nombre"), 'cuentas' => $de('c.id', "c.banco || ' · ' || c.numero || ' · ' || mc.simbolo")];
     }
 
     /** «Proveedor: X · Proyecto: Y» de lo elegido, para el Excel y el PDF. */
@@ -71,7 +72,7 @@ class ReportePagos
         $o = self::opciones($empresaId);
         $texto = fn (string $lista, ?int $id, string $sin) => $id === null ? null : ($id === 0 ? $sin : $o[$lista]->firstWhere('id', $id)?->texto ?? '—');
 
-        return collect(['Proveedor' => $f['proveedor_id'] ? $texto('proveedores', $f['proveedor_id'], '') : null, 'Proyecto' => $texto('proyectos', $f['proyecto_id'], 'SIN PROYECTO'), 'Cuenta' => $texto('cuentas', $f['cuenta_id'], 'SIN CUENTA REGISTRADA')])
+        return collect(['Proveedor' => $f['proveedor_id'] ? $texto('proveedores', $f['proveedor_id'], '') : null, 'Tipo de comprobante' => $f['tipo'], 'Proyecto' => $texto('proyectos', $f['proyecto_id'], 'SIN PROYECTO'), 'Cuenta' => $texto('cuentas', $f['cuenta_id'], 'SIN CUENTA REGISTRADA')])
             ->filter()->map(fn ($v, $k) => "$k: $v")->join('  |  ');
     }
 

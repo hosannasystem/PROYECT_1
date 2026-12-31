@@ -24,13 +24,13 @@ class PagosTesoreria
     public const POR_PAGINA = 30;
 
     /** Lo programado que falta pagar, primero lo más antiguo. */
-    public static function pendientes(int $empresaId, string $buscar = ''): array
+    public static function pendientes(int $empresaId, string $buscar = '', ?string $tipo = null): array
     {
-        $filas = PagosProveedores::filas(PagosProveedores::base($empresaId)->whereHas('programacion', fn ($q) => $q->whereNull('pagado_en'))->get(), $empresaId, $buscar)
+        $filas = PagosProveedores::filas(PagosProveedores::base($empresaId)->when($tipo, fn ($q, $t) => $q->where('tipo_comprobante', $t))->whereHas('programacion', fn ($q) => $q->whereNull('pagado_en'))->get(), $empresaId, $buscar)
             ->sortBy([['fecha_pago', 'asc'], ['id', 'asc']])->values();
         $hoy = PagosProveedores::hoy();
 
-        return ['data' => $filas, 'hoy' => $hoy, 'totales' => $filas->groupBy('moneda')->sortKeys()->map(function (Collection $f, string $moneda) use ($hoy) {
+        return ['data' => $filas, 'hoy' => $hoy, 'tipos' => PagosProveedores::tiposComprobante($empresaId), 'totales' => $filas->groupBy('moneda')->sortKeys()->map(function (Collection $f, string $moneda) use ($hoy) {
             $suma = fn (Collection $x, string $campo) => ['monto' => round($x->sum($campo), 2), 'cantidad' => $x->where($campo, '>', 0)->count()];
 
             return ['moneda' => $moneda, 'hoy' => $suma($f->where('fecha_pago', '<=', $hoy), 'por_pagar'), 'total' => $suma($f, 'por_pagar'), 'detraccion' => $suma($f, 'detraccion_por_pagar')];
@@ -41,11 +41,11 @@ class PagosTesoreria
     public const FILTROS = ['atrasados' => 'Atrasados', 'hoy' => 'Para hoy', 'semana' => 'Próximos 7 días', 'detraccion' => 'Detracciones por pagar'];
 
     /** Lo pendiente con el filtro elegido y sus sumas (por moneda, y por proveedor), para el Excel y el PDF. */
-    public static function porPagar(int $empresaId, string $buscar, ?string $filtro): array
+    public static function porPagar(int $empresaId, string $buscar, ?string $filtro, ?string $tipo = null): array
     {
         $hoy = PagosProveedores::hoy();
         $semana = Carbon::parse($hoy)->addDays(7)->toDateString();
-        $filas = self::pendientes($empresaId, $buscar)['data']->filter(fn ($f) => match ($filtro) {
+        $filas = self::pendientes($empresaId, $buscar, $tipo)['data']->filter(fn ($f) => match ($filtro) {
             'atrasados' => $f['por_pagar'] > 0 && $f['fecha_pago'] < $hoy,
             'hoy' => $f['por_pagar'] > 0 && $f['fecha_pago'] === $hoy,
             'semana' => $f['por_pagar'] > 0 && $f['fecha_pago'] > $hoy && $f['fecha_pago'] <= $semana,
@@ -59,18 +59,18 @@ class PagosTesoreria
         });
 
         return ['hoy' => $hoy, 'data' => $filas,
-            'filtros' => collect([$filtro ? self::FILTROS[$filtro] : null, trim($buscar) === '' ? null : 'Búsqueda: '.trim($buscar)])->filter()->join('  |  '),
+            'filtros' => collect([$filtro ? self::FILTROS[$filtro] : null, $tipo ? "Tipo de comprobante: $tipo" : null, trim($buscar) === '' ? null : 'Búsqueda: '.trim($buscar)])->filter()->join('  |  '),
             'totales' => $sumar(['moneda'], ['moneda'])->sortBy('moneda')->values(),
             'proveedores' => $sumar(['moneda', 'ruc'], ['moneda', 'ruc', 'proveedor'])->sortBy([['moneda', 'asc'], ['saldo', 'desc']])->values()];
     }
 
     /** Lo ya pagado, primero lo último. */
-    public static function pagados(int $empresaId, string $buscar, int $pagina): array
+    public static function pagados(int $empresaId, string $buscar, int $pagina, ?string $tipo = null): array
     {
         $ids = ProgramacionPago::where('empresa_id', $empresaId)->whereNotNull('pagado_en')->pluck('pagado_en', 'comprobante_id');
-        $filas = PagosProveedores::filas(PagosProveedores::base($empresaId)->whereIn('id', $ids->keys())->get(), $empresaId, $buscar)->sortByDesc(fn ($f) => [$f['pagos']['proveedor']['fecha'], $f['id']])->values();
+        $filas = PagosProveedores::filas(PagosProveedores::base($empresaId)->when($tipo, fn ($q, $t) => $q->where('tipo_comprobante', $t))->whereIn('id', $ids->keys())->get(), $empresaId, $buscar)->sortByDesc(fn ($f) => [$f['pagos']['proveedor']['fecha'], $f['id']])->values();
 
-        return ['data' => $filas->forPage($pagina, self::POR_PAGINA)->values(), 'total' => $filas->count(), 'por_pagina' => self::POR_PAGINA];
+        return ['data' => $filas->forPage($pagina, self::POR_PAGINA)->values(), 'tipos' => PagosProveedores::tiposComprobante($empresaId), 'total' => $filas->count(), 'por_pagina' => self::POR_PAGINA];
     }
 
     public static function reprogramar(CuentaEmpleado $cuenta, int $id, string $fecha, string $comentario): array

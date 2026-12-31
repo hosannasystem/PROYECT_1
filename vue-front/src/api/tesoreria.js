@@ -8,7 +8,7 @@ export function listarPagosTesoreria(params) {
   return request({ url: T, method: 'get', params })
 }
 
-/** Lo pendiente. formato: 'pdf' | 'excel'; filtro: { buscar, filtro: 'atrasados' | 'hoy' | 'semana' | 'detraccion' } */
+/** Lo pendiente. formato: 'pdf' | 'excel'; filtro: { buscar, tipo: de comprobante, filtro: 'atrasados' | 'hoy' | 'semana' | 'detraccion' } */
 export function descargarPorPagar(formato, filtro) {
   return request({ url: `${T}/${formato}`, method: 'get', params: filtro, responseType: 'blob', timeout: 120000 })
 }

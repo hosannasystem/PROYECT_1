@@ -17,11 +17,11 @@ class PagosTesoreriaController extends Controller
 {
     public function index(Request $request)
     {
-        $f = $request->validate(['vista' => ['nullable', Rule::in(['pendientes', 'pagados'])], 'buscar' => ['nullable', 'string', 'max:100'], 'page' => ['nullable', 'integer', 'min:1']]);
+        $f = $request->validate(['vista' => ['nullable', Rule::in(['pendientes', 'pagados'])], 'buscar' => ['nullable', 'string', 'max:100'], 'tipo' => ['nullable', 'string', 'max:100'], 'page' => ['nullable', 'integer', 'min:1']]);
         $empresa = $request->user()->empresa_id;
         $buscar = (string) ($f['buscar'] ?? '');
 
-        return response()->json(($f['vista'] ?? null) === 'pagados' ? PagosTesoreria::pagados($empresa, $buscar, (int) ($f['page'] ?? 1)) : PagosTesoreria::pendientes($empresa, $buscar));
+        return response()->json(($f['vista'] ?? null) === 'pagados' ? PagosTesoreria::pagados($empresa, $buscar, (int) ($f['page'] ?? 1), $f['tipo'] ?? null) : PagosTesoreria::pendientes($empresa, $buscar, $f['tipo'] ?? null));
     }
 
     public function pdf(Request $request, PagosPendientesDocumento $documento)
@@ -42,10 +42,10 @@ class PagosTesoreriaController extends Controller
     /** @return array{0: Empresa, 1: array} */
     private function porPagar(Request $request): array
     {
-        $f = $request->validate(['buscar' => ['nullable', 'string', 'max:100'], 'filtro' => ['nullable', Rule::in(array_keys(PagosTesoreria::FILTROS))]], ['*' => 'Ese filtro no es válido.']);
+        $f = $request->validate(['buscar' => ['nullable', 'string', 'max:100'], 'tipo' => ['nullable', 'string', 'max:100'], 'filtro' => ['nullable', Rule::in(array_keys(PagosTesoreria::FILTROS))]], ['*' => 'Ese filtro no es válido.']);
         $empresa = $request->user()->empresa_id;
 
-        return [Empresa::findOrFail($empresa), PagosTesoreria::porPagar($empresa, (string) ($f['buscar'] ?? ''), $f['filtro'] ?? null)];
+        return [Empresa::findOrFail($empresa), PagosTesoreria::porPagar($empresa, (string) ($f['buscar'] ?? ''), $f['filtro'] ?? null, $f['tipo'] ?? null)];
     }
 
     public function cuentas(Request $request, int $comprobante)

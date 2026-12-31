@@ -26,13 +26,19 @@ const porPagina = ref(30)
 const pagina = ref(1)
 const hoy = ref('')
 const buscar = ref('')
+const tipo = ref('') // de comprobante; vale para lo pendiente y lo pagado
+const tipos = ref([])
 const cargando = ref(true)
 
+let pedido = 0
 async function cargar() {
+  const n = ++pedido
   cargando.value = true
   try {
-    const r = await listarPagosTesoreria({ vista: vista.value, buscar: buscar.value.trim() || undefined, page: vista.value === 'pagados' ? pagina.value : undefined })
+    const r = await listarPagosTesoreria({ vista: vista.value, buscar: buscar.value.trim() || undefined, tipo: tipo.value || undefined, page: vista.value === 'pagados' ? pagina.value : undefined })
+    if (n !== pedido) return // ya se pidió otra cosa
     filas.value = r.data
+    tipos.value = r.tipos
     if (vista.value === 'pagados') {
       total.value = r.total
       porPagina.value = r.por_pagina
@@ -41,9 +47,9 @@ async function cargar() {
       hoy.value = r.hoy
     }
   } catch (e) {
-    ElMessage.error(e?.response?.data?.message || 'No se pudo cargar.')
+    if (n === pedido) ElMessage.error(e?.response?.data?.message || 'No se pudo cargar.')
   } finally {
-    cargando.value = false
+    if (n === pedido) cargando.value = false
   }
 }
 const desdeElInicio = () => {
@@ -116,7 +122,7 @@ function filaTotal() {
 const bajando = ref('')
 async function bajar(formato) {
   bajando.value = formato
-  const p = { buscar: buscar.value.trim() || undefined, filtro: filtro.value || undefined }
+  const p = { buscar: buscar.value.trim() || undefined, tipo: tipo.value || undefined, filtro: filtro.value || undefined }
   const nombre = `pagos-por-pagar-${hoy.value}`
   try {
     if (formato === 'pdf') await abrirPdf(() => descargarPorPagar('pdf', p), `${nombre}.pdf`)
@@ -296,12 +302,16 @@ onMounted(cargar)
         <el-radio-button v-for="([texto], k) in FILTROS" :key="k" :value="k" :data-filtro="k || 'todos'">{{ texto }} ({{ cuantos[k] }})</el-radio-button>
       </el-radio-group>
       <el-checkbox v-if="pendientes" v-model="agrupar" size="small" border data-agrupar>Agrupar por proveedor</el-checkbox>
+      <el-select v-model="tipo" clearable size="small" placeholder="Todos los comprobantes" class="!w-52" :value-on-clear="''" data-tipo-comprobante @change="desdeElInicio">
+        <el-option value="" label="Todos los comprobantes" />
+        <el-option v-for="t in tipos" :key="t" :value="t" :label="t" />
+      </el-select>
       <el-input v-model="buscar" :prefix-icon="Search" clearable size="small" class="!w-96" placeholder="Proveedor, RUC, comprobante, orden, glosa o n.º de operación" @input="buscarLuego" @clear="desdeElInicio" />
     </div>
 
     <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 overflow-hidden">
       <el-table v-loading="cargando" :data="visibles" row-key="id" :span-method="unir" :show-summary="pendientes" :summary-method="filaTotal" max-height="max(340px, calc(100vh - 130px))" class="tabla-excel" size="small" border :row-class-name="claseFila"
-        :empty-text="cargando ? ' ' : vista === 'pagados' ? 'Todavía no hay comprobantes pagados.' : filtro ? 'Nada con ese filtro.' : 'No hay pagos programados pendientes.'" data-tabla-tesoreria>
+        :empty-text="cargando ? ' ' : vista === 'pagados' && !tipo ? 'Todavía no hay comprobantes pagados.' : filtro || tipo ? 'Nada con ese filtro.' : 'No hay pagos programados pendientes.'" data-tabla-tesoreria>
         <el-table-column label="N.º DE PROGRAMACIÓN" width="106">
           <template #default="{ row }">
             <button v-if="row.grupo" type="button" class="flex w-full cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 py-1 text-left" :aria-expanded="abiertos.has(row.ruc)" :data-grupo="row.ruc" @click="abrirGrupo(row.ruc)">
