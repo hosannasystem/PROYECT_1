@@ -223,8 +223,8 @@ onMounted(cargar)
             <template #default="{ row }"><div class="leading-tight">{{ row.detalle }}</div><div class="text-xs text-gray-500">{{ row.por }}</div></template>
           </el-table-column>
           <el-table-column label="N.º DE OPERACIÓN" width="140"><template #default="{ row }"><span class="font-mono">{{ row.operacion || '—' }}</span></template></el-table-column>
-          <el-table-column label="ABONO" width="120" align="right"><template #default="{ row }"><span v-if="row.entra !== null" class="text-green-600">{{ dinero(row.entra) }}</span></template></el-table-column>
           <el-table-column label="CARGO" width="120" align="right"><template #default="{ row }"><span v-if="row.sale !== null" class="text-red-600">{{ dinero(row.sale) }}</span></template></el-table-column>
+          <el-table-column label="ABONO" width="120" align="right"><template #default="{ row }"><span v-if="row.entra !== null" class="text-green-600">{{ dinero(row.entra) }}</span></template></el-table-column>
           <el-table-column label="SALDO" width="130" align="right"><template #default="{ row }"><b :class="row.saldo < 0 ? 'text-red-600' : ''">{{ dinero(row.saldo) }}</b></template></el-table-column>
           <el-table-column v-if="edita" label="" width="150" align="center">
             <template #default="{ row }">
@@ -235,8 +235,8 @@ onMounted(cargar)
         </el-table>
         <footer v-if="detalle" class="flex flex-wrap gap-x-6 gap-y-1 px-4 py-3 text-sm" data-resumen>
           <span>Saldo anterior: <b>{{ actual.moneda }} {{ dinero(detalle.saldo_anterior) }}</b></span>
-          <span>Abonos: <b class="text-green-600">{{ dinero(detalle.entra) }}</b></span>
           <span>Cargos: <b class="text-red-600">{{ dinero(detalle.sale) }}</b></span>
+          <span>Abonos: <b class="text-green-600">{{ dinero(detalle.entra) }}</b></span>
           <span>Saldo al {{ fechaCorta(detalle.hasta) }}: <b>{{ actual.moneda }} {{ dinero(detalle.saldo_final) }}</b></span>
         </footer>
       </section>
