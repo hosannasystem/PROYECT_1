@@ -941,6 +941,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::get('/', [ProgramarPagosController::class, 'index']);
     Route::put('/{comprobante}', [ProgramarPagosController::class, 'programar'])->whereNumber('comprobante');
     Route::delete('/{comprobante}', [ProgramarPagosController::class, 'quitar'])->whereNumber('comprobante');
+    Route::put('/{comprobante}/glosa', [ProgramarPagosController::class, 'glosa'])->whereNumber('comprobante');
 });
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,tesoreria'])->prefix('empleado/programar-pagos')->group(function () {
     Route::get('/{comprobante}/orden-pdf', [ProgramarPagosController::class, 'ordenPdf'])->whereNumber('comprobante');
