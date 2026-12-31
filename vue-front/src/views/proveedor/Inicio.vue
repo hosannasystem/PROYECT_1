@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { Postcard, CreditCard, CircleCheckFilled, Clock, PriceTag, Tickets, DocumentCopy, Ticket, Money } from '@element-plus/icons-vue'
 import { listarRequerimientosProveedor } from '@/api/requerimientosProveedor'
 import { listarOrdenesProveedor } from '@/api/ordenes'
+import { listarMisComprobantes } from '@/api/comprobantes'
 import { listarMisValorizaciones } from '@/api/misValorizaciones'
 import ProveedorLayout from '@/layouts/ProveedorLayout.vue'
 import { useAuthStore } from '@/stores/AuthStore'
@@ -17,6 +18,8 @@ const pendientes = ref(0)
 const ordenesNuevas = ref(0)
 // Valorizaciones de sus equipos que aún no responde.
 const porResponder = ref(0)
+// Comprobantes que la empresa rechazó: hay que anularlos y registrar otro.
+const rechazados = ref(0)
 
 // El estado puede haber cambiado (Logística lo aprobó): se pide al día.
 onMounted(() => {
@@ -29,6 +32,9 @@ onMounted(() => {
     .catch(() => {})
   listarMisValorizaciones({ por_pagina: 5 })
     .then((r) => (porResponder.value = r.resumen.por_responder))
+    .catch(() => {})
+  listarMisComprobantes({ por_pagina: 5 })
+    .then((r) => (rechazados.value = r.rechazados.length))
     .catch(() => {})
 })
 </script>
@@ -80,10 +86,11 @@ onMounted(() => {
       </router-link>
       <router-link to="/proveedor/comprobantes" class="acceso sm:col-span-2" data-acceso-comprobantes>
         <el-icon :size="26"><Ticket /></el-icon>
-        <div>
+        <div class="flex-1">
           <div class="font-semibold">Mis comprobantes</div>
           <div class="text-sm text-gray-500">Registra la factura de cada orden (con detracción y guía) y envíala con su PDF y XML.</div>
         </div>
+        <el-tag v-if="rechazados" type="danger" data-rechazados>{{ rechazados }} {{ rechazados === 1 ? 'rechazado' : 'rechazados' }}</el-tag>
       </router-link>
       <router-link to="/proveedor/precios-cotizar" class="acceso sm:col-span-2">
         <el-icon :size="26"><PriceTag /></el-icon>

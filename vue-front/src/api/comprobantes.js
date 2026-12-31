@@ -5,7 +5,7 @@ import request from '@/utils/request'
 // «Mis comprobantes» del proveedor.
 const P = '/proveedor/comprobantes'
 
-/** { tipos_comprobante, puede_enviar, motivo_no_envia, max_mb } */
+/** { tipos_comprobante, con_informe, puede_enviar, motivo_no_envia, max_mb } */
 export function opcionesComprobantes() {
   return request({ url: `${P}/opciones`, method: 'get' })
 }
@@ -15,7 +15,7 @@ export function ordenesPorFacturar(params) {
   return request({ url: `${P}/ordenes`, method: 'get', params })
 }
 
-/** { data, total, conteo } */
+/** { data, total, conteo, rechazados: ['FACTURA E001-5'] } */
 export function listarMisComprobantes(params) {
   return request({ url: P, method: 'get', params })
 }

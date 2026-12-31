@@ -235,14 +235,18 @@ onMounted(cargar)
             <span v-else class="text-gray-400">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="GUÍA" width="105">
+        <el-table-column label="GUÍA / INFORME" width="110">
           <template #default="{ row }">
             <div v-if="row.guia_recibida" class="text-xs leading-tight text-green-600" data-guia-recibida>Recibida: {{ row.guia_recibida }}</div>
             <div v-if="row.guia_serie" class="text-xs leading-tight">
               <div>{{ row.guia_serie }}-{{ row.guia_numero }}</div>
               <div class="text-gray-500">{{ fechaCorta(row.guia_fecha) }}</div>
             </div>
-            <span v-else-if="!row.guia_recibida" class="text-gray-400">—</span>
+            <div v-if="row.informe_numero" class="text-xs leading-tight" data-informe-fila>
+              <div>Inf. {{ row.informe_numero }}</div>
+              <div class="text-gray-500">{{ fechaCorta(row.informe_fecha) }}</div>
+            </div>
+            <span v-if="!row.guia_serie && !row.guia_recibida && !row.informe_numero" class="text-gray-400">—</span>
           </template>
         </el-table-column>
       </el-table>

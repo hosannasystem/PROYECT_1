@@ -121,6 +121,7 @@ class PagosProveedores
             'moneda' => $c->moneda->simbolo, 'monto' => (float) $c->monto, 'detraccion' => $c->detraccion === null ? null : (float) $c->detraccion, 'detraccion_tasa' => $c->detraccion_tasa === null ? null : (float) $c->detraccion_tasa,
             'detraccion_cuenta' => $c->detraccion_cuenta, 'a_pagar' => (float) ($c->corriente ?? $c->monto),
             'guias_proveedor' => collect($c->guia_serie === null ? [] : [['serie' => $c->guia_serie, 'numero' => $c->guia_numero, 'fecha' => $c->guia_fecha?->toDateString()]])->values(),
+            'informe' => $c->informe_numero === null ? null : ['numero' => $c->informe_numero, 'fecha' => $c->informe_fecha->toDateString()],
             'guias_empresa' => $o->enviosAlmacen->concat([$o->envioAlmacen])->filter(fn (?EnvioAlmacen $e) => $e && $e->guia_serie !== null && $e->estado !== EnvioAlmacen::ANULADO)->unique('id')
                 ->map(fn (EnvioAlmacen $e) => ['serie' => $e->guia_serie, 'numero' => $e->guia_numero, 'fecha' => $e->guia_fecha?->toDateString()])->values(),
             'revision' => $c->revision ? ['es' => $c->revision, 'motivo' => $c->revision_motivo, 'por' => $c->revisado_nombre, 'cuando' => $c->revisado_en->toIso8601String()] : null,

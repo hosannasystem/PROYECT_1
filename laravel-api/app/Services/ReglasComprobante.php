@@ -18,6 +18,8 @@ use Illuminate\Validation\ValidationException;
  * - detracción opcional: si se llena, detracción + corriente = monto y el
  *   código de la cuenta de detracciones es obligatorio; tasa opcional;
  * - guía opcional: serie, número y fecha juntos;
+ * - informe opcional: número y fecha juntos, solo si el proveedor es una
+ *   persona (el que sustenta el servicio que prestó);
  * - el mismo comprobante (tipo + serie + número) no se repite para el
  *   proveedor mientras no esté anulado.
  */
@@ -48,6 +50,8 @@ class ReglasComprobante
             'guia_serie' => ['nullable', 'string', 'max:10', 'regex:/^[A-Z0-9]+$/'],
             'guia_numero' => ['nullable', 'string', 'max:20', 'regex:/^\d+$/'],
             'guia_fecha' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:'.$hoy],
+            'informe_numero' => ['nullable', 'string', 'max:30', 'regex:/^[A-Z0-9][A-Z0-9\-\/.]*$/'],
+            'informe_fecha' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:'.$hoy],
         ], [
             'tipo_comprobante_id.required' => 'Elige el tipo de comprobante.',
             'serie.required' => 'Escribe la serie (por ejemplo E001).',
@@ -67,10 +71,13 @@ class ReglasComprobante
             'guia_serie.regex' => 'La serie de la guía lleva solo letras y números (por ejemplo T001).',
             'guia_numero.regex' => 'El número de la guía lleva solo dígitos.',
             'guia_fecha.before_or_equal' => 'La fecha de la guía no puede ser futura.',
+            'informe_numero.regex' => 'El número del informe lleva letras, números, guiones, puntos o barras (por ejemplo 001-2026).',
+            'informe_fecha.before_or_equal' => 'La fecha del informe no puede ser futura.',
         ], [
             'serie' => 'serie', 'numero' => 'número', 'monto' => 'monto', 'detraccion' => 'detracción', 'corriente' => 'corriente',
             'detraccion_cuenta' => 'código de la cuenta', 'detraccion_tasa' => 'tasa', 'guia_serie' => 'serie de la guía',
             'guia_numero' => 'número de la guía', 'guia_fecha' => 'fecha de la guía',
+            'informe_numero' => 'número del informe', 'informe_fecha' => 'fecha del informe',
         ]);
 
         $v->after(function ($v) use ($d, $orden, $actual) {
@@ -111,6 +118,16 @@ class ReglasComprobante
                     }
                 }
             }
+            // Informe: los dos datos juntos, y solo de una persona.
+            if ($d['informe_numero'] !== null || $d['informe_fecha'] !== null) {
+                if (! $orden->proveedor->esPersona()) {
+                    $v->errors()->add('informe_numero', 'El informe es solo para personas que prestaron un servicio.');
+                } elseif ($d['informe_numero'] === null) {
+                    $v->errors()->add('informe_numero', 'Escribe el número del informe.');
+                } elseif ($d['informe_fecha'] === null) {
+                    $v->errors()->add('informe_fecha', 'Escribe la fecha del informe.');
+                }
+            }
             // Mismo comprobante, una sola vez.
             if ($tipo && Comprobante::where('empresa_id', $orden->empresa_id)->where('proveedor_id', $orden->proveedor_id)
                 ->where('tipo_comprobante_id', $tipo->id)->where('serie', $d['serie'])->where('numero', $d['numero'])
@@ -133,6 +150,8 @@ class ReglasComprobante
             'guia_serie' => $d['guia_serie'],
             'guia_numero' => $d['guia_numero'],
             'guia_fecha' => $d['guia_fecha'],
+            'informe_numero' => $d['informe_numero'],
+            'informe_fecha' => $d['informe_fecha'],
         ];
     }
 
@@ -162,6 +181,8 @@ class ReglasComprobante
             'guia_serie' => $texto($datos['guia_serie'] ?? null),
             'guia_numero' => $texto($datos['guia_numero'] ?? null, false),
             'guia_fecha' => $num($datos['guia_fecha'] ?? null),
+            'informe_numero' => $texto($datos['informe_numero'] ?? null),
+            'informe_fecha' => $num($datos['informe_fecha'] ?? null),
         ];
     }
 }

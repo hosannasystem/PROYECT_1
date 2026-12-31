@@ -72,7 +72,7 @@ const ventana = ref(null) // { cual: 'registro' | 'tiempo' | 'documentos' | 'rec
 const TITULOS = { registro: 'Registro del proveedor', tiempo: 'Tiempo de pago', documentos: 'Documentos sustentatorios', rechazo: 'Motivo del rechazo' }
 const abierta = computed({ get: () => ventana.value !== null, set: (v) => { if (!v) ventana.value = null } })
 const mostrar = (cual, row) => { ventana.value = { cual, row } }
-const cuantasGuias = (row) => row.guias_proveedor.length + row.guias_empresa.length
+const cuantosDocumentos = (row) => row.guias_proveedor.length + row.guias_empresa.length + (row.informe ? 1 : 0) + (row.valorizacion ? 1 : 0)
 
 // ---------- Programar ----------
 const programando = ref(null)
@@ -194,7 +194,7 @@ onMounted(cargar)
         </el-table-column>
         <el-table-column label="MONTO A PAGAR" width="105" align="right"><template #default="{ row }"><b>{{ row.moneda }} {{ dinero(row.a_pagar) }}</b></template></el-table-column>
         <el-table-column label="DOCUMENTOS" width="105" align="center">
-          <template #default="{ row }"><el-link type="primary" :data-documentos="row.id" @click="mostrar('documentos', row)">Ver ({{ cuantasGuias(row) }})</el-link></template>
+          <template #default="{ row }"><el-link type="primary" :data-documentos="row.id" @click="mostrar('documentos', row)">Ver ({{ cuantosDocumentos(row) }})</el-link></template>
         </el-table-column>
         <el-table-column label="CONDICIÓN DE FACTURA" width="120" align="center">
           <template #default="{ row }">
@@ -252,6 +252,10 @@ onMounted(cargar)
               <el-table-column label="Fecha"><template #default="{ row }">{{ row.fecha ? fechaCorta(row.fecha) : '—' }}</template></el-table-column>
             </el-table>
             <div v-else class="text-sm text-gray-400">{{ vacio }}</div>
+          </div>
+          <div v-if="ventana.row.informe" class="mb-4" data-informe>
+            <div class="mb-1 text-xs font-bold text-[#002060] dark:text-blue-300">INFORME DEL SERVICIO</div>
+            <div class="text-sm">N.º <b>{{ ventana.row.informe.numero }}</b> del {{ fechaCorta(ventana.row.informe.fecha) }}</div>
           </div>
           <div v-if="ventana.row.valorizacion">
             <div class="mb-1 text-xs font-bold text-[#002060] dark:text-blue-300">VALORIZACIÓN</div>
