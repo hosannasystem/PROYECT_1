@@ -14,6 +14,7 @@ use App\Services\ReglasComprobante;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -31,6 +32,9 @@ class ComprobantesProveedorController extends Controller
     /** Tamaño máximo de cada archivo (KB). */
     public const MAX_KB = 2048;
 
+    /** Cuántas órdenes se muestran (las más recientes; las demás, con el buscador). */
+    public const MAX_ORDENES = 200;
+
     public function opciones(Request $request)
     {
         $p = $this->proveedor($request);
@@ -45,20 +49,30 @@ class ComprobantesProveedorController extends Controller
         ]);
     }
 
-    /** Sus órdenes enviadas con lo facturado y lo que falta facturar. */
+    /**
+     * Sus órdenes con lo facturado, lo que falta facturar y sus comprobantes.
+     * Una orden anulada también sale si tiene algún comprobante registrado.
+     */
     public function ordenes(Request $request)
     {
         $p = $this->proveedor($request);
         $buscar = trim((string) ($request->validate(['buscar' => ['nullable', 'string', 'max:50']])['buscar'] ?? ''));
-        $ordenes = Orden::where('empresa_id', $p->empresa_id)->where('proveedor_id', $p->id)->where('estado', Orden::ENVIADA)
-            ->when($buscar !== '', fn ($q) => $this->porNumeroOrden($q, $buscar))
+        $ordenes = Orden::where('empresa_id', $p->empresa_id)->where('proveedor_id', $p->id)
+            ->where(fn ($q) => $q->where('estado', Orden::ENVIADA)->orWhereHas('comprobantes'))
+            ->when($buscar !== '', fn ($q) => $q->where(fn ($w) => $w->where(fn ($o) => $this->porNumeroOrden($o, $buscar))
+                ->orWhereHas('comprobantes', fn ($c) => $this->porSerieNumero($c, $buscar))))
+            ->with(['comprobantes' => fn ($q) => $q->with(['moneda:id,codigo,simbolo', 'pagos'])->orderByDesc('id')])
             ->with(['tipoOrden:id,nombre,abreviatura', 'moneda:id,codigo,simbolo', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero', 'proyecto:id,nombre', 'envioAlmacen:id,guia_serie,guia_numero,guia_fecha'])
             ->withSum(['comprobantes as facturado' => fn ($q) => $q->where('estado', '<>', Comprobante::ANULADO)], 'monto')
             ->withCount(['comprobantes as comprobantes_vigentes' => fn ($q) => $q->where('estado', '<>', Comprobante::ANULADO)])
-            ->orderByDesc('enviada_proveedor_en')->orderByDesc('id')->limit(200)->get();
+            ->orderByDesc('enviada_proveedor_en')->orderByDesc('id')->limit(self::MAX_ORDENES)->get();
+        // Cada comprobante ya conoce su orden: no se vuelve a consultar.
+        $ordenes->each(fn (Orden $o) => $o->comprobantes->each->setRelation('orden', $o));
 
-        return response()->json(['data' => $ordenes->map(fn (Orden $o) => [
+        return response()->json(['max_ordenes' => self::MAX_ORDENES, 'rechazados' => $this->rechazados($p), 'data' => $ordenes->map(fn (Orden $o) => [
             'id' => $o->id,
+            'enviada' => $o->estado === Orden::ENVIADA,
+            'estado_texto' => Orden::ESTADOS[$o->estado],
             'numero' => $o->numero,
             'fecha' => $o->fecha?->format('Y-m-d'),
             'tipo_orden' => $o->tipoOrden?->nombre,
@@ -73,6 +87,7 @@ class ComprobantesProveedorController extends Controller
             'facturado' => round((float) $o->facturado, 2),
             'pendiente' => max(0.0, round((float) $o->total - (float) $o->facturado, 2)),
             'comprobantes' => (int) $o->comprobantes_vigentes,
+            'lista_comprobantes' => $o->comprobantes->map(fn (Comprobante $c) => self::fila($c))->values(),
         ])->values()]);
     }
 
@@ -87,26 +102,14 @@ class ComprobantesProveedorController extends Controller
             'por_pagina' => ['nullable', 'integer', 'min:5', 'max:100'],
         ]);
         $base = Comprobante::where('empresa_id', $p->empresa_id)->where('proveedor_id', $p->id);
-        // Los que rechazó el administrador: tiene que anularlos y registrar otro.
-        $rechazados = (clone $base)->where('estado', Comprobante::ENVIADO)->where('revision', Comprobante::RECHAZADA)->orderBy('id')->get(['id', 'tipo_comprobante', 'serie', 'numero'])
-            ->map(fn (Comprobante $c) => $c->tipo_comprobante.' '.$c->serie_numero);
+        $rechazados = $this->rechazados($p);
         $conteo = (clone $base)->selectRaw('estado, count(*) as n')->groupBy('estado')->pluck('n', 'estado');
         $buscar = trim((string) ($f['buscar'] ?? ''));
         $pagina = $base
             ->when($f['estado'] ?? null, fn ($q, $e) => $q->where('estado', $e))
             ->when($f['orden_id'] ?? null, fn ($q, $id) => $q->where('orden_id', $id))
-            ->when($buscar !== '', function ($q) use ($buscar) {
-                $txt = mb_strtoupper(preg_replace('/\s+/u', '', $buscar));
-                // «E001-56» encuentra «E001-0056» (sin contar los ceros de la izquierda).
-                if (preg_match('/^([A-Z0-9]+)-0*(\d+)$/', $txt, $m)) {
-                    // «00001-2026» también puede ser un número de orden.
-                    $q->where(fn ($w) => $w->where(fn ($s) => $s->where('serie', $m[1])->whereRaw("LTRIM(numero, '0') = ?", [$m[2]]))
-                        ->orWhereHas('orden', fn ($o) => $this->porNumeroOrden($o, $buscar)));
-                } else {
-                    $q->where(fn ($w) => $w->whereRaw("serie || '-' || numero LIKE ?", ['%'.str_replace(['%', '_'], ['\%', '\_'], $txt).'%'])
-                        ->orWhereHas('orden', fn ($o) => $this->porNumeroOrden($o, $buscar)));
-                }
-            })
+            ->when($buscar !== '', fn ($q) => $q->where(fn ($w) => $w->where(fn ($s) => $this->porSerieNumero($s, $buscar))
+                ->orWhereHas('orden', fn ($o) => $this->porNumeroOrden($o, $buscar))))
             ->with(['orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero']), 'moneda:id,codigo,simbolo', 'pagos'])
             ->orderByDesc('id')
             ->paginate((int) ($f['por_pagina'] ?? 20));
@@ -358,6 +361,25 @@ class ComprobantesProveedorController extends Controller
         }
 
         return null;
+    }
+
+    /** Los que rechazó el administrador: tiene que anularlos y registrar otro. */
+    private function rechazados(Proveedor $p): Collection
+    {
+        return Comprobante::where('empresa_id', $p->empresa_id)->where('proveedor_id', $p->id)
+            ->where('estado', Comprobante::ENVIADO)->where('revision', Comprobante::RECHAZADA)->orderBy('id')->get(['id', 'tipo_comprobante', 'serie', 'numero'])
+            ->map(fn (Comprobante $c) => $c->tipo_comprobante.' '.$c->serie_numero);
+    }
+
+    /** Por serie y número: «E001-56» encuentra «E001-0056» (sin contar los ceros de la izquierda). */
+    private function porSerieNumero(Builder $q, string $texto): Builder
+    {
+        $txt = mb_strtoupper(preg_replace('/\s+/u', '', $texto));
+        if (preg_match('/^([A-Z0-9]+)-0*(\d+)$/', $txt, $m)) {
+            return $q->where('serie', $m[1])->whereRaw("LTRIM(numero, '0') = ?", [$m[2]]);
+        }
+
+        return $q->whereRaw("serie || '-' || numero LIKE ?", ['%'.str_replace(['%', '_'], ['\%', '\_'], $txt).'%']);
     }
 
     /** «00001-2026», «00001» o «1». */

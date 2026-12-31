@@ -5,7 +5,7 @@ import { Search, Plus, Edit, Delete, Promotion, CircleClose, Upload } from '@ele
 import { useDebounceFn } from '@vueuse/core'
 import ProveedorLayout from '@/layouts/ProveedorLayout.vue'
 import {
-  opcionesComprobantes, ordenesPorFacturar, listarMisComprobantes, registrarComprobante, corregirComprobante,
+  opcionesComprobantes, ordenesPorFacturar, registrarComprobante, corregirComprobante,
   borrarComprobante, enviarComprobante, anularComprobante,
 } from '@/api/comprobantes'
 import { pdfOrden } from '@/api/ordenes'
@@ -16,11 +16,12 @@ import { useAuthStore } from '@/stores/AuthStore'
 
 /**
  * «5. Mis comprobantes» del proveedor (hoja «5.1 Registrar comprobante»):
- * Todo en una sola pantalla, sin pestañas:
- * - «Órdenes por facturar»: sus órdenes enviadas con lo facturado y lo que
- *   falta; «Registrar comprobante».
- * - «Comprobantes registrados»: comprobante (tipo, serie, número, fecha), detracción
- *   (tasa, detracción, corriente, código de cuenta), guía e informe (solo personas); EDITAR mientras
+ * Una sola tabla: cada orden con lo que falta facturar y, en su misma fila,
+ * su comprobante (tipo, serie, número, fecha, detracción, guía e informe).
+ * - Sin facturar (o facturada en parte): «Registrar».
+ * - Con varios comprobantes: uno debajo de otro dentro de la orden. Los
+ *   anulados no ocupan fila: se abren con «Ver anuladas».
+ * - EDITAR mientras
  *   está en borrador y ENVIAR con el PDF y el XML (van por correo a los
  *   correos de recepción de la empresa; no se guardan en el sistema).
  *   Enviado: ya no se edita; si está mal o la empresa lo rechaza, se anula
@@ -31,53 +32,49 @@ const empresa = computed(() => authStore.proveedor?.empresa?.razon_social || 'la
 
 const opciones = ref({ tipos_comprobante: [], con_informe: false, puede_enviar: true, motivo_no_envia: null, max_mb: 2 })
 const ordenes = ref([])
-const comprobantes = ref([])
-const conteo = ref({})
 const rechazados = ref([])
-const total = ref(0)
-const pagina = ref(1)
-const porPagina = 20
+const maxOrdenes = ref(0)
 const buscar = ref('')
 const cargando = ref(true)
 
 const ESTADO_TIPO = { borrador: 'info', enviado: 'success', anulado: 'danger' }
 const ESTADO_TEXTO = { borrador: 'Borrador', enviado: 'Enviado', anulado: 'Anulado' }
-const totalComprobantes = computed(() => Object.values(conteo.value).reduce((a, b) => a + Number(b), 0))
-// Las órdenes se filtran aquí: «editar» necesita la lista completa para saber lo que falta facturar.
-const ordenesVistas = computed(() => {
-  const texto = buscar.value.trim()
-  if (!texto) return ordenes.value
-  const m = texto.match(/^0*(\d{1,5})(?:-(\d{4}))?$/)
-  if (!m) return []
-  return ordenes.value.filter((o) => {
-    const [correlativo, anio] = o.numero.split('-')
-    return Number(correlativo) === Number(m[1]) && (!m[2] || anio === m[2])
-  })
-})
+
+// «Ver anuladas»: órdenes que las tienen abiertas. Si se busca un comprobante, se ven solas.
+const abiertas = ref([])
+const buscaComprobante = ref(false)
+const anuladas = (o) => o.lista_comprobantes.filter((c) => c.estado === 'anulado')
+const verAnuladas = (o) => buscaComprobante.value || abiertas.value.includes(o.id)
+function alternarAnuladas(o) {
+  abiertas.value = abiertas.value.includes(o.id) ? abiertas.value.filter((id) => id !== o.id) : [...abiertas.value, o.id]
+}
+
+// Una fila por comprobante; las columnas de la orden se unen (ver `unir`).
+const filas = computed(() => ordenes.value.flatMap((orden, i) => {
+  const lista = orden.lista_comprobantes.filter((c) => c.estado !== 'anulado')
+  const registrar = orden.enviada && orden.pendiente > 0
+  const deOrden = [...(registrar || !lista.length ? [null] : []), ...lista, ...(verAnuladas(orden) ? anuladas(orden) : [])]
+  return deOrden.map((c, n) => ({ clave: `${orden.id}-${c?.id ?? 0}`, item: i + 1, orden, c, registrar: registrar && !c, alto: n ? 0 : deOrden.length }))
+}))
+const COLUMNAS_ORDEN = 5
+const unir = ({ row, columnIndex }) => (columnIndex < COLUMNAS_ORDEN ? [row.alto, row.alto ? 1 : 0] : [1, 1])
 
 async function cargar() {
   cargando.value = true
   try {
     const texto = buscar.value.trim() || undefined
-    const [o, l] = await Promise.all([
-      ordenesPorFacturar(),
-      listarMisComprobantes({ page: pagina.value, por_pagina: porPagina, buscar: texto }),
-    ])
+    const o = await ordenesPorFacturar({ buscar: texto })
     ordenes.value = o.data
-    comprobantes.value = l.data
-    total.value = l.total
-    conteo.value = l.conteo || {}
-    rechazados.value = l.rechazados || []
+    rechazados.value = o.rechazados || []
+    maxOrdenes.value = o.max_ordenes
+    buscaComprobante.value = /[a-z]/i.test(texto || '')
   } catch (e) {
     ElMessage.error(e?.response?.data?.message || 'No se pudo cargar.')
   } finally {
     cargando.value = false
   }
 }
-const buscarLuego = useDebounceFn(() => {
-  pagina.value = 1
-  cargar()
-}, 400)
+const buscarLuego = useDebounceFn(cargar, 400)
 
 async function descargarOrden(id, numero, abrev) {
   try {
@@ -121,13 +118,12 @@ function registrar(orden) {
   formVisible.value = true
 }
 
-function editar(c) {
+function editar(c, orden) {
   editandoId.value = c.id
-  const orden = ordenes.value.find((o) => o.id === c.orden_id)
   ordenForm.value = {
     id: c.orden_id, numero: c.orden_numero, total: c.orden_total, moneda: c.moneda, abrev: c.tipo_orden_abreviatura,
     // Lo que falta facturar sin contar este mismo comprobante.
-    pendiente: orden ? Math.round((orden.pendiente + c.monto) * 100) / 100 : c.monto,
+    pendiente: Math.round((orden.pendiente + c.monto) * 100) / 100,
   }
   form.value = {
     tipo_comprobante_id: c.tipo_comprobante_id, serie: c.serie, numero: c.numero, fecha_emision: c.fecha_emision, monto: c.monto,
@@ -170,11 +166,6 @@ async function guardar() {
     const r = editandoId.value ? await corregirComprobante(editandoId.value, d) : await registrarComprobante(d)
     ElMessage.success(r.message)
     formVisible.value = false
-    // El nuevo sale primero en la lista: se quita la búsqueda para que se vea.
-    if (!editandoId.value) {
-      buscar.value = ''
-      pagina.value = 1
-    }
     await cargar()
   } catch (e) {
     if (e?.response?.status === 422) {
@@ -319,7 +310,7 @@ onMounted(async () => {
 
     <el-alert v-if="rechazados.length" type="error" :closable="false" show-icon class="!mb-3" data-aviso-rechazados
       :title="`${empresa} rechazó: ${rechazados.join(', ')}`"
-      description="En «Comprobantes registrados» ves el motivo. Presiona «Anular» y registra otro con los datos corregidos." />
+      description="En la tabla ves el motivo. Presiona «Anular» y registra otro con los datos corregidos." />
 
     <div class="flex flex-wrap items-center gap-3 mb-3">
       <el-input v-model="buscar" :prefix-icon="Search" clearable class="!w-80" data-buscar
@@ -327,129 +318,89 @@ onMounted(async () => {
         @input="buscarLuego" @clear="buscarLuego" />
     </div>
 
-    <h3 class="mb-2 text-sm font-semibold text-gray-700 dark:text-gray-200">Órdenes por facturar ({{ ordenes.filter((o) => o.pendiente > 0).length }})</h3>
     <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 overflow-hidden">
-      <el-table v-loading="cargando" :data="ordenesVistas" class="tabla-excel" size="small" empty-text=" " data-tabla-ordenes>
-        <el-table-column label="ÍTEM" type="index" width="55" align="center" />
-        <el-table-column label="N.º DE REQUERIMIENTO" width="140">
-          <template #default="{ row }"><span class="font-mono">{{ row.requerimiento_numero }}</span></template>
-        </el-table-column>
-        <el-table-column label="TIPO DE ORDEN" width="110" prop="tipo_orden" />
-        <el-table-column label="N.º DE ORDEN" width="150">
-          <template #default="{ row }">
-            <el-link type="primary" class="font-mono !whitespace-nowrap" title="Descargar la orden en PDF" :data-pdf-orden="row.numero"
-              @click="descargarOrden(row.id, row.numero, row.tipo_orden_abreviatura)">{{ row.tipo_orden_abreviatura }} {{ row.numero }}</el-link>
-            <div class="text-xs text-gray-500">{{ fechaCorta(row.fecha) }}</div>
-            <div v-if="row.guia_recibida" class="text-xs text-green-600" data-guia-recibida>Recibida, guía {{ row.guia_recibida.guia }}</div>
+      <el-table v-loading="cargando" :data="filas" row-key="clave" :span-method="unir" class="tabla-excel" size="small" empty-text=" " data-tabla-comprobantes>
+        <el-table-column label="ÍTEM" prop="item" width="50" align="center" />
+        <el-table-column label="N.º DE ORDEN" width="155">
+          <template #default="{ row: { orden } }">
+            <el-link type="primary" class="font-mono !whitespace-nowrap" title="Descargar la orden en PDF" :data-pdf-orden="orden.numero"
+              @click="descargarOrden(orden.id, orden.numero, orden.tipo_orden_abreviatura)">{{ orden.tipo_orden_abreviatura }} {{ orden.numero }}</el-link>
+            <div class="text-xs text-gray-500 leading-tight">{{ fechaCorta(orden.fecha) }}</div>
+            <div class="text-xs text-gray-500 leading-tight">{{ orden.requerimiento_numero }}</div>
+            <div v-if="orden.guia_recibida" class="text-xs text-green-600 leading-tight" data-guia-recibida>Recibida, guía {{ orden.guia_recibida.guia }}</div>
+            <div v-if="!orden.enviada" class="text-xs font-semibold text-red-500 leading-tight" data-orden-no-enviada>Orden {{ orden.estado_texto.toLowerCase() }}</div>
+            <el-link v-if="anuladas(orden).length && !buscaComprobante" type="info" class="!text-xs" :data-ver-anuladas="orden.numero" @click="alternarAnuladas(orden)">
+              {{ verAnuladas(orden) ? 'Ocultar' : 'Ver' }} anuladas ({{ anuladas(orden).length }})
+            </el-link>
           </template>
         </el-table-column>
-        <el-table-column label="PROYECTO" min-width="140">
-          <template #default="{ row }">{{ row.proyecto || 'CORPORATIVO' }}</template>
+        <el-table-column label="PROYECTO" min-width="105">
+          <template #default="{ row: { orden } }">{{ orden.proyecto || 'CORPORATIVO' }}</template>
         </el-table-column>
-        <el-table-column label="MONTO" width="110" align="right">
-          <template #default="{ row }">{{ row.moneda }} {{ dinero(row.total) }}</template>
+        <el-table-column label="MONTO" width="95" align="right">
+          <template #default="{ row: { orden } }">{{ orden.moneda }} {{ dinero(orden.total) }}</template>
         </el-table-column>
-        <el-table-column label="FACTURADO" width="110" align="right">
-          <template #default="{ row }">{{ row.moneda }} {{ dinero(row.facturado) }}</template>
+        <el-table-column label="FALTA FACTURAR" width="95" align="right">
+          <template #default="{ row: { orden } }"><span :class="orden.pendiente > 0 ? 'font-semibold text-amber-600' : 'text-green-600'">{{ orden.moneda }} {{ dinero(orden.pendiente) }}</span></template>
         </el-table-column>
-        <el-table-column label="FALTA FACTURAR" width="110" align="right">
-          <template #default="{ row }"><span :class="row.pendiente > 0 ? 'font-semibold text-amber-600' : 'text-green-600'">{{ row.moneda }} {{ dinero(row.pendiente) }}</span></template>
-        </el-table-column>
-        <el-table-column label="REGISTRAR COMPROBANTE" width="140" align="center">
-          <template #default="{ row }">
-            <el-button v-if="row.pendiente > 0" size="small" type="primary" :icon="Plus" :data-registrar="row.numero" @click="registrar(row)">Registrar</el-button>
-            <span v-else class="text-xs font-semibold text-green-600">Facturada</span>
+        <el-table-column label="COMPROBANTE" min-width="130">
+          <template #default="{ row: { c, orden } }">
+            <div v-if="c" class="leading-tight" :data-comprobante="c.serie_numero">
+              <div class="font-medium">{{ c.tipo_comprobante }} {{ c.serie_numero }}</div>
+              <div class="text-xs text-gray-500">{{ fechaCorta(c.fecha_emision) }}</div>
+              <div v-if="c.monto !== orden.total" class="text-xs">Monto {{ c.moneda }} {{ dinero(c.monto) }}</div>
+              <div v-if="c.guia_serie" class="text-xs text-gray-500">Guía {{ c.guia_serie }}-{{ c.guia_numero }}, {{ fechaCorta(c.guia_fecha) }}</div>
+              <div v-if="c.informe_numero" class="text-xs text-gray-500" data-informe-fila>Informe {{ c.informe_numero }}, {{ fechaCorta(c.informe_fecha) }}</div>
+            </div>
+            <span v-else class="text-gray-400">Sin registrar</span>
           </template>
         </el-table-column>
-      </el-table>
-      <div v-if="!cargando && !ordenesVistas.length" class="p-8 text-center text-sm text-gray-500" data-vacio-ordenes>
-        <template v-if="buscar">Ninguna orden con esa búsqueda.</template>
-        <template v-else>Aún no tienes órdenes enviadas. Cuando {{ empresa }} te envíe una, aparecerá aquí.</template>
-      </div>
-    </section>
-
-    <h3 class="mt-6 mb-2 text-sm font-semibold text-gray-700 dark:text-gray-200">Comprobantes registrados ({{ totalComprobantes }})</h3>
-    <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 overflow-hidden">
-      <el-table v-loading="cargando" :data="comprobantes" class="tabla-excel" size="small" empty-text=" " data-tabla-comprobantes>
-        <el-table-column label="N.º" width="95">
-          <template #default="{ row }"><span class="font-mono">{{ row.numero_registro }}</span></template>
-        </el-table-column>
-        <el-table-column label="N.º DE REQ." width="120">
-          <template #default="{ row }"><span class="font-mono text-xs">{{ row.requerimiento_numero }}</span></template>
-        </el-table-column>
-        <el-table-column label="N.º DE ORDEN" width="125">
-          <template #default="{ row }">
-            <el-link type="primary" class="font-mono !whitespace-nowrap" @click="descargarOrden(row.orden_id, row.orden_numero, row.tipo_orden_abreviatura)">{{ row.tipo_orden_abreviatura }} {{ row.orden_numero }}</el-link>
-          </template>
-        </el-table-column>
-        <el-table-column label="COMPROBANTE" min-width="150">
-          <template #default="{ row }">
-            <div class="font-medium">{{ row.tipo_comprobante }} {{ row.serie_numero }}</div>
-            <div class="text-xs text-gray-500">{{ fechaCorta(row.fecha_emision) }}</div>
-          </template>
-        </el-table-column>
-        <el-table-column label="MONTO" width="100" align="right">
-          <template #default="{ row }">{{ row.moneda }} {{ dinero(row.monto) }}</template>
-        </el-table-column>
-        <el-table-column label="DETRACCIÓN" width="145">
-          <template #default="{ row }">
-            <div v-if="row.detraccion !== null" class="text-xs leading-tight">
-              <div>{{ tasaTexto(row.detraccion_tasa) }} Detr. {{ dinero(row.detraccion) }}</div>
-              <div>Corriente {{ dinero(row.corriente) }}</div>
-              <div class="text-gray-500">Cta. {{ row.detraccion_cuenta }}</div>
+        <el-table-column label="DETRACCIÓN" width="115">
+          <template #default="{ row: { c } }">
+            <div v-if="c && c.detraccion !== null" class="text-xs leading-tight">
+              <div>{{ tasaTexto(c.detraccion_tasa) }} Detr. {{ dinero(c.detraccion) }}</div>
+              <div>Corriente {{ dinero(c.corriente) }}</div>
+              <div class="text-gray-500">Cta. {{ c.detraccion_cuenta }}</div>
             </div>
             <span v-else class="text-gray-400">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="GUÍA / INFORME" width="125">
-          <template #default="{ row }">
-            <div v-if="row.guia_serie" class="text-xs leading-tight">
-              <div>{{ row.guia_serie }}-{{ row.guia_numero }}</div>
-              <div class="text-gray-500">{{ fechaCorta(row.guia_fecha) }}</div>
-            </div>
-            <div v-if="row.informe_numero" class="text-xs leading-tight" data-informe-fila>
-              <div>Inf. {{ row.informe_numero }}</div>
-              <div class="text-gray-500">{{ fechaCorta(row.informe_fecha) }}</div>
-            </div>
-            <span v-if="!row.guia_serie && !row.informe_numero" class="text-gray-400">—</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="ESTADO" width="150">
-          <template #default="{ row }">
-            <el-tag size="small" :type="ESTADO_TIPO[row.estado]" :data-estado-comprobante="row.serie_numero">{{ ESTADO_TEXTO[row.estado] }}</el-tag>
-            <div v-if="row.estado !== 'borrador' && row.enviado_en" class="text-xs text-gray-500 leading-tight mt-0.5">
-              {{ fechaHora(row.enviado_en).texto }}
-            </div>
-            <div v-for="[texto, numero, pago] in [['PAGADO', 'Operación', row.pago], ['DETRACCIÓN PAGADA', 'Constancia', row.pago_detraccion]].filter((x) => x[2])" :key="texto" class="mt-1 text-xs leading-tight text-green-600" :data-pagado="numero">
-              <b>{{ texto }}</b> el {{ fechaCorta(pago.fecha) }}<br />{{ pago.banco }}<br />{{ numero }} {{ pago.operacion }}
-            </div>
-            <div v-if="row.estado === 'enviado' && row.motivo_rechazo" class="mt-1 text-xs leading-tight text-red-500" :data-rechazado="row.serie_numero">
-              <b>RECHAZADO:</b> {{ row.motivo_rechazo }}
-            </div>
-            <div v-if="row.motivo_anulacion" class="text-xs text-red-500 leading-tight mt-0.5">{{ row.motivo_anulacion }}</div>
-          </template>
-        </el-table-column>
-        <el-table-column label="ACCIONES" width="215" align="center" fixed="right">
-          <template #default="{ row }">
-            <template v-if="row.estado === 'borrador'">
-              <el-button size="small" type="success" :icon="Edit" :data-editar="row.serie_numero" @click="editar(row)">Editar</el-button>
-              <el-button size="small" type="primary" :icon="Promotion" :disabled="!opciones.puede_enviar" :data-enviar="row.serie_numero" @click="abrirEnvio(row)">Enviar</el-button>
-              <el-button size="small" text type="danger" :icon="Delete" title="Borrar" :data-borrar="row.serie_numero" @click="borrar(row)" />
+        <el-table-column label="ESTADO" width="140">
+          <template #default="{ row: { c } }">
+            <template v-if="c">
+              <el-tag size="small" :type="ESTADO_TIPO[c.estado]" :data-estado-comprobante="c.serie_numero">{{ ESTADO_TEXTO[c.estado] }}</el-tag>
+              <div v-if="c.estado !== 'borrador' && c.enviado_en" class="text-xs text-gray-500 leading-tight mt-0.5">
+                {{ fechaHora(c.enviado_en).texto }}
+              </div>
+              <div v-for="[texto, numero, pago] in [['PAGADO', 'Operación', c.pago], ['DETRACCIÓN PAGADA', 'Constancia', c.pago_detraccion]].filter((x) => x[2])" :key="texto" class="mt-1 text-xs leading-tight text-green-600" :data-pagado="numero">
+                <b>{{ texto }}</b> el {{ fechaCorta(pago.fecha) }}<br />{{ pago.banco }}<br />{{ numero }} {{ pago.operacion }}
+              </div>
+              <div v-if="c.estado === 'enviado' && c.motivo_rechazo" class="mt-1 text-xs leading-tight text-red-500" :data-rechazado="c.serie_numero">
+                <b>RECHAZADO:</b> {{ c.motivo_rechazo }}
+              </div>
+              <div v-if="c.motivo_anulacion" class="text-xs text-red-500 leading-tight mt-0.5">{{ c.motivo_anulacion }}</div>
             </template>
-            <el-button v-else-if="row.estado === 'enviado' && !row.pago && !row.pago_detraccion" size="small" type="danger" plain :icon="CircleClose" :data-anular="row.serie_numero" @click="anular(row)">Anular</el-button>
+            <span v-else class="text-gray-400">—</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="ACCIONES" width="205" align="center" fixed="right">
+          <template #default="{ row: { c, orden, registrar: porRegistrar } }">
+            <el-button v-if="porRegistrar" size="small" type="primary" :icon="Plus" :data-registrar="orden.numero" @click="registrar(orden)">Registrar</el-button>
+            <div v-else-if="c?.estado === 'borrador'" class="flex items-center justify-center gap-1">
+              <el-button size="small" type="success" class="!m-0" :icon="Edit" :data-editar="c.serie_numero" @click="editar(c, orden)">Editar</el-button>
+              <el-button size="small" type="primary" class="!m-0" :icon="Promotion" :disabled="!opciones.puede_enviar" :data-enviar="c.serie_numero" @click="abrirEnvio(c)">Enviar</el-button>
+              <el-button size="small" text type="danger" class="!m-0 !px-1" :icon="Delete" title="Borrar" :data-borrar="c.serie_numero" @click="borrar(c)" />
+            </div>
+            <el-button v-else-if="c?.estado === 'enviado' && !c.pago && !c.pago_detraccion" size="small" type="danger" plain :icon="CircleClose" :data-anular="c.serie_numero" @click="anular(c)">Anular</el-button>
           </template>
         </el-table-column>
       </el-table>
-
-      <div v-if="!cargando && !comprobantes.length" class="p-8 text-center text-sm text-gray-500" data-vacio-comprobantes>
-        <template v-if="buscar">Ningún comprobante con esa búsqueda.</template>
-        <template v-else>Aún no registras comprobantes. Presiona «Registrar» en tu orden.</template>
+      <div v-if="!cargando && !filas.length" class="p-8 text-center text-sm text-gray-500" data-vacio>
+        <template v-if="buscar">Nada con esa búsqueda.</template>
+        <template v-else>Aún no tienes órdenes enviadas. Cuando {{ empresa }} te envíe una, aparecerá aquí.</template>
       </div>
     </section>
-
-    <div v-if="total > porPagina" class="mt-3 flex justify-end">
-      <el-pagination v-model:current-page="pagina" :page-size="porPagina" :total="total" layout="prev, pager, next, total" @current-change="cargar" />
-    </div>
+    <p v-if="maxOrdenes && ordenes.length >= maxOrdenes" class="mt-2 text-xs text-gray-500">Se muestran las {{ maxOrdenes }} órdenes más recientes. Para ver una anterior, búscala por su número.</p>
 
     <!-- Registrar / corregir comprobante -->
     <el-dialog v-model="formVisible" width="720px" top="5vh" :title="editandoId ? 'Corregir comprobante' : 'Registrar comprobante'" data-dialogo-comprobante>
