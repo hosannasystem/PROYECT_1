@@ -63,7 +63,7 @@ class ComprobantesProveedorController extends Controller
             ->where(fn ($q) => $q->where('estado', Orden::ENVIADA)->orWhereHas('comprobantes'))
             ->when($buscar !== '', fn ($q) => $q->where(fn ($w) => $w->where(fn ($o) => $this->porNumeroOrden($o, $buscar))
                 ->orWhereHas('comprobantes', fn ($c) => $this->porSerieNumero($c, $buscar))))
-            ->with(['comprobantes' => fn ($q) => $q->with(['moneda:id,codigo,simbolo', 'pagos'])->orderByDesc('id')])
+            ->with(['comprobantes' => fn ($q) => $q->with(['moneda:id,codigo,simbolo', 'pagos', 'programacion'])->orderByDesc('id')])
             ->with(['tipoOrden:id,nombre,abreviatura', 'moneda:id,codigo,simbolo', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero', 'proyecto:id,nombre', 'envioAlmacen:id,guia_serie,guia_numero,guia_fecha,estado', 'enviosAlmacen'])
             ->withSum(['comprobantes as facturado' => fn ($q) => $q->where('estado', '<>', Comprobante::ANULADO)], 'monto')
             ->withCount(['comprobantes as comprobantes_vigentes' => fn ($q) => $q->where('estado', '<>', Comprobante::ANULADO)])
@@ -135,7 +135,7 @@ class ComprobantesProveedorController extends Controller
             ->when($f['orden_id'] ?? null, fn ($q, $id) => $q->where('orden_id', $id))
             ->when($buscar !== '', fn ($q) => $q->where(fn ($w) => $w->where(fn ($s) => $this->porSerieNumero($s, $buscar))
                 ->orWhereHas('orden', fn ($o) => $this->porNumeroOrden($o, $buscar))))
-            ->with(['orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero']), 'moneda:id,codigo,simbolo', 'pagos'])
+            ->with(['orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero']), 'moneda:id,codigo,simbolo', 'pagos', 'programacion'])
             ->orderByDesc('id')
             ->paginate((int) ($f['por_pagina'] ?? 20));
 
@@ -356,6 +356,8 @@ class ComprobantesProveedorController extends Controller
             'informe_fecha' => $c->informe_fecha?->format('Y-m-d'),
             // Si el administrador lo rechazó: por qué.
             'motivo_rechazo' => $c->revision === Comprobante::RECHAZADA ? $c->revision_motivo : null,
+            // Nueva fecha de pago que puso Tesorería. Solo la fecha: su comentario es interno.
+            'reprogramado_para' => $c->programacion?->reprogramada_para?->toDateString(),
             // Lo que ya le pagaron: al proveedor y su detracción.
             'pago' => self::pago($c, PagoProveedor::PROVEEDOR),
             'pago_detraccion' => self::pago($c, PagoProveedor::DETRACCION),
