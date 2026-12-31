@@ -955,6 +955,7 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::post('/', [CuentasEmpresaController::class, 'store']);
         Route::put('/{cuenta}', [CuentasEmpresaController::class, 'update'])->whereNumber('cuenta');
         Route::get('/{cuenta}/movimientos', [CuentasEmpresaController::class, 'movimientos'])->whereNumber('cuenta');
+        Route::get('/{cuenta}/movimientos/excel', [CuentasEmpresaController::class, 'excel'])->whereNumber('cuenta');
     });
     // «Reporte de pagos»: también Contabilidad (lo revisa el controlador).
     Route::middleware($mw)->prefix("$actor/reporte-pagos")->group(function () {
@@ -965,6 +966,8 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
 }
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:tesoreria'])->prefix('empleado/cuentas-empresa')->group(function () {
     Route::post('/{cuenta}/movimientos', [CuentasEmpresaController::class, 'mover'])->whereNumber('cuenta');
+    Route::post('/{cuenta}/movimientos/importar', [CuentasEmpresaController::class, 'importar'])->whereNumber('cuenta');
+    Route::put('/movimientos/{clase}/{movimiento}', [CuentasEmpresaController::class, 'completar'])->whereIn('clase', ['mano', 'pago'])->whereNumber('movimiento');
     Route::post('/movimientos/{movimiento}/anular', [CuentasEmpresaController::class, 'anular'])->whereNumber('movimiento');
 });
 

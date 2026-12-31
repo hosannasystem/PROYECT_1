@@ -9,6 +9,7 @@ use App\Models\MovimientoCuenta;
 use App\Models\User;
 use App\Services\AprobacionPrecios;
 use App\Services\CuentasEmpresa;
+use App\Services\MovimientosCuentaExcel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -17,6 +18,10 @@ use Illuminate\Validation\ValidationException;
 /** «Cuentas de la empresa»: el gerente y el administrador corporativo las crean; Tesorería registra sus movimientos. */
 class CuentasEmpresaController extends Controller
 {
+    private const DIGITADOS = ['fecha_valor' => ['nullable', 'date_format:Y-m-d'], 'origen' => ['nullable', 'string', 'max:60'], 'referencia' => ['nullable', 'string', 'max:60']];
+
+    private const MENSAJES = ['fecha_valor.*' => 'Esa fecha no es válida.', 'origen.*' => 'El origen va hasta 60 letras.', 'referencia.*' => 'La referencia va hasta 60 letras.'];
+
     public function index(Request $request)
     {
         $this->puedeVer($request);
@@ -30,10 +35,38 @@ class CuentasEmpresaController extends Controller
 
     public function movimientos(Request $request, int $cuenta)
     {
-        $this->puedeVer($request);
-        $f = $request->validate(['desde' => ['nullable', 'date_format:Y-m-d'], 'hasta' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:desde']]);
+        return response()->json($this->detalle($request, $cuenta));
+    }
 
-        return response()->json(CuentasEmpresa::detalle($this->cuenta($request, $cuenta), $f['desde'] ?? CuentasEmpresa::desdePorDefecto(), $f['hasta'] ?? CuentasEmpresa::hoy()));
+    /** Los movimientos con el modelo del usuario; con «modelo», vacío para llenarlo. */
+    public function excel(Request $request, int $cuenta)
+    {
+        return MovimientosCuentaExcel::descargar($this->detalle($request, $cuenta), $request->boolean('modelo'));
+    }
+
+    /** Sube el modelo lleno: sin «guardar» solo lo revisa. */
+    public function importar(Request $request, int $cuenta)
+    {
+        $c = $this->cuenta($request, $cuenta);
+        abort_unless($c->activo, 409, 'Esa cuenta está inactiva.');
+        $request->validate(['archivo' => ['required', 'file', 'max:5120', 'mimes:xlsx,xls'], 'guardar' => ['nullable', 'boolean'], 'incluir' => ['nullable', 'array', 'max:'.MovimientosCuentaExcel::MAX], 'incluir.*' => ['integer']],
+            ['archivo.required' => 'Elige el archivo de Excel.', 'archivo.max' => 'El archivo pesa demasiado (máximo 5 MB).', 'archivo.*' => 'El archivo debe ser de Excel (.xlsx o .xls).', '*' => 'Vuelve a elegir el archivo.']);
+        $ruta = $request->file('archivo')->getRealPath();
+        if (! $request->boolean('guardar')) {
+            return response()->json(MovimientosCuentaExcel::revisar($c, $ruta));
+        }
+        $r = MovimientosCuentaExcel::guardar($request->user(), $c, $ruta, array_map('intval', $request->input('incluir', [])));
+
+        return response()->json($r + ['message' => ($r['registrados'] === 1 ? '1 movimiento registrado' : "{$r['registrados']} movimientos registrados").($r['completados'] ? ' y '.($r['completados'] === 1 ? '1 completado.' : "{$r['completados']} completados.") : '.'), 'aviso' => CuentasEmpresa::aviso($c)]);
+    }
+
+    /** Origen, referencia y fecha de valor, también de los pagos a proveedores. */
+    public function completar(Request $request, string $clase, int $movimiento)
+    {
+        $d = $request->validate(self::DIGITADOS, self::MENSAJES);
+        CuentasEmpresa::completar($request->user()->empresa_id, $clase, $movimiento, $this->digitados($d));
+
+        return response()->json(['message' => 'Movimiento guardado.']);
     }
 
     public function store(Request $request)
@@ -58,7 +91,7 @@ class CuentasEmpresaController extends Controller
             'operacion' => ['nullable', 'string', 'max:40'],
             'destino_id' => ['required_if:tipo,transferencia', 'nullable', 'integer'],
             'monto_destino' => ['nullable', 'numeric', 'gt:0', 'max:999999999999', 'decimal:0,2'],
-        ], ['tipo.*' => 'Elige qué registras.', 'fecha.required' => 'Escribe la fecha.', 'fecha.*' => 'Esa fecha no es válida.', 'monto.required' => 'Escribe el monto.', 'monto.*' => 'El monto debe ser mayor que 0, con hasta 2 decimales.',
+        ] + self::DIGITADOS, self::MENSAJES + ['tipo.*' => 'Elige qué registras.', 'fecha.required' => 'Escribe la fecha.', 'fecha.*' => 'Esa fecha no es válida.', 'monto.required' => 'Escribe el monto.', 'monto.*' => 'El monto debe ser mayor que 0, con hasta 2 decimales.',
             'concepto.required' => 'Escribe de qué es.', 'concepto.*' => 'Va hasta 200 letras.', 'operacion.*' => 'El número va hasta 40.', 'destino_id.*' => 'Elige a qué cuenta entra.', 'monto_destino.*' => 'El monto que entra debe ser mayor que 0, con hasta 2 decimales.']);
         abort_unless($c->activo, 409, 'Esa cuenta está inactiva.');
         $destino = null;
@@ -78,7 +111,7 @@ class CuentasEmpresaController extends Controller
         }
         CuentasEmpresa::mover($request->user(), $c, ['tipo' => $d['tipo'], 'fecha' => $d['fecha'], 'monto' => $d['monto'], 'concepto' => $this->texto($d['concepto'], 'concepto', 'Escribe de qué es.'),
             'operacion' => ($o = mb_strtoupper(trim((string) ($d['operacion'] ?? '')))) === '' ? null : $o, 'destino_id' => $destino?->id,
-            'monto_destino' => $destino ? ($destino->moneda_id === $c->moneda_id ? $d['monto'] : $d['monto_destino']) : null]);
+            'monto_destino' => $destino ? ($destino->moneda_id === $c->moneda_id ? $d['monto'] : $d['monto_destino']) : null] + $this->digitados($d, $d['fecha']));
 
         return response()->json(['message' => ['ingreso' => 'Ingreso registrado.', 'egreso' => 'Egreso registrado.', 'transferencia' => 'Transferencia registrada.'][$d['tipo']], 'aviso' => $d['tipo'] === 'ingreso' ? null : CuentasEmpresa::aviso($c)], 201);
     }
@@ -131,6 +164,22 @@ class CuentasEmpresaController extends Controller
         });
 
         return response()->json(['message' => 'Cuenta guardada.', 'id' => $c->id], $c->wasRecentlyCreated ? 201 : 200);
+    }
+
+    private function detalle(Request $request, int $cuenta): array
+    {
+        $this->puedeVer($request);
+        $f = $request->validate(['desde' => ['nullable', 'date_format:Y-m-d'], 'hasta' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:desde'], 'modelo' => ['nullable', 'boolean']]);
+
+        return CuentasEmpresa::detalle($this->cuenta($request, $cuenta), $f['desde'] ?? CuentasEmpresa::desdePorDefecto(), $f['hasta'] ?? CuentasEmpresa::hoy());
+    }
+
+    /** @return array{fecha_valor: ?string, origen: ?string, referencia: ?string} */
+    private function digitados(array $d, ?string $fecha = null): array
+    {
+        $texto = fn (string $k) => ($t = mb_strtoupper(trim(preg_replace('/\s+/u', ' ', (string) ($d[$k] ?? ''))))) === '' ? null : $t;
+
+        return ['fecha_valor' => ($d['fecha_valor'] ?? null) === $fecha ? null : $d['fecha_valor'] ?? null, 'origen' => $texto('origen'), 'referencia' => $texto('referencia')];
     }
 
     private function cuenta(Request $request, int $id): CuentaEmpresa

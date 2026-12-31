@@ -6,6 +6,7 @@ use App\Models\CuentaEmpleado;
 use App\Models\CuentaEmpresa;
 use App\Models\Empleado;
 use App\Models\MovimientoCuenta;
+use App\Models\PagoProveedor;
 use App\Models\User;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
@@ -62,23 +63,23 @@ class CuentasEmpresa
         return round((float) $c->saldo_inicial + (float) DB::query()->fromSub(self::movimientos($c->empresa_id, $c->id), 'm')->sum('importe'), 2);
     }
 
-    /** Los movimientos de una cuenta entre dos fechas, el último primero, cada uno con el saldo que dejó. */
+    /** Los movimientos de una cuenta entre dos fechas, en el orden de su fecha (y, el mismo día, como se registraron), cada uno con el saldo que dejó. */
     public static function detalle(CuentaEmpresa $c, string $desde, string $hasta): array
     {
         $todos = fn () => DB::query()->fromSub(self::movimientos($c->empresa_id, $c->id), 'm');
         $saldo = $anterior = round((float) $c->saldo_inicial + (float) $todos()->where('fecha', '<', $desde)->sum('importe'), 2);
-        $filas = $todos()->whereBetween('fecha', [$desde, $hasta])->orderBy('fecha')->orderBy('creado')->orderBy('clase')->orderBy('ref')->get()->map(function ($m) use (&$saldo) {
+        $filas = $todos()->whereBetween('fecha', [$desde, $hasta])->orderBy('fecha')->orderBy('creado')->orderByRaw("clase = 'pago'")->orderBy('ref')->get()->map(function ($m) use (&$saldo) {
             $saldo = round($saldo + (float) $m->importe, 2);
 
-            return ['clave' => $m->clase.$m->ref, 'clase' => $m->clase, 'id' => $m->ref, 'fecha' => $m->fecha, 'detalle' => $m->detalle, 'operacion' => $m->operacion, 'por' => $m->por,
+            return ['clave' => $m->clase.$m->ref, 'clase' => $m->clase, 'id' => $m->ref, 'fecha' => $m->fecha, 'fecha_valor' => $m->fecha_valor ?? $m->fecha, 'origen' => $m->origen, 'referencia' => $m->referencia, 'detalle' => $m->detalle, 'operacion' => $m->operacion, 'por' => $m->por,
                 'entra' => $m->importe > 0 ? (float) $m->importe : null, 'sale' => $m->importe > 0 ? null : -(float) $m->importe, 'saldo' => $saldo];
         });
 
         return ['cuenta' => self::datos($c, $todos()->selectRaw(self::SUMAS)->first()), 'desde' => $desde, 'hasta' => $hasta, 'saldo_anterior' => $anterior, 'saldo_final' => $saldo,
-            'entra' => round($filas->sum('entra'), 2), 'sale' => round($filas->sum('sale'), 2), 'data' => $filas->reverse()->values()];
+            'entra' => round($filas->sum('entra'), 2), 'sale' => round($filas->sum('sale'), 2), 'data' => $filas];
     }
 
-    /** @param array{tipo: string, fecha: string, monto: string, concepto: string, operacion: ?string, destino_id: ?int, monto_destino: ?string} $d */
+    /** @param array{tipo: string, fecha: string, fecha_valor: ?string, monto: string, concepto: string, operacion: ?string, origen: ?string, referencia: ?string, destino_id?: ?int, monto_destino?: ?string} $d */
     public static function mover(CuentaEmpleado $quien, CuentaEmpresa $c, array $d): MovimientoCuenta
     {
         $e = self::tesorero($quien);
@@ -86,6 +87,31 @@ class CuentasEmpresa
         $m->save();
 
         return $m;
+    }
+
+    /** Los ingresos y egresos de un Excel, en el orden en que vienen. Todos con los mismos campos que «mover». */
+    public static function moverVarios(CuentaEmpleado $quien, CuentaEmpresa $c, Collection $filas): void
+    {
+        $e = self::tesorero($quien);
+        $comun = ['empresa_id' => $c->empresa_id, 'cuenta_empresa_id' => $c->id, 'registrado_por' => $e->id, 'registrado_nombre' => $e->nombre_completo, 'created_at' => now(), 'updated_at' => now()];
+        foreach ($filas->chunk(200) as $x) {
+            MovimientoCuenta::insert($x->map(fn ($d) => $d + $comun)->values()->all());
+        }
+    }
+
+    /**
+     * El origen, la referencia y la fecha de valor de un movimiento o de un pago. No cambia montos ni saldos.
+     *
+     * @param array{fecha_valor?: ?string, origen?: ?string, referencia?: ?string} $datos
+     */
+    public static function completar(int $empresaId, string $clase, int $id, array $datos): void
+    {
+        $q = $clase === 'pago' ? PagoProveedor::whereNotNull('cuenta_empresa_id') : MovimientoCuenta::query();
+        $m = $q->where('empresa_id', $empresaId)->whereNull('anulado_en')->find($id) ?? abort(404, 'Ese movimiento no existe o está anulado.');
+        if (($datos['fecha_valor'] ?? null) === $m->fecha->toDateString()) {
+            $datos['fecha_valor'] = null; // la misma de la operación
+        }
+        $m->forceFill($datos)->save();
     }
 
     public static function anular(CuentaEmpleado $quien, int $id, string $motivo): void
@@ -129,7 +155,7 @@ class CuentasEmpresa
     {
         $mano = fn (string $cuenta) => DB::table('movimientos_cuenta as x')->join('cuentas_empresa as c', 'c.id', '=', "x.$cuenta")->leftJoin('cuentas_empresa as o', 'o.id', '=', $cuenta === 'destino_id' ? 'x.cuenta_empresa_id' : 'x.destino_id')
             ->where('x.empresa_id', $empresaId)->whereNull('x.anulado_en')->whereColumn('x.fecha', '>=', 'c.saldo_fecha')->when($cuentaId, fn ($q) => $q->where('c.id', $cuentaId));
-        $columnas = 'c.id as cuenta_id, x.id as ref, x.fecha, x.operacion, x.registrado_nombre as por, x.created_at as creado';
+        $columnas = 'c.id as cuenta_id, x.id as ref, x.fecha, x.fecha_valor, x.origen, x.referencia, x.operacion, x.registrado_nombre as por, x.created_at as creado';
 
         return $mano('cuenta_empresa_id')->selectRaw("$columnas, x.tipo as clase, x.concepto || CASE WHEN o.id IS NULL THEN '' ELSE ' (A '||o.banco||' '||o.numero||')' END as detalle, CASE WHEN x.tipo = 'ingreso' THEN x.monto ELSE -x.monto END as importe")
             ->unionAll($mano('destino_id')->selectRaw("$columnas, 'recibida' as clase, x.concepto || ' (DE '||o.banco||' '||o.numero||')' as detalle, x.monto_destino as importe"))
