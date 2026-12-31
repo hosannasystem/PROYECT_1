@@ -971,6 +971,8 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:tesoreria'])->prefi
 // «Pagar a proveedores»: Tesorería paga lo programado o lo reprograma.
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:tesoreria'])->prefix('empleado/tesoreria/pagos')->group(function () {
     Route::get('/', [PagosTesoreriaController::class, 'index']);
+    Route::get('/pdf', [PagosTesoreriaController::class, 'pdf']);
+    Route::get('/excel', [PagosTesoreriaController::class, 'excel']);
     Route::get('/{comprobante}/cuentas', [PagosTesoreriaController::class, 'cuentas'])->whereNumber('comprobante');
     Route::post('/{comprobante}/reprogramar', [PagosTesoreriaController::class, 'reprogramar'])->whereNumber('comprobante');
     Route::post('/{comprobante}/pagar', [PagosTesoreriaController::class, 'pagar'])->whereNumber('comprobante');

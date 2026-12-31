@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\CuentaEmpresa;
+use App\Models\Empresa;
 use App\Models\PagoProveedor;
 use App\Services\CuentasEmpresa;
+use App\Services\PagosPendientesDocumento;
 use App\Services\PagosTesoreria;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -20,6 +22,30 @@ class PagosTesoreriaController extends Controller
         $buscar = (string) ($f['buscar'] ?? '');
 
         return response()->json(($f['vista'] ?? null) === 'pagados' ? PagosTesoreria::pagados($empresa, $buscar, (int) ($f['page'] ?? 1)) : PagosTesoreria::pendientes($empresa, $buscar));
+    }
+
+    public function pdf(Request $request, PagosPendientesDocumento $documento)
+    {
+        [$empresa, $d] = $this->porPagar($request);
+        if (($n = $d['data']->count()) > PagosPendientesDocumento::MAX_PDF) {
+            throw ValidationException::withMessages(['filtro' => ["Son $n facturas, demasiadas para un PDF (máximo ".PagosPendientesDocumento::MAX_PDF.'). Usa un filtro o descarga el Excel.']]);
+        }
+
+        return $documento->pdf($empresa, $d);
+    }
+
+    public function excel(Request $request, PagosPendientesDocumento $documento)
+    {
+        return $documento->excel(...$this->porPagar($request));
+    }
+
+    /** @return array{0: Empresa, 1: array} */
+    private function porPagar(Request $request): array
+    {
+        $f = $request->validate(['buscar' => ['nullable', 'string', 'max:100'], 'filtro' => ['nullable', Rule::in(array_keys(PagosTesoreria::FILTROS))]], ['*' => 'Ese filtro no es válido.']);
+        $empresa = $request->user()->empresa_id;
+
+        return [Empresa::findOrFail($empresa), PagosTesoreria::porPagar($empresa, (string) ($f['buscar'] ?? ''), $f['filtro'] ?? null)];
     }
 
     public function cuentas(Request $request, int $comprobante)

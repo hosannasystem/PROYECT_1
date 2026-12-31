@@ -1,12 +1,13 @@
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, h, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, ArrowRight, Search } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowRight, Document, Download, Search } from '@element-plus/icons-vue'
 import { useDebounceFn } from '@vueuse/core'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
-import { listarPagosTesoreria, cuentasDePago, reprogramarPago, registrarPago, anularPago } from '@/api/tesoreria'
+import { listarPagosTesoreria, descargarPorPagar, cuentasDePago, reprogramarPago, registrarPago, anularPago } from '@/api/tesoreria'
 import { pdfDePago } from '@/api/programarPagos'
 import { abrirPdf } from '@/utils/abrirPdf'
+import { descargarArchivo } from '@/utils/descargarArchivo'
 import { fechaCorta, fechaHora } from '@/utils/requerimiento'
 import { dinero } from '@/utils/orden'
 
@@ -89,6 +90,45 @@ function abrirGrupo(ruc) {
   const s = new Set(abiertos.value)
   if (!s.delete(ruc)) s.add(ruc)
   abiertos.value = s
+}
+// Fila TOTAL: suma todo lo filtrado (no solo la página), una línea por moneda.
+const sumas = computed(() => {
+  const s = {}
+  for (const f of filtradas.value) {
+    const m = (s[f.moneda] ||= { monto: 0, pago: 0, detraccion: 0 })
+    m.monto += f.monto
+    m.pago += f.por_pagar
+    m.detraccion += f.detraccion_por_pagar
+  }
+  return Object.keys(s).length ? s : { 'S/': { monto: 0, pago: 0, detraccion: 0 } }
+})
+function filaTotal() {
+  const linea = (campo) => h('div', { 'data-suma': campo }, Object.entries(sumas.value).map(([moneda, m]) => h('div', `${moneda} ${dinero(campo === 'saldo' ? m.pago + m.detraccion : m[campo])}`)))
+  const celdas = Array(COLUMNAS).fill('')
+  celdas[0] = 'TOTAL'
+  celdas[6] = linea('monto')
+  celdas[7] = linea('pago')
+  celdas[8] = linea('detraccion')
+  celdas[9] = h('div', [h('div', { class: 'text-[11px]' }, 'SALDO A PAGAR'), linea('saldo')])
+  return celdas
+}
+
+const bajando = ref('')
+async function bajar(formato) {
+  bajando.value = formato
+  const p = { buscar: buscar.value.trim() || undefined, filtro: filtro.value || undefined }
+  const nombre = `pagos-por-pagar-${hoy.value}`
+  try {
+    if (formato === 'pdf') await abrirPdf(() => descargarPorPagar('pdf', p), `${nombre}.pdf`)
+    else descargarArchivo(await descargarPorPagar('excel', p), `${nombre}.xlsx`)
+  } catch (e) {
+    // El error viene como archivo: hay que leerlo.
+    let m = null
+    try { m = JSON.parse(await e.response.data.text()) } catch { /* sin detalle */ }
+    ElMessage.error(Object.values(m?.errors || {})[0]?.[0] || m?.message || 'No se pudo descargar. Inténtalo otra vez.')
+  } finally {
+    bajando.value = ''
+  }
 }
 watch([filtro, agrupar], () => { pagina.value = 1 })
 // Al pagar lo último de una página se vuelve a la anterior.
@@ -223,12 +263,18 @@ onMounted(cargar)
 
 <template>
   <EmpleadoLayout>
-    <div class="mb-4">
-      <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Pagar a proveedores</h2>
-      <p class="text-sm text-gray-500 dark:text-gray-400">
-        Los pagos que programó Logística, primero los más antiguos. La detracción se paga aparte. Cuando ya no falta nada, el
-        comprobante pasa a «Pagados».
-      </p>
+    <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
+      <div class="min-w-64 flex-1">
+        <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Pagar a proveedores</h2>
+        <p class="text-sm text-gray-500 dark:text-gray-400">
+          Los pagos que programó Logística, primero los más antiguos. La detracción se paga aparte. Cuando ya no falta nada, el
+          comprobante pasa a «Pagados».
+        </p>
+      </div>
+      <div v-if="pendientes" class="flex gap-2">
+        <el-button v-for="[formato, texto, icono] in [['excel', 'Excel', Download], ['pdf', 'PDF', Document]]" :key="formato" :icon="icono" :loading="bajando === formato"
+          :disabled="!filtradas.length || cargando || !!bajando" class="!ml-0" title="Descarga lo que falta pagar, con el filtro y la búsqueda elegidos" :data-bajar="formato" @click="bajar(formato)">{{ texto }}</el-button>
+      </div>
     </div>
 
     <template v-if="vista === 'pendientes'">
@@ -254,7 +300,7 @@ onMounted(cargar)
     </div>
 
     <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 overflow-hidden">
-      <el-table v-loading="cargando" :data="visibles" row-key="id" :span-method="unir" max-height="max(340px, calc(100vh - 130px))" class="tabla-excel" size="small" border :row-class-name="claseFila"
+      <el-table v-loading="cargando" :data="visibles" row-key="id" :span-method="unir" :show-summary="pendientes" :summary-method="filaTotal" max-height="max(340px, calc(100vh - 130px))" class="tabla-excel" size="small" border :row-class-name="claseFila"
         :empty-text="cargando ? ' ' : vista === 'pagados' ? 'Todavía no hay comprobantes pagados.' : filtro ? 'Nada con ese filtro.' : 'No hay pagos programados pendientes.'" data-tabla-tesoreria>
         <el-table-column label="N.º DE PROGRAMACIÓN" width="106">
           <template #default="{ row }">
@@ -282,7 +328,7 @@ onMounted(cargar)
             <div v-if="row.reprogramacion" class="text-xs leading-tight text-gray-500">{{ row.reprogramacion.comentario }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="PROVEEDOR" min-width="112">
+        <el-table-column label="PROVEEDOR" min-width="117">
           <template #default="{ row }">
             <div class="font-medium leading-tight">{{ row.proveedor }}</div>
             <div class="text-xs text-gray-500">RUC {{ row.ruc }}</div>
@@ -295,7 +341,7 @@ onMounted(cargar)
             <div class="text-xs text-gray-500">{{ row.proyecto || 'CORPORATIVO' }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="GLOSA" min-width="115"><template #default="{ row }"><div class="text-xs leading-tight" :title="row.glosa_completa" data-glosa>{{ row.glosa || '—' }}</div></template></el-table-column>
+        <el-table-column label="GLOSA" min-width="110"><template #default="{ row }"><div class="text-xs leading-tight" :title="row.glosa_completa" data-glosa>{{ row.glosa || '—' }}</div></template></el-table-column>
         <el-table-column label="VENCE" width="80"><template #default="{ row }">{{ fechaCorta(row.vencimiento) }}</template></el-table-column>
         <el-table-column label="MONTO DE FACTURA" width="82" align="right"><template #default="{ row }">{{ row.moneda }} {{ dinero(row.monto) }}</template></el-table-column>
         <el-table-column v-for="[tipo, titulo, numero] in [['proveedor', 'PAGO AL PROVEEDOR', 'Operación'], ['detraccion', 'DETRACCIÓN', 'Constancia']]" :key="tipo" :label="titulo" width="130">
@@ -393,6 +439,18 @@ onMounted(cargar)
   font-weight: 600;
   font-size: 11px;
   line-height: 1.2;
+}
+/* La tabla esconde el pie cuando no hay filas: aquí el total sale también en cero. */
+.tabla-excel :deep(.el-table__footer-wrapper) {
+  display: block !important;
+}
+.tabla-excel :deep(.el-table__footer td.el-table__cell) {
+  background-color: #ffff00 !important;
+  color: #000;
+  font-weight: 700;
+}
+.tabla-excel :deep(.el-table__footer .cell) {
+  padding: 0 7px;
 }
 .tabla-excel :deep(.el-table__header th .cell) {
   word-break: normal;
