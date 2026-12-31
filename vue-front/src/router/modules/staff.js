@@ -165,6 +165,12 @@ export default [
     meta: { actor: 'staff', permission: 'proyectos.administrar' },
   },
   {
+    path: '/staff/cuentas-empresa',
+    name: 'staff-cuentas-empresa',
+    component: () => import('@/views/staff/CuentasEmpresa.vue'),
+    meta: { actor: 'staff', permission: 'proyectos.administrar' },
+  },
+  {
     path: '/staff/control-gasto',
     name: 'staff-control-gasto',
     component: () => import('@/views/staff/ControlGasto.vue'),

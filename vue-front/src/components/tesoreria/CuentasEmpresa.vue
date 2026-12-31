@@ -1,0 +1,295 @@
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus, Edit } from '@element-plus/icons-vue'
+import { listarCuentasEmpresa, movimientosDeCuenta, guardarCuentaEmpresa, registrarMovimiento, anularMovimiento } from '@/api/cuentasEmpresa'
+import { fechaCorta } from '@/utils/requerimiento'
+import { dinero } from '@/utils/orden'
+
+/**
+ * «Cuentas de la empresa»: cada cuenta con su saldo y, al elegirla, sus
+ * movimientos. Tesorería las registra y anota ingresos, egresos y
+ * transferencias; los pagos a proveedores entran solos desde «Pagar a
+ * proveedores». El gerente y el administrador corporativo solo miran.
+ */
+const props = defineProps({ quien: { type: String, required: true } }) // 'empleado' | 'staff'
+
+const cuentas = ref([])
+const totales = ref([])
+const opciones = ref({ monedas: [], tipos: [], bancos: [] })
+const edita = ref(false)
+const hoy = ref('')
+const cargando = ref(true)
+const elegida = ref(null) // id
+const detalle = ref(null)
+const rango = ref(null)
+const cargandoMov = ref(false)
+const actual = computed(() => cuentas.value.find((c) => c.id === elegida.value))
+const primerError = (e, otro) => Object.values(e?.response?.data?.errors || {})[0]?.[0] || e?.response?.data?.message || otro
+
+async function cargar() {
+  cargando.value = true
+  try {
+    const r = await listarCuentasEmpresa(props.quien)
+    cuentas.value = r.data
+    totales.value = r.totales
+    edita.value = r.edita
+    hoy.value = r.hoy
+    opciones.value = { monedas: r.monedas, tipos: r.tipos, bancos: r.bancos }
+    if (!actual.value) elegida.value = r.data[0]?.id ?? null
+    await cargarMovimientos()
+  } catch (e) {
+    ElMessage.error(primerError(e, 'No se pudieron cargar las cuentas.'))
+  } finally {
+    cargando.value = false
+  }
+}
+let pedido = 0
+async function cargarMovimientos() {
+  if (!elegida.value) return
+  const n = ++pedido
+  cargandoMov.value = true
+  try {
+    const r = await movimientosDeCuenta(props.quien, elegida.value, { desde: rango.value?.[0], hasta: rango.value?.[1] })
+    if (n === pedido) detalle.value = r
+  } catch (e) {
+    if (n === pedido) ElMessage.error(primerError(e, 'No se pudieron cargar los movimientos.'))
+  } finally {
+    if (n === pedido) cargandoMov.value = false
+  }
+}
+function elegir(id) {
+  if (id === elegida.value) return
+  elegida.value = id
+  detalle.value = null
+  cargarMovimientos()
+}
+
+const guardando = ref(false)
+const errores = ref({})
+const err = (k) => errores.value[k]?.[0]
+const futura = (d) => d.getTime() > Date.parse(`${hoy.value}T23:59:59`)
+
+// ---------- Cuenta ----------
+const cuentaVisible = ref(false)
+const cuentaId = ref(null)
+const cuenta = ref({})
+function abrirCuenta(c) {
+  cuentaId.value = c?.id ?? null
+  cuenta.value = c
+    ? { banco: c.banco, tipo: c.tipo, numero: c.numero, cci: c.cci || '', moneda_id: c.moneda_id, saldo_inicial: c.saldo_inicial, saldo_fecha: c.saldo_fecha, activo: c.activo }
+    : { banco: '', tipo: 'CORRIENTE', numero: '', cci: '', moneda_id: opciones.value.monedas[0]?.id ?? null, saldo_inicial: 0, saldo_fecha: hoy.value, activo: true }
+  errores.value = {}
+  cuentaVisible.value = true
+}
+const sugerirBanco = (t, listo) => listo(opciones.value.bancos.filter((b) => b.includes((t || '').toUpperCase())).map((value) => ({ value })))
+async function guardarCuenta() {
+  guardando.value = true
+  errores.value = {}
+  try {
+    const r = await guardarCuentaEmpresa(cuentaId.value, { ...cuenta.value, cci: cuenta.value.cci.replace(/\s/g, '') || null })
+    ElMessage.success(r.message)
+    cuentaVisible.value = false
+    elegida.value = r.id
+    await cargar()
+  } catch (e) {
+    errores.value = e?.response?.data?.errors || {}
+    ElMessage.error(primerError(e, 'No se pudo guardar.'))
+  } finally {
+    guardando.value = false
+  }
+}
+
+// ---------- Movimiento ----------
+const TIPOS = { ingreso: 'Ingreso', egreso: 'Egreso', transferencia: 'Transferencia' }
+const AYUDA = {
+  ingreso: 'Dinero que entró: por ejemplo, el cobro de una valorización.',
+  egreso: 'Dinero que salió y no es pago a un proveedor: por ejemplo, una comisión del banco.',
+  transferencia: 'Dinero que pasa a otra cuenta de la empresa. Baja en esta y sube en la otra.',
+}
+const movVisible = ref(false)
+const mov = ref({})
+const otras = computed(() => cuentas.value.filter((c) => c.activo && c.id !== elegida.value))
+const destino = computed(() => otras.value.find((c) => c.id === mov.value.destino_id))
+const otraMoneda = computed(() => mov.value.tipo === 'transferencia' && destino.value && destino.value.moneda_id !== actual.value.moneda_id)
+function abrirMovimiento() {
+  mov.value = { tipo: 'ingreso', fecha: hoy.value, monto: null, concepto: '', operacion: '', destino_id: null, monto_destino: null }
+  errores.value = {}
+  movVisible.value = true
+}
+async function guardarMovimiento() {
+  guardando.value = true
+  errores.value = {}
+  const { destino_id, monto_destino, ...d } = mov.value
+  if (d.tipo === 'transferencia') Object.assign(d, { destino_id, monto_destino: otraMoneda.value ? monto_destino : null })
+  try {
+    const r = await registrarMovimiento(elegida.value, d)
+    ElMessage.success(r.message)
+    if (r.aviso) ElMessage({ type: 'warning', message: r.aviso, duration: 8000 })
+    movVisible.value = false
+    await cargar()
+  } catch (e) {
+    errores.value = e?.response?.data?.errors || {}
+    ElMessage.error(primerError(e, 'No se pudo registrar.'))
+  } finally {
+    guardando.value = false
+  }
+}
+async function anular(row) {
+  let motivo
+  try {
+    motivo = (await ElMessageBox.prompt(`${row.detalle}. ${['transferencia', 'recibida'].includes(row.clase) ? 'Se anula en las dos cuentas. ' : ''}¿Por qué lo anulas?`, 'Anular movimiento', {
+      confirmButtonText: 'Anular', cancelButtonText: 'Cancelar', inputType: 'textarea', confirmButtonClass: 'el-button--danger',
+      inputValidator: (v) => (!v?.trim() ? 'Escribe el motivo.' : v.trim().length > 300 ? 'Máximo 300 letras.' : true),
+    })).value
+  } catch {
+    return
+  }
+  try {
+    ElMessage.success((await anularMovimiento(row.id, motivo)).message)
+  } catch (e) {
+    ElMessage.error(primerError(e, 'No se pudo anular.'))
+  }
+  cargar()
+}
+
+onMounted(cargar)
+</script>
+
+<template>
+  <div>
+    <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Cuentas de la empresa</h2>
+        <p class="text-sm text-gray-500 dark:text-gray-400">
+          El saldo de cada cuenta y lo que entró y salió. Los pagos a proveedores se descuentan solos.
+        </p>
+      </div>
+      <el-button v-if="edita" type="primary" :icon="Plus" data-nueva-cuenta @click="abrirCuenta(null)">Nueva cuenta</el-button>
+    </div>
+
+    <div v-loading="cargando" class="min-h-24">
+      <div v-if="totales.length" class="mb-3 flex flex-wrap gap-2 text-sm">
+        <span v-for="t in totales" :key="t.moneda" class="rounded-lg px-3 py-1" :class="t.saldo < 0 ? 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-200' : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-200'" :data-total="t.moneda">
+          Saldo total: <b>{{ t.moneda }} {{ dinero(t.saldo) }}</b> en {{ t.cuentas }} {{ t.cuentas === 1 ? 'cuenta' : 'cuentas' }}
+        </span>
+      </div>
+
+      <div v-if="cuentas.length" class="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <button v-for="c in cuentas" :key="c.id" type="button" :data-cuenta="c.numero" :aria-pressed="c.id === elegida"
+          class="rounded-xl bg-white p-3 text-left ring-1 dark:bg-gray-900" :class="[c.id === elegida ? 'ring-2 ring-brand-primary' : 'ring-gray-200 hover:ring-gray-400 dark:ring-gray-700', c.activo ? '' : 'opacity-60']" @click="elegir(c.id)">
+          <div class="flex items-center justify-between gap-2"><b>{{ c.banco }}</b><el-tag v-if="!c.activo" size="small" type="info">Inactiva</el-tag></div>
+          <div class="text-xs text-gray-500">{{ c.tipo }} · {{ c.numero }}</div>
+          <div class="mt-1 text-lg font-semibold" :class="c.saldo < 0 ? 'text-red-600' : 'text-[#0070c0]'" data-saldo>{{ c.moneda }} {{ dinero(c.saldo) }}</div>
+        </button>
+      </div>
+      <div v-else-if="!cargando" class="rounded-2xl bg-white p-8 text-center text-sm text-gray-500 ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70" data-vacio>
+        {{ edita ? 'Todavía no hay cuentas. Presiona «Nueva cuenta» y escribe su saldo inicial.' : 'Tesorería todavía no registra las cuentas de la empresa.' }}
+      </div>
+
+      <section v-if="actual" class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
+        <header class="flex flex-wrap items-center gap-3 px-4 py-3">
+          <div class="mr-auto">
+            <b>{{ actual.banco }} {{ actual.numero }}</b>
+            <div class="text-xs text-gray-500">
+              Saldo inicial {{ actual.moneda }} {{ dinero(actual.saldo_inicial) }} al {{ fechaCorta(actual.saldo_fecha) }}<template v-if="actual.cci"> · CCI {{ actual.cci }}</template>
+            </div>
+          </div>
+          <el-date-picker v-model="rango" type="daterange" size="small" value-format="YYYY-MM-DD" format="DD/MM/YYYY" class="!w-64 !grow-0" range-separator="a"
+            start-placeholder="Últimos 90 días" end-placeholder="hasta hoy" @change="cargarMovimientos" />
+          <template v-if="edita">
+            <el-button size="small" :icon="Edit" data-editar-cuenta @click="abrirCuenta(actual)">Editar cuenta</el-button>
+            <el-button v-if="actual.activo" size="small" type="primary" :icon="Plus" data-nuevo-movimiento @click="abrirMovimiento">Registrar movimiento</el-button>
+          </template>
+        </header>
+        <el-table v-loading="cargandoMov" :data="detalle?.data || []" row-key="clave" class="tabla-excel" size="small" border :empty-text="cargandoMov ? ' ' : 'Sin movimientos en estas fechas.'" data-tabla-movimientos>
+          <el-table-column label="FECHA" width="95"><template #default="{ row }">{{ fechaCorta(row.fecha) }}</template></el-table-column>
+          <el-table-column label="DETALLE" min-width="260">
+            <template #default="{ row }"><div class="leading-tight">{{ row.detalle }}</div><div class="text-xs text-gray-500">{{ row.por }}</div></template>
+          </el-table-column>
+          <el-table-column label="N.º DE OPERACIÓN" width="140"><template #default="{ row }"><span class="font-mono">{{ row.operacion || '—' }}</span></template></el-table-column>
+          <el-table-column label="ENTRÓ" width="120" align="right"><template #default="{ row }"><span v-if="row.entra !== null" class="text-green-600">{{ dinero(row.entra) }}</span></template></el-table-column>
+          <el-table-column label="SALIÓ" width="120" align="right"><template #default="{ row }"><span v-if="row.sale !== null" class="text-red-600">{{ dinero(row.sale) }}</span></template></el-table-column>
+          <el-table-column label="SALDO" width="130" align="right"><template #default="{ row }"><b :class="row.saldo < 0 ? 'text-red-600' : ''">{{ dinero(row.saldo) }}</b></template></el-table-column>
+          <el-table-column v-if="edita" label="" width="150" align="center">
+            <template #default="{ row }">
+              <span v-if="row.clase === 'pago'" class="text-xs text-gray-400">Se anula en Pagar</span>
+              <el-link v-else type="danger" class="!text-xs" :data-anular="row.clave" @click="anular(row)">Anular</el-link>
+            </template>
+          </el-table-column>
+        </el-table>
+        <footer v-if="detalle" class="flex flex-wrap gap-x-6 gap-y-1 px-4 py-3 text-sm" data-resumen>
+          <span>Saldo anterior: <b>{{ actual.moneda }} {{ dinero(detalle.saldo_anterior) }}</b></span>
+          <span>Entró: <b class="text-green-600">{{ dinero(detalle.entra) }}</b></span>
+          <span>Salió: <b class="text-red-600">{{ dinero(detalle.sale) }}</b></span>
+          <span>Saldo al {{ fechaCorta(detalle.hasta) }}: <b>{{ actual.moneda }} {{ dinero(detalle.saldo_final) }}</b></span>
+        </footer>
+      </section>
+    </div>
+
+    <el-dialog v-model="cuentaVisible" :title="cuentaId ? 'Editar cuenta' : 'Nueva cuenta'" width="min(560px, 94vw)">
+      <el-form label-position="top" @submit.prevent>
+        <div class="grid gap-x-4 sm:grid-cols-2">
+          <el-form-item label="Banco" :error="err('banco')"><el-autocomplete v-model="cuenta.banco" :fetch-suggestions="sugerirBanco" maxlength="100" class="w-full" data-banco /></el-form-item>
+          <el-form-item label="Tipo" :error="err('tipo')">
+            <el-select v-model="cuenta.tipo" class="w-full"><el-option v-for="t in opciones.tipos" :key="t" :value="t" :label="t" /></el-select>
+          </el-form-item>
+          <el-form-item label="Número de cuenta" :error="err('numero')"><el-input v-model="cuenta.numero" maxlength="30" data-numero /></el-form-item>
+          <el-form-item label="CCI (opcional)" :error="err('cci')"><el-input v-model="cuenta.cci" maxlength="24" placeholder="20 dígitos" /></el-form-item>
+          <el-form-item label="Moneda" :error="err('moneda_id')">
+            <el-select v-model="cuenta.moneda_id" class="w-full"><el-option v-for="m in opciones.monedas" :key="m.id" :value="m.id" :label="`${m.codigo} (${m.simbolo})`" /></el-select>
+          </el-form-item>
+          <el-form-item v-if="cuentaId" label="Estado"><el-switch v-model="cuenta.activo" active-text="Activa" inactive-text="Inactiva" /></el-form-item>
+          <div class="hidden sm:block" v-else />
+          <el-form-item label="Saldo inicial" :error="err('saldo_inicial')"><el-input-number v-model="cuenta.saldo_inicial" :precision="2" :controls="false" class="!w-full" data-saldo-inicial /></el-form-item>
+          <el-form-item label="Fecha del saldo" :error="err('saldo_fecha')">
+            <el-date-picker v-model="cuenta.saldo_fecha" type="date" value-format="YYYY-MM-DD" format="DD/MM/YYYY" :disabled-date="futura" :clearable="false" class="!w-full" />
+          </el-form-item>
+        </div>
+        <p class="text-xs text-gray-500">Escribe el saldo que tenía la cuenta al empezar ese día. Lo que se mueva desde esa fecha se suma o se resta.</p>
+      </el-form>
+      <template #footer>
+        <el-button @click="cuentaVisible = false">Cancelar</el-button>
+        <el-button type="primary" :loading="guardando" data-guardar-cuenta @click="guardarCuenta">Guardar</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="movVisible" title="Registrar movimiento" width="min(520px, 94vw)">
+      <template v-if="actual">
+        <p class="mb-3 text-sm">{{ actual.banco }} {{ actual.numero }} · saldo <b>{{ actual.moneda }} {{ dinero(actual.saldo) }}</b></p>
+        <el-radio-group v-model="mov.tipo" class="mb-1" data-tipo-mov>
+          <el-radio-button v-for="(t, k) in TIPOS" :key="k" :value="k" :disabled="k === 'transferencia' && !otras.length">{{ t }}</el-radio-button>
+        </el-radio-group>
+        <p class="mb-3 text-xs text-gray-500">{{ AYUDA[mov.tipo] }}</p>
+        <el-form label-position="top" @submit.prevent>
+          <div class="grid gap-x-4 sm:grid-cols-2">
+            <el-form-item v-if="mov.tipo === 'transferencia'" label="Entra a la cuenta" :error="err('destino_id')" class="sm:col-span-2">
+              <el-select v-model="mov.destino_id" class="w-full" placeholder="Elige la otra cuenta" data-destino>
+                <el-option v-for="c in otras" :key="c.id" :value="c.id" :label="`${c.banco} · ${c.numero} · ${c.moneda} ${dinero(c.saldo)}`" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="Fecha" :error="err('fecha')"><el-date-picker v-model="mov.fecha" type="date" value-format="YYYY-MM-DD" format="DD/MM/YYYY" :disabled-date="futura" :clearable="false" class="!w-full" /></el-form-item>
+            <el-form-item :label="`Monto (${actual.moneda})`" :error="err('monto')"><el-input-number v-model="mov.monto" :min="0" :precision="2" :controls="false" class="!w-full" data-monto /></el-form-item>
+            <el-form-item v-if="otraMoneda" :label="`Cuánto entró (${destino.moneda})`" :error="err('monto_destino')"><el-input-number v-model="mov.monto_destino" :min="0" :precision="2" :controls="false" class="!w-full" /></el-form-item>
+            <el-form-item label="De qué es" :error="err('concepto')" class="sm:col-span-2"><el-input v-model="mov.concepto" maxlength="200" data-concepto /></el-form-item>
+            <el-form-item label="N.º de operación (opcional)" :error="err('operacion')"><el-input v-model="mov.operacion" maxlength="40" /></el-form-item>
+          </div>
+        </el-form>
+      </template>
+      <template #footer>
+        <el-button @click="movVisible = false">Cancelar</el-button>
+        <el-button type="primary" :loading="guardando" data-guardar-movimiento @click="guardarMovimiento">Registrar</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.tabla-excel :deep(.el-table__header th.el-table__cell) {
+  background-color: #002060 !important;
+  color: #fff;
+  font-weight: 600;
+  font-size: 11px;
+  line-height: 1.2;
+}
+</style>

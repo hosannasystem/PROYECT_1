@@ -18,6 +18,7 @@ use App\Services\AlcanceStock;
 use App\Services\AprobacionOrdenes;
 use App\Services\AprobacionPartes;
 use App\Services\AprobacionPrecios;
+use App\Services\CuentasEmpresa;
 use App\Services\CierreValorizacion;
 use App\Services\EngrasesEquipos;
 use App\Services\FueraPresupuesto;
@@ -163,6 +164,8 @@ class CuentaEmpleado extends Authenticatable
                 || AprobacionPrecios::administradoresCorporativos($this->empresa_id)->where('cuenta_empleado_id', $this->id)->exists(),
             // «Comprobantes recibidos»: Logística, Contabilidad y los administradores (de obra: solo sus proyectos).
             've_comprobantes' => $modulos->contains(fn ($m) => in_array($m['valor'], ['logistica', 'contabilidad'], true)) || $administrador,
+            // «Cuentas de la empresa»: Tesorería (las lleva) y el administrador corporativo (solo ve).
+            've_cuentas_empresa' => CuentasEmpresa::ve($this),
             // «Stock de materiales» (solo ver): residente, administrador de obra y administrador corporativo.
             've_stock' => $veStock = AlcanceStock::puedeConsultar($this),
             // «Consulta de vales» (solo ver): los de «Stock de materiales», el logístico y Control de proyecto.

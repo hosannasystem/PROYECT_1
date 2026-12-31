@@ -18,6 +18,7 @@ use App\Http\Controllers\ChatController;
 use App\Http\Controllers\CodificacionAlmacenController;
 use App\Http\Controllers\ComprobantesProveedorController;
 use App\Http\Controllers\ComprobantesRecibidosController;
+use App\Http\Controllers\CuentasEmpresaController;
 use App\Http\Controllers\PagosTesoreriaController;
 use App\Http\Controllers\ProgramarPagosController;
 use App\Http\Controllers\CondicionPagoController;
@@ -943,6 +944,20 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,tesoreria'])->prefix('empleado/programar-pagos')->group(function () {
     Route::get('/{comprobante}/orden-pdf', [ProgramarPagosController::class, 'ordenPdf'])->whereNumber('comprobante');
     Route::get('/{comprobante}/origen-pdf', [ProgramarPagosController::class, 'origenPdf'])->whereNumber('comprobante');
+});
+
+// «Cuentas de la empresa»: Tesorería las lleva; el gerente y el administrador corporativo solo miran (lo revisa el controlador).
+foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar']] as $actor => $mw) {
+    Route::middleware($mw)->prefix("$actor/cuentas-empresa")->group(function () {
+        Route::get('/', [CuentasEmpresaController::class, 'index']);
+        Route::get('/{cuenta}/movimientos', [CuentasEmpresaController::class, 'movimientos'])->whereNumber('cuenta');
+    });
+}
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:tesoreria'])->prefix('empleado/cuentas-empresa')->group(function () {
+    Route::post('/', [CuentasEmpresaController::class, 'store']);
+    Route::put('/{cuenta}', [CuentasEmpresaController::class, 'update'])->whereNumber('cuenta');
+    Route::post('/{cuenta}/movimientos', [CuentasEmpresaController::class, 'mover'])->whereNumber('cuenta');
+    Route::post('/movimientos/{movimiento}/anular', [CuentasEmpresaController::class, 'anular'])->whereNumber('movimiento');
 });
 
 // «Pagar a proveedores»: Tesorería paga lo programado o lo reprograma.

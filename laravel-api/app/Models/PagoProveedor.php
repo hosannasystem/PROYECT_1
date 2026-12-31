@@ -24,6 +24,12 @@ class PagoProveedor extends Model
         return ['fecha' => 'date:Y-m-d', 'anulado_en' => 'datetime'];
     }
 
+    /** De qué cuenta de la empresa salió (los primeros pagos no lo dicen). */
+    public function cuentaEmpresa(): BelongsTo
+    {
+        return $this->belongsTo(CuentaEmpresa::class);
+    }
+
     public function comprobante(): BelongsTo
     {
         return $this->belongsTo(Comprobante::class);

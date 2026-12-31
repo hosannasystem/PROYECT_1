@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { UserFilled, Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled, Wallet, Share, User, Clock, Setting, Calendar, View, Timer, DataLine, FirstAidKit, ChatLineSquare, VideoPause, Tools, Operation, DataAnalysis } from '@element-plus/icons-vue'
+import { UserFilled, Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled, Wallet, CreditCard, Share, User, Clock, Setting, Calendar, View, Timer, DataLine, FirstAidKit, ChatLineSquare, VideoPause, Tools, Operation, DataAnalysis } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 
@@ -97,6 +97,11 @@ const NAV = computed(() => {
     opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/comprobantes-recibidos', label: 'Comprobantes recibidos', icon: Ticket })
     // Solo Logística, que es quien tiene «Órdenes».
     if (i >= 0) opciones.splice(i + 2, 0, { to: '/empleado/programar-pagos', label: 'Programar pagos', icon: Money })
+  }
+  // «Cuentas de la empresa»: Tesorería las lleva; el administrador corporativo solo ve.
+  if (authStore.empleado?.ve_cuentas_empresa) {
+    const i = opciones.findIndex((o) => ['/empleado/pagar-proveedores', '/empleado/comprobantes-recibidos'].includes(o.to))
+    opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/cuentas-empresa', label: 'Cuentas de la empresa', icon: CreditCard })
   }
   // «Stock de materiales» solo para ver (residente y administradores). Si
   // también es almacenero ya tiene una con ese nombre: esta se distingue.
