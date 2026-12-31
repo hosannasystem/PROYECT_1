@@ -81,10 +81,11 @@ const NAV = [
   },
   {
     grupo: 'tesoreria', label: 'Tesorería', icon: Wallet,
-    descripcion: 'Cuentas bancarias, clientes y pagos',
+    descripcion: 'Cuentas bancarias, clientes, ingresos y pagos',
     items: [
       { to: '/staff/cuentas-empresa', label: 'Cuentas de la empresa', icon: Wallet, permission: 'proyectos.administrar' },
       { to: '/staff/clientes', label: 'Clientes', icon: UserFilled, permission: 'proyectos.administrar' },
+      { to: '/staff/ingresos', label: 'Ingresos', icon: Money, permission: 'proyectos.administrar' },
       { to: '/staff/reporte-pagos', label: 'Reporte de pagos', icon: DataLine, permission: 'proyectos.administrar' },
     ],
   },
