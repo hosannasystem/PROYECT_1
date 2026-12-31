@@ -135,6 +135,25 @@ class Orden extends Model
         return $this->belongsTo(ValorizacionProveedor::class, 'valorizacion_proveedor_id');
     }
 
+    /**
+     * De qué es la orden, para reconocer el pago: «SERVICIO DE ALQUILER DE
+     * TRACTOR D8T» o «COMPRA DE YESO, ESMALTE VERDE». Con más de $max
+     * productos dice cuántos faltan; con null van todos. La orden de una
+     * valorización lleva el código del equipo delante: aquí se quita.
+     */
+    public function glosa(?int $max = 2): ?string
+    {
+        $que = $this->items->map(fn (OrdenItem $i) => trim($this->valorizacion_proveedor_id ? preg_replace('/^\S+ — /u', '', $i->descripcion) : $i->descripcion))->filter()->unique()->values();
+        if ($que->isEmpty()) {
+            return null;
+        }
+        $faltan = $max === null ? 0 : max(0, $que->count() - $max);
+        $texto = $que->take($max ?? $que->count())->join(', ').($faltan ? " Y $faltan MÁS" : '');
+        $tipo = mb_strtoupper((string) $this->tipoOrden?->nombre);
+
+        return $tipo === '' || str_starts_with(mb_strtoupper($texto), $tipo) ? $texto : "$tipo DE $texto";
+    }
+
     /** De dónde sale: el número de su requerimiento o «VALORIZACIÓN 01». */
     public function origen(): ?string
     {

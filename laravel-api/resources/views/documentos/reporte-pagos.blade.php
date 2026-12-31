@@ -52,10 +52,10 @@
 @if ($data->isNotEmpty())
     <h2>Detalle de los pagos</h2>
     <table class="t">
-        <thead><tr><th style="width: 7%;">FECHA</th><th style="width: 21%;">PROVEEDOR</th><th style="width: 9%;">COMPROBANTE</th><th style="width: 10%;">ORDEN</th><th style="width: 8%;">PROYECTO</th><th style="width: 9%;">PAGO</th><th style="width: 11%;">N.º DE OPERACIÓN</th><th style="width: 14%;">SALE DE LA CUENTA</th><th class="d" style="width: 11%;">MONTO</th></tr></thead>
+        <thead><tr><th style="width: 7%;">FECHA</th><th style="width: 17%;">PROVEEDOR</th><th style="width: 8%;">COMPROBANTE</th><th style="width: 9%;">ORDEN</th><th style="width: 16%;">GLOSA</th><th style="width: 7%;">PROYECTO</th><th style="width: 8%;">PAGO</th><th style="width: 9%;">N.º DE OPERACIÓN</th><th style="width: 10%;">SALE DE LA CUENTA</th><th class="d" style="width: 9%;">MONTO</th></tr></thead>
         <tbody>
         @foreach ($data as $x)
-            <tr><td>{{ $f($x['fecha']) }}</td><td>{{ $x['proveedor'] }}<br><span class="gris">RUC {{ $x['ruc'] }}</span></td><td>{{ $x['comprobante'] }}</td><td>{{ $x['orden'] }}</td><td>{{ $x['proyecto'] }}</td><td>{{ $x['pago'] }}</td><td>{{ $x['operacion'] }}</td><td>{{ $x['sale_de'] ?? '—' }}@if ($x['salio'])<br><span class="gris">Salió {{ $x['salio'] }}</span>@endif</td><td class="d">{{ $x['moneda'] }} {{ $m($x['monto']) }}</td></tr>
+            <tr><td>{{ $f($x['fecha']) }}</td><td>{{ $x['proveedor'] }}<br><span class="gris">RUC {{ $x['ruc'] }}</span></td><td>{{ $x['comprobante'] }}</td><td>{{ $x['orden'] }}</td><td>{{ $x['glosa'] ?? '—' }}</td><td>{{ $x['proyecto'] }}</td><td>{{ $x['pago'] }}</td><td>{{ $x['operacion'] }}</td><td>{{ $x['sale_de'] ?? '—' }}@if ($x['salio'])<br><span class="gris">Salió {{ $x['salio'] }}</span>@endif</td><td class="d">{{ $x['moneda'] }} {{ $m($x['monto']) }}</td></tr>
         @endforeach
         </tbody>
     </table>

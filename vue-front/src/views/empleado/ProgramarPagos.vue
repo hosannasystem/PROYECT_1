@@ -141,7 +141,7 @@ onMounted(cargar)
         </el-radio-button>
       </el-radio-group>
       <el-input v-model="buscar" :prefix-icon="Search" clearable size="small" class="!w-80" data-buscar
-        placeholder="Proveedor, RUC, comprobante, orden o proyecto" @input="buscarLuego" @clear="cargar" />
+        placeholder="Proveedor, RUC, comprobante, orden, glosa o proyecto" @input="buscarLuego" @clear="cargar" />
       <span class="text-xs text-gray-500"><i class="muestra bg-red-100" /> vencido <i class="muestra bg-amber-100 ml-2" /> vence en {{ aviso }} días o menos</span>
     </div>
 
@@ -161,6 +161,7 @@ onMounted(cargar)
             <el-link type="primary" class="font-mono !whitespace-nowrap" title="Ver la orden en PDF" :data-pdf-orden="row.id" @click="pdf(row, 'orden')">{{ row.orden.tipo }} {{ row.orden.numero }}</el-link>
           </template>
         </el-table-column>
+        <el-table-column label="GLOSA" width="175"><template #default="{ row }"><div class="text-xs leading-tight" :title="row.glosa_completa" data-glosa>{{ row.glosa || '—' }}</div></template></el-table-column>
         <el-table-column label="ÁREA" width="120">
           <template #default="{ row }">
             <div class="text-xs leading-tight">{{ row.area || '—' }}</div>

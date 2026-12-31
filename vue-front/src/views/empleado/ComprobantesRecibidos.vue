@@ -171,47 +171,48 @@ onMounted(cargar)
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="N.º / ESTADO" width="105">
+        <el-table-column label="N.º / ESTADO" width="95">
           <template #default="{ row }">
             <div class="font-mono">{{ row.numero_registro }}</div>
             <el-tag size="small" :type="ESTADO_TIPO[row.estado]" :data-estado-comprobante="row.serie_numero">{{ ESTADO_TEXTO[row.estado] }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="ENVIADO" width="100">
+        <el-table-column label="ENVIADO" width="82">
           <template #default="{ row }">
             <div class="text-xs leading-tight">{{ fechaHora(row.enviado_en).fecha }}<br /><span class="text-gray-500">{{ fechaHora(row.enviado_en).hora }}</span></div>
           </template>
         </el-table-column>
-        <el-table-column label="PROVEEDOR" min-width="160">
+        <el-table-column label="PROVEEDOR" min-width="130">
           <template #default="{ row }">
             <div class="font-medium leading-tight">{{ row.proveedor }}</div>
             <div class="text-xs text-gray-500">RUC {{ row.proveedor_ruc }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="PROYECTO" width="100">
+        <el-table-column label="PROYECTO" width="95">
           <template #default="{ row }">
             <span v-if="row.proyecto" :title="row.proyecto_nombre">{{ row.proyecto }}</span>
             <span v-else class="text-xs text-gray-500">CORPORATIVO</span>
           </template>
         </el-table-column>
-        <el-table-column label="N.º DE ORDEN / REQ." width="150">
+        <el-table-column label="N.º DE ORDEN / REQ." width="135">
           <template #default="{ row }">
             <el-link type="primary" class="font-mono !whitespace-nowrap" title="Descargar la orden en PDF" :data-pdf-orden="row.serie_numero"
               @click="descargarOrden(row)">{{ row.tipo_orden_abreviatura }} {{ row.orden_numero }}</el-link>
             <div class="text-xs text-gray-500 font-mono whitespace-nowrap">{{ row.requerimiento_numero?.startsWith('VAL') ? '' : 'Req. ' }}{{ row.requerimiento_numero }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="COMPROBANTE" min-width="140">
+        <el-table-column label="GLOSA" min-width="130"><template #default="{ row }"><div class="text-xs leading-tight" :title="row.glosa_completa" data-glosa>{{ row.glosa || '—' }}</div></template></el-table-column>
+        <el-table-column label="COMPROBANTE" min-width="125">
           <template #default="{ row }">
             <div class="font-medium">{{ row.tipo_comprobante }} {{ row.serie_numero }}</div>
             <div class="text-xs text-gray-500">Emitido {{ fechaCorta(row.fecha_emision) }}</div>
             <div v-if="row.fecha_vencimiento" class="text-xs text-gray-500" data-vencimiento>Vence {{ fechaCorta(row.fecha_vencimiento) }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="MONTO" width="100" align="right">
+        <el-table-column label="MONTO" width="90" align="right">
           <template #default="{ row }"><span :class="row.estado === 'anulado' ? 'line-through text-gray-400' : ''">{{ row.moneda }} {{ dinero(row.monto) }}</span></template>
         </el-table-column>
-        <el-table-column label="DETRACCIÓN" width="160">
+        <el-table-column label="DETRACCIÓN" width="140">
           <template #default="{ row }">
             <div v-if="row.detraccion !== null" class="text-xs leading-tight">
               <div>{{ tasaTexto(row.detraccion_tasa) }} Detr. {{ dinero(row.detraccion) }}</div>
@@ -221,7 +222,7 @@ onMounted(cargar)
             <span v-else class="text-gray-400">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="REVISIÓN" width="150">
+        <el-table-column label="REVISIÓN" width="115">
           <template #default="{ row }">
             <template v-if="row.estado === 'enviado'">
               <el-tag v-if="row.revision" size="small" :type="row.revision.es === 'aprobada' ? 'success' : 'danger'" :title="`${row.revision.por}, ${fechaHora(row.revision.cuando).texto}`" :data-revision="row.serie_numero">{{ row.revision.es === 'aprobada' ? 'APROBADA' : 'RECHAZADA' }}</el-tag>
@@ -237,7 +238,7 @@ onMounted(cargar)
             <span v-else class="text-gray-400">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="GUÍA / INFORME" width="110">
+        <el-table-column label="GUÍA / INFORME" width="100">
           <template #default="{ row }">
             <div v-if="row.guia_recibida" class="text-xs leading-tight text-green-600" data-guia-recibida>Recibida: {{ row.guia_recibida }}</div>
             <div v-if="row.guia_serie" class="text-xs leading-tight">
