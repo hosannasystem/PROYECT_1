@@ -292,7 +292,7 @@ onMounted(cargar)
           <el-table-column label="FECHA DE VALOR" width="86"><template #default="{ row }">{{ row.fijo ? '' : fechaCorta(row.fecha_valor) }}</template></el-table-column>
           <el-table-column label="ORIGEN" min-width="88"><template #default="{ row }"><div class="leading-tight">{{ row.origen }}</div></template></el-table-column>
           <el-table-column label="CONCEPTO" min-width="190">
-            <template #default="{ row }"><div class="leading-tight">{{ row.detalle }}</div><div class="text-xs text-gray-500">{{ row.por }}</div></template>
+            <template #default="{ row }"><div class="leading-tight">{{ row.detalle }}</div><div v-if="row.proveedor" class="text-xs text-gray-500">{{ row.proveedor }}</div></template>
           </el-table-column>
           <el-table-column label="NÚMERO DE OPERACIÓN" min-width="100"><template #default="{ row }"><div class="font-mono leading-tight">{{ row.operacion || '—' }}</div></template></el-table-column>
           <el-table-column label="REFERENCIA" min-width="98"><template #default="{ row }"><div class="leading-tight">{{ row.referencia }}</div></template></el-table-column>
