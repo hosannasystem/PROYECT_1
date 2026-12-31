@@ -18,6 +18,7 @@ use App\Http\Controllers\ChatController;
 use App\Http\Controllers\CodificacionAlmacenController;
 use App\Http\Controllers\ComprobantesProveedorController;
 use App\Http\Controllers\ComprobantesRecibidosController;
+use App\Http\Controllers\ClientesController;
 use App\Http\Controllers\CuentasEmpresaController;
 use App\Http\Controllers\ReportePagosController;
 use App\Http\Controllers\PagosTesoreriaController;
@@ -961,6 +962,12 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::post('/transferencias', [CuentasEmpresaController::class, 'pasar']);
         Route::post('/movimientos/{movimiento}/anular', [CuentasEmpresaController::class, 'anular'])->whereNumber('movimiento');
     });
+    // «Clientes»: quién los registra lo dice la configuración de ingresos (lo revisa el controlador).
+    Route::middleware($mw)->prefix("$actor/clientes")->group(function () {
+        Route::get('/', [ClientesController::class, 'index']);
+        Route::post('/', [ClientesController::class, 'store']);
+        Route::put('/{cliente}', [ClientesController::class, 'update'])->whereNumber('cliente');
+    });
     // «Reporte de pagos»: también Contabilidad (lo revisa el controlador).
     Route::middleware($mw)->prefix("$actor/reporte-pagos")->group(function () {
         Route::get('/', [ReportePagosController::class, 'index']);
@@ -973,7 +980,10 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:tesoreria'])->prefi
     Route::post('/{cuenta}/movimientos/importar', [CuentasEmpresaController::class, 'importar'])->whereNumber('cuenta');
     Route::put('/movimientos/{clase}/{movimiento}', [CuentasEmpresaController::class, 'completar'])->whereIn('clase', ['mano', 'pago'])->whereNumber('movimiento');
 });
-Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->put('staff/cuentas-empresa/transferencias/quien', [CuentasEmpresaController::class, 'configurar']);
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->group(function () {
+    Route::put('staff/cuentas-empresa/transferencias/quien', [CuentasEmpresaController::class, 'configurar']);
+    Route::put('staff/clientes/quien', [ClientesController::class, 'configurar']);
+});
 
 // «Pagar a proveedores»: Tesorería paga lo programado o lo reprograma.
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:tesoreria'])->prefix('empleado/tesoreria/pagos')->group(function () {
