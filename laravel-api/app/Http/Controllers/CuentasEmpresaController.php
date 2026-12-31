@@ -6,13 +6,15 @@ use App\Models\CuentaBancariaProveedor;
 use App\Models\CuentaEmpresa;
 use App\Models\Moneda;
 use App\Models\MovimientoCuenta;
+use App\Models\User;
+use App\Services\AprobacionPrecios;
 use App\Services\CuentasEmpresa;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
-/** «Cuentas de la empresa»: Tesorería las lleva; el gerente y el administrador corporativo solo miran. */
+/** «Cuentas de la empresa»: el gerente y el administrador corporativo las crean; Tesorería registra sus movimientos. */
 class CuentasEmpresaController extends Controller
 {
     public function index(Request $request)
@@ -21,7 +23,7 @@ class CuentasEmpresaController extends Controller
         $empresa = $request->user()->empresa_id;
         $cuentas = CuentasEmpresa::lista($empresa);
 
-        return response()->json(['data' => $cuentas, 'edita' => CuentasEmpresa::edita($request->user()), 'hoy' => CuentasEmpresa::hoy(),
+        return response()->json(['data' => $cuentas, 'edita' => CuentasEmpresa::edita($request->user()), 'administra' => CuentasEmpresa::administra($request->user()), 'hoy' => CuentasEmpresa::hoy(),
             'totales' => $cuentas->groupBy('moneda')->sortKeys()->map(fn ($f, $m) => ['moneda' => $m, 'saldo' => round($f->sum('saldo'), 2), 'cuentas' => $f->count()])->values(),
             'monedas' => Moneda::where('empresa_id', $empresa)->where('activo', true)->orderBy('id')->get(['id', 'codigo', 'simbolo']), 'tipos' => CuentaEmpresa::TIPOS, 'bancos' => CuentaBancariaProveedor::BANCOS_SUGERIDOS]);
     }
@@ -91,31 +93,41 @@ class CuentasEmpresaController extends Controller
 
     private function guardar(Request $request, CuentaEmpresa $c)
     {
+        abort_unless(CuentasEmpresa::administra($request->user()), 403, 'Las cuentas las crean y corrigen el gerente y el administrador corporativo.');
         $empresa = $request->user()->empresa_id;
         $d = $request->validate([
             'banco' => ['required', 'string', 'max:100'],
             'tipo' => ['required', Rule::in(CuentaEmpresa::TIPOS)],
             'numero' => ['required', 'string', 'max:30', 'regex:/^\s*[A-Za-z0-9][A-Za-z0-9\- ]*$/'],
             'cci' => ['nullable', 'regex:/^\d{20}$/'],
+            'codigo' => ['required', 'string', 'max:15', 'regex:/^\s*[A-Za-z0-9][A-Za-z0-9\- ]*$/'],
+            'cuenta_contable' => ['required', 'string', 'max:20', 'regex:/^\s*[0-9][0-9.]*\s*$/'],
             'moneda_id' => ['required', Rule::exists('monedas', 'id')->where('empresa_id', $empresa)],
             'saldo_inicial' => ['required', 'numeric', 'between:-999999999999,999999999999', 'decimal:0,2'],
             'saldo_fecha' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.CuentasEmpresa::hoy()],
             'activo' => ['required', 'boolean'],
         ], ['banco.*' => 'Escribe el banco.', 'tipo.*' => 'Elige el tipo de cuenta.', 'numero.required' => 'Escribe el número de cuenta.', 'numero.*' => 'El número lleva hasta 30 letras, números o guiones.', 'cci.*' => 'El CCI tiene 20 dígitos.', 'moneda_id.*' => 'Elige la moneda.',
+            'codigo.required' => 'Escribe el código de la cuenta (ej.: BCP1).', 'codigo.*' => 'El código lleva hasta 15 letras, números o guiones.', 'cuenta_contable.required' => 'Escribe la cuenta contable (ej.: 1012).', 'cuenta_contable.*' => 'La cuenta contable lleva solo números y puntos, hasta 20.',
             'saldo_inicial.*' => 'Escribe el saldo inicial, con hasta 2 decimales.', 'saldo_fecha.before_or_equal' => 'La fecha del saldo no puede ser futura.', 'saldo_fecha.*' => 'Escribe la fecha del saldo.']);
         $d['banco'] = $this->texto($d['banco'], 'banco', 'Escribe el banco.');
         $d['numero'] = mb_strtoupper(preg_replace('/\s+/u', '', $d['numero']));
-        $quien = CuentasEmpresa::tesorero($request->user());
+        $d['codigo'] = mb_strtoupper(preg_replace('/\s+/u', '', $d['codigo']));
+        $d['cuenta_contable'] = trim($d['cuenta_contable']);
+        $u = $request->user();
+        $quien = $u instanceof User ? $u->name : AprobacionPrecios::administradoresCorporativos($empresa)->where('cuenta_empleado_id', $u->id)->firstOrFail()->nombre_completo;
 
         DB::transaction(function () use ($c, $d, $empresa, $quien) {
             DB::table('empresas')->where('id', $empresa)->lockForUpdate()->first();
             if (CuentaEmpresa::where('empresa_id', $empresa)->where('banco', $d['banco'])->where('numero', $d['numero'])->when($c->exists, fn ($q) => $q->whereKeyNot($c->id))->exists()) {
                 $this->error('numero', 'Esa cuenta ya está registrada.');
             }
+            if (CuentaEmpresa::where('empresa_id', $empresa)->where('codigo', $d['codigo'])->when($c->exists, fn ($q) => $q->whereKeyNot($c->id))->exists()) {
+                $this->error('codigo', 'Ese código ya lo tiene otra cuenta.');
+            }
             if ($c->exists && (int) $d['moneda_id'] !== $c->moneda_id && (DB::table('pagos_proveedor')->where('cuenta_empresa_id', $c->id)->exists() || DB::table('movimientos_cuenta')->where('cuenta_empresa_id', $c->id)->orWhere('destino_id', $c->id)->exists())) {
                 $this->error('moneda_id', 'Ya tiene movimientos: su moneda no se cambia.');
             }
-            $c->forceFill($d + ['cci' => null, 'empresa_id' => $empresa, 'actualizado_nombre' => $quien->nombre_completo])->save();
+            $c->forceFill($d + ['cci' => null, 'empresa_id' => $empresa, 'actualizado_nombre' => $quien])->save();
         });
 
         return response()->json(['message' => 'Cuenta guardada.', 'id' => $c->id], $c->wasRecentlyCreated ? 201 : 200);

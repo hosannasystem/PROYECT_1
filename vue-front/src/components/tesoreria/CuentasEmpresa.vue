@@ -7,17 +7,18 @@ import { fechaCorta } from '@/utils/requerimiento'
 import { dinero } from '@/utils/orden'
 
 /**
- * «Cuentas de la empresa»: cada cuenta con su saldo y, al elegirla, sus
- * movimientos. Tesorería las registra y anota ingresos, egresos y
- * transferencias; los pagos a proveedores entran solos desde «Pagar a
- * proveedores». El gerente y el administrador corporativo solo miran.
+ * «Cuentas de la empresa»: la tabla de cuentas con su saldo y, al elegir una,
+ * sus movimientos. Las crean el gerente y el administrador corporativo;
+ * Tesorería anota ingresos, egresos y transferencias. Los pagos a proveedores
+ * entran solos desde «Pagar a proveedores».
  */
 const props = defineProps({ quien: { type: String, required: true } }) // 'empleado' | 'staff'
 
 const cuentas = ref([])
 const totales = ref([])
 const opciones = ref({ monedas: [], tipos: [], bancos: [] })
-const edita = ref(false)
+const edita = ref(false) // registra movimientos (Tesorería)
+const administra = ref(false) // crea y corrige cuentas
 const hoy = ref('')
 const cargando = ref(true)
 const elegida = ref(null) // id
@@ -34,6 +35,7 @@ async function cargar() {
     cuentas.value = r.data
     totales.value = r.totales
     edita.value = r.edita
+    administra.value = r.administra
     hoy.value = r.hoy
     opciones.value = { monedas: r.monedas, tipos: r.tipos, bancos: r.bancos }
     if (!actual.value) elegida.value = r.data[0]?.id ?? null
@@ -77,8 +79,8 @@ const cuenta = ref({})
 function abrirCuenta(c) {
   cuentaId.value = c?.id ?? null
   cuenta.value = c
-    ? { banco: c.banco, tipo: c.tipo, numero: c.numero, cci: c.cci || '', moneda_id: c.moneda_id, saldo_inicial: c.saldo_inicial, saldo_fecha: c.saldo_fecha, activo: c.activo }
-    : { banco: '', tipo: 'CORRIENTE', numero: '', cci: '', moneda_id: opciones.value.monedas[0]?.id ?? null, saldo_inicial: 0, saldo_fecha: hoy.value, activo: true }
+    ? { banco: c.banco, tipo: c.tipo, numero: c.numero, cci: c.cci || '', codigo: c.codigo || '', cuenta_contable: c.cuenta_contable || '', moneda_id: c.moneda_id, saldo_inicial: c.saldo_inicial, saldo_fecha: c.saldo_fecha, activo: c.activo }
+    : { banco: '', tipo: 'CORRIENTE', numero: '', cci: '', codigo: '', cuenta_contable: '', moneda_id: opciones.value.monedas[0]?.id ?? null, saldo_inicial: 0, saldo_fecha: hoy.value, activo: true }
   errores.value = {}
   cuentaVisible.value = true
 }
@@ -87,7 +89,7 @@ async function guardarCuenta() {
   guardando.value = true
   errores.value = {}
   try {
-    const r = await guardarCuentaEmpresa(cuentaId.value, { ...cuenta.value, cci: cuenta.value.cci.replace(/\s/g, '') || null })
+    const r = await guardarCuentaEmpresa(props.quien, cuentaId.value, { ...cuenta.value, cci: cuenta.value.cci.replace(/\s/g, '') || null })
     ElMessage.success(r.message)
     cuentaVisible.value = false
     elegida.value = r.id
@@ -162,10 +164,10 @@ onMounted(cargar)
       <div>
         <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Cuentas de la empresa</h2>
         <p class="text-sm text-gray-500 dark:text-gray-400">
-          El saldo de cada cuenta y lo que entró y salió. Los pagos a proveedores se descuentan solos.
+          Elige una cuenta para ver lo que entró y salió. Los pagos a proveedores se descuentan solos.
         </p>
       </div>
-      <el-button v-if="edita" type="primary" :icon="Plus" data-nueva-cuenta @click="abrirCuenta(null)">Nueva cuenta</el-button>
+      <el-button v-if="administra" type="primary" :icon="Plus" data-nueva-cuenta @click="abrirCuenta(null)">Nueva cuenta</el-button>
     </div>
 
     <div v-loading="cargando" class="min-h-24">
@@ -175,16 +177,23 @@ onMounted(cargar)
         </span>
       </div>
 
-      <div v-if="cuentas.length" class="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <button v-for="c in cuentas" :key="c.id" type="button" :data-cuenta="c.numero" :aria-pressed="c.id === elegida"
-          class="rounded-xl bg-white p-3 text-left ring-1 dark:bg-gray-900" :class="[c.id === elegida ? 'ring-2 ring-brand-primary' : 'ring-gray-200 hover:ring-gray-400 dark:ring-gray-700', c.activo ? '' : 'opacity-60']" @click="elegir(c.id)">
-          <div class="flex items-center justify-between gap-2"><b>{{ c.banco }}</b><el-tag v-if="!c.activo" size="small" type="info">Inactiva</el-tag></div>
-          <div class="text-xs text-gray-500">{{ c.tipo }} · {{ c.numero }}</div>
-          <div class="mt-1 text-lg font-semibold" :class="c.saldo < 0 ? 'text-red-600' : 'text-[#0070c0]'" data-saldo>{{ c.moneda }} {{ dinero(c.saldo) }}</div>
-        </button>
-      </div>
+      <el-table v-if="cuentas.length" :data="cuentas" row-key="id" class="tabla-excel mb-4 cursor-pointer" size="small" border data-tabla-cuentas
+        :row-class-name="({ row }) => (row.id === elegida ? 'fila-elegida' : row.activo ? '' : 'opacity-60')" @row-click="(row) => elegir(row.id)">
+        <el-table-column label="ÍTEM" type="index" width="55" align="center" />
+        <el-table-column label="NOMBRE DEL BANCO" min-width="160">
+          <template #default="{ row }"><button type="button" class="text-left font-semibold" :data-cuenta="row.numero" :aria-pressed="row.id === elegida" @click.stop="elegir(row.id)">{{ row.banco }}</button> <el-tag v-if="!row.activo" size="small" type="info">Inactiva</el-tag></template>
+        </el-table-column>
+        <el-table-column label="TIPO" width="110" prop="tipo" />
+        <el-table-column label="NÚMERO DE CUENTA" min-width="150" prop="numero" />
+        <el-table-column label="CCI" min-width="170"><template #default="{ row }">{{ row.cci || '—' }}</template></el-table-column>
+        <el-table-column label="MONEDA" width="80" align="center" prop="moneda_codigo" />
+        <el-table-column label="CÓDIGO DE CUENTA BANCARIA" width="120" align="center"><template #default="{ row }">{{ row.codigo || '—' }}</template></el-table-column>
+        <el-table-column label="CUENTA CONTABLE" width="105" align="center"><template #default="{ row }">{{ row.cuenta_contable || '—' }}</template></el-table-column>
+        <el-table-column label="SALDO" width="135" align="right"><template #default="{ row }"><b :class="row.saldo < 0 ? 'text-red-600' : 'text-[#0070c0]'" :data-saldo="row.numero">{{ row.moneda }} {{ dinero(row.saldo) }}</b></template></el-table-column>
+        <el-table-column v-if="administra" label="" width="80" align="center"><template #default="{ row }"><el-link type="primary" class="!text-xs" :icon="Edit" :data-editar-cuenta="row.numero" @click.stop="abrirCuenta(row)">Editar</el-link></template></el-table-column>
+      </el-table>
       <div v-else-if="!cargando" class="rounded-2xl bg-white p-8 text-center text-sm text-gray-500 ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70" data-vacio>
-        {{ edita ? 'Todavía no hay cuentas. Presiona «Nueva cuenta» y escribe su saldo inicial.' : 'Tesorería todavía no registra las cuentas de la empresa.' }}
+        {{ administra ? 'Todavía no hay cuentas. Presiona «Nueva cuenta» y escribe su saldo inicial.' : 'Todavía no hay cuentas. Las crean el gerente o el administrador corporativo.' }}
       </div>
 
       <section v-if="actual" class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
@@ -198,7 +207,6 @@ onMounted(cargar)
           <el-date-picker v-model="rango" type="daterange" size="small" value-format="YYYY-MM-DD" format="DD/MM/YYYY" class="!w-64 !grow-0" range-separator="a"
             start-placeholder="Últimos 90 días" end-placeholder="hasta hoy" @change="cargarMovimientos" />
           <template v-if="edita">
-            <el-button size="small" :icon="Edit" data-editar-cuenta @click="abrirCuenta(actual)">Editar cuenta</el-button>
             <el-button v-if="actual.activo" size="small" type="primary" :icon="Plus" data-nuevo-movimiento @click="abrirMovimiento">Registrar movimiento</el-button>
           </template>
         </header>
@@ -235,7 +243,9 @@ onMounted(cargar)
             <el-select v-model="cuenta.tipo" class="w-full"><el-option v-for="t in opciones.tipos" :key="t" :value="t" :label="t" /></el-select>
           </el-form-item>
           <el-form-item label="Número de cuenta" :error="err('numero')"><el-input v-model="cuenta.numero" maxlength="30" data-numero /></el-form-item>
-          <el-form-item label="CCI (opcional)" :error="err('cci')"><el-input v-model="cuenta.cci" maxlength="24" placeholder="20 dígitos" /></el-form-item>
+          <el-form-item label="CCI (opcional)" :error="err('cci')"><el-input v-model="cuenta.cci" maxlength="24" placeholder="20 dígitos" data-cci /></el-form-item>
+          <el-form-item label="Código de cuenta bancaria" :error="err('codigo')"><el-input v-model="cuenta.codigo" maxlength="15" placeholder="Ej.: BCP1" data-codigo /></el-form-item>
+          <el-form-item label="Cuenta contable" :error="err('cuenta_contable')"><el-input v-model="cuenta.cuenta_contable" maxlength="20" placeholder="Ej.: 1012" data-contable /></el-form-item>
           <el-form-item label="Moneda" :error="err('moneda_id')">
             <el-select v-model="cuenta.moneda_id" class="w-full"><el-option v-for="m in opciones.monedas" :key="m.id" :value="m.id" :label="`${m.codigo} (${m.simbolo})`" /></el-select>
           </el-form-item>
@@ -291,5 +301,8 @@ onMounted(cargar)
   font-weight: 600;
   font-size: 11px;
   line-height: 1.2;
+}
+.tabla-excel :deep(.fila-elegida td.el-table__cell) {
+  background-color: color-mix(in srgb, var(--el-color-primary) 12%, transparent) !important;
 }
 </style>

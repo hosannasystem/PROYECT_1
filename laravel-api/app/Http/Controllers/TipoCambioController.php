@@ -13,7 +13,7 @@ use Illuminate\Validation\ValidationException;
 /**
  * Tipo de cambio de la empresa (soles por 1 dólar, uno por día). Lo
  * administran el gerente (permiso tipos_cambio.administrar, rutas
- * /staff) y, más adelante, los empleados con Logística o Contabilidad
+ * /staff) y los empleados con Logística, Contabilidad o Tesorería
  * (rutas /empleado). Cada uno solo ve y toca los de su empresa.
  * Se trabaja por mes (`mes` = AAAA-MM). Pantalla tipo Excel: se agregan
  * o corrigen varias filas y se guardan juntas (todo o nada). No hay

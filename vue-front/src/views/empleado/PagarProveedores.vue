@@ -265,14 +265,14 @@ onMounted(cargar)
         <el-form label-position="top" @submit.prevent>
           <el-form-item v-if="propias.length" label="Sale de la cuenta" :error="errores.cuenta_empresa_id?.[0]">
             <el-select v-model="form.cuenta_empresa_id" class="w-full" placeholder="Elige la cuenta de la empresa" data-sale-de>
-              <el-option v-for="c in propias" :key="c.id" :value="c.id" :label="`${c.banco} · ${c.tipo} · ${c.numero} · ${c.moneda} ${dinero(c.saldo)}`" />
+              <el-option v-for="c in propias" :key="c.id" :value="c.id" :label="`${c.codigo ? `${c.codigo} · ` : ''}${c.banco} · ${c.tipo} · ${c.numero} · ${c.moneda} ${dinero(c.saldo)}`" />
             </el-select>
             <div v-if="propia" class="text-xs" :class="quedaria < 0 ? 'font-semibold text-red-600' : 'text-gray-500'" data-quedaria>
               <template v-if="yaIncluido">El saldo inicial es del {{ fechaCorta(propia.saldo_fecha) }}: este pago es anterior y no lo cambia.</template>
               <template v-else>{{ quedaria < 0 ? 'El saldo no alcanza: quedaría en' : 'Quedaría en' }} {{ propia.moneda }} {{ dinero(quedaria) }}</template>
             </div>
           </el-form-item>
-          <p v-else class="mb-3 text-xs text-amber-600" data-sin-cuentas>Registra tus cuentas en «Cuentas de la empresa» para llevar el saldo.</p>
+          <p v-else class="mb-3 text-xs text-amber-600" data-sin-cuentas>Para llevar el saldo, pide al gerente o al administrador corporativo que cree las cuentas de la empresa.</p>
           <el-form-item v-if="propia && !propia.misma_moneda" :label="`Cuánto salió de la cuenta (${propia.moneda})`" :error="errores.monto_cuenta?.[0]">
             <el-input-number v-model="form.monto_cuenta" :min="0" :precision="2" :controls="false" class="!w-full" data-monto-cuenta />
           </el-form-item>
