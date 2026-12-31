@@ -39,6 +39,11 @@ class Area extends Model
 
     public const MODULO_CONTROL_PROYECTO = 'control_proyecto';
 
+    /** Tesorería: paga a los proveedores (solo corporativa). */
+    public const TESORERIA = 'Tesorería';
+
+    public const MODULO_TESORERIA = 'tesoreria';
+
     /** Áreas con las que empieza cada empresa (de sus hojas de Excel). */
     public const AREAS_INICIALES = [
         self::TIPO_CORPORATIVO => [
@@ -48,6 +53,7 @@ class Area extends Model
             'Almacenero principal',
             'Logístico',
             'Asistente administrativo',
+            self::TESORERIA,
         ],
         self::TIPO_PROYECTO => [
             'Control de calidad',
@@ -75,6 +81,7 @@ class Area extends Model
         'almacen' => 'Almacén',
         'logistica' => 'Logística',
         'contabilidad' => 'Contabilidad',
+        self::MODULO_TESORERIA => 'Tesorería',
         'administracion' => 'Administración',
         'recursos_humanos' => 'Recursos Humanos',
         'planillas' => 'Planillas',
@@ -87,12 +94,16 @@ class Area extends Model
     /** Los que solo puede usar un área de proyecto (nunca una corporativa). */
     public const MODULOS_SOLO_PROYECTO = [self::MODULO_JEFE_EQUIPOS, self::MODULO_ASISTENTE_EQUIPOS, self::MODULO_CONTROLADOR];
 
+    /** Los que solo puede usar un área corporativa. */
+    public const MODULOS_SOLO_CORPORATIVO = [self::MODULO_TESORERIA];
+
     /** Áreas iniciales que ya vienen con módulos marcados. */
     public const MODULOS_INICIALES = [
         'Almacenero principal' => ['almacen'],
         'Almacenero de obra' => ['almacen'],
         'Logístico' => ['logistica'],
         'Contabilidad' => ['contabilidad'],
+        self::TESORERIA => [self::MODULO_TESORERIA],
         'Administrador corporativo' => ['administracion'],
         'Administrador de obra' => ['administracion'],
         'Recursos humanos' => ['recursos_humanos'],

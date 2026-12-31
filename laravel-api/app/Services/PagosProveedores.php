@@ -7,8 +7,10 @@ use App\Models\CondicionPago;
 use App\Models\CuentaEmpleado;
 use App\Models\EnvioAlmacen;
 use App\Models\Orden;
+use App\Models\PagoProveedor;
 use App\Models\ProgramacionPago;
 use App\Models\Requerimiento;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -19,7 +21,7 @@ use Illuminate\Validation\ValidationException;
  * proveedores y todavía no se pagan. Solo se programa lo que aprobó el
  * administrador corporativo (RevisionComprobantes), una vez por comprobante.
  * El vencimiento corre desde la emisión, con los días de la condición de
- * pago de la orden.
+ * pago de la orden. Lo que ya pagó Tesorería (PagosTesoreria) sale de la lista.
  */
 class PagosProveedores
 {
@@ -31,18 +33,28 @@ class PagosProveedores
 
     public static function lista(int $empresaId, string $buscar = ''): array
     {
-        $todas = Comprobante::where('empresa_id', $empresaId)->where('estado', Comprobante::ENVIADO)
-            ->with(['proveedor:id,codigo,ruc,razon_social', 'moneda:id,codigo,simbolo', 'programacion',
-                'orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio,area_nombre', 'valorizacion:id,numero', 'proyecto:id,codigo,nombre', 'envioAlmacen', 'enviosAlmacen'])])
-            ->get();
-        $dias = CondicionPago::where('empresa_id', $empresaId)->pluck('dias', 'id');
-        $texto = mb_strtoupper(trim($buscar));
         // Primero lo que vence antes.
-        $filas = $todas->map(fn (Comprobante $c) => self::fila($c, $dias))
-            ->filter(fn ($f) => $texto === '' || collect([$f['registro'], $f['serie'].'-'.$f['numero'], $f['orden']['numero'], $f['origen'], $f['proveedor'], $f['ruc'], $f['proyecto'], $f['programacion']['numero'] ?? ''])->contains(fn ($x) => str_contains(mb_strtoupper((string) $x), $texto)))
+        $filas = self::filas(self::base($empresaId)->whereDoesntHave('programacion', fn ($q) => $q->whereNotNull('pagado_en'))->get(), $empresaId, $buscar)
             ->sortBy([['vencimiento', 'asc'], ['id', 'asc']])->values();
 
         return ['data' => $filas, 'conteo' => $filas->countBy('situacion'), 'totales' => self::totales($filas), 'hoy' => self::hoy(), 'aviso' => self::AVISO];
+    }
+
+    /** Los comprobantes que enviaron los proveedores, con todo lo que usa cada fila. */
+    public static function base(int $empresaId): Builder
+    {
+        return Comprobante::where('empresa_id', $empresaId)->where('estado', Comprobante::ENVIADO)
+            ->with(['proveedor:id,codigo,ruc,razon_social', 'moneda:id,codigo,simbolo', 'programacion', 'pagos',
+                'orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio,area_nombre', 'valorizacion:id,numero', 'proyecto:id,codigo,nombre', 'envioAlmacen', 'enviosAlmacen'])]);
+    }
+
+    public static function filas(Collection $todas, int $empresaId, string $buscar): Collection
+    {
+        $dias = CondicionPago::where('empresa_id', $empresaId)->pluck('dias', 'id');
+        $texto = mb_strtoupper(trim($buscar));
+
+        return $todas->map(fn (Comprobante $c) => self::fila($c, $dias))
+            ->filter(fn ($f) => $texto === '' || collect([$f['registro'], $f['serie'].'-'.$f['numero'], $f['orden']['numero'], $f['origen'], $f['proveedor'], $f['ruc'], $f['proyecto'], $f['programacion']['numero'] ?? '', $f['pagos']['proveedor']['operacion'] ?? '', $f['pagos']['detraccion']['operacion'] ?? ''])->contains(fn ($x) => str_contains(mb_strtoupper((string) $x), $texto)));
     }
 
     public static function programar(CuentaEmpleado $cuenta, int $id, string $fecha): array
@@ -60,6 +72,8 @@ class PagosProveedores
                 $anio = (int) substr(self::hoy(), 0, 4);
                 $p->forceFill(['empresa_id' => $c->empresa_id, 'comprobante_id' => $c->id, 'anio' => $anio, 'correlativo' => ProgramacionPago::siguienteCorrelativo($c->empresa_id, $anio), 'vencimiento' => self::vencimiento($c, self::diasDe($c->orden))]);
             }
+            abort_if($c->pagos->isNotEmpty(), 409, 'Tesorería ya registró un pago de este comprobante.');
+            abort_if($p->reprogramada_para !== null, 409, 'Tesorería ya reprogramó este pago: la fecha la cambia Tesorería.');
             // Cambiar la fecha no cambia el número.
             $p->forceFill(['fecha' => $fecha, 'programado_por' => $quien->id, 'programado_nombre' => $quien->nombre_completo])->save();
 
@@ -75,6 +89,7 @@ class PagosProveedores
         DB::transaction(function () use ($empresaId, $id) {
             $c = self::buscar($empresaId, $id, true);
             abort_unless($c->programacion !== null, 409, 'Este comprobante no tiene su pago programado.');
+            abort_if($c->pagos->isNotEmpty(), 409, 'Tesorería ya registró un pago de este comprobante.');
             $c->programacion->delete();
         });
 
@@ -86,7 +101,7 @@ class PagosProveedores
         return Comprobante::where('empresa_id', $empresaId)->where('estado', '<>', Comprobante::BORRADOR)->when($bloquear, fn ($q) => $q->lockForUpdate())->find($id) ?? abort(404, 'Ese comprobante no existe.');
     }
 
-    private static function una(int $id): array
+    public static function una(int $id): array
     {
         $c = Comprobante::findOrFail($id);
 
@@ -97,6 +112,8 @@ class PagosProveedores
     {
         $o = $c->orden;
         $p = $c->programacion;
+        $pago = fn (string $tipo) => ($x = $c->pagoVigente($tipo)) ? ['fecha' => $x->fecha->toDateString(), 'monto' => (float) $x->monto, 'banco' => $x->banco, 'cuenta' => $x->cuenta, 'operacion' => $x->operacion, 'por' => $x->registrado_nombre] : null;
+        $pagos = ['proveedor' => $pago(PagoProveedor::PROVEEDOR), 'detraccion' => $pago(PagoProveedor::DETRACCION)];
         $credito = (int) ($dias[$o->condicion_pago_id] ?? 0);
         $vence = $p?->vencimiento->toDateString() ?? self::vencimiento($c, $credito);
         $situacion = match (true) {
@@ -126,6 +143,9 @@ class PagosProveedores
                 ->map(fn (EnvioAlmacen $e) => ['serie' => $e->guia_serie, 'numero' => $e->guia_numero, 'fecha' => $e->guia_fecha?->toDateString()])->values(),
             'revision' => $c->revision ? ['es' => $c->revision, 'motivo' => $c->revision_motivo, 'por' => $c->revisado_nombre, 'cuando' => $c->revisado_en->toIso8601String()] : null,
             'programacion' => $p ? ['numero' => $p->numero, 'fecha' => $p->fecha->toDateString(), 'por' => $p->programado_nombre] : null,
+            'reprogramacion' => $p?->reprogramada_para ? ['fecha' => $p->reprogramada_para->toDateString(), 'comentario' => $p->comentario, 'por' => $p->reprogramada_nombre, 'cuando' => $p->reprogramada_en->toIso8601String()] : null,
+            'fecha_pago' => $p?->fechaDePago(), 'pagos' => $pagos, 'pagado' => $p?->pagado_en !== null,
+            'por_pagar' => $pagos['proveedor'] ? 0.0 : (float) ($c->corriente ?? $c->monto), 'detraccion_por_pagar' => $c->detraccion === null || $pagos['detraccion'] ? 0.0 : (float) $c->detraccion,
         ];
     }
 
@@ -133,11 +153,11 @@ class PagosProveedores
     private static function totales(Collection $filas): Collection
     {
         $hoy = self::hoy();
-        $suma = fn (Collection $f) => ['monto' => round($f->sum('a_pagar'), 2), 'cantidad' => $f->count()];
+        $suma = fn (Collection $f) => ['monto' => round($f->sum('por_pagar'), 2), 'cantidad' => $f->count()];
 
         return $filas->where('situacion', '<>', 'rechazada')->groupBy('moneda')->sortKeys()->map(fn (Collection $f, string $moneda) => ['moneda' => $moneda,
             'por_revisar' => $suma($f->where('situacion', 'por_revisar')), 'por_programar' => $suma($f->where('situacion', 'por_programar')), 'programado' => $suma($f->where('situacion', 'programado')),
-            'vencido' => $suma($f->filter(fn ($x) => $x['vencimiento'] < $hoy)), 'detraccion' => round($f->sum('detraccion'), 2)])->values();
+            'vencido' => $suma($f->filter(fn ($x) => $x['vencimiento'] < $hoy && $x['por_pagar'] > 0)), 'detraccion' => round($f->sum('detraccion'), 2)])->values();
     }
 
     private static function vencimiento(Comprobante $c, int $dias): string
@@ -150,7 +170,7 @@ class PagosProveedores
         return (int) CondicionPago::whereKey($o->condicion_pago_id)->value('dias');
     }
 
-    private static function hoy(): string
+    public static function hoy(): string
     {
         return Carbon::now(Requerimiento::ZONA)->toDateString();
     }

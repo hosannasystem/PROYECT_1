@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Comprobante;
 use App\Models\CorreoRecepcion;
 use App\Models\Orden;
+use App\Models\PagoProveedor;
 use App\Models\Proveedor;
 use App\Models\Requerimiento;
 use App\Models\TipoComprobante;
@@ -104,7 +105,7 @@ class ComprobantesProveedorController extends Controller
                         ->orWhereHas('orden', fn ($o) => $this->porNumeroOrden($o, $buscar)));
                 }
             })
-            ->with(['orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero']), 'moneda:id,codigo,simbolo'])
+            ->with(['orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero']), 'moneda:id,codigo,simbolo', 'pagos'])
             ->orderByDesc('id')
             ->paginate((int) ($f['por_pagina'] ?? 20));
 
@@ -324,6 +325,9 @@ class ComprobantesProveedorController extends Controller
             'informe_fecha' => $c->informe_fecha?->format('Y-m-d'),
             // Si el administrador lo rechazó: por qué.
             'motivo_rechazo' => $c->revision === Comprobante::RECHAZADA ? $c->revision_motivo : null,
+            // Lo que ya le pagaron: al proveedor y su detracción.
+            'pago' => self::pago($c, PagoProveedor::PROVEEDOR),
+            'pago_detraccion' => self::pago($c, PagoProveedor::DETRACCION),
             'enviado_en' => $c->enviado_en?->toIso8601String(),
             'archivos' => array_values($c->archivos ?? []),
             'correos_enviados' => count($c->correo_destinos ?? []),
@@ -331,6 +335,13 @@ class ComprobantesProveedorController extends Controller
             'motivo_anulacion' => $c->motivo_anulacion,
             'anulado_en' => $c->anulado_en?->toIso8601String(),
         ];
+    }
+
+    private static function pago(Comprobante $c, string $tipo): ?array
+    {
+        $p = $c->pagoVigente($tipo);
+
+        return $p ? ['fecha' => $p->fecha->toDateString(), 'monto' => (float) $p->monto, 'banco' => $p->banco, 'operacion' => $p->operacion] : null;
     }
 
     /** Por qué todavía no se pueden enviar comprobantes (o null si sí). */

@@ -75,6 +75,8 @@ const mostrar = (cual, row) => { ventana.value = { cual, row } }
 const cuantosDocumentos = (row) => row.guias_proveedor.length + row.guias_empresa.length + (row.informe ? 1 : 0) + (row.valorizacion ? 1 : 0)
 
 // ---------- Programar ----------
+// Con algo ya pagado no se toca; si Tesorería la reprogramó, la fecha es suya.
+const conPago = (row) => !!(row.pagos.proveedor || row.pagos.detraccion)
 const programando = ref(null)
 const fecha = ref('')
 const guardando = ref(false)
@@ -119,7 +121,7 @@ onMounted(cargar)
       <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Programar pagos</h2>
       <p class="text-sm text-gray-500 dark:text-gray-400">
         Comprobantes de proveedores pendientes de pago, primero lo que vence antes. Se programan los que ya aprobó el
-        administrador corporativo.
+        administrador corporativo; cuando Tesorería los paga, salen de esta lista.
       </p>
     </div>
 
@@ -206,7 +208,7 @@ onMounted(cargar)
           <template #default="{ row }">
             <template v-if="row.programacion">
               <div class="font-mono font-semibold" :title="`Programó: ${row.programacion.por}`" :data-numero="row.id">{{ row.programacion.numero }}</div>
-              <el-link type="danger" class="!text-xs" :data-quitar="row.id" @click="quitar(row)">Quitar</el-link>
+              <el-link v-if="!conPago(row)" type="danger" class="!text-xs" :data-quitar="row.id" @click="quitar(row)">Quitar</el-link>
             </template>
             <el-button v-else-if="row.situacion === 'por_programar'" type="primary" size="small" :data-programar="row.id" @click="abrirProgramar(row)">Programar</el-button>
             <span v-else class="text-gray-400">—</span>
@@ -216,15 +218,27 @@ onMounted(cargar)
           <template #default="{ row }">
             <template v-if="row.programacion">
               <div>{{ fechaCorta(row.programacion.fecha) }}</div>
-              <el-link type="primary" class="!text-xs" :data-cambiar="row.id" @click="abrirProgramar(row)">Cambiar</el-link>
+              <el-link v-if="!conPago(row) && !row.reprogramacion" type="primary" class="!text-xs" :data-cambiar="row.id" @click="abrirProgramar(row)">Cambiar</el-link>
             </template>
             <span v-else class="text-gray-400">—</span>
           </template>
         </el-table-column>
-        <!-- Las llena el tesorero (fase 3). -->
+        <!-- Las llena Tesorería en «Pagar a proveedores». -->
         <el-table-column label="TESORERÍA" align="center" class-name="tesoreria">
-          <el-table-column label="FECHA DE REPROGRAMACIÓN" width="135" align="center"><span class="text-gray-400">—</span></el-table-column>
-          <el-table-column label="COMENTARIO" width="120" align="center"><span class="text-gray-400">—</span></el-table-column>
+          <el-table-column label="FECHA DE REPROGRAMACIÓN" width="135" align="center">
+            <template #default="{ row }">
+              <span v-if="row.reprogramacion" class="font-semibold text-amber-600" :title="`${row.reprogramacion.por}, ${fechaHora(row.reprogramacion.cuando).texto}`" :data-reprogramada="row.id">{{ fechaCorta(row.reprogramacion.fecha) }}</span>
+              <span v-else class="text-gray-400">—</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="COMENTARIO" width="170">
+            <template #default="{ row }">
+              <div v-if="row.reprogramacion" class="text-xs leading-tight">{{ row.reprogramacion.comentario }}</div>
+              <div v-if="row.pagos.proveedor" class="text-xs font-semibold leading-tight text-green-600">Pagado, falta la detracción</div>
+              <div v-if="row.pagos.detraccion" class="text-xs font-semibold leading-tight text-green-600">Detracción pagada, falta el proveedor</div>
+              <span v-if="!row.reprogramacion && !row.pagos.proveedor && !row.pagos.detraccion" class="text-gray-400">—</span>
+            </template>
+          </el-table-column>
         </el-table-column>
       </el-table>
     </section>

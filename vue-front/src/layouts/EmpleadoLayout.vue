@@ -75,6 +75,7 @@ const MODULOS_MENU = {
     PROVEEDORES,
   ],
   contabilidad: [TIPO_CAMBIO],
+  tesoreria: [{ to: '/empleado/pagar-proveedores', label: 'Pagar a proveedores', icon: Wallet }],
   recursos_humanos: [{ to: '/empleado/trabajadores', label: 'Trabajadores de obra', icon: User }, { to: '/empleado/ingreso-trabajadores', label: 'Ingreso de trabajadores', icon: UserFilled }, { to: '/empleado/tareo', label: 'Tareo', icon: Calendar }, { to: '/empleado/rooster', label: 'Rooster', icon: Timer }, { to: '/empleado/rrhh-configuracion', label: 'Configuración de RRHH', icon: Setting }],
   administracion: [REQUERIMIENTOS, { to: '/empleado/conformidad-almacen', label: 'Conformidad de almacén', icon: Finished }, TIPOS_REQUERIMIENTO, { to: '/empleado/tipos-compra', label: 'Tipos de compra', icon: ShoppingCart }, MATERIALES, PROVEEDORES],
   equipos: [EQUIPOS, ACTIVIDADES_CONTROL],

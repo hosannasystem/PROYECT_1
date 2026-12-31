@@ -658,6 +658,12 @@ export default [
     meta: { actor: 'empleado', modulo: 'logistica' },
   },
   {
+    path: '/empleado/pagar-proveedores',
+    name: 'empleado-pagar-proveedores',
+    component: () => import('@/views/empleado/PagarProveedores.vue'),
+    meta: { actor: 'empleado', modulo: 'tesoreria' },
+  },
+  {
     path: '/empleado/aprobacion-ordenes',
     name: 'empleado-aprobacion-ordenes',
     component: () => import('@/views/empleado/AprobacionOrdenes.vue'),
