@@ -262,6 +262,7 @@ class ComprobantesProveedorController extends Controller
             $c = Comprobante::whereKey($comprobante->id)->lockForUpdate()->first();
             abort_if($c->estado === Comprobante::ANULADO, 409, 'El comprobante ya está anulado.');
             abort_unless($c->estado === Comprobante::ENVIADO, 409, 'Un borrador no se anula: bórralo.');
+            abort_if($c->programacion()->exists(), 409, 'La empresa ya programó el pago de este comprobante. Si está mal, avisa a Logística.');
             $c->anular($motivo);
         });
         $c = $comprobante->fresh();

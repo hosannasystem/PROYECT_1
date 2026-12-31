@@ -28,12 +28,14 @@ class CondicionPagoController extends Controller
             'filas' => ['required', 'array', 'min:1', 'max:100'],
             'filas.*.id' => ['nullable', 'integer'],
             'filas.*.nombre' => ['required', 'string', 'max:100', 'distinct:ignore_case'],
+            'filas.*.dias' => ['nullable', 'integer', 'min:0', 'max:365'],
             'filas.*.activo' => ['nullable', 'boolean'],
         ], [
             'filas.required' => 'Agrega al menos una condición antes de guardar.',
             'filas.*.nombre.required' => 'Escribe la condición de pago.',
             'filas.*.nombre.distinct' => 'Esta condición está repetida en la lista.',
             'filas.*.nombre.max' => 'Máximo 100 letras.',
+            'filas.*.dias.*' => 'Los días van de 0 a 365, sin decimales.',
         ]);
 
         $filas = collect($data['filas'])->map(function ($f) {
@@ -41,6 +43,8 @@ class CondicionPagoController extends Controller
             if (! array_key_exists('activo', $f) || $f['activo'] === null) {
                 unset($f['activo']);
             }
+            // Sin días escritos: los que dice su nombre.
+            $f['dias'] = (int) ($f['dias'] ?? CondicionPago::diasDelNombre($f['nombre']));
 
             return $f;
         });
@@ -87,7 +91,7 @@ class CondicionPagoController extends Controller
         $usadas = DB::table('ordenes')->where('empresa_id', $empresaId)->distinct()->pluck('condicion_pago_id')->all();
 
         return CondicionPago::where('empresa_id', $empresaId)->orderBy('id')->get()
-            ->map(fn ($c) => ['id' => $c->id, 'nombre' => $c->nombre, 'activo' => $c->activo, 'en_uso' => in_array($c->id, $usadas, true)]);
+            ->map(fn ($c) => ['id' => $c->id, 'nombre' => $c->nombre, 'dias' => $c->dias, 'activo' => $c->activo, 'en_uso' => in_array($c->id, $usadas, true)]);
     }
 
     private function verificar(int $empresaId, Collection $filas): Collection

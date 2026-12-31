@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\PerteneceAEmpresa;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use LogicException;
 
 /**
@@ -30,6 +31,11 @@ class Comprobante extends Model
         self::ENVIADO => 'Enviado',
         self::ANULADO => 'Anulado',
     ];
+
+    /** Lo que decide el administrador antes de programar su pago (RevisionComprobantes). */
+    public const APROBADA = 'aprobada';
+
+    public const RECHAZADA = 'rechazada';
 
     protected $table = 'comprobantes';
 
@@ -58,6 +64,7 @@ class Comprobante extends Model
             'enviado_en' => 'datetime',
             'correo_enviado_en' => 'datetime',
             'anulado_en' => 'datetime',
+            'revisado_en' => 'datetime',
         ];
     }
 
@@ -69,6 +76,12 @@ class Comprobante extends Model
     public function proveedor(): BelongsTo
     {
         return $this->belongsTo(Proveedor::class);
+    }
+
+    /** Cuándo se pagará, si Logística ya lo programó. */
+    public function programacion(): HasOne
+    {
+        return $this->hasOne(ProgramacionPago::class);
     }
 
     public function tipoComprobante(): BelongsTo

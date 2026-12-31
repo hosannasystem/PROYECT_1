@@ -1,17 +1,17 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 import { useDebounceFn } from '@vueuse/core'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
-import { listarComprobantesRecibidos, pdfOrdenDeComprobante } from '@/api/comprobantes'
+import { listarComprobantesRecibidos, pdfOrdenDeComprobante, revisarComprobante } from '@/api/comprobantes'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { fechaCorta, fechaHora } from '@/utils/requerimiento'
 import { dinero } from '@/utils/orden'
 
 /**
  * «Comprobantes recibidos» (Bloque E3): lo que los proveedores enviaron
- * desde «Mis comprobantes». Solo consulta: el PDF y el XML llegaron por
+ * desde «Mis comprobantes». El administrador corporativo los aprueba o rechaza antes de que Logística programe el pago. El PDF y el XML llegaron por
  * correo a los «Correos de recepción»; aquí se ve qué se envió, a quién y
  * cuándo. Logística, Contabilidad y el administrador corporativo ven todo;
  * el administrador de obra, solo los de sus proyectos.
@@ -25,7 +25,8 @@ const pagina = ref(1)
 const porPagina = 20
 const cargando = ref(true)
 
-const estado = ref('')
+const estado = ref('') // enviado | anulado | por_revisar
+const revisa = ref(false) // es administrador corporativo: aprueba o rechaza
 const ambito = ref('')
 const rango = ref(null)
 const buscar = ref('')
@@ -40,7 +41,7 @@ async function cargar() {
   try {
     const r = await listarComprobantesRecibidos({
       page: pagina.value, por_pagina: porPagina,
-      estado: estado.value || undefined, ambito: ambito.value || undefined,
+      estado: (estado.value !== 'por_revisar' && estado.value) || undefined, revision: estado.value === 'por_revisar' ? 'pendiente' : undefined, ambito: ambito.value || undefined,
       desde: rango.value?.[0] || undefined, hasta: rango.value?.[1] || undefined,
       buscar: buscar.value.trim() || undefined,
     })
@@ -49,6 +50,7 @@ async function cargar() {
     conteo.value = r.conteo || {}
     totales.value = r.totales || []
     ve.value = r.ve
+    revisa.value = r.revisa
   } catch (e) {
     ElMessage.error(e?.response?.data?.message || 'No se pudo cargar.')
   } finally {
@@ -76,6 +78,26 @@ async function descargarOrden(row) {
   }
 }
 
+async function revisar(row, revision) {
+  const nombre = `${row.tipo_comprobante} ${row.serie_numero} de ${row.proveedor}`
+  let motivo
+  try {
+    if (revision === 'aprobada') {
+      await ElMessageBox.confirm(`¿Aprobar ${nombre} por ${row.moneda} ${dinero(row.monto)}? Logística podrá programar su pago.`, 'Aprobar comprobante', { confirmButtonText: 'Aprobar', cancelButtonText: 'Cancelar', type: 'success' })
+    } else {
+      motivo = (await ElMessageBox.prompt(`¿Por qué rechazas ${nombre}?`, 'Rechazar comprobante', { confirmButtonText: 'Rechazar', cancelButtonText: 'Cancelar', inputType: 'textarea', inputValidator: (v) => (!v?.trim() ? 'Escribe por qué lo rechazas.' : v.trim().length > 300 ? 'Máximo 300 letras.' : true) })).value
+    }
+  } catch {
+    return
+  }
+  try {
+    ElMessage.success((await revisarComprobante(row.id, revision, motivo)).message)
+  } catch (e) {
+    ElMessage.error(Object.values(e?.response?.data?.errors || {})[0]?.[0] || e?.response?.data?.message || 'No se pudo guardar.')
+  }
+  cargar()
+}
+
 const tasaTexto = (t) => (t === null || t === undefined ? '' : `${Number(t)} %`)
 
 onMounted(cargar)
@@ -96,6 +118,7 @@ onMounted(cargar)
       <el-radio-group v-model="estado" size="small" data-estado @change="filtrar">
         <el-radio-button value="" data-tab="todos">Todos ({{ totalTodos }})</el-radio-button>
         <el-radio-button value="enviado" data-tab="enviado">Recibidos ({{ conteo.enviado || 0 }})</el-radio-button>
+        <el-radio-button v-if="revisa" value="por_revisar" data-tab="por_revisar">Por revisar ({{ conteo.por_revisar || 0 }})</el-radio-button>
         <el-radio-button value="anulado" data-tab="anulado">Anulados ({{ conteo.anulado || 0 }})</el-radio-button>
       </el-radio-group>
       <el-select v-if="ve === 'todo'" v-model="ambito" size="small" class="!w-40" placeholder="Proyecto y corporativo" clearable data-ambito @change="filtrar">
@@ -108,6 +131,10 @@ onMounted(cargar)
         placeholder="Comprobante, n.º de orden, proveedor, RUC o proyecto" @input="buscarLuego" @clear="filtrar" />
       <el-button v-if="hayFiltros" size="small" text type="primary" data-limpiar @click="limpiar">Quitar filtros</el-button>
     </div>
+
+    <p v-if="revisa" class="mb-3 text-sm text-gray-500 dark:text-gray-400" data-aviso-revisa>
+      Revisa cada comprobante: Logística solo puede programar el pago de los que apruebes.
+    </p>
 
     <div v-if="totales.length" class="mb-3 flex flex-wrap gap-2 text-sm" data-totales>
       <span v-for="t in totales" :key="t.moneda" class="rounded-lg bg-emerald-50 dark:bg-emerald-900/30 px-3 py-1 text-emerald-800 dark:text-emerald-200">
@@ -190,6 +217,21 @@ onMounted(cargar)
               <div>Corriente {{ dinero(row.corriente) }}</div>
               <div class="text-gray-500">Cta. {{ row.detraccion_cuenta }}</div>
             </div>
+            <span v-else class="text-gray-400">—</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="REVISIÓN" width="150">
+          <template #default="{ row }">
+            <template v-if="row.estado === 'enviado'">
+              <el-tag v-if="row.revision" size="small" :type="row.revision.es === 'aprobada' ? 'success' : 'danger'" :title="`${row.revision.por}, ${fechaHora(row.revision.cuando).texto}`" :data-revision="row.serie_numero">{{ row.revision.es === 'aprobada' ? 'APROBADA' : 'RECHAZADA' }}</el-tag>
+              <span v-else-if="!row.puede_revisar" class="text-xs text-gray-500">Por revisar</span>
+              <div v-if="row.revision?.motivo" class="text-xs leading-tight text-red-500">{{ row.revision.motivo }}</div>
+              <div v-if="row.pago_programado" class="text-xs leading-tight text-gray-500">Pago: {{ fechaCorta(row.pago_programado) }}</div>
+              <div v-if="row.puede_revisar" class="mt-1 flex flex-col items-start gap-1">
+                <el-button v-if="row.revision?.es !== 'aprobada'" size="small" type="success" class="!ml-0" :data-aprobar="row.serie_numero" @click="revisar(row, 'aprobada')">Aprobar</el-button>
+                <el-button v-if="row.revision?.es !== 'rechazada'" size="small" type="danger" plain class="!ml-0" :data-rechazar="row.serie_numero" @click="revisar(row, 'rechazada')">Rechazar</el-button>
+              </div>
+            </template>
             <span v-else class="text-gray-400">—</span>
           </template>
         </el-table-column>

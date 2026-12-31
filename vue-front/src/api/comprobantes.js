@@ -59,6 +59,11 @@ export function verComprobanteRecibido(id) {
   return request({ url: `${R}/${id}`, method: 'get' })
 }
 
+/** El administrador lo aprueba o rechaza: revision 'aprobada' | 'rechazada' (con motivo). */
+export function revisarComprobante(id, revision, motivo) {
+  return request({ url: `${R}/${id}/revisar`, method: 'post', data: { revision, motivo } })
+}
+
 /** PDF de la orden del comprobante (Blob). */
 export function pdfOrdenDeComprobante(id) {
   return request({ url: `${R}/${id}/orden-pdf`, method: 'get', responseType: 'blob', timeout: 60000 })
