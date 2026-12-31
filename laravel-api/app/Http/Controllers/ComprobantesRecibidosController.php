@@ -65,7 +65,7 @@ class ComprobantesRecibidosController extends Controller
             ->when($f['estado'] ?? null, fn ($q, $e) => $q->where('estado', $e))
             ->when($f['revision'] ?? null, fn ($q) => $pendientes($q))
             ->with(['orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero', 'proyecto:id,codigo,nombre']),
-                'moneda:id,codigo,simbolo', 'proveedor:id,codigo,ruc,razon_social', 'programacion'])
+                'moneda:id,codigo,simbolo', 'proveedor:id,codigo,ruc,razon_social', 'programacion', 'pagos'])
             ->orderByDesc('enviado_en')->orderByDesc('id')
             ->paginate((int) ($f['por_pagina'] ?? 20));
 
@@ -131,7 +131,7 @@ class ComprobantesRecibidosController extends Controller
             'correo_destinos' => array_values($c->correo_destinos ?? []),
             'correo_enviado_en' => $c->correo_enviado_en?->toIso8601String(),
             'revision' => $c->revision ? ['es' => $c->revision, 'motivo' => $c->revision_motivo, 'por' => $c->revisado_nombre, 'cuando' => $c->revisado_en->toIso8601String()] : null,
-            'pago_programado' => $c->programacion?->fecha->toDateString(),
+            'pago_programado' => $c->programacion?->fechaDePago(),
         ];
     }
 

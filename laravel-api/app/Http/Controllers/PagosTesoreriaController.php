@@ -1,0 +1,70 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\PagoProveedor;
+use App\Services\PagosTesoreria;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+
+/** «Pagar a proveedores» (Tesorería). */
+class PagosTesoreriaController extends Controller
+{
+    public function index(Request $request)
+    {
+        $f = $request->validate(['vista' => ['nullable', Rule::in(['pendientes', 'pagados'])], 'buscar' => ['nullable', 'string', 'max:100'], 'page' => ['nullable', 'integer', 'min:1']]);
+        $empresa = $request->user()->empresa_id;
+        $buscar = (string) ($f['buscar'] ?? '');
+
+        return response()->json(($f['vista'] ?? null) === 'pagados' ? PagosTesoreria::pagados($empresa, $buscar, (int) ($f['page'] ?? 1)) : PagosTesoreria::pendientes($empresa, $buscar));
+    }
+
+    public function cuentas(Request $request, int $comprobante)
+    {
+        return response()->json(PagosTesoreria::cuentas($request->user()->empresa_id, $comprobante));
+    }
+
+    public function reprogramar(Request $request, int $comprobante)
+    {
+        $d = $request->validate(['fecha' => ['required', 'date_format:Y-m-d', 'before:2100-01-01'], 'comentario' => ['required', 'string', 'max:300']],
+            ['fecha.required' => 'Elige la nueva fecha.', 'fecha.*' => 'Esa fecha no es válida.', 'comentario.required' => 'Escribe por qué lo reprogramas.', 'comentario.*' => 'El comentario va hasta 300 letras.']);
+        $fila = PagosTesoreria::reprogramar($request->user(), $comprobante, $d['fecha'], $this->texto($d['comentario'], 'comentario', 'Escribe por qué lo reprogramas.'));
+
+        return response()->json(['message' => "Pago {$fila['programacion']['numero']} reprogramado.", 'data' => $fila]);
+    }
+
+    public function pagar(Request $request, int $comprobante)
+    {
+        $d = $request->validate([
+            'tipo' => ['required', Rule::in([PagoProveedor::PROVEEDOR, PagoProveedor::DETRACCION])],
+            'fecha' => ['required', 'date_format:Y-m-d'],
+            'banco' => ['required', 'string', 'max:100'],
+            'cuenta' => ['nullable', 'string', 'max:30'],
+            'operacion' => ['required', 'string', 'max:40', 'regex:/^\s*[A-Za-z0-9][A-Za-z0-9\-\/ ]*$/'],
+        ], [
+            'tipo.*' => 'Elige qué se paga.', 'fecha.required' => 'Escribe la fecha de pago.', 'fecha.*' => 'Esa fecha no es válida.', 'banco.required' => 'Escribe el banco.', 'banco.*' => 'El banco va hasta 100 letras.',
+            'cuenta.*' => 'La cuenta va hasta 30 letras o números.', 'operacion.required' => 'Digita el número.', 'operacion.regex' => 'El número lleva solo letras, números, guiones o barras.', 'operacion.max' => 'El número va hasta 40.',
+        ]);
+        $cuenta = trim((string) ($d['cuenta'] ?? ''));
+        $fila = PagosTesoreria::pagar($request->user(), $comprobante, ['tipo' => $d['tipo'], 'fecha' => $d['fecha'], 'banco' => $this->texto($d['banco'], 'banco', 'Escribe el banco.'),
+            'cuenta' => $cuenta === '' ? null : mb_strtoupper($cuenta), 'operacion' => $this->texto($d['operacion'], 'operacion', 'Digita el número.')]);
+        $que = $d['tipo'] === PagoProveedor::DETRACCION ? 'Detracción pagada.' : 'Pago al proveedor registrado.';
+
+        return response()->json(['message' => $que.($fila['pagado'] ? ' El comprobante quedó pagado.' : ($d['tipo'] === PagoProveedor::DETRACCION ? ' Falta pagar al proveedor.' : ' Falta la detracción.')), 'data' => $fila]);
+    }
+
+    public function anular(Request $request, int $comprobante, string $tipo)
+    {
+        $d = $request->validate(['motivo' => ['required', 'string', 'max:300']], ['motivo.required' => 'Escribe por qué anulas el pago.', 'motivo.*' => 'El motivo va hasta 300 letras.']);
+
+        return response()->json(['message' => 'Pago anulado.', 'data' => PagosTesoreria::anular($request->user(), $comprobante, $tipo, $this->texto($d['motivo'], 'motivo', 'Escribe por qué anulas el pago.'))]);
+    }
+
+    private function texto(string $t, string $campo, string $vacio): string
+    {
+        $t = mb_strtoupper(trim(preg_replace('/\s+/u', ' ', $t)));
+
+        return $t !== '' ? $t : throw ValidationException::withMessages([$campo => [$vacio]]);
+    }
+}

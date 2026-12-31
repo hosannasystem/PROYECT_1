@@ -26,7 +26,7 @@ class AreaController extends Controller
             ->map(fn ($texto, $valor) => ['valor' => $valor, 'texto' => $texto])
             ->values();
 
-        return response()->json(['data' => $areas, 'modulos' => $modulos, 'modulos_solo_proyecto' => Area::MODULOS_SOLO_PROYECTO]);
+        return response()->json(['data' => $areas, 'modulos' => $modulos, 'modulos_solo_proyecto' => Area::MODULOS_SOLO_PROYECTO, 'modulos_solo_corporativo' => Area::MODULOS_SOLO_CORPORATIVO]);
     }
 
     public function store(Request $request)
@@ -121,6 +121,10 @@ class AreaController extends Controller
 
         if ($area->tipo !== Area::TIPO_PROYECTO && array_intersect($data['modulos'], Area::MODULOS_SOLO_PROYECTO) !== []) {
             throw ValidationException::withMessages(['modulos' => ['Los módulos de equipos son solo para áreas de proyecto.']]);
+        }
+
+        if ($area->tipo === Area::TIPO_PROYECTO && array_intersect($data['modulos'], Area::MODULOS_SOLO_CORPORATIVO) !== []) {
+            throw ValidationException::withMessages(['modulos' => ['Tesorería es solo para áreas corporativas.']]);
         }
 
         // Se guardan en el orden del catálogo, sin repetidos.

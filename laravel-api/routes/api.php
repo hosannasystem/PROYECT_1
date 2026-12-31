@@ -18,6 +18,7 @@ use App\Http\Controllers\ChatController;
 use App\Http\Controllers\CodificacionAlmacenController;
 use App\Http\Controllers\ComprobantesProveedorController;
 use App\Http\Controllers\ComprobantesRecibidosController;
+use App\Http\Controllers\PagosTesoreriaController;
 use App\Http\Controllers\ProgramarPagosController;
 use App\Http\Controllers\CondicionPagoController;
 use App\Http\Controllers\ConfiguracionRrhhController;
@@ -938,8 +939,19 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::get('/', [ProgramarPagosController::class, 'index']);
     Route::put('/{comprobante}', [ProgramarPagosController::class, 'programar'])->whereNumber('comprobante');
     Route::delete('/{comprobante}', [ProgramarPagosController::class, 'quitar'])->whereNumber('comprobante');
+});
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,tesoreria'])->prefix('empleado/programar-pagos')->group(function () {
     Route::get('/{comprobante}/orden-pdf', [ProgramarPagosController::class, 'ordenPdf'])->whereNumber('comprobante');
     Route::get('/{comprobante}/origen-pdf', [ProgramarPagosController::class, 'origenPdf'])->whereNumber('comprobante');
+});
+
+// «Pagar a proveedores»: Tesorería paga lo programado o lo reprograma.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:tesoreria'])->prefix('empleado/tesoreria/pagos')->group(function () {
+    Route::get('/', [PagosTesoreriaController::class, 'index']);
+    Route::get('/{comprobante}/cuentas', [PagosTesoreriaController::class, 'cuentas'])->whereNumber('comprobante');
+    Route::post('/{comprobante}/reprogramar', [PagosTesoreriaController::class, 'reprogramar'])->whereNumber('comprobante');
+    Route::post('/{comprobante}/pagar', [PagosTesoreriaController::class, 'pagar'])->whereNumber('comprobante');
+    Route::post('/{comprobante}/anular/{tipo}', [PagosTesoreriaController::class, 'anular'])->whereNumber('comprobante')->whereIn('tipo', ['proveedor', 'detraccion']);
 });
 
 // «Presupuesto base» (formato S10) de cada proyecto y adicional. Empleados:

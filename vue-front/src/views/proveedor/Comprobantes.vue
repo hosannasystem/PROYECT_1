@@ -377,7 +377,7 @@ onMounted(async () => {
         <el-table-column label="MONTO" width="100" align="right">
           <template #default="{ row }">{{ row.moneda }} {{ dinero(row.monto) }}</template>
         </el-table-column>
-        <el-table-column label="DETRACCIÓN" width="165">
+        <el-table-column label="DETRACCIÓN" width="145">
           <template #default="{ row }">
             <div v-if="row.detraccion !== null" class="text-xs leading-tight">
               <div>{{ tasaTexto(row.detraccion_tasa) }} Detr. {{ dinero(row.detraccion) }}</div>
@@ -400,11 +400,14 @@ onMounted(async () => {
             <span v-if="!row.guia_serie && !row.informe_numero" class="text-gray-400">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="ESTADO" width="140">
+        <el-table-column label="ESTADO" width="150">
           <template #default="{ row }">
             <el-tag size="small" :type="ESTADO_TIPO[row.estado]" :data-estado-comprobante="row.serie_numero">{{ ESTADO_TEXTO[row.estado] }}</el-tag>
             <div v-if="row.estado !== 'borrador' && row.enviado_en" class="text-xs text-gray-500 leading-tight mt-0.5">
               {{ fechaHora(row.enviado_en).texto }}
+            </div>
+            <div v-for="[texto, numero, pago] in [['PAGADO', 'Operación', row.pago], ['DETRACCIÓN PAGADA', 'Constancia', row.pago_detraccion]].filter((x) => x[2])" :key="texto" class="mt-1 text-xs leading-tight text-green-600" :data-pagado="numero">
+              <b>{{ texto }}</b> el {{ fechaCorta(pago.fecha) }}<br />{{ pago.banco }}<br />{{ numero }} {{ pago.operacion }}
             </div>
             <div v-if="row.estado === 'enviado' && row.motivo_rechazo" class="mt-1 text-xs leading-tight text-red-500" :data-rechazado="row.serie_numero">
               <b>RECHAZADO:</b> {{ row.motivo_rechazo }}
@@ -419,7 +422,7 @@ onMounted(async () => {
               <el-button size="small" type="primary" :icon="Promotion" :disabled="!opciones.puede_enviar" :data-enviar="row.serie_numero" @click="abrirEnvio(row)">Enviar</el-button>
               <el-button size="small" text type="danger" :icon="Delete" title="Borrar" :data-borrar="row.serie_numero" @click="borrar(row)" />
             </template>
-            <el-button v-else-if="row.estado === 'enviado'" size="small" type="danger" plain :icon="CircleClose" :data-anular="row.serie_numero" @click="anular(row)">Anular</el-button>
+            <el-button v-else-if="row.estado === 'enviado' && !row.pago && !row.pago_detraccion" size="small" type="danger" plain :icon="CircleClose" :data-anular="row.serie_numero" @click="anular(row)">Anular</el-button>
           </template>
         </el-table-column>
       </el-table>

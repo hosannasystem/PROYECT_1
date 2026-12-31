@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\PerteneceAEmpresa;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use LogicException;
 
@@ -83,6 +84,17 @@ class Comprobante extends Model
     public function programacion(): HasOne
     {
         return $this->hasOne(ProgramacionPago::class);
+    }
+
+    /** Lo que Tesorería pagó de él (sin lo anulado). */
+    public function pagos(): HasMany
+    {
+        return $this->hasMany(PagoProveedor::class)->whereNull('anulado_en')->orderBy('id');
+    }
+
+    public function pagoVigente(string $tipo): ?PagoProveedor
+    {
+        return $this->pagos->firstWhere('tipo', $tipo);
     }
 
     public function tipoComprobante(): BelongsTo

@@ -17,6 +17,7 @@ const RUTA_MODULO = {
   almacen: '/empleado/almacenes',
   logistica: '/empleado/tipos-orden',
   contabilidad: '/empleado/tipos-cambio',
+  tesoreria: '/empleado/pagar-proveedores',
   administracion: '/empleado/tipos-requerimiento',
   equipos: '/empleado/equipos',
   equipos_asistente: '/empleado/equipos',

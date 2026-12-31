@@ -226,7 +226,8 @@ onMounted(cargar)
               <el-tag v-if="row.revision" size="small" :type="row.revision.es === 'aprobada' ? 'success' : 'danger'" :title="`${row.revision.por}, ${fechaHora(row.revision.cuando).texto}`" :data-revision="row.serie_numero">{{ row.revision.es === 'aprobada' ? 'APROBADA' : 'RECHAZADA' }}</el-tag>
               <span v-else-if="!row.puede_revisar" class="text-xs text-gray-500">Por revisar</span>
               <div v-if="row.revision?.motivo" class="text-xs leading-tight text-red-500">{{ row.revision.motivo }}</div>
-              <div v-if="row.pago_programado" class="text-xs leading-tight text-gray-500">Pago: {{ fechaCorta(row.pago_programado) }}</div>
+              <div v-if="row.pago" class="text-xs font-semibold leading-tight text-green-600" data-pagado>Pagado el {{ fechaCorta(row.pago.fecha) }}</div>
+              <div v-else-if="row.pago_programado" class="text-xs leading-tight text-gray-500">Pago: {{ fechaCorta(row.pago_programado) }}</div>
               <div v-if="row.puede_revisar" class="mt-1 flex flex-col items-start gap-1">
                 <el-button v-if="row.revision?.es !== 'aprobada'" size="small" type="success" class="!ml-0" :data-aprobar="row.serie_numero" @click="revisar(row, 'aprobada')">Aprobar</el-button>
                 <el-button v-if="row.revision?.es !== 'rechazada'" size="small" type="danger" plain class="!ml-0" :data-rechazar="row.serie_numero" @click="revisar(row, 'rechazada')">Rechazar</el-button>
