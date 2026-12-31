@@ -8,10 +8,12 @@ use App\Models\Requerimiento;
 use App\Services\AprobacionOrdenes;
 use App\Services\AprobacionPrecios;
 use App\Services\OrdenPdf;
+use App\Services\RevisionComprobantes;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * «Comprobantes recibidos» (Bloque E3, fase 3): los comprobantes que los
@@ -23,7 +25,8 @@ use Illuminate\Validation\Rule;
  * - Administración: el administrador corporativo, todos; el administrador
  *   de obra, solo los de las órdenes de sus proyectos.
  *
- * Solo consulta: los archivos (PDF/XML) no se guardan en el sistema,
+ * El administrador corporativo los aprueba o rechaza (RevisionComprobantes).
+ * Los archivos (PDF/XML) no se guardan en el sistema,
  * llegan por correo a los «Correos de recepción».
  */
 class ComprobantesRecibidosController extends Controller
@@ -33,6 +36,7 @@ class ComprobantesRecibidosController extends Controller
         $f = $request->validate([
             'estado' => ['nullable', Rule::in([Comprobante::ENVIADO, Comprobante::ANULADO])],
             'buscar' => ['nullable', 'string', 'max:100'],
+            'revision' => ['nullable', Rule::in(['pendiente'])],
             'ambito' => ['nullable', Rule::in(['proyecto', 'corporativo'])],
             'desde' => ['nullable', 'date_format:Y-m-d'],
             'hasta' => ['nullable', 'date_format:Y-m-d'],
@@ -47,6 +51,10 @@ class ComprobantesRecibidosController extends Controller
             ->when($f['hasta'] ?? null, fn ($q, $d) => $q->where('enviado_en', '<', Carbon::parse($d, Requerimiento::ZONA)->addDay()->startOfDay()->utc()))
             ->when(trim((string) ($f['buscar'] ?? '')), fn ($q, $t) => $this->buscar($q, $t));
         $conteo = (clone $base)->selectRaw('estado, count(*) as n')->groupBy('estado')->pluck('n', 'estado');
+        $revisa = RevisionComprobantes::puede($request->user());
+        // Lo que espera la revisión del administrador corporativo.
+        $pendientes = fn (Builder $q) => $q->where('comprobantes.estado', Comprobante::ENVIADO)->whereNull('revision');
+        $conteo['por_revisar'] = $pendientes(clone $base)->count();
         $totales = (clone $base)->where('comprobantes.estado', Comprobante::ENVIADO)
             ->join('monedas', 'monedas.id', '=', 'comprobantes.moneda_id')
             ->selectRaw('monedas.simbolo, sum(comprobantes.monto) as monto, count(*) as n')
@@ -55,13 +63,15 @@ class ComprobantesRecibidosController extends Controller
 
         $pagina = $base
             ->when($f['estado'] ?? null, fn ($q, $e) => $q->where('estado', $e))
+            ->when($f['revision'] ?? null, fn ($q) => $pendientes($q))
             ->with(['orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero', 'proyecto:id,codigo,nombre']),
-                'moneda:id,codigo,simbolo', 'proveedor:id,codigo,ruc,razon_social'])
+                'moneda:id,codigo,simbolo', 'proveedor:id,codigo,ruc,razon_social', 'programacion'])
             ->orderByDesc('enviado_en')->orderByDesc('id')
             ->paginate((int) ($f['por_pagina'] ?? 20));
 
         return response()->json([
-            'data' => collect($pagina->items())->map(fn (Comprobante $c) => self::fila($c))->values(),
+            'data' => collect($pagina->items())->map(fn (Comprobante $c) => self::fila($c) + ['puede_revisar' => $revisa && self::seRevisa($c)])->values(),
+            'revisa' => $revisa,
             'total' => $pagina->total(),
             'pagina' => $pagina->currentPage(),
             'por_pagina' => $pagina->perPage(),
@@ -76,6 +86,25 @@ class ComprobantesRecibidosController extends Controller
         $this->verificar($comprobante, $this->alcance($request));
 
         return response()->json(['data' => self::fila($comprobante)]);
+    }
+
+    /** El administrador corporativo lo aprueba o lo rechaza con su motivo. */
+    public function revisar(Request $request, Comprobante $comprobante)
+    {
+        $this->verificar($comprobante, $this->alcance($request));
+        $d = $request->validate(['revision' => ['required', Rule::in([Comprobante::APROBADA, Comprobante::RECHAZADA])], 'motivo' => ['nullable', 'string', 'max:300']], ['revision.*' => 'Elige si lo apruebas o lo rechazas.', 'motivo.*' => 'El motivo va hasta 300 letras.']);
+        $motivo = mb_strtoupper(trim(preg_replace('/\s+/u', ' ', (string) ($d['motivo'] ?? ''))));
+        if ($d['revision'] === Comprobante::RECHAZADA && $motivo === '') {
+            throw ValidationException::withMessages(['motivo' => ['Escribe por qué lo rechazas.']]);
+        }
+        $c = RevisionComprobantes::revisar($request->user(), $comprobante, $d['revision'], $motivo);
+
+        return response()->json(['message' => "Comprobante {$c->serie_numero} ".($c->revision === Comprobante::APROBADA ? 'aprobado.' : 'rechazado.'), 'data' => self::fila($c) + ['puede_revisar' => true]]);
+    }
+
+    private static function seRevisa(Comprobante $c): bool
+    {
+        return $c->estado === Comprobante::ENVIADO && $c->programacion === null;
     }
 
     /** La orden del comprobante en PDF. */
@@ -101,6 +130,8 @@ class ComprobantesRecibidosController extends Controller
             'proyecto_nombre' => $c->orden?->proyecto?->nombre,
             'correo_destinos' => array_values($c->correo_destinos ?? []),
             'correo_enviado_en' => $c->correo_enviado_en?->toIso8601String(),
+            'revision' => $c->revision ? ['es' => $c->revision, 'motivo' => $c->revision_motivo, 'por' => $c->revisado_nombre, 'cuando' => $c->revisado_en->toIso8601String()] : null,
+            'pago_programado' => $c->programacion?->fecha->toDateString(),
         ];
     }
 

@@ -116,12 +116,12 @@ const guardandoCond = ref(false)
 
 function ponerCondiciones(data) {
   condiciones.value = data.map((c) => ({ ...c }))
-  original.value = JSON.stringify(data.map(({ id, nombre, activo }) => ({ id, nombre, activo })))
+  original.value = JSON.stringify(data.map(({ id, nombre, dias, activo }) => ({ id, nombre, dias, activo })))
   erroresCond.value = {}
 }
 
 const condCambiadas = computed(() =>
-  JSON.stringify(condiciones.value.map(({ id, nombre, activo }) => ({ id, nombre, activo }))) !== original.value)
+  JSON.stringify(condiciones.value.map(({ id, nombre, dias, activo }) => ({ id, nombre, dias, activo }))) !== original.value)
 
 async function cargarCondiciones() {
   cargandoCond.value = true
@@ -135,7 +135,7 @@ async function cargarCondiciones() {
 }
 
 function agregarCondicion() {
-  condiciones.value.push({ nombre: '', activo: true, en_uso: false })
+  condiciones.value.push({ nombre: '', dias: null, activo: true, en_uso: false })
 }
 
 async function quitarCondicion(i) {
@@ -167,7 +167,7 @@ async function guardarCondiciones() {
   guardandoCond.value = true
   erroresCond.value = {}
   try {
-    const filas = condiciones.value.map(({ id, nombre, activo }) => (id ? { id, nombre, activo } : { nombre, activo }))
+    const filas = condiciones.value.map(({ id, nombre, dias, activo }) => (id ? { id, nombre, dias, activo } : { nombre, dias, activo }))
     ponerCondiciones((await guardarCondicionesPago(filas)).data)
     ElMessage.success('Condiciones de pago guardadas.')
   } catch (e) {
@@ -277,7 +277,8 @@ onMounted(() => {
       <section v-loading="cargandoCond" class="rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4" data-condiciones>
         <div class="bg-[#0070c0] text-white font-semibold rounded px-3 py-2 mb-3">CONDICIONES DE PAGO</div>
         <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">
-          Se eligen al hacer cada orden. Una condición que ya se usó no se elimina: pásala a «Inactivo».
+          Se eligen al hacer cada orden. Una condición que ya se usó no se elimina: pásala a «Inactivo». Los días de crédito (0 si es al
+          contado) dan el vencimiento de cada factura en «Programar pagos».
         </p>
 
         <div class="space-y-2">
@@ -285,6 +286,12 @@ onMounted(() => {
             <div class="flex-1">
               <el-input v-model="c.nombre" maxlength="100" placeholder="Ej.: CRÉDITO A 45 DÍAS" class="mayusculas" />
               <div v-if="erroresCond[`filas.${i}.nombre`]" class="text-xs text-red-500 mt-0.5">{{ erroresCond[`filas.${i}.nombre`][0] }}</div>
+            </div>
+            <div class="w-28">
+              <el-input-number v-model="c.dias" :min="0" :max="365" :precision="0" :controls="false" placeholder="Días" class="!w-full" data-dias>
+                <template #suffix>días</template>
+              </el-input-number>
+              <div v-if="erroresCond[`filas.${i}.dias`]" class="text-xs text-red-500 mt-0.5">{{ erroresCond[`filas.${i}.dias`][0] }}</div>
             </div>
             <el-switch v-model="c.activo" inline-prompt active-text="Activo" inactive-text="Inactivo" class="pt-1" style="--el-switch-off-color: #9ca3af" />
             <el-button

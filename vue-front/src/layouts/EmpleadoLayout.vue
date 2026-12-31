@@ -94,6 +94,8 @@ const NAV = computed(() => {
   if (authStore.empleado?.ve_comprobantes) {
     const i = opciones.findIndex((o) => o.to === '/empleado/ordenes')
     opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/comprobantes-recibidos', label: 'Comprobantes recibidos', icon: Ticket })
+    // Solo Logística, que es quien tiene «Órdenes».
+    if (i >= 0) opciones.splice(i + 2, 0, { to: '/empleado/programar-pagos', label: 'Programar pagos', icon: Money })
   }
   // «Stock de materiales» solo para ver (residente y administradores). Si
   // también es almacenero ya tiene una con ese nombre: esta se distingue.

@@ -18,6 +18,7 @@ use App\Http\Controllers\ChatController;
 use App\Http\Controllers\CodificacionAlmacenController;
 use App\Http\Controllers\ComprobantesProveedorController;
 use App\Http\Controllers\ComprobantesRecibidosController;
+use App\Http\Controllers\ProgramarPagosController;
 use App\Http\Controllers\CondicionPagoController;
 use App\Http\Controllers\ConfiguracionRrhhController;
 use App\Http\Controllers\ConformidadAlmacenController;
@@ -929,7 +930,17 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,contabili
         Route::get('/', [ComprobantesRecibidosController::class, 'index']);
         Route::get('/{comprobante}', [ComprobantesRecibidosController::class, 'show'])->whereNumber('comprobante');
         Route::get('/{comprobante}/orden-pdf', [ComprobantesRecibidosController::class, 'ordenPdf'])->whereNumber('comprobante');
+        Route::post('/{comprobante}/revisar', [ComprobantesRecibidosController::class, 'revisar'])->whereNumber('comprobante');
     });
+
+// «Programar pagos»: Logística pone fecha de pago a los comprobantes que aprobó el administrador.
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefix('empleado/programar-pagos')->group(function () {
+    Route::get('/', [ProgramarPagosController::class, 'index']);
+    Route::put('/{comprobante}', [ProgramarPagosController::class, 'programar'])->whereNumber('comprobante');
+    Route::delete('/{comprobante}', [ProgramarPagosController::class, 'quitar'])->whereNumber('comprobante');
+    Route::get('/{comprobante}/orden-pdf', [ProgramarPagosController::class, 'ordenPdf'])->whereNumber('comprobante');
+    Route::get('/{comprobante}/origen-pdf', [ProgramarPagosController::class, 'origenPdf'])->whereNumber('comprobante');
+});
 
 // «Presupuesto base» (formato S10) de cada proyecto y adicional. Empleados:
 // Control de proyecto (su proyecto y sus adicionales), el Control de proyecto
