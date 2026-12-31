@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Orden;
 use App\Models\Proveedor;
 use App\Models\ValorizacionProveedor;
 use App\Models\ValorizacionProveedorPaso as Paso;
@@ -67,6 +68,8 @@ class RespuestaValorizacionProveedor
             },
             'comentario' => $v->proveedor_comentario, 'respondio_en' => $v->proveedor_respondio_en?->toIso8601String(),
             'puede_responder' => self::puede($v),
+            // Cuando se la envían: con ella factura.
+            'orden' => $v->ordenes->firstWhere('estado', Orden::ENVIADA)?->numeroConTipo(),
         ];
     }
 

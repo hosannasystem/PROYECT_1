@@ -8,7 +8,7 @@ defineProps({ compras: { type: Array, required: true }, moneda: { type: String, 
 
 <template>
   <el-table :data="compras" border size="small" data-compras>
-    <el-table-column label="Requerimiento" width="150"><template #default="{ row }">{{ row.requerimiento }}<div class="text-gray-500">{{ fechaCorta(row.fecha) }} · {{ row.area }}</div></template></el-table-column>
+    <el-table-column label="Requerimiento o valorización" width="160"><template #default="{ row }">{{ row.requerimiento }}<div class="text-gray-500">{{ fechaCorta(row.fecha) }} · {{ row.area }}</div></template></el-table-column>
     <el-table-column label="Descripción" min-width="160"><template #default="{ row }">{{ row.descripcion }}<div v-if="row.detalle" class="text-xs text-green-700 dark:text-green-400" data-compra-detalle>Detalle: {{ row.detalle }}</div><div v-if="row.centro" class="text-amber-700 dark:text-amber-400" data-de-centro>No está en el presupuesto: centro {{ row.centro }}</div><div v-if="row.sale_de" class="text-gray-500" data-sale-de>Sale de: {{ row.sale_de }}</div></template></el-table-column>
     <el-table-column label="Cantidad" width="140" align="right"><template #default="{ row }">{{ numeroS10(row.cantidad, 4) }}<template v-if="row.de"> de {{ numeroS10(row.de, 4) }}</template> {{ row.unidad }}<div v-if="row.de" class="text-gray-500" data-parte-gasto>lo de esta partida</div></template></el-table-column>
     <el-table-column label="Orden" min-width="170">

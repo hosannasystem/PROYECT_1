@@ -21,7 +21,7 @@ class ValorizacionesDelProveedorController extends Controller
         $base = Servicio::suyas($this->proveedor($request));
         $resumen = ['por_responder' => Servicio::porResponder(clone $base)->count(), 'todas' => (clone $base)->count()];
         $pagina = $base->when(($filtros['vista'] ?? null) === 'por_responder', fn ($q) => Servicio::porResponder($q))
-            ->with(['proyecto', 'contrato'])->orderByDesc('correo_enviado_en')->orderByDesc('id')->paginate((int) ($filtros['por_pagina'] ?? 20));
+            ->with(['proyecto', 'contrato', 'ordenes.tipoOrden'])->orderByDesc('correo_enviado_en')->orderByDesc('id')->paginate((int) ($filtros['por_pagina'] ?? 20));
 
         return response()->json([
             'data' => collect($pagina->items())->map(fn (ValorizacionProveedor $v) => Servicio::fila($v))->values(),

@@ -132,7 +132,7 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
         <section v-for="s in secciones" :key="s.valor" class="mt-4" :data-seccion-gasto="s.valor">
           <h4 class="font-semibold">{{ s.texto }}</h4>
           <p v-if="s.valor === 'mano_obra'" class="mb-1 text-xs text-gray-500">Horas de los reportes diarios aprobados. Son las mismas del tareo, vistas por partida: en el total de la obra no se cuentan dos veces. En las quincenas con planilla, cada hora cuesta lo que se pagó en promedio por ese cargo; en las demás es un estimado con el precio del APU.</p>
-          <p v-else-if="s.valor === 'equipo'" class="mb-1 text-xs text-gray-500">Horas de los reportes diarios aprobados. El equipo alquilado se cuenta por su orden, no por sus horas.</p>
+          <p v-else-if="s.valor === 'equipo'" class="mb-1 text-xs text-gray-500">Horas de los reportes diarios aprobados. El equipo alquilado se cuenta por su orden, no por sus horas; mientras no tiene orden, sus horas dan un estimado.</p>
           <el-table :data="s.filas" border size="small" row-key="clave" show-summary :summary-method="pie(s.filas)" :data-tabla-recursos="s.valor">
             <el-table-column type="expand">
               <template #default="{ row }">
@@ -149,7 +149,7 @@ const dinero = (v) => `${simboloMoneda(datos.value.moneda)} ${numeroS10(v)}`
                         <el-table-column label="Personal" min-width="200"><template #default="{ row: d }"><div v-for="(g, i) in d.personal" :key="i">{{ g.nombre }} ({{ numeroS10(g.horas) }})</div><span v-if="!d.personal.length" class="text-gray-500">Sin nombres</span></template></el-table-column>
                         <el-table-column label="Motivo del refuerzo" min-width="150"><template #default="{ row: d }">{{ d.motivo }}</template></el-table-column>
                       </el-table>
-                      <ul v-else class="list-disc pl-5"><li v-for="(d, i) in row.horas.dias" :key="i">{{ fechaCorta(d.fecha) }}: <b>{{ numeroS10(d.horas) }}</b> {{ row.unidad }}<template v-if="d.detalle"> · {{ d.detalle }}</template></li></ul>
+                      <ul v-else class="list-disc pl-5"><li v-for="(d, i) in row.horas.dias" :key="i">{{ fechaCorta(d.fecha) }}: <b>{{ numeroS10(d.horas) }}</b> {{ row.unidad }}<template v-if="d.detalle"> · {{ d.detalle }}</template><span v-if="d.orden" class="text-gray-500" data-dia-orden> · su costo está en la orden {{ d.orden }}</span></li></ul>
                     </template>
                     <div v-else class="text-gray-500">Todavía no hay horas en reportes diarios aprobados.</div>
                   </div>
