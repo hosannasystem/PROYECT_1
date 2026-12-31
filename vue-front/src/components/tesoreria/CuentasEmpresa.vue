@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Edit } from '@element-plus/icons-vue'
+import { Plus } from '@element-plus/icons-vue'
 import { listarCuentasEmpresa, movimientosDeCuenta, guardarCuentaEmpresa, registrarMovimiento, anularMovimiento } from '@/api/cuentasEmpresa'
 import { fechaCorta } from '@/utils/requerimiento'
 import { dinero } from '@/utils/orden'
@@ -179,25 +179,25 @@ onMounted(cargar)
 
       <el-table v-if="cuentas.length" :data="cuentas" row-key="id" class="tabla-excel mb-4 cursor-pointer" size="small" border data-tabla-cuentas
         :row-class-name="({ row }) => (row.id === elegida ? 'fila-elegida' : row.activo ? '' : 'opacity-60')" @row-click="(row) => elegir(row.id)">
-        <el-table-column label="ÍTEM" type="index" width="55" align="center" />
-        <el-table-column label="NOMBRE DEL BANCO" min-width="135">
+        <el-table-column label="ÍTEM" type="index" width="43" align="center" />
+        <el-table-column label="NOMBRE DEL BANCO" min-width="110">
           <template #default="{ row }"><button type="button" class="text-left font-semibold" :data-cuenta="row.numero" :aria-pressed="row.id === elegida" @click.stop="elegir(row.id)">{{ row.banco }}</button> <el-tag v-if="!row.activo" size="small" type="info">Inactiva</el-tag></template>
         </el-table-column>
-        <el-table-column label="TIPO" width="100" prop="tipo" />
-        <el-table-column label="NÚMERO DE CUENTA" min-width="115" prop="numero" />
-        <el-table-column label="CCI" min-width="160"><template #default="{ row }">{{ row.cci || '—' }}</template></el-table-column>
-        <el-table-column label="MONEDA" width="72" align="center" prop="moneda_codigo" />
-        <el-table-column label="CÓDIGO DE CUENTA BANCARIA" width="110" align="center"><template #default="{ row }">{{ row.codigo || '—' }}</template></el-table-column>
-        <el-table-column label="CUENTA CONTABLE" width="90" align="center"><template #default="{ row }">{{ row.cuenta_contable || '—' }}</template></el-table-column>
-        <el-table-column label="SALDO" width="120" align="right">
+        <el-table-column label="TIPO" width="94" prop="tipo" />
+        <el-table-column label="NÚMERO DE CUENTA" min-width="93" prop="numero" />
+        <el-table-column label="CCI" min-width="150"><template #default="{ row }">{{ row.cci || '—' }}</template></el-table-column>
+        <el-table-column label="MONEDA" width="68" align="center" prop="moneda_codigo" />
+        <el-table-column label="CÓDIGO DE CUENTA BANCARIA" width="84" align="center"><template #default="{ row }">{{ row.codigo || '—' }}</template></el-table-column>
+        <el-table-column label="CUENTA CONTABLE" width="80" align="center"><template #default="{ row }">{{ row.cuenta_contable || '—' }}</template></el-table-column>
+        <el-table-column label="SALDO" width="112" align="right">
           <template #default="{ row }">
             <b class="text-[#0070c0]" :title="`Saldo ingresado al ${fechaCorta(row.saldo_fecha)}`" :data-saldo="row.numero">{{ row.moneda }} {{ dinero(row.saldo_inicial) }}</b>
             <div v-if="row.entro > 0" class="text-xs leading-tight text-green-600" title="Ingresos y transferencias recibidas desde esa fecha" :data-entro="row.numero">+ {{ dinero(row.entro) }} ingresos</div>
           </template>
         </el-table-column>
-        <el-table-column label="SALDO USADO" width="110" align="right"><template #default="{ row }"><span :class="row.usado > 0 ? 'text-red-600' : 'text-gray-400'" :data-usado="row.numero">{{ row.moneda }} {{ dinero(row.usado) }}</span></template></el-table-column>
-        <el-table-column label="SALDO SOBRANTE" width="120" align="right"><template #default="{ row }"><b :class="row.saldo < 0 ? 'text-red-600' : 'text-green-600'" :data-sobrante="row.numero">{{ row.moneda }} {{ dinero(row.saldo) }}</b></template></el-table-column>
-        <el-table-column v-if="administra" label="" width="80" align="center"><template #default="{ row }"><el-link type="primary" class="!text-xs" :icon="Edit" :data-editar-cuenta="row.numero" @click.stop="abrirCuenta(row)">Editar</el-link></template></el-table-column>
+        <el-table-column label="SALDO USADO" width="94" align="right"><template #default="{ row }"><span :class="row.usado > 0 ? 'text-red-600' : 'text-gray-400'" :data-usado="row.numero">{{ row.moneda }} {{ dinero(row.usado) }}</span></template></el-table-column>
+        <el-table-column label="SALDO SOBRANTE" width="110" align="right"><template #default="{ row }"><b :class="row.saldo < 0 ? 'text-red-600' : 'text-green-600'" :data-sobrante="row.numero">{{ row.moneda }} {{ dinero(row.saldo) }}</b></template></el-table-column>
+        <el-table-column v-if="administra" label="" width="54" align="center"><template #default="{ row }"><el-link type="primary" class="!text-xs" :data-editar-cuenta="row.numero" @click.stop="abrirCuenta(row)">Editar</el-link></template></el-table-column>
       </el-table>
       <div v-else-if="!cargando" class="rounded-2xl bg-white p-8 text-center text-sm text-gray-500 ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70" data-vacio>
         {{ administra ? 'Todavía no hay cuentas. Presiona «Nueva cuenta» y escribe su saldo inicial.' : 'Todavía no hay cuentas. Las crean el gerente o el administrador corporativo.' }}
