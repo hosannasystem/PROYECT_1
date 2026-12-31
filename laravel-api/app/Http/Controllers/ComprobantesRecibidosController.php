@@ -64,7 +64,7 @@ class ComprobantesRecibidosController extends Controller
         $pagina = $base
             ->when($f['estado'] ?? null, fn ($q, $e) => $q->where('estado', $e))
             ->when($f['revision'] ?? null, fn ($q) => $pendientes($q))
-            ->with(['orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero', 'proyecto:id,codigo,nombre']),
+            ->with(['orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero', 'proyecto:id,codigo,nombre', 'items']),
                 'moneda:id,codigo,simbolo', 'proveedor:id,codigo,ruc,razon_social', 'programacion', 'pagos'])
             ->orderByDesc('enviado_en')->orderByDesc('id')
             ->paginate((int) ($f['por_pagina'] ?? 20));
@@ -128,6 +128,8 @@ class ComprobantesRecibidosController extends Controller
             'ambito' => $c->orden?->proyecto_id ? 'proyecto' : 'corporativo',
             'proyecto' => $c->orden?->proyecto?->codigo,
             'proyecto_nombre' => $c->orden?->proyecto?->nombre,
+            'glosa' => $c->orden?->glosa(),
+            'glosa_completa' => $c->orden?->glosa(null),
             'correo_destinos' => array_values($c->correo_destinos ?? []),
             'correo_enviado_en' => $c->correo_enviado_en?->toIso8601String(),
             'revision' => $c->revision ? ['es' => $c->revision, 'motivo' => $c->revision_motivo, 'por' => $c->revisado_nombre, 'cuando' => $c->revisado_en->toIso8601String()] : null,

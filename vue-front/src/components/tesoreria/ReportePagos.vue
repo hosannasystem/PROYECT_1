@@ -123,15 +123,16 @@ onMounted(cargar)
 
       <section class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
         <el-table v-if="vista === 'pagos'" :data="visibles" row-key="id" class="tabla-excel" size="small" border :empty-text="cargando ? ' ' : 'No hay pagos con estos filtros.'" data-tabla-pagos>
-          <el-table-column label="FECHA" width="92"><template #default="{ row }">{{ fechaCorta(row.fecha) }}</template></el-table-column>
-          <el-table-column label="PROVEEDOR" min-width="190"><template #default="{ row }"><div class="leading-tight">{{ row.proveedor }}</div><div class="text-xs text-gray-500">RUC {{ row.ruc }}</div></template></el-table-column>
-          <el-table-column label="COMPROBANTE" width="115" prop="comprobante" />
-          <el-table-column label="ORDEN" width="125" prop="orden" />
-          <el-table-column label="PROYECTO" width="110" prop="proyecto" />
-          <el-table-column label="PAGO" width="118"><template #default="{ row }"><span :class="row.tipo === 'detraccion' ? 'text-amber-600' : ''">{{ row.pago }}</span></template></el-table-column>
-          <el-table-column label="N.º DE OPERACIÓN" width="130"><template #default="{ row }"><span class="font-mono">{{ row.operacion }}</span></template></el-table-column>
-          <el-table-column label="SALE DE LA CUENTA" min-width="140"><template #default="{ row }"><div class="leading-tight">{{ row.sale_de || '—' }}</div><div v-if="row.salio" class="text-xs text-gray-500">Salió {{ row.salio }}</div></template></el-table-column>
-          <el-table-column label="MONTO" width="125" align="right"><template #default="{ row }"><b>{{ row.moneda }} {{ dinero(row.monto) }}</b></template></el-table-column>
+          <el-table-column label="FECHA" width="85"><template #default="{ row }">{{ fechaCorta(row.fecha) }}</template></el-table-column>
+          <el-table-column label="PROVEEDOR" min-width="130"><template #default="{ row }"><div class="leading-tight">{{ row.proveedor }}</div><div class="text-xs text-gray-500">RUC {{ row.ruc }}</div></template></el-table-column>
+          <el-table-column label="COMPROBANTE" width="102" prop="comprobante" />
+          <el-table-column label="ORDEN" width="114" prop="orden" />
+          <el-table-column label="GLOSA" min-width="130"><template #default="{ row }"><div class="text-xs leading-tight" :title="row.glosa_completa" data-glosa>{{ row.glosa || '—' }}</div></template></el-table-column>
+          <el-table-column label="PROYECTO" width="90" prop="proyecto" />
+          <el-table-column label="PAGO" width="105"><template #default="{ row }"><span :class="row.tipo === 'detraccion' ? 'text-amber-600' : ''">{{ row.pago }}</span></template></el-table-column>
+          <el-table-column label="N.º DE OPERACIÓN" width="110"><template #default="{ row }"><span class="font-mono">{{ row.operacion }}</span></template></el-table-column>
+          <el-table-column label="SALE DE LA CUENTA" min-width="105"><template #default="{ row }"><div class="leading-tight">{{ row.sale_de || '—' }}</div><div v-if="row.salio" class="text-xs text-gray-500">Salió {{ row.salio }}</div></template></el-table-column>
+          <el-table-column label="MONTO" width="105" align="right"><template #default="{ row }"><b>{{ row.moneda }} {{ dinero(row.monto) }}</b></template></el-table-column>
         </el-table>
         <el-table v-else :key="vista" :data="grupo" class="tabla-excel" size="small" border :empty-text="cargando ? ' ' : 'No hay pagos con estos filtros.'" data-tabla-grupo>
           <el-table-column :label="vista === 'proveedores' ? 'PROVEEDOR' : 'PROYECTO'" min-width="260">

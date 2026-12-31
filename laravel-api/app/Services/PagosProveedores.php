@@ -45,7 +45,7 @@ class PagosProveedores
     {
         return Comprobante::where('empresa_id', $empresaId)->where('estado', Comprobante::ENVIADO)
             ->with(['proveedor:id,codigo,ruc,razon_social', 'moneda:id,codigo,simbolo', 'programacion', 'pagos.cuentaEmpresa',
-                'orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio,area_nombre', 'valorizacion:id,numero', 'proyecto:id,codigo,nombre', 'envioAlmacen', 'enviosAlmacen'])]);
+                'orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio,area_nombre', 'valorizacion:id,numero', 'proyecto:id,codigo,nombre', 'envioAlmacen', 'enviosAlmacen', 'items'])]);
     }
 
     public static function filas(Collection $todas, int $empresaId, string $buscar): Collection
@@ -54,7 +54,7 @@ class PagosProveedores
         $texto = mb_strtoupper(trim($buscar));
 
         return $todas->map(fn (Comprobante $c) => self::fila($c, $dias))
-            ->filter(fn ($f) => $texto === '' || collect([$f['registro'], $f['serie'].'-'.$f['numero'], $f['orden']['numero'], $f['origen'], $f['proveedor'], $f['ruc'], $f['proyecto'], $f['programacion']['numero'] ?? '', $f['pagos']['proveedor']['operacion'] ?? '', $f['pagos']['detraccion']['operacion'] ?? ''])->contains(fn ($x) => str_contains(mb_strtoupper((string) $x), $texto)));
+            ->filter(fn ($f) => $texto === '' || collect([$f['registro'], $f['serie'].'-'.$f['numero'], $f['orden']['numero'], $f['origen'], $f['proveedor'], $f['ruc'], $f['proyecto'], $f['glosa_completa'], $f['programacion']['numero'] ?? '', $f['pagos']['proveedor']['operacion'] ?? '', $f['pagos']['detraccion']['operacion'] ?? ''])->contains(fn ($x) => str_contains(mb_strtoupper((string) $x), $texto)));
     }
 
     public static function programar(CuentaEmpleado $cuenta, int $id, string $fecha): array
@@ -130,6 +130,8 @@ class PagosProveedores
             'origen' => $o->origen(), 'requerimiento' => $o->requerimiento?->numero, 'valorizacion' => $o->valorizacion?->nombreCorto(),
             'area' => $o->requerimiento?->area_nombre ?? ($o->valorizacion_proveedor_id ? 'EQUIPOS ALQUILADOS' : null),
             'proyecto' => $o->proyecto?->codigo,
+            'glosa' => $o->glosa(),
+            'glosa_completa' => $o->glosa(null),
             'orden' => ['tipo' => $o->tipoOrden?->abreviatura, 'numero' => $o->numero],
             'proveedor' => $c->proveedor->razon_social, 'ruc' => $c->proveedor->ruc,
             'registro' => $c->numero_registro, 'registrado_en' => $c->created_at?->toIso8601String(), 'enviado_en' => $c->enviado_en?->toIso8601String(),

@@ -198,16 +198,16 @@ onMounted(cargar)
         <el-radio-button value="pendientes" data-tab="pendientes">Por pagar</el-radio-button>
         <el-radio-button value="pagados" data-tab="pagados">Pagados</el-radio-button>
       </el-radio-group>
-      <el-input v-model="buscar" :prefix-icon="Search" clearable size="small" class="!w-96" placeholder="Proveedor, RUC, comprobante, orden o n.º de operación" @input="buscarLuego" @clear="desdeElInicio" />
+      <el-input v-model="buscar" :prefix-icon="Search" clearable size="small" class="!w-96" placeholder="Proveedor, RUC, comprobante, orden, glosa o n.º de operación" @input="buscarLuego" @clear="desdeElInicio" />
     </div>
 
     <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 overflow-hidden">
       <el-table v-loading="cargando" :data="filas" row-key="id" class="tabla-excel" size="small" border :row-class-name="claseFila"
         :empty-text="cargando ? ' ' : vista === 'pagados' ? 'Todavía no hay comprobantes pagados.' : 'No hay pagos programados pendientes.'" data-tabla-tesoreria>
-        <el-table-column label="N.º DE PROGRAMACIÓN" width="118">
+        <el-table-column label="N.º DE PROGRAMACIÓN" width="106">
           <template #default="{ row }"><span class="font-mono font-semibold" :title="`Programó: ${row.programacion.por}`">{{ row.programacion.numero }}</span></template>
         </el-table-column>
-        <el-table-column label="FECHA DE PAGO" width="130">
+        <el-table-column label="FECHA DE PAGO" width="100">
           <template #default="{ row }">
             <div :class="row.reprogramacion ? 'text-xs text-gray-500 line-through' : ''">{{ fechaCorta(row.programacion.fecha) }}</div>
             <div v-if="row.reprogramacion" :title="`${row.reprogramacion.por}, ${fechaHora(row.reprogramacion.cuando).texto}`" :data-nueva-fecha="row.id">{{ fechaCorta(row.reprogramacion.fecha) }}</div>
@@ -215,22 +215,23 @@ onMounted(cargar)
             <div v-if="row.reprogramacion" class="text-xs leading-tight text-gray-500">{{ row.reprogramacion.comentario }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="PROVEEDOR" min-width="145">
+        <el-table-column label="PROVEEDOR" min-width="115">
           <template #default="{ row }">
             <div class="font-medium leading-tight">{{ row.proveedor }}</div>
             <div class="text-xs text-gray-500">RUC {{ row.ruc }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="COMPROBANTE / ORDEN" min-width="140">
+        <el-table-column label="COMPROBANTE / ORDEN" min-width="118">
           <template #default="{ row }">
             <div class="font-medium leading-tight">{{ row.tipo }} {{ row.serie }}-{{ row.numero }}</div>
             <el-link type="primary" class="font-mono !text-xs" title="Ver la orden en PDF" @click="pdfOrden(row)">{{ row.orden.tipo }} {{ row.orden.numero }}</el-link>
             <div class="text-xs text-gray-500">{{ row.proyecto || 'CORPORATIVO' }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="VENCE" width="85"><template #default="{ row }">{{ fechaCorta(row.vencimiento) }}</template></el-table-column>
-        <el-table-column label="MONTO DE FACTURA" width="95" align="right"><template #default="{ row }">{{ row.moneda }} {{ dinero(row.monto) }}</template></el-table-column>
-        <el-table-column v-for="[tipo, titulo, numero] in [['proveedor', 'PAGO AL PROVEEDOR', 'Operación'], ['detraccion', 'DETRACCIÓN', 'Constancia']]" :key="tipo" :label="titulo" width="165">
+        <el-table-column label="GLOSA" min-width="120"><template #default="{ row }"><div class="text-xs leading-tight" :title="row.glosa_completa" data-glosa>{{ row.glosa || '—' }}</div></template></el-table-column>
+        <el-table-column label="VENCE" width="80"><template #default="{ row }">{{ fechaCorta(row.vencimiento) }}</template></el-table-column>
+        <el-table-column label="MONTO DE FACTURA" width="82" align="right"><template #default="{ row }">{{ row.moneda }} {{ dinero(row.monto) }}</template></el-table-column>
+        <el-table-column v-for="[tipo, titulo, numero] in [['proveedor', 'PAGO AL PROVEEDOR', 'Operación'], ['detraccion', 'DETRACCIÓN', 'Constancia']]" :key="tipo" :label="titulo" width="130">
           <template #default="{ row }">
             <span v-if="tipo === 'detraccion' && row.detraccion === null" class="text-gray-400">No lleva</span>
             <template v-else>
@@ -246,7 +247,7 @@ onMounted(cargar)
             </template>
           </template>
         </el-table-column>
-        <el-table-column v-if="vista === 'pendientes'" label="REPROGRAMAR" width="118" align="center">
+        <el-table-column v-if="vista === 'pendientes'" label="REPROGRAMAR" width="110" align="center">
           <template #default="{ row }">
             <el-button v-if="row.por_pagar > 0" size="small" :data-reprogramar="row.id" @click="abrirReprogramar(row)">Reprogramar</el-button>
             <span v-else class="text-gray-400">—</span>
