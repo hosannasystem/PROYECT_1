@@ -1,0 +1,129 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\CuentaEmpleado;
+use App\Models\CuentaEmpresa;
+use App\Models\Empleado;
+use App\Models\MovimientoCuenta;
+use App\Models\User;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Cuentas bancarias de la empresa y sus saldos. Las lleva Tesorería; el
+ * gerente y el administrador corporativo solo las ven.
+ * Saldo = saldo inicial + lo que se movió desde esa fecha: lo escrito a mano
+ * (movimientos_cuenta) y los pagos a proveedores (pagos_proveedor). Lo
+ * anterior a esa fecha ya está dentro del saldo inicial y no se cuenta.
+ */
+class CuentasEmpresa
+{
+    public static function edita(User|CuentaEmpleado $quien): bool
+    {
+        return $quien instanceof CuentaEmpleado && $quien->usaModulo('tesoreria');
+    }
+
+    public static function ve(User|CuentaEmpleado $quien): bool
+    {
+        return $quien->empresa_id !== null && ($quien instanceof User || self::edita($quien)
+            || AprobacionPrecios::administradoresCorporativos($quien->empresa_id)->where('cuenta_empleado_id', $quien->id)->exists());
+    }
+
+    public static function tesorero(CuentaEmpleado $cuenta): Empleado
+    {
+        return $cuenta->empleadosActivos()->whereHas('area', fn ($q) => $q->whereJsonContains('modulos', 'tesoreria'))->orderBy('id')->firstOrFail();
+    }
+
+    /** Todas las cuentas con su saldo de hoy; primero las activas. */
+    public static function lista(int $empresaId): Collection
+    {
+        $cuentas = CuentaEmpresa::where('empresa_id', $empresaId)->with('moneda:id,codigo,simbolo')->orderByDesc('activo')->orderBy('banco')->orderBy('id')->get();
+        $movido = DB::query()->fromSub(self::movimientos($empresaId), 'm')->groupBy('cuenta_id')->selectRaw('cuenta_id, sum(importe) as total, count(*) as n')->get()->keyBy('cuenta_id');
+
+        return $cuentas->map(fn (CuentaEmpresa $c) => self::datos($c, (float) ($movido[$c->id]->total ?? 0), (int) ($movido[$c->id]->n ?? 0)));
+    }
+
+    public static function saldo(CuentaEmpresa $c): float
+    {
+        return round((float) $c->saldo_inicial + (float) DB::query()->fromSub(self::movimientos($c->empresa_id, $c->id), 'm')->sum('importe'), 2);
+    }
+
+    /** Los movimientos de una cuenta entre dos fechas, el último primero, cada uno con el saldo que dejó. */
+    public static function detalle(CuentaEmpresa $c, string $desde, string $hasta): array
+    {
+        $todos = fn () => DB::query()->fromSub(self::movimientos($c->empresa_id, $c->id), 'm');
+        $saldo = $anterior = round((float) $c->saldo_inicial + (float) $todos()->where('fecha', '<', $desde)->sum('importe'), 2);
+        $filas = $todos()->whereBetween('fecha', [$desde, $hasta])->orderBy('fecha')->orderBy('creado')->orderBy('clase')->orderBy('ref')->get()->map(function ($m) use (&$saldo) {
+            $saldo = round($saldo + (float) $m->importe, 2);
+
+            return ['clave' => $m->clase.$m->ref, 'clase' => $m->clase, 'id' => $m->ref, 'fecha' => $m->fecha, 'detalle' => $m->detalle, 'operacion' => $m->operacion, 'por' => $m->por,
+                'entra' => $m->importe > 0 ? (float) $m->importe : null, 'sale' => $m->importe > 0 ? null : -(float) $m->importe, 'saldo' => $saldo];
+        });
+
+        return ['cuenta' => self::datos($c, self::saldo($c) - (float) $c->saldo_inicial, $todos()->count()), 'desde' => $desde, 'hasta' => $hasta, 'saldo_anterior' => $anterior, 'saldo_final' => $saldo,
+            'entra' => round($filas->sum('entra'), 2), 'sale' => round($filas->sum('sale'), 2), 'data' => $filas->reverse()->values()];
+    }
+
+    /** @param array{tipo: string, fecha: string, monto: string, concepto: string, operacion: ?string, destino_id: ?int, monto_destino: ?string} $d */
+    public static function mover(CuentaEmpleado $quien, CuentaEmpresa $c, array $d): MovimientoCuenta
+    {
+        $e = self::tesorero($quien);
+        $m = (new MovimientoCuenta)->forceFill($d + ['empresa_id' => $c->empresa_id, 'cuenta_empresa_id' => $c->id, 'registrado_por' => $e->id, 'registrado_nombre' => $e->nombre_completo]);
+        $m->save();
+
+        return $m;
+    }
+
+    public static function anular(CuentaEmpleado $quien, int $id, string $motivo): void
+    {
+        $e = self::tesorero($quien);
+        DB::transaction(function () use ($quien, $id, $motivo, $e) {
+            $m = MovimientoCuenta::where('empresa_id', $quien->empresa_id)->lockForUpdate()->find($id) ?? abort(404, 'Ese movimiento no existe.');
+            abort_if($m->anulado_en !== null, 409, 'Ese movimiento ya está anulado.');
+            $m->forceFill(['anulado_en' => now(), 'anulado_motivo' => $motivo, 'anulado_nombre' => $e->nombre_completo])->save();
+        });
+    }
+
+    /** Aviso si la cuenta quedó en rojo (no se bloquea: puede faltar registrar un ingreso). */
+    public static function aviso(CuentaEmpresa $c): ?string
+    {
+        $saldo = self::saldo($c);
+
+        return $saldo < 0 ? "La cuenta {$c->corta} queda con saldo negativo: {$c->moneda->simbolo} ".number_format($saldo, 2).'. Revisa si falta registrar un ingreso.' : null;
+    }
+
+    public static function hoy(): string
+    {
+        return PagosProveedores::hoy();
+    }
+
+    private static function datos(CuentaEmpresa $c, float $movido, int $n): array
+    {
+        return ['id' => $c->id, 'banco' => $c->banco, 'tipo' => $c->tipo, 'numero' => $c->numero, 'cci' => $c->cci, 'corta' => $c->corta, 'moneda_id' => $c->moneda_id, 'moneda' => $c->moneda->simbolo,
+            'saldo_inicial' => (float) $c->saldo_inicial, 'saldo_fecha' => $c->saldo_fecha->toDateString(), 'activo' => $c->activo, 'saldo' => round((float) $c->saldo_inicial + $movido, 2), 'movimientos' => $n,
+            'actualizado' => $c->actualizado_nombre];
+    }
+
+    /** Todo lo que entró (+) o salió (−) de las cuentas desde la fecha de su saldo inicial. */
+    private static function movimientos(int $empresaId, ?int $cuentaId = null): Builder
+    {
+        $mano = fn (string $cuenta) => DB::table('movimientos_cuenta as x')->join('cuentas_empresa as c', 'c.id', '=', "x.$cuenta")->leftJoin('cuentas_empresa as o', 'o.id', '=', $cuenta === 'destino_id' ? 'x.cuenta_empresa_id' : 'x.destino_id')
+            ->where('x.empresa_id', $empresaId)->whereNull('x.anulado_en')->whereColumn('x.fecha', '>=', 'c.saldo_fecha')->when($cuentaId, fn ($q) => $q->where('c.id', $cuentaId));
+        $columnas = 'c.id as cuenta_id, x.id as ref, x.fecha, x.operacion, x.registrado_nombre as por, x.created_at as creado';
+
+        return $mano('cuenta_empresa_id')->selectRaw("$columnas, x.tipo as clase, x.concepto || CASE WHEN o.id IS NULL THEN '' ELSE ' (A '||o.banco||' '||o.numero||')' END as detalle, CASE WHEN x.tipo = 'ingreso' THEN x.monto ELSE -x.monto END as importe")
+            ->unionAll($mano('destino_id')->selectRaw("$columnas, 'recibida' as clase, x.concepto || ' (DE '||o.banco||' '||o.numero||')' as detalle, x.monto_destino as importe"))
+            ->unionAll(DB::table('pagos_proveedor as x')->join('cuentas_empresa as c', 'c.id', '=', 'x.cuenta_empresa_id')->join('comprobantes as k', 'k.id', '=', 'x.comprobante_id')->join('proveedores as p', 'p.id', '=', 'k.proveedor_id')
+                ->where('x.empresa_id', $empresaId)->whereNull('x.anulado_en')->whereColumn('x.fecha', '>=', 'c.saldo_fecha')->when($cuentaId, fn ($q) => $q->where('c.id', $cuentaId))
+                ->selectRaw("$columnas, 'pago' as clase, CASE WHEN x.tipo = 'detraccion' THEN 'DETRACCIÓN ' ELSE 'PAGO ' END||k.serie||'-'||k.numero||' '||p.razon_social as detalle, -x.monto_cuenta as importe"));
+    }
+
+    /** Desde cuándo se muestran los movimientos si no se elige: los últimos 90 días. */
+    public static function desdePorDefecto(): string
+    {
+        return Carbon::parse(self::hoy())->subDays(90)->toDateString();
+    }
+}

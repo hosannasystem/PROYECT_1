@@ -5,7 +5,7 @@ namespace App\Services;
 use App\Models\Comprobante;
 use App\Models\CuentaBancariaProveedor;
 use App\Models\CuentaEmpleado;
-use App\Models\Empleado;
+use App\Models\CuentaEmpresa;
 use App\Models\PagoProveedor;
 use App\Models\ProgramacionPago;
 use Illuminate\Support\Carbon;
@@ -51,7 +51,7 @@ class PagosTesoreria
         if ($fecha < PagosProveedores::hoy()) {
             throw ValidationException::withMessages(['fecha' => ['La nueva fecha no puede ser anterior a hoy.']]);
         }
-        $quien = self::tesorero($cuenta);
+        $quien = CuentasEmpresa::tesorero($cuenta);
         DB::transaction(function () use ($cuenta, $id, $fecha, $comentario, $quien) {
             [$c, $p] = self::programado($cuenta->empresa_id, $id);
             abort_if($c->pagoVigente(PagoProveedor::PROVEEDOR) !== null, 409, 'Ya se pagó al proveedor: no hay nada que reprogramar.');
@@ -61,13 +61,13 @@ class PagosTesoreria
         return PagosProveedores::una($id);
     }
 
-    /** @param array{tipo: string, fecha: string, banco: string, cuenta: ?string, operacion: string} $d */
+    /** @param array{tipo: string, fecha: string, banco: string, cuenta: ?string, operacion: string, cuenta_empresa_id: ?int, monto_cuenta: ?string} $d */
     public static function pagar(CuentaEmpleado $cuenta, int $id, array $d): array
     {
         if ($d['fecha'] > PagosProveedores::hoy()) {
             throw ValidationException::withMessages(['fecha' => ['La fecha de pago no puede ser futura.']]);
         }
-        $quien = self::tesorero($cuenta);
+        $quien = CuentasEmpresa::tesorero($cuenta);
         DB::transaction(function () use ($cuenta, $id, $d, $quien) {
             [$c, $p] = self::programado($cuenta->empresa_id, $id);
             if ($d['fecha'] < $c->fecha_emision->toDateString()) {
@@ -76,7 +76,8 @@ class PagosTesoreria
             $detraccion = $d['tipo'] === PagoProveedor::DETRACCION;
             abort_if($detraccion && $c->detraccion === null, 409, 'Este comprobante no lleva detracción.');
             abort_if($c->pagoVigente($d['tipo']) !== null, 409, $detraccion ? 'La detracción ya está pagada.' : 'Ya se pagó al proveedor.');
-            (new PagoProveedor)->forceFill($d + ['empresa_id' => $c->empresa_id, 'comprobante_id' => $c->id, 'monto' => $detraccion ? $c->detraccion : ($c->corriente ?? $c->monto),
+            $monto = $detraccion ? $c->detraccion : ($c->corriente ?? $c->monto);
+            (new PagoProveedor)->forceFill(self::deDonde($c, $d, (string) $monto) + $d + ['empresa_id' => $c->empresa_id, 'comprobante_id' => $c->id, 'monto' => $monto,
                 'registrado_por' => $quien->id, 'registrado_nombre' => $quien->nombre_completo])->save();
             self::actualizar($c, $p);
         });
@@ -84,10 +85,26 @@ class PagosTesoreria
         return PagosProveedores::una($id);
     }
 
+    /** De qué cuenta de la empresa sale. Si es en otra moneda, el tesorero escribe cuánto salió. */
+    private static function deDonde(Comprobante $c, array $d, string $monto): array
+    {
+        $activas = CuentaEmpresa::where('empresa_id', $c->empresa_id)->where('activo', true);
+        if (! $d['cuenta_empresa_id']) {
+            // Mientras la empresa no registre sus cuentas, se paga sin decir de cuál.
+            return $activas->exists() ? throw ValidationException::withMessages(['cuenta_empresa_id' => ['Elige de qué cuenta sale el dinero.']]) : ['cuenta_empresa_id' => null, 'monto_cuenta' => null];
+        }
+        $cuenta = $activas->find($d['cuenta_empresa_id']) ?? throw ValidationException::withMessages(['cuenta_empresa_id' => ['Esa cuenta no está activa.']]);
+        if ($cuenta->moneda_id !== $c->moneda_id && ! $d['monto_cuenta']) {
+            throw ValidationException::withMessages(['monto_cuenta' => ['Escribe cuánto salió de la cuenta, porque es en otra moneda.']]);
+        }
+
+        return ['cuenta_empresa_id' => $cuenta->id, 'monto_cuenta' => $cuenta->moneda_id === $c->moneda_id ? $monto : $d['monto_cuenta']];
+    }
+
     /** Se registró mal: queda anulado con su motivo y el comprobante vuelve a los pendientes. */
     public static function anular(CuentaEmpleado $cuenta, int $id, string $tipo, string $motivo): array
     {
-        $quien = self::tesorero($cuenta);
+        $quien = CuentasEmpresa::tesorero($cuenta);
         DB::transaction(function () use ($cuenta, $id, $tipo, $motivo, $quien) {
             [$c, $p] = self::programado($cuenta->empresa_id, $id);
             $pago = $c->pagoVigente($tipo) ?? abort(409, 'Ese pago no está registrado.');
@@ -98,7 +115,7 @@ class PagosTesoreria
         return PagosProveedores::una($id);
     }
 
-    /** Las cuentas del proveedor en la moneda del comprobante; para la detracción, la de detracciones. */
+    /** De dónde sale (las cuentas de la empresa) y a dónde va: las del proveedor en la moneda del comprobante; para la detracción, la de detracciones. */
     public static function cuentas(int $empresaId, int $id): array
     {
         $c = PagosProveedores::buscar($empresaId, $id);
@@ -106,7 +123,8 @@ class PagosTesoreria
         $fila = fn (CuentaBancariaProveedor $x) => ['id' => $x->id, 'banco' => $x->banco, 'tipo' => $x->nomenclatura, 'cuenta' => $x->numero_cuenta, 'cci' => $x->cci];
         [$detraccion, $normales] = $todas->partition(fn ($x) => $x->nomenclatura === 'DETRACCIÓN');
 
-        return ['proveedor' => $normales->where('moneda_id', $c->moneda_id)->map($fila)->values(),
+        return ['empresa' => CuentasEmpresa::lista($empresaId)->where('activo', true)->map(fn ($x) => ['misma_moneda' => $x['moneda_id'] === $c->moneda_id] + $x)->sortByDesc('misma_moneda')->values(),
+            'proveedor' => $normales->where('moneda_id', $c->moneda_id)->map($fila)->values(),
             // Si no la registró en sus cuentas, la que puso en el comprobante.
             'detraccion' => $detraccion->isNotEmpty() ? $detraccion->map($fila)->values()
                 : ($c->detraccion_cuenta ? [['id' => 0, 'banco' => 'BANCO DE LA NACIÓN', 'tipo' => 'DETRACCIÓN', 'cuenta' => $c->detraccion_cuenta, 'cci' => null]] : [])];
@@ -125,10 +143,5 @@ class PagosTesoreria
         $c->unsetRelation('pagos');
         $completo = $c->pagoVigente(PagoProveedor::PROVEEDOR) !== null && ($c->detraccion === null || $c->pagoVigente(PagoProveedor::DETRACCION) !== null);
         $p->forceFill(['pagado_en' => $completo ? Carbon::now() : null])->save();
-    }
-
-    private static function tesorero(CuentaEmpleado $cuenta): Empleado
-    {
-        return $cuenta->empleadosActivos()->whereHas('area', fn ($q) => $q->whereJsonContains('modulos', 'tesoreria'))->orderBy('id')->firstOrFail();
     }
 }

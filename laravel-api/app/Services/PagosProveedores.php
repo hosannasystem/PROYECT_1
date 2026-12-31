@@ -44,7 +44,7 @@ class PagosProveedores
     public static function base(int $empresaId): Builder
     {
         return Comprobante::where('empresa_id', $empresaId)->where('estado', Comprobante::ENVIADO)
-            ->with(['proveedor:id,codigo,ruc,razon_social', 'moneda:id,codigo,simbolo', 'programacion', 'pagos',
+            ->with(['proveedor:id,codigo,ruc,razon_social', 'moneda:id,codigo,simbolo', 'programacion', 'pagos.cuentaEmpresa',
                 'orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio,area_nombre', 'valorizacion:id,numero', 'proyecto:id,codigo,nombre', 'envioAlmacen', 'enviosAlmacen'])]);
     }
 
@@ -112,7 +112,7 @@ class PagosProveedores
     {
         $o = $c->orden;
         $p = $c->programacion;
-        $pago = fn (string $tipo) => ($x = $c->pagoVigente($tipo)) ? ['fecha' => $x->fecha->toDateString(), 'monto' => (float) $x->monto, 'banco' => $x->banco, 'cuenta' => $x->cuenta, 'operacion' => $x->operacion, 'por' => $x->registrado_nombre] : null;
+        $pago = fn (string $tipo) => ($x = $c->pagoVigente($tipo)) ? ['fecha' => $x->fecha->toDateString(), 'monto' => (float) $x->monto, 'banco' => $x->banco, 'cuenta' => $x->cuenta, 'operacion' => $x->operacion, 'sale_de' => $x->cuentaEmpresa?->corta, 'por' => $x->registrado_nombre] : null;
         $pagos = ['proveedor' => $pago(PagoProveedor::PROVEEDOR), 'detraccion' => $pago(PagoProveedor::DETRACCION)];
         $credito = (int) ($dias[$o->condicion_pago_id] ?? 0);
         $vence = $p?->vencimiento->toDateString() ?? self::vencimiento($c, $credito);

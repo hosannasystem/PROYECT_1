@@ -80,6 +80,13 @@ const NAV = [
     ],
   },
   {
+    grupo: 'tesoreria', label: 'Tesorería', icon: Wallet,
+    descripcion: 'Cuentas bancarias y pagos',
+    items: [
+      { to: '/staff/cuentas-empresa', label: 'Cuentas de la empresa', icon: Wallet, permission: 'proyectos.administrar' },
+    ],
+  },
+  {
     grupo: 'aprueba', label: 'Quién aprueba', icon: Stamp,
     descripcion: 'Personas que dan el visto bueno',
     items: [

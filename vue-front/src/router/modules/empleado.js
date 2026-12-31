@@ -664,6 +664,12 @@ export default [
     meta: { actor: 'empleado', modulo: 'tesoreria' },
   },
   {
+    path: '/empleado/cuentas-empresa',
+    name: 'empleado-cuentas-empresa',
+    component: () => import('@/views/empleado/CuentasEmpresa.vue'),
+    meta: { actor: 'empleado', perfil: 've_cuentas_empresa' },
+  },
+  {
     path: '/empleado/aprobacion-ordenes',
     name: 'empleado-aprobacion-ordenes',
     component: () => import('@/views/empleado/AprobacionOrdenes.vue'),

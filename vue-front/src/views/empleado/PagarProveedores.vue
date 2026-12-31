@@ -76,24 +76,35 @@ const primerError = (e, otro) => Object.values(e?.response?.data?.errors || {})[
 // ---------- Pagar ----------
 const pagando = ref(null) // { row, tipo }
 const cuentas = ref([])
+const propias = ref([]) // las cuentas de la empresa, con su saldo
 const cuentaElegida = ref(null) // id de la cuenta u 'otra'
-const form = ref({ fecha: '', banco: '', cuenta: '', operacion: '' })
+const form = ref({ fecha: '', banco: '', cuenta: '', operacion: '', cuenta_empresa_id: null, monto_cuenta: null })
 const errores = ref({})
 const guardando = ref(false)
 const esDetraccion = computed(() => pagando.value?.tipo === 'detraccion')
 const montoPago = computed(() => (pagando.value ? (esDetraccion.value ? pagando.value.row.detraccion : pagando.value.row.a_pagar) : 0))
 const futura = (d) => d.getTime() > Date.parse(`${hoy.value}T23:59:59`)
+const propia = computed(() => propias.value.find((c) => c.id === form.value.cuenta_empresa_id))
+const sale = computed(() => (propia.value?.misma_moneda ? montoPago.value : Number(form.value.monto_cuenta || 0)))
+// Antes de la fecha del saldo inicial, el pago ya está incluido en él.
+const yaIncluido = computed(() => !!propia.value && form.value.fecha < propia.value.saldo_fecha)
+const quedaria = computed(() => (propia.value ? Math.round((propia.value.saldo - (yaIncluido.value ? 0 : sale.value)) * 100) / 100 : 0))
+const faltaCuenta = computed(() => propias.value.length > 0 && (!propia.value || (!propia.value.misma_moneda && !sale.value)))
 const textoCuenta = (c) => `${c.banco} · ${c.tipo} · ${c.cuenta}`
 
 async function abrirPago(row, tipo) {
   try {
-    cuentas.value = (await cuentasDePago(row.id))[tipo]
+    const r = await cuentasDePago(row.id)
+    cuentas.value = r[tipo]
+    propias.value = r.empresa
   } catch (e) {
     ElMessage.error(primerError(e, 'No se pudieron cargar las cuentas del proveedor.'))
     return
   }
   errores.value = {}
-  form.value = { fecha: hoy.value, banco: '', cuenta: '', operacion: '' }
+  // Si solo hay una cuenta en esa moneda, ya sale elegida.
+  const iguales = propias.value.filter((c) => c.misma_moneda)
+  form.value = { fecha: hoy.value, banco: '', cuenta: '', operacion: '', cuenta_empresa_id: iguales.length === 1 ? iguales[0].id : null, monto_cuenta: null }
   cuentaElegida.value = cuentas.value[0]?.id ?? 'otra'
   ponerCuenta()
   pagando.value = { row, tipo }
@@ -107,7 +118,9 @@ async function guardarPago() {
   guardando.value = true
   errores.value = {}
   try {
-    ElMessage.success((await registrarPago(pagando.value.row.id, { tipo: pagando.value.tipo, ...form.value })).message)
+    const r = await registrarPago(pagando.value.row.id, { tipo: pagando.value.tipo, ...form.value, monto_cuenta: propia.value && !propia.value.misma_moneda ? form.value.monto_cuenta : null })
+    ElMessage.success(r.message)
+    if (r.aviso) ElMessage({ type: 'warning', message: r.aviso, duration: 8000 })
     pagando.value = null
     cargar()
   } catch (e) {
@@ -225,6 +238,7 @@ onMounted(cargar)
               <div v-if="row.pagos[tipo]" class="text-xs leading-tight" :title="`Registró: ${row.pagos[tipo].por}`" :data-pago="`${tipo}-${row.id}`">
                 <div class="font-semibold text-green-600">Pagado el {{ fechaCorta(row.pagos[tipo].fecha) }}</div>
                 <div>{{ [row.pagos[tipo].banco, row.pagos[tipo].cuenta].filter(Boolean).join(' · ') }}</div>
+                <div v-if="row.pagos[tipo].sale_de" class="text-gray-500">Salió de {{ row.pagos[tipo].sale_de }}</div>
                 <div>{{ numero }} <b class="font-mono">{{ row.pagos[tipo].operacion }}</b></div>
                 <el-link type="danger" class="!text-xs" :data-anular="`${tipo}-${row.id}`" @click="anular(row, tipo)">Anular</el-link>
               </div>
@@ -249,6 +263,19 @@ onMounted(cargar)
         <p class="text-sm">{{ pagando.row.proveedor }} · {{ pagando.row.serie }}-{{ pagando.row.numero }}</p>
         <p class="mb-3 text-lg font-semibold text-[#0070c0]">{{ pagando.row.moneda }} {{ dinero(montoPago) }}</p>
         <el-form label-position="top" @submit.prevent>
+          <el-form-item v-if="propias.length" label="Sale de la cuenta" :error="errores.cuenta_empresa_id?.[0]">
+            <el-select v-model="form.cuenta_empresa_id" class="w-full" placeholder="Elige la cuenta de la empresa" data-sale-de>
+              <el-option v-for="c in propias" :key="c.id" :value="c.id" :label="`${c.banco} · ${c.tipo} · ${c.numero} · ${c.moneda} ${dinero(c.saldo)}`" />
+            </el-select>
+            <div v-if="propia" class="text-xs" :class="quedaria < 0 ? 'font-semibold text-red-600' : 'text-gray-500'" data-quedaria>
+              <template v-if="yaIncluido">El saldo inicial es del {{ fechaCorta(propia.saldo_fecha) }}: este pago es anterior y no lo cambia.</template>
+              <template v-else>{{ quedaria < 0 ? 'El saldo no alcanza: quedaría en' : 'Quedaría en' }} {{ propia.moneda }} {{ dinero(quedaria) }}</template>
+            </div>
+          </el-form-item>
+          <p v-else class="mb-3 text-xs text-amber-600" data-sin-cuentas>Registra tus cuentas en «Cuentas de la empresa» para llevar el saldo.</p>
+          <el-form-item v-if="propia && !propia.misma_moneda" :label="`Cuánto salió de la cuenta (${propia.moneda})`" :error="errores.monto_cuenta?.[0]">
+            <el-input-number v-model="form.monto_cuenta" :min="0" :precision="2" :controls="false" class="!w-full" data-monto-cuenta />
+          </el-form-item>
           <el-form-item label="Cuenta del proveedor">
             <el-select v-model="cuentaElegida" class="w-full" data-cuenta @change="ponerCuenta">
               <el-option v-for="c in cuentas" :key="c.id" :value="c.id" :label="textoCuenta(c)" />
@@ -271,7 +298,7 @@ onMounted(cargar)
       </template>
       <template #footer>
         <el-button @click="pagando = null">Cancelar</el-button>
-        <el-button type="primary" :loading="guardando" :disabled="!form.fecha || !form.banco.trim() || !form.operacion.trim()" data-guardar-pago @click="guardarPago">Registrar pago</el-button>
+        <el-button type="primary" :loading="guardando" :disabled="faltaCuenta || !form.fecha || !form.banco.trim() || !form.operacion.trim()" data-guardar-pago @click="guardarPago">Registrar pago</el-button>
       </template>
     </el-dialog>
 

@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CuentaEmpresa;
 use App\Models\PagoProveedor;
+use App\Services\CuentasEmpresa;
 use App\Services\PagosTesoreria;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -41,17 +43,21 @@ class PagosTesoreriaController extends Controller
             'fecha' => ['required', 'date_format:Y-m-d'],
             'banco' => ['required', 'string', 'max:100'],
             'cuenta' => ['nullable', 'string', 'max:30'],
+            'cuenta_empresa_id' => ['nullable', 'integer'],
+            'monto_cuenta' => ['nullable', 'numeric', 'gt:0', 'max:999999999999', 'decimal:0,2'],
             'operacion' => ['required', 'string', 'max:40', 'regex:/^\s*[A-Za-z0-9][A-Za-z0-9\-\/ ]*$/'],
         ], [
             'tipo.*' => 'Elige qué se paga.', 'fecha.required' => 'Escribe la fecha de pago.', 'fecha.*' => 'Esa fecha no es válida.', 'banco.required' => 'Escribe el banco.', 'banco.*' => 'El banco va hasta 100 letras.',
-            'cuenta.*' => 'La cuenta va hasta 30 letras o números.', 'operacion.required' => 'Digita el número.', 'operacion.regex' => 'El número lleva solo letras, números, guiones o barras.', 'operacion.max' => 'El número va hasta 40.',
+            'cuenta_empresa_id.*' => 'Elige de qué cuenta sale el dinero.', 'monto_cuenta.*' => 'Lo que salió debe ser mayor que 0, con hasta 2 decimales.', 'cuenta.*' => 'La cuenta va hasta 30 letras o números.', 'operacion.required' => 'Digita el número.', 'operacion.regex' => 'El número lleva solo letras, números, guiones o barras.', 'operacion.max' => 'El número va hasta 40.',
         ]);
         $cuenta = trim((string) ($d['cuenta'] ?? ''));
         $fila = PagosTesoreria::pagar($request->user(), $comprobante, ['tipo' => $d['tipo'], 'fecha' => $d['fecha'], 'banco' => $this->texto($d['banco'], 'banco', 'Escribe el banco.'),
-            'cuenta' => $cuenta === '' ? null : mb_strtoupper($cuenta), 'operacion' => $this->texto($d['operacion'], 'operacion', 'Digita el número.')]);
+            'cuenta' => $cuenta === '' ? null : mb_strtoupper($cuenta), 'operacion' => $this->texto($d['operacion'], 'operacion', 'Digita el número.'),
+            'cuenta_empresa_id' => $d['cuenta_empresa_id'] ?? null, 'monto_cuenta' => $d['monto_cuenta'] ?? null]);
+        $sale = empty($d['cuenta_empresa_id']) ? null : CuentaEmpresa::with('moneda:id,simbolo')->find($d['cuenta_empresa_id']);
         $que = $d['tipo'] === PagoProveedor::DETRACCION ? 'Detracción pagada.' : 'Pago al proveedor registrado.';
 
-        return response()->json(['message' => $que.($fila['pagado'] ? ' El comprobante quedó pagado.' : ($d['tipo'] === PagoProveedor::DETRACCION ? ' Falta pagar al proveedor.' : ' Falta la detracción.')), 'data' => $fila]);
+        return response()->json(['message' => $que.($fila['pagado'] ? ' El comprobante quedó pagado.' : ($d['tipo'] === PagoProveedor::DETRACCION ? ' Falta pagar al proveedor.' : ' Falta la detracción.')), 'aviso' => $sale ? CuentasEmpresa::aviso($sale) : null, 'data' => $fila]);
     }
 
     public function anular(Request $request, int $comprobante, string $tipo)
