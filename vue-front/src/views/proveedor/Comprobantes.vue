@@ -97,7 +97,7 @@ function nuevoForm(orden) {
   return {
     tipo_comprobante_id: opciones.value.tipos_comprobante.find((t) => t.nombre === 'FACTURA')?.id ?? opciones.value.tipos_comprobante[0]?.id ?? null,
     serie: '', numero: '', fecha_emision: hoy(), monto: orden.pendiente,
-    detraccion_tasa: null, detraccion: null, corriente: null, detraccion_cuenta: '',
+    detraccion_tasa: null, detraccion: null, detraccion_cuenta: '',
     // Si la orden se hizo con lo recibido, la guía ya se conoce (se usa solo si marca «Lleva guía»).
     guia_serie: orden.guia_recibida?.serie || '', guia_numero: orden.guia_recibida?.numero || '', guia_fecha: orden.guia_recibida?.fecha || null,
     informe_numero: '', informe_fecha: hoy(),
@@ -125,7 +125,7 @@ function editar(c) {
   }
   form.value = {
     tipo_comprobante_id: c.tipo_comprobante_id, serie: c.serie, numero: c.numero, fecha_emision: c.fecha_emision, monto: c.monto,
-    detraccion_tasa: c.detraccion_tasa, detraccion: c.detraccion, corriente: c.corriente, detraccion_cuenta: c.detraccion_cuenta || '',
+    detraccion_tasa: c.detraccion_tasa, detraccion: c.detraccion, detraccion_cuenta: c.detraccion_cuenta || '',
     guia_serie: c.guia_serie || '', guia_numero: c.guia_numero || '', guia_fecha: c.guia_fecha,
     informe_numero: c.informe_numero || '', informe_fecha: c.informe_fecha || hoy(),
   }
@@ -136,23 +136,25 @@ function editar(c) {
   formVisible.value = true
 }
 
-// Ayuda: con la tasa, calcula detracción y corriente (los puede cambiar).
-function calcularDetraccion() {
-  const monto = Number(form.value.monto || 0)
-  const tasa = Number(form.value.detraccion_tasa || 0)
-  if (!monto || !tasa) {
-    ElMessage.warning('Escribe el monto y la tasa.')
-    return
-  }
-  const det = Math.round(monto * tasa) / 100
-  form.value.detraccion = det
-  form.value.corriente = Math.round((monto - det) * 100) / 100
-}
-const sumaDetraccion = computed(() => Math.round((Number(form.value.detraccion || 0) + Number(form.value.corriente || 0)) * 100) / 100)
-const detraccionCuadra = computed(() => Math.abs(sumaDetraccion.value - Number(form.value.monto || 0)) < 0.005)
+// El proveedor escribe solo la tasa: la detracción sale sola (la puede
+// redondear como en su factura) y el corriente es siempre lo que queda.
+// Al abrir un comprobante ya guardado (otro `form`) no se recalcula.
+const centimos = (n) => Math.round(n * 100 + 1e-6) / 100
+watch(() => [form.value, form.value.monto, form.value.detraccion_tasa], ([f, monto, tasa], [antes]) => {
+  if (f !== antes) return
+  if (tasa) f.detraccion = monto ? centimos((monto * tasa) / 100) : null
+  else if (tasa === null) f.detraccion = null
+})
+const corriente = computed(() => (form.value.detraccion && form.value.monto ? centimos(form.value.monto - form.value.detraccion) : null))
 
 async function guardar() {
-  const d = { ...form.value, orden_id: ordenForm.value.id }
+  // Si no, se guardaría sin detracción y sin avisar.
+  if (conDetraccion.value && !form.value.detraccion) {
+    errores.value = { detraccion_tasa: ['Escribe la tasa de la detracción.'] }
+    ElMessage.error('Revisa los datos marcados.')
+    return
+  }
+  const d = { ...form.value, corriente: corriente.value, orden_id: ordenForm.value.id }
   if (!conDetraccion.value) Object.assign(d, { detraccion_tasa: null, detraccion: null, corriente: null, detraccion_cuenta: null })
   if (!conGuia.value) Object.assign(d, { guia_serie: null, guia_numero: null, guia_fecha: null })
   if (!conInforme.value) Object.assign(d, { informe_numero: null, informe_fecha: null })
@@ -474,23 +476,18 @@ onMounted(async () => {
         </div>
         <div v-if="conDetraccion" class="grid gap-x-4 sm:grid-cols-4" data-bloque-detraccion>
           <el-form-item label="Tasa (%)" :error="err('detraccion_tasa')">
-            <el-input-number v-model="form.detraccion_tasa" :min="0" :max="100" :precision="2" :controls="false" class="!w-full" data-tasa />
+            <el-input-number v-model="form.detraccion_tasa" :min="0" :max="100" :precision="2" :controls="false" class="!w-full" placeholder="Ej.: 10" data-tasa />
           </el-form-item>
           <el-form-item label="Detracción" :error="err('detraccion')">
-            <el-input-number v-model="form.detraccion" :min="0" :precision="2" :controls="false" class="!w-full" data-detraccion />
+            <el-input-number v-model="form.detraccion" :min="0" :max="form.monto || undefined" :precision="2" :controls="false" class="!w-full" placeholder="Se calcula sola" data-detraccion />
           </el-form-item>
-          <el-form-item label="Corriente" :error="err('corriente')">
-            <el-input-number v-model="form.corriente" :min="0" :precision="2" :controls="false" class="!w-full" data-corriente />
+          <el-form-item label="Corriente" :error="corriente === null ? err('corriente') : ''">
+            <el-input :model-value="corriente === null ? '' : dinero(corriente)" disabled placeholder="Se calcula solo" data-corriente />
           </el-form-item>
           <el-form-item label="Código de la cuenta de detracciones" :error="err('detraccion_cuenta')">
             <el-input v-model="form.detraccion_cuenta" maxlength="30" data-cuenta />
           </el-form-item>
-          <div class="sm:col-span-4 -mt-2 mb-2 flex flex-wrap items-center gap-3 text-xs">
-            <el-button size="small" data-calcular @click="calcularDetraccion">Calcular con la tasa</el-button>
-            <span :class="detraccionCuadra ? 'text-green-600' : 'text-amber-600'" data-cuadre>
-              Detracción + corriente = {{ dinero(sumaDetraccion) }} {{ detraccionCuadra ? '✓ igual al monto' : `(el monto es ${dinero(form.monto)})` }}
-            </span>
-          </div>
+          <p class="sm:col-span-4 -mt-2 mb-2 text-xs text-gray-500" data-ayuda-detraccion>Escribe la tasa y lo demás se calcula solo. Si tu factura redondea la detracción, corrígela y el corriente se ajusta.</p>
         </div>
 
         <div class="seccion flex items-center justify-between">
