@@ -78,6 +78,9 @@ class ComprobantesProveedorController extends Controller
             'tipo_orden' => $o->tipoOrden?->nombre,
             'tipo_orden_abreviatura' => $o->tipoOrden?->abreviatura,
             'requerimiento_numero' => $o->origen(),
+            // Para descargar los documentos de la orden.
+            'requerimiento_id' => $o->requerimiento_id,
+            'valorizacion_id' => $o->valorizacion_proveedor_id,
             'proyecto' => $o->proyecto?->nombre,
             // La guía con la que el almacén recibió el material (órdenes «después de recibir»).
             'guia_recibida' => $o->envioAlmacen ? ['guia' => $o->envioAlmacen->guia, 'serie' => $o->envioAlmacen->guia_serie, 'numero' => $o->envioAlmacen->guia_numero,
