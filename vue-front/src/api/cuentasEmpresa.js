@@ -3,7 +3,7 @@ import request from '@/utils/request'
 /** «Cuentas de la empresa». quien: 'empleado' (Tesorería o administrador corporativo) | 'staff' (gerente). */
 const base = (quien) => (quien === 'staff' ? '/staff/cuentas-empresa' : '/empleado/cuentas-empresa')
 
-/** { data: cuentas con su saldo, edita (movimientos), administra (crea cuentas), hoy, totales, monedas, tipos, bancos } */
+/** { data: cuentas con su saldo, edita (movimientos), administra (crea cuentas), transfiere (pasa entre cuentas), transferencias_por, hoy, totales, monedas, tipos, bancos } */
 export function listarCuentasEmpresa(quien) {
   return request({ url: base(quien), method: 'get' })
 }
@@ -36,11 +36,26 @@ export function completarMovimiento(clase, id, datos) {
   return request({ url: `${base()}/movimientos/${clase}/${id}`, method: 'put', data: datos })
 }
 
-/** datos: { tipo: 'ingreso' | 'egreso' | 'transferencia', fecha, fecha_valor, monto, concepto, operacion, origen, referencia, destino_id, monto_destino } */
+/** Lo hace quien diga la configuración. datos: { origen_id, destino_id, fecha, monto, tipo_cambio, monto_destino, comision, concepto, operacion, fecha_valor, origen, referencia } */
+export function pasarEntreCuentas(quien, datos) {
+  return request({ url: `${base(quien)}/transferencias`, method: 'post', data: datos })
+}
+
+/** { data: { valor, fecha } | null } el de Contabilidad que vale ese día */
+export function tipoCambioDe(quien, fecha) {
+  return request({ url: `${base(quien)}/tipo-cambio`, method: 'get', params: { fecha } })
+}
+
+/** Solo el gerente. por: 'gerente' | 'ambos' | 'tesorero' */
+export function configurarTransferencias(por) {
+  return request({ url: `${base('staff')}/transferencias/quien`, method: 'put', data: { transferencias_por: por } })
+}
+
+/** datos: { tipo: 'ingreso' | 'egreso', fecha, fecha_valor, monto, concepto, operacion, origen, referencia } */
 export function registrarMovimiento(id, datos) {
   return request({ url: `${base()}/${id}/movimientos`, method: 'post', data: datos })
 }
 
-export function anularMovimiento(id, motivo) {
-  return request({ url: `${base()}/movimientos/${id}/anular`, method: 'post', data: { motivo } })
+export function anularMovimiento(quien, id, motivo) {
+  return request({ url: `${base(quien)}/movimientos/${id}/anular`, method: 'post', data: { motivo } })
 }

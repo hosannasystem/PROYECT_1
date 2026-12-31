@@ -1,18 +1,20 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Download, Upload } from '@element-plus/icons-vue'
-import { listarCuentasEmpresa, movimientosDeCuenta, guardarCuentaEmpresa, registrarMovimiento, anularMovimiento, completarMovimiento, descargarMovimientos } from '@/api/cuentasEmpresa'
+import { Plus, Download, Upload, Switch } from '@element-plus/icons-vue'
+import { listarCuentasEmpresa, movimientosDeCuenta, guardarCuentaEmpresa, registrarMovimiento, anularMovimiento, completarMovimiento, descargarMovimientos, configurarTransferencias } from '@/api/cuentasEmpresa'
 import { fechaCorta } from '@/utils/requerimiento'
 import { dinero } from '@/utils/orden'
 import { descargarArchivo } from '@/utils/descargarArchivo'
 import SubirMovimientos from './SubirMovimientos.vue'
+import PasarEntreCuentas from './PasarEntreCuentas.vue'
 
 /**
  * «Cuentas de la empresa»: la tabla de cuentas con su saldo (el que se ingresó,
  * no cambia), lo usado y lo que sobra; al elegir una, sus movimientos con el
  * modelo del usuario, que también se baja y se sube en Excel. Las crean el gerente y el administrador corporativo;
- * Tesorería anota ingresos, egresos y transferencias. Los pagos a proveedores
+ * Tesorería anota ingresos y egresos. Entre cuentas pasa dinero quien
+ * configure el gerente. Los pagos a proveedores
  * entran solos desde «Pagar a proveedores».
  */
 const props = defineProps({ quien: { type: String, required: true } }) // 'empleado' | 'staff'
@@ -22,6 +24,8 @@ const totales = ref([])
 const opciones = ref({ monedas: [], tipos: [], bancos: [] })
 const edita = ref(false) // registra movimientos (Tesorería)
 const administra = ref(false) // crea y corrige cuentas
+const transfiere = ref(false) // pasa dinero entre cuentas
+const porQuien = ref('tesorero')
 const hoy = ref('')
 const cargando = ref(true)
 const elegida = ref(null) // id
@@ -39,6 +43,8 @@ async function cargar() {
     totales.value = r.totales
     edita.value = r.edita
     administra.value = r.administra
+    transfiere.value = r.transfiere
+    porQuien.value = r.transferencias_por
     hoy.value = r.hoy
     opciones.value = { monedas: r.monedas, tipos: r.tipos, bancos: r.bancos }
     if (!actual.value) elegida.value = r.data[0]?.id ?? null
@@ -139,29 +145,23 @@ async function guardarCuenta() {
 }
 
 // ---------- Movimiento ----------
-const TIPOS = { ingreso: 'Ingreso', egreso: 'Egreso', transferencia: 'Transferencia' }
+const TIPOS = { ingreso: 'Ingreso', egreso: 'Egreso' }
 const AYUDA = {
   ingreso: 'Dinero que entró: por ejemplo, el cobro de una valorización.',
   egreso: 'Dinero que salió y no es pago a un proveedor: por ejemplo, una comisión del banco.',
-  transferencia: 'Dinero que pasa a otra cuenta de la empresa. Baja en esta y sube en la otra.',
 }
 const movVisible = ref(false)
 const mov = ref({})
-const otras = computed(() => cuentas.value.filter((c) => c.activo && c.id !== elegida.value))
-const destino = computed(() => otras.value.find((c) => c.id === mov.value.destino_id))
-const otraMoneda = computed(() => mov.value.tipo === 'transferencia' && destino.value && destino.value.moneda_id !== actual.value.moneda_id)
 function abrirMovimiento() {
-  mov.value = { tipo: 'ingreso', fecha: hoy.value, monto: null, concepto: '', operacion: '', fecha_valor: null, origen: '', referencia: '', destino_id: null, monto_destino: null }
+  mov.value = { tipo: 'ingreso', fecha: hoy.value, monto: null, concepto: '', operacion: '', fecha_valor: null, origen: '', referencia: '' }
   errores.value = {}
   movVisible.value = true
 }
 async function guardarMovimiento() {
   guardando.value = true
   errores.value = {}
-  const { destino_id, monto_destino, ...d } = mov.value
-  if (d.tipo === 'transferencia') Object.assign(d, { destino_id, monto_destino: otraMoneda.value ? monto_destino : null })
   try {
-    const r = await registrarMovimiento(elegida.value, d)
+    const r = await registrarMovimiento(elegida.value, mov.value)
     ElMessage.success(r.message)
     if (r.aviso) ElMessage({ type: 'warning', message: r.aviso, duration: 8000 })
     movVisible.value = false
@@ -200,10 +200,23 @@ async function guardarDatos() {
     guardando.value = false
   }
 }
+// ---------- Pasar entre cuentas ----------
+const QUIENES = { gerente: 'Solo el gerente', ambos: 'El gerente y el tesorero', tesorero: 'Solo el tesorero' }
+const pasarVisible = ref(false)
+async function configurar(por) {
+  try {
+    ElMessage.success((await configurarTransferencias(por)).message)
+  } catch (e) {
+    ElMessage.error(primerError(e, 'No se pudo guardar.'))
+  }
+  cargar()
+}
+const esTransferencia = (row) => ['transferencia', 'recibida'].includes(row.clase)
+const seAnula = (row) => row.clase !== 'pago' && !row.comision && (esTransferencia(row) ? transfiere.value : edita.value)
 async function anular(row) {
   let motivo
   try {
-    motivo = (await ElMessageBox.prompt(`${row.detalle}. ${['transferencia', 'recibida'].includes(row.clase) ? 'Se anula en las dos cuentas. ' : ''}¿Por qué lo anulas?`, 'Anular movimiento', {
+    motivo = (await ElMessageBox.prompt(`${row.detalle}. ${esTransferencia(row) ? 'Se anula en las dos cuentas, con su comisión si la tiene. ' : ''}¿Por qué lo anulas?`, 'Anular movimiento', {
       confirmButtonText: 'Anular', cancelButtonText: 'Cancelar', inputType: 'textarea', confirmButtonClass: 'el-button--danger',
       inputValidator: (v) => (!v?.trim() ? 'Escribe el motivo.' : v.trim().length > 300 ? 'Máximo 300 letras.' : true),
     })).value
@@ -211,7 +224,7 @@ async function anular(row) {
     return
   }
   try {
-    ElMessage.success((await anularMovimiento(row.id, motivo)).message)
+    ElMessage.success((await anularMovimiento(props.quien, row.id, motivo)).message)
   } catch (e) {
     ElMessage.error(primerError(e, 'No se pudo anular.'))
   }
@@ -266,6 +279,14 @@ onMounted(cargar)
         {{ administra ? 'Todavía no hay cuentas. Presiona «Nueva cuenta» y escribe su saldo inicial.' : 'Todavía no hay cuentas. Las crean el gerente o el administrador corporativo.' }}
       </div>
 
+      <div v-if="cuentas.length" class="mb-3 flex flex-wrap items-center gap-2 text-sm" data-quien-pasa>
+        <span class="text-gray-600 dark:text-gray-300">Pasar dinero entre cuentas lo realiza:</span>
+        <el-select v-if="quien === 'staff'" :model-value="porQuien" size="small" class="!w-52" aria-label="Quién pasa dinero entre cuentas" data-configurar @change="configurar">
+          <el-option v-for="(t, k) in QUIENES" :key="k" :value="k" :label="t" />
+        </el-select>
+        <b v-else>{{ QUIENES[porQuien] }}</b>
+      </div>
+
       <section v-if="actual" class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
         <header class="flex flex-wrap items-center gap-2 px-4 py-3">
           <div class="mr-auto">
@@ -281,6 +302,7 @@ onMounted(cargar)
             :start-placeholder="detalle ? fechaCorta(detalle.desde) : 'Desde'" :end-placeholder="detalle ? fechaCorta(detalle.hasta) : 'Hasta'" @change="cargarMovimientos" />
           <div class="flex gap-2">
             <el-button size="small" :icon="Download" :loading="bajando" :disabled="!detalle" class="!ml-0" data-bajar-movimientos @click="bajar">Excel</el-button>
+            <el-button v-if="transfiere && cuentas.filter((c) => c.activo).length > 1" size="small" type="success" :icon="Switch" class="!ml-0" data-pasar-dinero @click="pasarVisible = true">Pasar entre cuentas</el-button>
             <template v-if="edita && actual.activo">
               <el-button size="small" :icon="Upload" class="!ml-0" data-subir-excel @click="subirVisible = true">Subir Excel</el-button>
               <el-button size="small" type="primary" :icon="Plus" class="!ml-0" data-nuevo-movimiento @click="abrirMovimiento">Registrar movimiento</el-button>
@@ -299,11 +321,11 @@ onMounted(cargar)
           <el-table-column label="CARGO" width="95" align="right"><template #default="{ row }"><component :is="row.fijo ? 'b' : 'span'" v-if="row.sale !== null" class="text-red-600">{{ dinero(row.sale) }}</component></template></el-table-column>
           <el-table-column label="ABONO" width="95" align="right"><template #default="{ row }"><component :is="row.fijo ? 'b' : 'span'" v-if="row.entra !== null" class="text-green-600">{{ dinero(row.entra) }}</component></template></el-table-column>
           <el-table-column label="SALDO" width="105" align="right"><template #default="{ row }"><b :class="row.saldo < 0 ? 'text-red-600' : ''">{{ dinero(row.saldo) }}</b></template></el-table-column>
-          <el-table-column v-if="edita" label="" width="100" align="center">
+          <el-table-column v-if="edita || transfiere" label="" width="100" align="center">
             <template #default="{ row }">
               <div v-if="!row.fijo" class="flex justify-center gap-2">
-                <el-link type="primary" class="!text-xs" :data-completar="row.clave" @click="abrirDatos(row)">Editar</el-link>
-                <el-link v-if="row.clase !== 'pago'" type="danger" class="!text-xs" :data-anular="row.clave" @click="anular(row)">Anular</el-link>
+                <el-link v-if="edita" type="primary" class="!text-xs" :data-completar="row.clave" @click="abrirDatos(row)">Editar</el-link>
+                <el-link v-if="seAnula(row)" type="danger" class="!text-xs" :data-anular="row.clave" @click="anular(row)">Anular</el-link>
               </div>
             </template>
           </el-table-column>
@@ -348,19 +370,13 @@ onMounted(cargar)
       <template v-if="actual">
         <p class="mb-3 text-sm">{{ actual.banco }} {{ actual.numero }} · saldo sobrante <b>{{ actual.moneda }} {{ dinero(actual.saldo) }}</b></p>
         <el-radio-group v-model="mov.tipo" class="mb-1" data-tipo-mov>
-          <el-radio-button v-for="(t, k) in TIPOS" :key="k" :value="k" :disabled="k === 'transferencia' && !otras.length">{{ t }}</el-radio-button>
+          <el-radio-button v-for="(t, k) in TIPOS" :key="k" :value="k">{{ t }}</el-radio-button>
         </el-radio-group>
         <p class="mb-3 text-xs text-gray-500">{{ AYUDA[mov.tipo] }}</p>
         <el-form label-position="top" @submit.prevent>
           <div class="grid gap-x-4 sm:grid-cols-2">
-            <el-form-item v-if="mov.tipo === 'transferencia'" label="Entra a la cuenta" :error="err('destino_id')" class="sm:col-span-2">
-              <el-select v-model="mov.destino_id" class="w-full" placeholder="Elige la otra cuenta" data-destino>
-                <el-option v-for="c in otras" :key="c.id" :value="c.id" :label="`${c.banco} · ${c.numero} · ${c.moneda} ${dinero(c.saldo)}`" />
-              </el-select>
-            </el-form-item>
             <el-form-item label="Fecha de operación" :error="err('fecha')"><el-date-picker v-model="mov.fecha" type="date" value-format="YYYY-MM-DD" format="DD/MM/YYYY" :disabled-date="futura" :clearable="false" class="!w-full" /></el-form-item>
             <el-form-item :label="`Monto (${actual.moneda})`" :error="err('monto')"><el-input-number v-model="mov.monto" :min="0" :precision="2" :controls="false" class="!w-full" data-monto /></el-form-item>
-            <el-form-item v-if="otraMoneda" :label="`Cuánto entró (${destino.moneda})`" :error="err('monto_destino')"><el-input-number v-model="mov.monto_destino" :min="0" :precision="2" :controls="false" class="!w-full" /></el-form-item>
             <el-form-item label="Concepto" :error="err('concepto')" class="sm:col-span-2"><el-input v-model="mov.concepto" maxlength="200" data-concepto /></el-form-item>
             <el-form-item label="N.º de operación (opcional)" :error="err('operacion')"><el-input v-model="mov.operacion" maxlength="40" /></el-form-item>
             <el-form-item label="Fecha de valor (opcional)" :error="err('fecha_valor')"><el-date-picker v-model="mov.fecha_valor" type="date" value-format="YYYY-MM-DD" format="DD/MM/YYYY" placeholder="La misma" class="!w-full" /></el-form-item>
@@ -391,6 +407,7 @@ onMounted(cargar)
       </template>
     </el-dialog>
 
+    <PasarEntreCuentas v-if="transfiere" v-model="pasarVisible" :quien="quien" :cuentas="cuentas" :desde="elegida" :hoy="hoy" @guardado="cargar" />
     <SubirMovimientos v-if="edita" v-model="subirVisible" :cuenta="actual" @guardado="cargar" />
   </div>
 </template>
