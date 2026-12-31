@@ -93,6 +93,7 @@ class ValorizacionProveedorDocumento
             'sin_aprobar' => match ($v->estado) {
                 'aprobada' => null,
                 'enviada' => 'POR APROBAR: todavía no la aprueban todos.',
+                'anulada' => 'ANULADA: este documento ya no vale.',
                 default => 'BORRADOR: todavía no está aprobada.',
             },
         ];

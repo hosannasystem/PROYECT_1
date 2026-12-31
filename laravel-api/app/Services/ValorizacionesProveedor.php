@@ -17,12 +17,14 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * «Valorización de equipos» (a proveedores): elaborar, enviar, aprobar y devolver.
+ * «Valorización de equipos» (a proveedores): elaborar, enviar, aprobar, devolver y anular.
  *
  * - La elabora y la aprueba quien dice la opción A a E del proyecto. La enviada
  *   sigue con la opción que tenía, aunque el gerente la cambie después.
  * - Una sin terminar por contrato, en orden y sin cruzar periodos: así ninguna
  *   hora se paga dos veces y el acumulado siempre sale de las aprobadas.
+ * - Solo el gerente anula una aprobada, y solo la última del contrato: las que
+ *   siguen suman su acumulado. Se conserva, pero su número y periodo se liberan.
  * - La tarifa, la moneda y el IGV salen del contrato; no se digitan aquí.
  */
 class ValorizacionesProveedor
@@ -101,7 +103,7 @@ class ValorizacionesProveedor
         $elabora = self::elabora($actor, $p);
         $papeles = self::papeles($actor, $p);
         $completo = self::veTodas($actor, $p);
-        $todas = ValorizacionProveedor::where('proyecto_id', $p->id)->when(! $completo, fn ($q) => $q->where('estado', 'aprobada'))->with(['contrato.items.equipo.dato', 'contrato.moneda', 'items', 'proyecto'])->orderByDesc('numero')->get()->groupBy('contrato_alquiler_id');
+        $todas = ValorizacionProveedor::where('proyecto_id', $p->id)->when(! $completo, fn ($q) => $q->where('estado', 'aprobada'))->with(['contrato.items.equipo.dato', 'contrato.moneda', 'items', 'proyecto'])->orderByDesc('numero')->orderByDesc('id')->get()->groupBy('contrato_alquiler_id');
 
         return [
             'opcion' => $opcion,
@@ -111,7 +113,7 @@ class ValorizacionesProveedor
                 $suyas = $todas[$c->id] ?? collect();
 
                 return $c->only(['id', 'numero', 'proveedor', 'proveedor_ruc', 'descripcion']) + ['desde' => $c->desde->toDateString(), 'hasta' => $c->hasta->toDateString(), 'simbolo' => $c->moneda->simbolo,
-                    'puede_crear' => $elabora && ! $suyas->contains(fn ($v) => $v->estado !== 'aprobada'),
+                    'puede_crear' => $elabora && ! $suyas->contains(fn ($v) => ! in_array($v->estado, ValorizacionProveedor::TERMINADAS, true)),
                     'valorizaciones' => $suyas->map(function (ValorizacionProveedor $v) use ($papeles) {
                         $h = $v->hoja ?? HojaValorizacionProveedor::calcular($v);
 
@@ -135,11 +137,14 @@ class ValorizacionesProveedor
             'id' => $v->id, 'version' => $v->version, 'estado' => $v->estado, 'estado_texto' => ValorizacionProveedor::ESTADOS[$v->estado], 'elaborado_nombre' => $v->elaborado_nombre,
             'le_toca' => $v->leToca() ? Flujo::NOMBRES[$v->leToca()] : null,
             'puede_editar' => $editar, 'puede_decidir' => $v->leToca() !== null && in_array($v->leToca(), self::papeles($actor, $p), true),
+            'puede_anular' => $v->estado === 'aprobada' && in_array(Flujo::GERENTE, self::papeles($actor, $p), true),
+            // Si ya le llegó al proveedor, hay que saberlo al anularla.
+            'enviada_a' => $v->correo_enviado_en ? ['cuando' => $v->correo_enviado_en->toIso8601String(), 'destino' => $v->correo_destino] : null,
             'proveedor_envio' => $v->estado !== 'aprobada' ? null : [
                 'puede' => in_array(Flujo::LOGISTICO, self::papeles($actor, $p), true), 'correo' => self::correoProveedor($v),
                 'enviado_en' => $v->correo_enviado_en?->toIso8601String(), 'destino' => $v->correo_destino, 'por' => $v->correo_enviado_por, 'error' => $v->correo_error,
             ],
-            'motivo' => $v->estado === 'devuelta' ? $v->pasos->last()?->motivo : null,
+            'motivo' => in_array($v->estado, ['devuelta', 'anulada'], true) ? $v->pasos->last()?->motivo : null,
             'pasos' => $v->pasos->map(fn (ValorizacionProveedorPaso $x) => ['papel' => Flujo::NOMBRES[$x->papel], 'accion' => ValorizacionProveedorPaso::ACCIONES[$x->accion], 'nombre' => $x->nombre, 'motivo' => $x->motivo, 'cuando' => $x->created_at->toIso8601String()]),
         ];
     }
@@ -151,6 +156,9 @@ class ValorizacionesProveedor
         $c = self::contrato($p, $contratoId);
         $ultima = self::ultima($c, null);
         $hoy = ActividadesControl::hoy();
+        if ($copia = self::copiaDeAnulada($p, $c, $ultima, $hoy)) {
+            return $copia;
+        }
         $v = new ValorizacionProveedor(['numero' => ($ultima?->numero ?? 0) + 1, 'fecha' => $hoy, 'adelanto' => 0, 'amortizacion' => 0, 'anterior_adelanto' => 0, 'anterior_amortizacion' => 0]);
         $desde = $ultima ? $ultima->hasta->copy()->addDay() : $c->desde;
         if ($desde->gt($c->hasta)) {
@@ -167,6 +175,18 @@ class ValorizacionesProveedor
         $v->hasta = ! $ultima && $hoy >= $v->desde->toDateString() ? min($hasta, $hoy) : $hasta;
 
         return self::formulario(self::unir($v, $p, $c, collect()));
+    }
+
+    /** Si la que seguía se anuló, se empieza con lo que tenía digitado; la tarifa sale del contrato de hoy. */
+    private static function copiaDeAnulada(Proyecto $p, ContratoAlquiler $c, ?ValorizacionProveedor $ultima, string $hoy): ?array
+    {
+        $a = ValorizacionProveedor::where('contrato_alquiler_id', $c->id)->where('estado', 'anulada')->when($ultima, fn ($q) => $q->where('numero', '>', $ultima->numero))->with(['items', 'pasos'])->orderBy('numero')->orderByDesc('id')->first();
+        if (! $a) {
+            return null;
+        }
+        $v = new ValorizacionProveedor(['fecha' => $hoy, 'numero' => $ultima ? $ultima->numero + 1 : $a->numero] + $a->only($a->getFillable()));
+
+        return ['copiada' => ['numero' => $a->numero, 'motivo' => $a->pasos->last()->motivo]] + self::formulario(self::unir($v, $p, $c, $a->items));
     }
 
     // ── Guardar ──
@@ -191,7 +211,7 @@ class ValorizacionesProveedor
             if ($antes && ! $antes->abierta()) {
                 abort(409, 'Esta valorización ya se envió: no se puede cambiar.');
             }
-            if (! $antes && ValorizacionProveedor::where('contrato_alquiler_id', $c->id)->where('estado', '!=', 'aprobada')->exists()) {
+            if (! $antes && ValorizacionProveedor::where('contrato_alquiler_id', $c->id)->whereNotIn('estado', ValorizacionProveedor::TERMINADAS)->exists()) {
                 abort(409, 'Este contrato ya tiene una valorización sin terminar. Vuelve a abrir la página.');
             }
             [$armada, , $items] = self::armar($p, $c, $antes, $d);
@@ -279,10 +299,7 @@ class ValorizacionesProveedor
 
     public static function devolver(CuentaEmpleado|User $actor, Proyecto $p, int $id, mixed $version, mixed $motivo): ValorizacionProveedor
     {
-        $motivo = MasterEquipos::texto($motivo);
-        if ($motivo === null || mb_strlen($motivo) > 500) {
-            self::error('motivo', $motivo === null ? 'Escribe por qué la devuelves.' : 'Máximo 500 letras.');
-        }
+        $motivo = self::motivo($motivo, 'Escribe por qué la devuelves.');
 
         return DB::transaction(function () use ($actor, $p, $id, $version, $motivo) {
             $v = self::decidir($actor, $p, $id, $version);
@@ -292,6 +309,36 @@ class ValorizacionesProveedor
 
             return $v->refresh();
         });
+    }
+
+    /** El gerente deja sin efecto una aprobada, para corregirla y volver a hacerla. */
+    public static function anular(CuentaEmpleado|User $actor, Proyecto $p, int $id, mixed $version, mixed $motivo): ValorizacionProveedor
+    {
+        abort_unless(in_array(Flujo::GERENTE, self::papeles($actor, $p), true), 403, 'La anula el gerente.');
+        $motivo = self::motivo($motivo, 'Escribe por qué la anulas.');
+
+        return DB::transaction(function () use ($actor, $p, $id, $version, $motivo) {
+            // Primero el contrato, como al guardar: que nadie empiece la siguiente mientras se anula.
+            self::contrato($p, ValorizacionProveedor::where('proyecto_id', $p->id)->whereKey($id)->value('contrato_alquiler_id'), true);
+            $v = self::buscar($p, $id, $version);
+            abort_unless($v->estado === 'aprobada', 409, 'Solo se anula una valorización aprobada.');
+            $sigue = ValorizacionProveedor::where('contrato_alquiler_id', $v->contrato_alquiler_id)->where('estado', '!=', 'anulada')->whereKeyNot($v->id)->where('numero', '>', $v->numero)->orderByDesc('numero')->first();
+            abort_if($sigue !== null, 409, $sigue?->estado === 'aprobada' ? "Primero hay que anular la n.º {$sigue->numero}: su acumulado cuenta esta." : "Ya se empezó la n.º {$sigue?->numero}, y su acumulado cuenta esta. Quien la elabora debe borrarla primero".($sigue?->estado === 'enviada' ? ', después de que se la devuelvan.' : '.'));
+            $v->forceFill(['estado' => 'anulada', 'version' => $v->version + 1])->save();
+            $v->pasos()->create(['papel' => Flujo::GERENTE, 'accion' => 'anulo', 'nombre' => self::nombre($actor), 'motivo' => $motivo]);
+
+            return $v->refresh();
+        });
+    }
+
+    private static function motivo(mixed $texto, string $falta): string
+    {
+        $t = MasterEquipos::texto($texto);
+        if ($t === null || mb_strlen($t) > 500) {
+            self::error('motivo', $t === null ? $falta : 'Máximo 500 letras.');
+        }
+
+        return $t;
     }
 
     /** El logístico le manda al proveedor el PDF de la aprobada, al correo que tiene registrado. Se puede volver a enviar. */

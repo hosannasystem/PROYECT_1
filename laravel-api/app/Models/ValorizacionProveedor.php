@@ -12,7 +12,10 @@ class ValorizacionProveedor extends Model
 {
     use PerteneceAEmpresa;
 
-    public const ESTADOS = ['borrador' => 'Borrador', 'enviada' => 'Por aprobar', 'devuelta' => 'Devuelta', 'aprobada' => 'Aprobada'];
+    public const ESTADOS = ['borrador' => 'Borrador', 'enviada' => 'Por aprobar', 'devuelta' => 'Devuelta', 'aprobada' => 'Aprobada', 'anulada' => 'Anulada'];
+
+    /** Las que ya no se mueven: el contrato puede empezar otra. */
+    public const TERMINADAS = ['aprobada', 'anulada'];
 
     protected $table = 'valorizaciones_proveedor';
 

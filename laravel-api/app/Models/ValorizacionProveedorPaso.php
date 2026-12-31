@@ -4,12 +4,12 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
-/** Quién envió, aprobó o devolvió la valorización. */
+/** Quién envió, aprobó, devolvió o anuló la valorización. */
 class ValorizacionProveedorPaso extends Model
 {
     public const UPDATED_AT = null;
 
-    public const ACCIONES = ['envio' => 'La envió', 'aprobo' => 'La aprobó', 'devolvio' => 'La devolvió'];
+    public const ACCIONES = ['envio' => 'La envió', 'aprobo' => 'La aprobó', 'devolvio' => 'La devolvió', 'anulo' => 'La anuló'];
 
     protected $fillable = ['papel', 'accion', 'nombre', 'motivo'];
 

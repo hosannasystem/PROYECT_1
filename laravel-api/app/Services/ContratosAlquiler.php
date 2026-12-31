@@ -244,10 +244,24 @@ class ContratosAlquiler
     /** Lo que ya no puede cambiar porque hay valorizaciones hechas con el contrato. */
     private static function yaValorizado(ContratoAlquiler $c, array $r, array $items): array
     {
-        $hechas = $c->valorizaciones()->with('items')->get();
-        if ($hechas->isEmpty()) {
-            return [];
+        $todas = $c->valorizaciones()->with('items')->get();
+        $hechas = $todas->where('estado', '!=', 'anulada');
+        $err = [];
+        if ($hechas->isNotEmpty()) {
+            $err = self::conVigentes($c, $r, $hechas);
         }
+        // La anulada guarda lo que se digitó de cada equipo: tampoco se le quitan.
+        $salen = $c->items()->with('equipo')->whereNotIn('equipo_id', array_column($items, 'equipo_id'))->whereIn('id', $todas->flatMap->items->pluck('contrato_alquiler_item_id'))->get();
+        if ($salen->isNotEmpty()) {
+            $err['items'] = $salen->map(fn ($i) => $i->equipo->codigo)->implode(', ').' ya está en una valorización: no se puede quitar.';
+        }
+
+        return $err;
+    }
+
+    /** @param  Collection  $hechas  las que no se anularon */
+    private static function conVigentes(ContratoAlquiler $c, array $r, Collection $hechas): array
+    {
         $err = [];
         if ($r['proveedor_ruc'] !== $c->proveedor_ruc || ($c->proveedor_ruc === null && $r['proveedor'] !== $c->proveedor)) {
             $err['proveedor'] = 'El contrato ya tiene valorizaciones: no se puede cambiar el proveedor.';
@@ -258,10 +272,6 @@ class ContratosAlquiler
         [$desde, $hasta] = [$hechas->min('desde'), $hechas->max('hasta')];
         if ($r['desde'] > $desde->toDateString() || $r['hasta'] < $hasta->toDateString()) {
             $err['vigencia'] = "Ya hay valorizaciones del {$desde->format('d/m/Y')} al {$hasta->format('d/m/Y')}: la vigencia debe incluir esas fechas.";
-        }
-        $salen = $c->items()->with('equipo')->whereNotIn('equipo_id', array_column($items, 'equipo_id'))->whereIn('id', $hechas->flatMap->items->pluck('contrato_alquiler_item_id'))->get();
-        if ($salen->isNotEmpty()) {
-            $err['items'] = $salen->map(fn ($i) => $i->equipo->codigo)->implode(', ').' ya está en una valorización: no se puede quitar.';
         }
 
         return $err;

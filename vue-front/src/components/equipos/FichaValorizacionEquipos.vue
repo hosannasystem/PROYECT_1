@@ -102,6 +102,14 @@ async function devolver() {
     hacer('devolver', () => accionValorizacionEquipos(props.quien, props.proyecto, v.value, 'devolver', value), 'Valorización devuelta.')
   } catch { /* canceló */ }
 }
+async function anular() {
+  const e = v.value.enviada_a
+  const texto = `Dejará de contar y se podrá hacer otra con el mismo número y periodo. No se puede deshacer.${e ? ` OJO: ya se envió a ${e.destino} el ${cuando(e.cuando)}; avisa al proveedor que no la facture.` : ''}`
+  try {
+    const { value } = await ElMessageBox.prompt(texto, `¿Anular la valorización n.º ${hoja.value.numero}?`, { confirmButtonText: 'Sí, anular', cancelButtonText: 'No', type: 'warning', inputType: 'textarea', inputPlaceholder: 'Motivo', inputValidator: (x) => (!!x?.trim() && x.length <= 500) || 'Escribe el motivo (máximo 500 letras).' })
+    hacer('anular', () => accionValorizacionEquipos(props.quien, props.proyecto, v.value, 'anular', value), 'Valorización anulada.')
+  } catch { /* canceló */ }
+}
 async function alProveedor() {
   const e = v.value.proveedor_envio
   const otra = e.enviado_en ? `Ya se envió el ${cuando(e.enviado_en)}. ` : ''
@@ -127,7 +135,7 @@ async function cerrar() {
 const num = (x) => Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const fecha = (f) => f.split('-').reverse().join('/')
 const cuando = (iso) => new Date(iso).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' })
-const TIPO = { borrador: 'info', enviada: 'warning', devuelta: 'danger', aprobada: 'success' }
+const TIPO = { borrador: 'info', enviada: 'warning', devuelta: 'danger', aprobada: 'success', anulada: 'info' }
 const CAJA = 'rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-4'
 </script>
 
@@ -142,7 +150,8 @@ const CAJA = 'rounded-xl border border-gray-200 dark:border-gray-700 bg-white da
         <DescargarValorizacionEquipos :quien="quien" :proyecto="proyecto" :id="v.id" :disabled="cambios || !!ocupado" :nombre="`Valorizacion ${String(hoja.numero).padStart(2, '0')} ${hoja.contrato.proveedor} ${hoja.periodo}`" />
       </span>
     </div>
-    <el-alert v-if="v.motivo" type="error" show-icon :closable="false" :title="`Devuelta: ${v.motivo}`" data-motivo />
+    <el-alert v-if="v.motivo" type="error" show-icon :closable="false" :title="`${v.estado_texto}: ${v.motivo}`" data-motivo />
+    <el-alert v-if="v.copiada" type="info" show-icon :closable="false" :title="`Se copió lo digitado en la n.º ${v.copiada.numero}, que se anuló: «${v.copiada.motivo}». La tarifa sale del contrato de hoy. Revisa todo antes de enviarla.`" data-copiada />
 
     <div :class="CAJA" class="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-3 text-sm">
       <div class="space-y-1">
@@ -208,6 +217,7 @@ const CAJA = 'rounded-xl border border-gray-200 dark:border-gray-700 bg-white da
         <el-button type="success" :loading="ocupado === 'aprobar'" :disabled="!!ocupado" data-boton="aprobar" @click="aprobar">Aprobar</el-button>
         <el-button type="danger" plain :loading="ocupado === 'devolver'" :disabled="!!ocupado" data-boton="devolver" @click="devolver">Devolver</el-button>
       </template>
+      <el-button v-if="v.puede_anular" type="danger" plain :loading="ocupado === 'anular'" :disabled="!!ocupado" data-boton="anular" @click="anular">Anular</el-button>
     </div>
   </div>
 </template>

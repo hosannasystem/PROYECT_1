@@ -58,7 +58,7 @@ const nueva = (c) => abrir(`c${c.id}`, () => nuevaValorizacionEquipos(props.quie
 const ver = (x) => abrir(`v${x.id}`, () => verValorizacionEquipos(props.quien, proyectoId.value, x.id))
 const num = (x) => Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const fecha = (f) => f.split('-').reverse().join('/')
-const TIPO = { borrador: 'info', enviada: 'warning', devuelta: 'danger', aprobada: 'success' }
+const TIPO = { borrador: 'info', enviada: 'warning', devuelta: 'danger', aprobada: 'success', anulada: 'info' }
 const TD = 'border border-gray-200 dark:border-gray-700 px-2 py-1.5'
 </script>
 
@@ -88,8 +88,8 @@ const TD = 'border border-gray-200 dark:border-gray-700 px-2 py-1.5'
               <table class="w-full border-collapse text-xs sm:text-sm">
                 <thead><tr><th v-for="t in ['N.º', 'Periodo', 'Horas a pagar', 'Total a pagar (inc. IGV)', 'Estado', '']" :key="t" class="bg-[#002060] text-white px-2 py-1.5 text-left font-medium">{{ t }}</th></tr></thead>
                 <tbody>
-                  <tr v-for="x in c.valorizaciones" :key="x.id" :data-valorizacion="x.numero">
-                    <td :class="TD">{{ x.numero }}</td><td :class="TD" class="whitespace-nowrap">{{ fecha(x.desde) }} al {{ fecha(x.hasta) }}</td><td :class="TD" class="text-right">{{ num(x.horas) }}</td><td :class="TD" class="text-right whitespace-nowrap">{{ c.simbolo }} {{ num(x.pagar) }}</td>
+                  <tr v-for="x in c.valorizaciones" :key="x.id" :data-valorizacion="x.numero" :class="x.estado === 'anulada' && 'text-gray-400'">
+                    <td :class="TD">{{ x.numero }}</td><td :class="TD" class="whitespace-nowrap">{{ fecha(x.desde) }} al {{ fecha(x.hasta) }}</td><td :class="TD" class="text-right">{{ num(x.horas) }}</td><td :class="[TD, x.estado === 'anulada' && 'line-through']" class="text-right whitespace-nowrap">{{ c.simbolo }} {{ num(x.pagar) }}</td>
                     <td :class="TD"><el-tag size="small" :type="TIPO[x.estado]">{{ x.estado_texto }}<template v-if="x.le_toca">: {{ x.le_toca }}</template></el-tag><div v-if="x.enviada_proveedor_en" class="text-xs text-gray-500" data-lista-enviada>Enviada al proveedor</div></td>
                     <td :class="TD" class="whitespace-nowrap"><el-button size="small" :type="x.me_toca || x.por_enviar ? 'primary' : ''" :loading="abriendo === `v${x.id}`" data-boton="ver" @click="ver(x)">{{ x.por_enviar ? 'Enviar al proveedor' : x.me_toca ? 'Revisar' : d.puede_elaborar && ['borrador', 'devuelta'].includes(x.estado) ? 'Continuar' : 'Ver' }}</el-button>
                       <DescargarValorizacionEquipos v-if="x.estado === 'aprobada'" class="ml-2" size="small" :quien="quien" :proyecto="proyectoId" :id="x.id" :nombre="`Valorizacion ${String(x.numero).padStart(2, '0')} ${c.proveedor}`" /></td>

@@ -81,12 +81,12 @@ class ValorizacionProveedorController extends Controller
         return response()->json(Servicio::abrir($request->user(), $v));
     }
 
-    /** enviar, aprobar o devolver. */
+    /** enviar, aprobar, devolver o anular. */
     public function accion(Request $request, Proyecto $proyecto, int $valorizacion, string $accion)
     {
         $this->autorizar($request, $proyecto);
         $datos = [$request->user(), $proyecto, $valorizacion, $request->input('version') ?? ''];
-        $v = $accion === 'devolver' ? Servicio::devolver(...$datos, motivo: $request->input('motivo')) : Servicio::$accion(...$datos);
+        $v = in_array($accion, ['devolver', 'anular'], true) ? Servicio::$accion(...$datos, motivo: $request->input('motivo')) : Servicio::$accion(...$datos);
 
         return response()->json(Servicio::abrir($request->user(), Servicio::buscar($proyecto, $v->id)));
     }

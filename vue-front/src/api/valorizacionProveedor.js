@@ -29,5 +29,5 @@ export const quitarValorizacionEquipos = (quien, proyectoId, v) => request({ url
 export const descargarValorizacionEquipos = (quien, proyectoId, id, formato) => request({ url: `${base(quien, proyectoId)}/${id}/${formato}`, method: 'get', responseType: 'blob', timeout: 120000 })
 /** El logístico manda la aprobada al correo del proveedor. */
 export const enviarValorizacionAlProveedor = (quien, proyectoId, id) => request({ url: `${base(quien, proyectoId)}/${id}/proveedor`, method: 'post', timeout: 120000 })
-/** accion: 'enviar' | 'aprobar' | 'devolver' (con motivo) */
+/** accion: 'enviar' | 'aprobar' | 'devolver' | 'anular' (estas dos, con motivo) */
 export const accionValorizacionEquipos = (quien, proyectoId, v, accion, motivo) => request({ url: `${base(quien, proyectoId)}/${v.id}/${accion}`, method: 'post', data: { version: v.version, motivo } })
