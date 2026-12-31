@@ -38,7 +38,7 @@ class ReportePagosDocumento
         $n = ['titulo' => 'PAGOS', 'ancho' => 6, 'clase' => 'numero'];
 
         $hojas = [
-            'PAGOS' => [[['titulo' => 'FECHA', 'ancho' => 6, 'clase' => 'fecha'], $t('PROVEEDOR', 22), $t('RUC', 7), $t('COMPROBANTE', 8), $t('ORDEN', 9), $t('GLOSA', 24), $t('PROYECTO', 7), $t('PAGADO EN', 18), $t('N.º DE OPERACIÓN', 9), $t('SALE DE LA CUENTA', 14), $t('SALIÓ EN OTRA MONEDA', 9), $t('REGISTRÓ', 14), $t('MONEDA', 5), ...$sumas],
+            'PAGOS' => [[['titulo' => 'FECHA', 'ancho' => 6, 'clase' => 'fecha'], $t('PROVEEDOR', 22), $t('RUC', 7), $t('COMPROBANTE', 11), $t('ORDEN', 9), $t('GLOSA', 24), $t('PROYECTO', 7), $t('PAGADO EN', 18), $t('N.º DE OPERACIÓN', 9), $t('SALE DE LA CUENTA', 14), $t('SALIÓ EN OTRA MONEDA', 9), $t('REGISTRÓ', 14), $t('MONEDA', 5), ...$sumas],
                 $d['data']->map(fn ($x) => [$x['fecha'], $x['proveedor'], $x['ruc'], $x['comprobante'], $x['orden'], $x['glosa_completa'], $x['proyecto'], $x['destino'], $x['operacion'], $x['sale_de'], $x['salio'], $x['por'], $x['moneda'],
                     $x['tipo'] === 'proveedor' ? $x['monto'] : null, $x['tipo'] === 'proveedor' ? null : $x['monto'], $x['monto']])->all(), $total(11, false)],
             'POR PROVEEDOR' => [[$t('PROVEEDOR', 26), $t('RUC', 8), $t('MONEDA', 5), $n, ...$sumas], $d['proveedores']->map(fn ($x) => [$x['proveedor'], $x['ruc'], $x['moneda'], $x['pagos'], ...$suma($x)])->all(), $total(1, true)],

@@ -55,7 +55,7 @@ class PagosTesoreria
         $sumar = fn (array $por, array $datos) => $filas->groupBy(fn ($f) => implode('|', array_map(fn ($c) => $f[$c], $por)))->map(function (Collection $x) use ($datos) {
             [$pago, $detraccion] = [round($x->sum('por_pagar'), 2), round($x->sum('detraccion_por_pagar'), 2)];
 
-            return array_intersect_key($x->first(), array_flip($datos)) + ['facturas' => $x->count(), 'monto' => round($x->sum('monto'), 2), 'por_pagar' => $pago, 'detraccion' => $detraccion, 'saldo' => round($pago + $detraccion, 2)];
+            return array_intersect_key($x->first(), array_flip($datos)) + ['comprobantes' => $x->count(), 'monto' => round($x->sum('monto'), 2), 'por_pagar' => $pago, 'detraccion' => $detraccion, 'saldo' => round($pago + $detraccion, 2)];
         });
 
         return ['hoy' => $hoy, 'data' => $filas,

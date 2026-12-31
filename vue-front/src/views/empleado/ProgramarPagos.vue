@@ -198,7 +198,8 @@ onMounted(cargar)
           <template #default="{ row }"><el-link type="primary" class="font-mono" :data-registro="row.id" @click="mostrar('registro', row)">{{ row.registro }}</el-link></template>
         </el-table-column>
         <el-table-column label="COMPROBANTE" align="center">
-          <el-table-column label="SERIE" width="65"><template #default="{ row }"><span :title="row.tipo">{{ row.serie }}</span></template></el-table-column>
+          <el-table-column label="TIPO" width="105"><template #default="{ row }"><div class="text-xs leading-tight" data-tipo>{{ row.tipo }}</div></template></el-table-column>
+          <el-table-column label="SERIE" width="65" prop="serie" />
           <el-table-column label="N.º" width="75" prop="numero" />
           <el-table-column label="EMISIÓN" width="90"><template #default="{ row }">{{ fechaCorta(row.emision) }}</template></el-table-column>
           <el-table-column label="VENCIMIENTO" width="115">
@@ -214,7 +215,7 @@ onMounted(cargar)
             <el-link type="primary" class="!text-xs" :data-tiempo="row.id" @click="mostrar('tiempo', row)">{{ row.condicion }}</el-link>
           </template>
         </el-table-column>
-        <el-table-column label="MONTO DE FACTURA" width="105" align="right"><template #default="{ row }">{{ row.moneda }} {{ dinero(row.monto) }}</template></el-table-column>
+        <el-table-column label="MONTO DE COMPROBANTE" width="105" align="right"><template #default="{ row }">{{ row.moneda }} {{ dinero(row.monto) }}</template></el-table-column>
         <el-table-column label="DETRACCIÓN" width="100" align="right">
           <template #default="{ row }">
             <template v-if="row.detraccion !== null">{{ row.moneda }} {{ dinero(row.detraccion) }}<div class="text-xs text-gray-500">{{ row.detraccion_tasa }} %</div></template>
@@ -225,7 +226,7 @@ onMounted(cargar)
         <el-table-column label="DOCUMENTOS" width="105" align="center">
           <template #default="{ row }"><el-link type="primary" :data-documentos="row.id" @click="mostrar('documentos', row)">Ver ({{ cuantosDocumentos(row) }})</el-link></template>
         </el-table-column>
-        <el-table-column label="CONDICIÓN DE FACTURA" width="120" align="center">
+        <el-table-column label="CONDICIÓN DE COMPROBANTE" width="120" align="center">
           <template #default="{ row }">
             <el-tag size="small" :type="TIPO[row.situacion]" :title="row.revision ? `${row.revision.por}, ${fechaHora(row.revision.cuando).texto}` : 'La revisa el administrador corporativo'" :data-condicion="row.id">{{ CONDICION[row.situacion] }}</el-tag>
             <el-link v-if="row.situacion === 'rechazada'" type="danger" class="!text-xs" :data-motivo="row.id" @click="mostrar('rechazo', row)">Ver motivo</el-link>

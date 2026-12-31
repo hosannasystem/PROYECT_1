@@ -28,7 +28,7 @@ class PagosTesoreriaController extends Controller
     {
         [$empresa, $d] = $this->porPagar($request);
         if (($n = $d['data']->count()) > PagosPendientesDocumento::MAX_PDF) {
-            throw ValidationException::withMessages(['filtro' => ["Son $n facturas, demasiadas para un PDF (máximo ".PagosPendientesDocumento::MAX_PDF.'). Usa un filtro o descarga el Excel.']]);
+            throw ValidationException::withMessages(['filtro' => ["Son $n comprobantes, demasiados para un PDF (máximo ".PagosPendientesDocumento::MAX_PDF.'). Usa un filtro o descarga el Excel.']]);
         }
 
         return $documento->pdf($empresa, $d);

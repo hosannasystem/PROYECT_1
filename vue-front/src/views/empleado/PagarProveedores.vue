@@ -308,7 +308,7 @@ onMounted(cargar)
               <el-icon><ArrowDown v-if="abiertos.has(row.ruc)" /><ArrowRight v-else /></el-icon>
               <b class="text-sm">{{ row.proveedor }}</b>
               <span class="text-xs text-gray-500">RUC {{ row.ruc }}</span>
-              <span>{{ row.filas.length }} {{ row.filas.length === 1 ? 'factura' : 'facturas' }}</span>
+              <span>{{ row.filas.length }} {{ row.filas.length === 1 ? 'comprobante' : 'comprobantes' }}</span>
               <span v-if="row.atrasados" class="font-semibold text-red-600">{{ row.atrasados }} {{ row.atrasados === 1 ? 'atrasada' : 'atrasadas' }}</span>
               <span v-if="row.hoy" class="font-semibold text-amber-600">{{ row.hoy }} para hoy</span>
               <span class="ml-auto flex flex-wrap gap-x-4">
@@ -334,16 +334,16 @@ onMounted(cargar)
             <div class="text-xs text-gray-500">RUC {{ row.ruc }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="COMPROBANTE / ORDEN" min-width="118">
+        <el-table-column label="COMPROBANTE / ORDEN" min-width="109">
           <template #default="{ row }">
             <div class="font-medium leading-tight">{{ row.tipo }} {{ row.serie }}-{{ row.numero }}</div>
             <el-link type="primary" class="font-mono !text-xs" title="Ver la orden en PDF" @click="pdfOrden(row)">{{ row.orden.tipo }} {{ row.orden.numero }}</el-link>
             <div class="text-xs text-gray-500">{{ row.proyecto || 'CORPORATIVO' }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="GLOSA" min-width="110"><template #default="{ row }"><div class="text-xs leading-tight" :title="row.glosa_completa" data-glosa>{{ row.glosa || '—' }}</div></template></el-table-column>
+        <el-table-column label="GLOSA" min-width="101"><template #default="{ row }"><div class="text-xs leading-tight" :title="row.glosa_completa" data-glosa>{{ row.glosa || '—' }}</div></template></el-table-column>
         <el-table-column label="VENCE" width="80"><template #default="{ row }">{{ fechaCorta(row.vencimiento) }}</template></el-table-column>
-        <el-table-column label="MONTO DE FACTURA" width="82" align="right"><template #default="{ row }">{{ row.moneda }} {{ dinero(row.monto) }}</template></el-table-column>
+        <el-table-column label="MONTO DE COMPROBANTE" width="100" align="right"><template #default="{ row }">{{ row.moneda }} {{ dinero(row.monto) }}</template></el-table-column>
         <el-table-column v-for="[tipo, titulo, numero] in [['proveedor', 'PAGO AL PROVEEDOR', 'Operación'], ['detraccion', 'DETRACCIÓN', 'Constancia']]" :key="tipo" :label="titulo" width="130">
           <template #default="{ row }">
             <span v-if="tipo === 'detraccion' && row.detraccion === null" class="text-gray-400">No lleva</span>
