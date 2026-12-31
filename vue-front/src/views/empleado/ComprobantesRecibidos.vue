@@ -205,6 +205,7 @@ onMounted(cargar)
           <template #default="{ row }">
             <div class="font-medium">{{ row.tipo_comprobante }} {{ row.serie_numero }}</div>
             <div class="text-xs text-gray-500">Emitido {{ fechaCorta(row.fecha_emision) }}</div>
+            <div v-if="row.fecha_vencimiento" class="text-xs text-gray-500" data-vencimiento>Vence {{ fechaCorta(row.fecha_vencimiento) }}</div>
           </template>
         </el-table-column>
         <el-table-column label="MONTO" width="100" align="right">

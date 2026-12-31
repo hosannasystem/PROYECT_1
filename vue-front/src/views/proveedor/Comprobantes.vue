@@ -109,7 +109,7 @@ const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Li
 function nuevoForm(orden) {
   return {
     tipo_comprobante_id: opciones.value.tipos_comprobante.find((t) => t.nombre === 'FACTURA')?.id ?? opciones.value.tipos_comprobante[0]?.id ?? null,
-    serie: '', numero: '', fecha_emision: hoy(), monto: orden.pendiente,
+    serie: '', numero: '', fecha_emision: hoy(), fecha_vencimiento: null, monto: orden.pendiente,
     detraccion_tasa: null, detraccion: null, detraccion_cuenta: '',
     // Si la orden se hizo con lo recibido, la guía ya se conoce (se usa solo si marca «Lleva guía»).
     guia_serie: orden.guia_recibida?.serie || '', guia_numero: orden.guia_recibida?.numero || '', guia_fecha: orden.guia_recibida?.fecha || null,
@@ -119,7 +119,7 @@ function nuevoForm(orden) {
 
 function registrar(orden) {
   editandoId.value = null
-  ordenForm.value = { id: orden.id, numero: orden.numero, total: orden.total, pendiente: orden.pendiente, moneda: orden.moneda, abrev: orden.tipo_orden_abreviatura }
+  ordenForm.value = { id: orden.id, numero: orden.numero, total: orden.total, pendiente: orden.pendiente, moneda: orden.moneda, abrev: orden.tipo_orden_abreviatura, condicion: orden.condicion_pago, dias: orden.dias_credito }
   form.value = nuevoForm(orden)
   conDetraccion.value = false
   conGuia.value = false
@@ -131,12 +131,12 @@ function registrar(orden) {
 function editar(c, orden) {
   editandoId.value = c.id
   ordenForm.value = {
-    id: c.orden_id, numero: c.orden_numero, total: c.orden_total, moneda: c.moneda, abrev: c.tipo_orden_abreviatura,
+    id: c.orden_id, numero: c.orden_numero, total: c.orden_total, moneda: c.moneda, abrev: c.tipo_orden_abreviatura, condicion: orden.condicion_pago, dias: orden.dias_credito,
     // Lo que falta facturar sin contar este mismo comprobante.
     pendiente: Math.round((orden.pendiente + c.monto) * 100) / 100,
   }
   form.value = {
-    tipo_comprobante_id: c.tipo_comprobante_id, serie: c.serie, numero: c.numero, fecha_emision: c.fecha_emision, monto: c.monto,
+    tipo_comprobante_id: c.tipo_comprobante_id, serie: c.serie, numero: c.numero, fecha_emision: c.fecha_emision, fecha_vencimiento: c.fecha_vencimiento, monto: c.monto,
     detraccion_tasa: c.detraccion_tasa, detraccion: c.detraccion, detraccion_cuenta: c.detraccion_cuenta || '',
     guia_serie: c.guia_serie || '', guia_numero: c.guia_numero || '', guia_fecha: c.guia_fecha,
     informe_numero: c.informe_numero || '', informe_fecha: c.informe_fecha || hoy(),
@@ -158,6 +158,13 @@ watch(() => [form.value, form.value.monto, form.value.detraccion_tasa], ([f, mon
   else if (tasa === null) f.detraccion = null
 })
 const corriente = computed(() => (form.value.detraccion && form.value.monto ? centimos(form.value.monto - form.value.detraccion) : null))
+
+// Cuándo vencería según la condición de pago de la orden: solo orienta, la fecha la escribe el proveedor.
+const venceSegunOrden = computed(() => {
+  if (!form.value.fecha_emision || !ordenForm.value) return null
+  return new Date(Date.parse(form.value.fecha_emision) + ordenForm.value.dias * 86400000).toISOString().slice(0, 10)
+})
+const antesDeEmision = (d) => !!form.value.fecha_emision && d.getTime() < new Date(`${form.value.fecha_emision}T00:00:00`).getTime()
 
 async function guardar() {
   // Si no, se guardaría sin detracción y sin avisar.
@@ -364,6 +371,7 @@ onMounted(async () => {
             <div v-if="c" class="leading-tight" :data-comprobante="c.serie_numero">
               <div class="font-medium">{{ c.tipo_comprobante }} {{ c.serie_numero }}</div>
               <div class="text-xs text-gray-500">{{ fechaCorta(c.fecha_emision) }}</div>
+              <div v-if="c.fecha_vencimiento" class="text-xs text-gray-500" data-vence>Vence {{ fechaCorta(c.fecha_vencimiento) }}</div>
               <div v-if="c.monto !== orden.total" class="text-xs">Monto {{ c.moneda }} {{ dinero(c.monto) }}</div>
               <div v-if="c.guia_serie" class="text-xs text-gray-500">Guía {{ c.guia_serie }}-{{ c.guia_numero }}, {{ fechaCorta(c.guia_fecha) }}</div>
               <div v-if="c.informe_numero" class="text-xs text-gray-500" data-informe-fila>Informe {{ c.informe_numero }}, {{ fechaCorta(c.informe_fecha) }}</div>
@@ -443,9 +451,13 @@ onMounted(async () => {
           <el-form-item label="Fecha de emisión" :error="err('fecha_emision')">
             <el-date-picker v-model="form.fecha_emision" type="date" value-format="YYYY-MM-DD" format="DD/MM/YYYY" class="!w-full" data-fecha />
           </el-form-item>
+          <el-form-item label="Fecha de vencimiento" :error="err('fecha_vencimiento')" data-vencimiento>
+            <el-date-picker v-model="form.fecha_vencimiento" type="date" value-format="YYYY-MM-DD" format="DD/MM/YYYY" class="!w-full" placeholder="La de tu factura" :disabled-date="antesDeEmision" />
+          </el-form-item>
           <el-form-item :label="`Monto (${ordenForm?.moneda || ''})`" :error="err('monto')">
             <el-input-number v-model="form.monto" :min="0" :precision="2" :controls="false" class="!w-full" data-monto />
           </el-form-item>
+          <p v-if="venceSegunOrden" class="sm:col-span-3 -mt-2 mb-2 text-xs text-gray-500" data-ayuda-vencimiento>Según tu orden ({{ ordenForm.condicion }}), vencería el {{ fechaCorta(venceSegunOrden) }}.</p>
         </div>
 
         <div class="seccion flex items-center justify-between">

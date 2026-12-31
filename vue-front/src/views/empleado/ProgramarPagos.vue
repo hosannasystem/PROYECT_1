@@ -180,11 +180,17 @@ onMounted(cargar)
           <el-table-column label="SERIE" width="65"><template #default="{ row }"><span :title="row.tipo">{{ row.serie }}</span></template></el-table-column>
           <el-table-column label="N.º" width="75" prop="numero" />
           <el-table-column label="EMISIÓN" width="90"><template #default="{ row }">{{ fechaCorta(row.emision) }}</template></el-table-column>
+          <el-table-column label="VENCIMIENTO" width="115">
+            <template #default="{ row }">
+              <div class="font-semibold" :title="row.vence_proveedor ? 'La escribió el proveedor' : 'Calculada con la condición de pago de la orden'" :data-vencimiento="row.id">{{ fechaCorta(row.vencimiento) }}</div>
+              <div v-if="row.situacion !== 'rechazada'" class="text-xs leading-tight" :class="vence(row).clase" data-vence>{{ vence(row).texto }}</div>
+              <div v-if="row.vencimiento !== row.vence_orden" class="text-xs leading-tight text-amber-600" title="La fecha del proveedor no coincide con la condición de pago de la orden" :data-vence-orden="row.id">Según la orden: {{ fechaCorta(row.vence_orden) }}</div>
+            </template>
+          </el-table-column>
         </el-table-column>
         <el-table-column label="CONDICIÓN DE PAGO" width="140">
           <template #default="{ row }">
             <el-link type="primary" class="!text-xs" :data-tiempo="row.id" @click="mostrar('tiempo', row)">{{ row.condicion }}</el-link>
-            <div v-if="row.situacion !== 'rechazada'" class="text-xs leading-tight" :class="vence(row).clase" data-vence>{{ vence(row).texto }}</div>
           </template>
         </el-table-column>
         <el-table-column label="MONTO DE FACTURA" width="105" align="right"><template #default="{ row }">{{ row.moneda }} {{ dinero(row.monto) }}</template></el-table-column>
@@ -256,7 +262,7 @@ onMounted(cargar)
           <el-descriptions-item label="Unidad de medida">DÍAS</el-descriptions-item>
           <el-descriptions-item label="Cantidad">{{ ventana.row.dias }}</el-descriptions-item>
           <el-descriptions-item label="Fecha de emisión">{{ fechaCorta(ventana.row.emision) }}</el-descriptions-item>
-          <el-descriptions-item label="Fecha de vencimiento"><b>{{ fechaCorta(ventana.row.vencimiento) }}</b></el-descriptions-item>
+          <el-descriptions-item label="Fecha de vencimiento"><b>{{ fechaCorta(ventana.row.vencimiento) }}</b> <span class="text-xs text-gray-500">{{ ventana.row.vence_proveedor ? '(la escribió el proveedor)' : '(calculada con los días)' }}</span></el-descriptions-item>
         </el-descriptions>
         <template v-else-if="ventana.cual === 'documentos'">
           <div v-for="[titulo, guias, vacio] in [['GUÍA DEL PROVEEDOR', ventana.row.guias_proveedor, 'El proveedor no registró guía.'], ['GUÍA DE LA EMPRESA', ventana.row.guias_empresa, 'Logística no registró guía.']]" :key="titulo" class="mb-4">
