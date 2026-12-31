@@ -25,5 +25,7 @@ export const verValorizacionEquipos = (quien, proyectoId, id) => request({ url: 
 export const calcularValorizacionEquipos = (quien, proyectoId, data) => request({ url: `${base(quien, proyectoId)}/calcular`, method: 'post', data })
 export const guardarValorizacionEquipos = (quien, proyectoId, id, data) => request({ url: `${base(quien, proyectoId)}${id ? `/${id}` : ''}`, method: id ? 'put' : 'post', data })
 export const quitarValorizacionEquipos = (quien, proyectoId, v) => request({ url: `${base(quien, proyectoId)}/${v.id}`, method: 'delete', params: { version: v.version } })
+/** formato: 'pdf' | 'excel'. Devuelve el archivo. */
+export const descargarValorizacionEquipos = (quien, proyectoId, id, formato) => request({ url: `${base(quien, proyectoId)}/${id}/${formato}`, method: 'get', responseType: 'blob', timeout: 120000 })
 /** accion: 'enviar' | 'aprobar' | 'devolver' (con motivo) */
 export const accionValorizacionEquipos = (quien, proyectoId, v, accion, motivo) => request({ url: `${base(quien, proyectoId)}/${v.id}/${accion}`, method: 'post', data: { version: v.version, motivo } })

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Proyecto;
 use App\Services\ValorizacionesProveedor as Servicio;
+use App\Services\ValorizacionProveedorDocumento;
 use Illuminate\Http\Request;
 
 /** «Valorización de equipos» (a proveedores). Quién elabora y quién aprueba: opción A a E del proyecto. */
@@ -60,6 +61,14 @@ class ValorizacionProveedorController extends Controller
         Servicio::quitar($request->user(), $proyecto, $valorizacion, $request->query('version', ''));
 
         return response()->json(['ok' => true]);
+    }
+
+    /** La valorización en PDF o Excel, con el resumen de horómetro como sustento. */
+    public function archivo(Request $request, Proyecto $proyecto, int $valorizacion, string $formato, ValorizacionProveedorDocumento $documento)
+    {
+        $this->autorizar($request, $proyecto);
+
+        return $documento->$formato(Servicio::buscar($proyecto, $valorizacion));
     }
 
     /** enviar, aprobar o devolver. */

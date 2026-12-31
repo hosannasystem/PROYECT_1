@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { calcularValorizacionEquipos, guardarValorizacionEquipos, quitarValorizacionEquipos, accionValorizacionEquipos } from '@/api/valorizacionProveedor'
 import EquipoValorizado from '@/components/equipos/EquipoValorizado.vue'
 import ResumenValorizacionEquipos from '@/components/equipos/ResumenValorizacionEquipos.vue'
+import DescargarValorizacionEquipos from '@/components/equipos/DescargarValorizacionEquipos.vue'
 import { errorDe } from '@/utils/trasladoAlmacen'
 
 /** Una valorización de equipos: se digita, se guarda y se envía; o se aprueba o devuelve. El cálculo es del servidor, mientras se escribe. */
@@ -131,6 +132,10 @@ const CAJA = 'rounded-xl border border-gray-200 dark:border-gray-700 bg-white da
       <el-button :disabled="!!ocupado" data-boton="volver" @click="cerrar">← Volver</el-button>
       <h3 class="font-semibold">Valorización de equipos n.º {{ String(hoja.numero).padStart(2, '0') }} · {{ hoja.periodo }}</h3>
       <el-tag :type="TIPO[v.estado || 'borrador']" data-estado>{{ v.estado_texto || 'Nueva' }}<template v-if="v.le_toca">: {{ v.le_toca }}</template></el-tag>
+      <span v-if="v.id" class="sm:ml-auto inline-flex items-center gap-2">
+        <span v-if="cambios" class="text-xs text-gray-500">Guarda para descargar.</span>
+        <DescargarValorizacionEquipos :quien="quien" :proyecto="proyecto" :id="v.id" :disabled="cambios || !!ocupado" :nombre="`Valorizacion ${String(hoja.numero).padStart(2, '0')} ${hoja.contrato.proveedor} ${hoja.periodo}`" />
+      </span>
     </div>
     <el-alert v-if="v.motivo" type="error" show-icon :closable="false" :title="`Devuelta: ${v.motivo}`" data-motivo />
 

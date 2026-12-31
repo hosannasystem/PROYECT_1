@@ -13,6 +13,7 @@ use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Worksheet\PageSetup;
+use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -44,7 +45,14 @@ class ResumenHorometroDocumento
     {
         $empresa = Empresa::findOrFail($p->empresa_id);
         $libro = new Spreadsheet;
-        $h = $libro->getActiveSheet()->setTitle('Resumen de horómetro');
+        self::hoja($libro->getActiveSheet()->setTitle('Resumen de horómetro'), $empresa, $p, $r);
+
+        return response()->streamDownload(fn () => (new Xlsx($libro))->save('php://output'), self::nombre($r).'.xlsx', ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
+    }
+
+    /** Escribe el resumen en esa hoja (también es el sustento de la valorización a proveedores). */
+    public static function hoja(Worksheet $h, Empresa $empresa, Proyecto $p, array $r): void
+    {
         $texto = fn (string $celda, mixed $v) => $h->setCellValueExplicit($celda, (string) $v, DataType::TYPE_STRING);
         $azul = function (string $rango) use ($h) {
             $e = $h->getStyle($rango);
@@ -147,8 +155,6 @@ class ResumenHorometroDocumento
         $h->getStyle('A'.($f + 2).":D$g")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
         $h->freezePane('A10');
         $h->getPageSetup()->setOrientation(PageSetup::ORIENTATION_LANDSCAPE)->setPaperSize(PageSetup::PAPERSIZE_A4)->setFitToWidth(1)->setFitToHeight(0);
-
-        return response()->streamDownload(fn () => (new Xlsx($libro))->save('php://output'), self::nombre($r).'.xlsx', ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
     }
 
     private static function nombre(array $r): string

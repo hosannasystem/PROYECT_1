@@ -3,6 +3,7 @@ import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { opcionesValorizacionEquipos, listaValorizacionEquipos, nuevaValorizacionEquipos, verValorizacionEquipos } from '@/api/valorizacionProveedor'
 import FichaValorizacionEquipos from '@/components/equipos/FichaValorizacionEquipos.vue'
+import DescargarValorizacionEquipos from '@/components/equipos/DescargarValorizacionEquipos.vue'
 import { errorDe } from '@/utils/trasladoAlmacen'
 
 /** «Valorización de equipos» (a proveedores): las de cada contrato de alquiler. Quién la elabora y aprueba lo dice la opción A a E del proyecto. */
@@ -87,7 +88,8 @@ const TD = 'border border-gray-200 dark:border-gray-700 px-2 py-1.5'
                   <tr v-for="x in c.valorizaciones" :key="x.id" :data-valorizacion="x.numero">
                     <td :class="TD">{{ x.numero }}</td><td :class="TD" class="whitespace-nowrap">{{ fecha(x.desde) }} al {{ fecha(x.hasta) }}</td><td :class="TD" class="text-right">{{ num(x.horas) }}</td><td :class="TD" class="text-right whitespace-nowrap">{{ c.simbolo }} {{ num(x.pagar) }}</td>
                     <td :class="TD"><el-tag size="small" :type="TIPO[x.estado]">{{ x.estado_texto }}<template v-if="x.le_toca">: {{ x.le_toca }}</template></el-tag></td>
-                    <td :class="TD"><el-button size="small" :type="x.me_toca ? 'primary' : ''" :loading="abriendo === `v${x.id}`" data-boton="ver" @click="ver(x)">{{ x.me_toca ? 'Revisar' : d.puede_elaborar && ['borrador', 'devuelta'].includes(x.estado) ? 'Continuar' : 'Ver' }}</el-button></td>
+                    <td :class="TD" class="whitespace-nowrap"><el-button size="small" :type="x.me_toca ? 'primary' : ''" :loading="abriendo === `v${x.id}`" data-boton="ver" @click="ver(x)">{{ x.me_toca ? 'Revisar' : d.puede_elaborar && ['borrador', 'devuelta'].includes(x.estado) ? 'Continuar' : 'Ver' }}</el-button>
+                      <DescargarValorizacionEquipos v-if="x.estado === 'aprobada'" class="ml-2" size="small" :quien="quien" :proyecto="proyectoId" :id="x.id" :nombre="`Valorizacion ${String(x.numero).padStart(2, '0')} ${c.proveedor}`" /></td>
                   </tr>
                 </tbody>
               </table>
