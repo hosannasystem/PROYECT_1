@@ -99,7 +99,9 @@ class ComprobantesProveedorController extends Controller
                 $txt = mb_strtoupper(preg_replace('/\s+/u', '', $buscar));
                 // «E001-56» encuentra «E001-0056» (sin contar los ceros de la izquierda).
                 if (preg_match('/^([A-Z0-9]+)-0*(\d+)$/', $txt, $m)) {
-                    $q->where('serie', $m[1])->whereRaw("LTRIM(numero, '0') = ?", [$m[2]]);
+                    // «00001-2026» también puede ser un número de orden.
+                    $q->where(fn ($w) => $w->where(fn ($s) => $s->where('serie', $m[1])->whereRaw("LTRIM(numero, '0') = ?", [$m[2]]))
+                        ->orWhereHas('orden', fn ($o) => $this->porNumeroOrden($o, $buscar)));
                 } else {
                     $q->where(fn ($w) => $w->whereRaw("serie || '-' || numero LIKE ?", ['%'.str_replace(['%', '_'], ['\%', '\_'], $txt).'%'])
                         ->orWhereHas('orden', fn ($o) => $this->porNumeroOrden($o, $buscar)));

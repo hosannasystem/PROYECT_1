@@ -16,9 +16,10 @@ import { useAuthStore } from '@/stores/AuthStore'
 
 /**
  * «5. Mis comprobantes» del proveedor (hoja «5.1 Registrar comprobante»):
+ * Todo en una sola pantalla, sin pestañas:
  * - «Órdenes por facturar»: sus órdenes enviadas con lo facturado y lo que
  *   falta; «Registrar comprobante».
- * - «Mis comprobantes»: comprobante (tipo, serie, número, fecha), detracción
+ * - «Comprobantes registrados»: comprobante (tipo, serie, número, fecha), detracción
  *   (tasa, detracción, corriente, código de cuenta), guía e informe (solo personas); EDITAR mientras
  *   está en borrador y ENVIAR con el PDF y el XML (van por correo a los
  *   correos de recepción de la empresa; no se guardan en el sistema).
@@ -28,7 +29,6 @@ import { useAuthStore } from '@/stores/AuthStore'
 const authStore = useAuthStore()
 const empresa = computed(() => authStore.proveedor?.empresa?.razon_social || 'la empresa')
 
-const pestana = ref('ordenes')
 const opciones = ref({ tipos_comprobante: [], con_informe: false, puede_enviar: true, motivo_no_envia: null, max_mb: 2 })
 const ordenes = ref([])
 const comprobantes = ref([])
@@ -43,14 +43,25 @@ const cargando = ref(true)
 const ESTADO_TIPO = { borrador: 'info', enviado: 'success', anulado: 'danger' }
 const ESTADO_TEXTO = { borrador: 'Borrador', enviado: 'Enviado', anulado: 'Anulado' }
 const totalComprobantes = computed(() => Object.values(conteo.value).reduce((a, b) => a + Number(b), 0))
+// Las órdenes se filtran aquí: «editar» necesita la lista completa para saber lo que falta facturar.
+const ordenesVistas = computed(() => {
+  const texto = buscar.value.trim()
+  if (!texto) return ordenes.value
+  const m = texto.match(/^0*(\d{1,5})(?:-(\d{4}))?$/)
+  if (!m) return []
+  return ordenes.value.filter((o) => {
+    const [correlativo, anio] = o.numero.split('-')
+    return Number(correlativo) === Number(m[1]) && (!m[2] || anio === m[2])
+  })
+})
 
 async function cargar() {
   cargando.value = true
   try {
     const texto = buscar.value.trim() || undefined
     const [o, l] = await Promise.all([
-      ordenesPorFacturar({ buscar: pestana.value === 'ordenes' ? texto : undefined }),
-      listarMisComprobantes({ page: pagina.value, por_pagina: porPagina, buscar: pestana.value === 'comprobantes' ? texto : undefined }),
+      ordenesPorFacturar(),
+      listarMisComprobantes({ page: pagina.value, por_pagina: porPagina, buscar: texto }),
     ])
     ordenes.value = o.data
     comprobantes.value = l.data
@@ -67,11 +78,6 @@ const buscarLuego = useDebounceFn(() => {
   pagina.value = 1
   cargar()
 }, 400)
-watch(pestana, () => {
-  buscar.value = ''
-  pagina.value = 1
-  cargar()
-})
 
 async function descargarOrden(id, numero, abrev) {
   try {
@@ -164,7 +170,12 @@ async function guardar() {
     const r = editandoId.value ? await corregirComprobante(editandoId.value, d) : await registrarComprobante(d)
     ElMessage.success(r.message)
     formVisible.value = false
-    pestana.value === 'comprobantes' ? await cargar() : (pestana.value = 'comprobantes')
+    // El nuevo sale primero en la lista: se quita la búsqueda para que se vea.
+    if (!editandoId.value) {
+      buscar.value = ''
+      pagina.value = 1
+    }
+    await cargar()
   } catch (e) {
     if (e?.response?.status === 422) {
       errores.value = e.response.data.errors || {}
@@ -282,7 +293,6 @@ watch(form, (n, v) => {
 }, { deep: true })
 let ultimo = {}
 watch(errores, () => { ultimo = Object.fromEntries(Object.entries(form.value).map(([k, x]) => [k, String(x ?? '')])) })
-const vacio = computed(() => !cargando.value && (pestana.value === 'ordenes' ? !ordenes.value.length : !comprobantes.value.length))
 const tasaTexto = (t) => (t === null || t === undefined ? '' : `${Number(t)} %`)
 
 onMounted(async () => {
@@ -309,21 +319,17 @@ onMounted(async () => {
 
     <el-alert v-if="rechazados.length" type="error" :closable="false" show-icon class="!mb-3" data-aviso-rechazados
       :title="`${empresa} rechazó: ${rechazados.join(', ')}`"
-      description="En «Mis comprobantes» ves el motivo. Presiona «Anular» y registra otro con los datos corregidos." />
+      description="En «Comprobantes registrados» ves el motivo. Presiona «Anular» y registra otro con los datos corregidos." />
 
     <div class="flex flex-wrap items-center gap-3 mb-3">
-      <el-radio-group v-model="pestana" size="small" data-pestanas>
-        <el-radio-button value="ordenes" data-tab="ordenes">Órdenes por facturar ({{ ordenes.filter((o) => o.pendiente > 0).length }})</el-radio-button>
-        <el-radio-button value="comprobantes" data-tab="comprobantes">Mis comprobantes ({{ totalComprobantes }})</el-radio-button>
-      </el-radio-group>
       <el-input v-model="buscar" :prefix-icon="Search" clearable class="!w-80" data-buscar
-        :placeholder="pestana === 'ordenes' ? 'N.º de orden (00001-2026)' : 'Comprobante (E001-56) o n.º de orden'"
+        placeholder="N.º de orden o comprobante (E001-56)"
         @input="buscarLuego" @clear="buscarLuego" />
     </div>
 
+    <h3 class="mb-2 text-sm font-semibold text-gray-700 dark:text-gray-200">Órdenes por facturar ({{ ordenes.filter((o) => o.pendiente > 0).length }})</h3>
     <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 overflow-hidden">
-      <!-- Órdenes por facturar -->
-      <el-table v-if="pestana === 'ordenes'" v-loading="cargando" :data="ordenes" class="tabla-excel" size="small" empty-text=" " data-tabla-ordenes>
+      <el-table v-loading="cargando" :data="ordenesVistas" class="tabla-excel" size="small" empty-text=" " data-tabla-ordenes>
         <el-table-column label="ÍTEM" type="index" width="55" align="center" />
         <el-table-column label="N.º DE REQUERIMIENTO" width="140">
           <template #default="{ row }"><span class="font-mono">{{ row.requerimiento_numero }}</span></template>
@@ -356,9 +362,15 @@ onMounted(async () => {
           </template>
         </el-table-column>
       </el-table>
+      <div v-if="!cargando && !ordenesVistas.length" class="p-8 text-center text-sm text-gray-500" data-vacio-ordenes>
+        <template v-if="buscar">Ninguna orden con esa búsqueda.</template>
+        <template v-else>Aún no tienes órdenes enviadas. Cuando {{ empresa }} te envíe una, aparecerá aquí.</template>
+      </div>
+    </section>
 
-      <!-- Mis comprobantes -->
-      <el-table v-else v-loading="cargando" :data="comprobantes" class="tabla-excel" size="small" empty-text=" " data-tabla-comprobantes>
+    <h3 class="mt-6 mb-2 text-sm font-semibold text-gray-700 dark:text-gray-200">Comprobantes registrados ({{ totalComprobantes }})</h3>
+    <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 overflow-hidden">
+      <el-table v-loading="cargando" :data="comprobantes" class="tabla-excel" size="small" empty-text=" " data-tabla-comprobantes>
         <el-table-column label="N.º" width="95">
           <template #default="{ row }"><span class="font-mono">{{ row.numero_registro }}</span></template>
         </el-table-column>
@@ -417,7 +429,7 @@ onMounted(async () => {
             <div v-if="row.motivo_anulacion" class="text-xs text-red-500 leading-tight mt-0.5">{{ row.motivo_anulacion }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="ACCIONES" width="200" align="center">
+        <el-table-column label="ACCIONES" width="215" align="center" fixed="right">
           <template #default="{ row }">
             <template v-if="row.estado === 'borrador'">
               <el-button size="small" type="success" :icon="Edit" :data-editar="row.serie_numero" @click="editar(row)">Editar</el-button>
@@ -429,14 +441,13 @@ onMounted(async () => {
         </el-table-column>
       </el-table>
 
-      <div v-if="vacio" class="p-8 text-center text-sm text-gray-500" data-vacio>
-        <template v-if="buscar">Nada con esa búsqueda.</template>
-        <template v-else-if="pestana === 'ordenes'">Aún no tienes órdenes enviadas. Cuando {{ empresa }} te envíe una, aparecerá aquí.</template>
-        <template v-else>Aún no registras comprobantes. Ve a «Órdenes por facturar» y registra el de tu orden.</template>
+      <div v-if="!cargando && !comprobantes.length" class="p-8 text-center text-sm text-gray-500" data-vacio-comprobantes>
+        <template v-if="buscar">Ningún comprobante con esa búsqueda.</template>
+        <template v-else>Aún no registras comprobantes. Presiona «Registrar» en tu orden.</template>
       </div>
     </section>
 
-    <div v-if="pestana === 'comprobantes' && total > porPagina" class="mt-3 flex justify-end">
+    <div v-if="total > porPagina" class="mt-3 flex justify-end">
       <el-pagination v-model:current-page="pagina" :page-size="porPagina" :total="total" layout="prev, pager, next, total" @current-change="cargar" />
     </div>
 
