@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Search, Plus, Edit, Delete, Promotion, CircleClose, Upload } from '@element-plus/icons-vue'
+import { Search, Plus, Download, Edit, Delete, Promotion, CircleClose, Upload } from '@element-plus/icons-vue'
 import { useDebounceFn } from '@vueuse/core'
 import ProveedorLayout from '@/layouts/ProveedorLayout.vue'
 import {
@@ -9,6 +9,8 @@ import {
   borrarComprobante, enviarComprobante, anularComprobante,
 } from '@/api/comprobantes'
 import { pdfOrden } from '@/api/ordenes'
+import { pdfRequerimientoProveedor } from '@/api/requerimientosProveedor'
+import { pdfMiValorizacion } from '@/api/misValorizaciones'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { fechaCorta, fechaHora } from '@/utils/requerimiento'
 import { dinero } from '@/utils/orden'
@@ -21,6 +23,8 @@ import { useAuthStore } from '@/stores/AuthStore'
  * - Sin facturar (o facturada en parte): «Registrar».
  * - Con varios comprobantes: uno debajo de otro dentro de la orden. Los
  *   anulados no ocupan fila: se abren con «Ver anuladas».
+ * - «Documentos»: el requerimiento o la valorización de donde sale la orden, y
+ *   la orden, en PDF.
  * - EDITAR mientras
  *   está en borrador y ENVIAR con el PDF y el XML (van por correo a los
  *   correos de recepción de la empresa; no se guardan en el sistema).
@@ -56,7 +60,7 @@ const filas = computed(() => ordenes.value.flatMap((orden, i) => {
   const deOrden = [...(registrar || !lista.length ? [null] : []), ...lista, ...(verAnuladas(orden) ? anuladas(orden) : [])]
   return deOrden.map((c, n) => ({ clave: `${orden.id}-${c?.id ?? 0}`, item: i + 1, orden, c, registrar: registrar && !c, alto: n ? 0 : deOrden.length }))
 }))
-const COLUMNAS_ORDEN = 5
+const COLUMNAS_ORDEN = 6
 const unir = ({ row, columnIndex }) => (columnIndex < COLUMNAS_ORDEN ? [row.alto, row.alto ? 1 : 0] : [1, 1])
 
 async function cargar() {
@@ -76,11 +80,17 @@ async function cargar() {
 }
 const buscarLuego = useDebounceFn(cargar, 400)
 
-async function descargarOrden(id, numero, abrev) {
+// En el orden del trámite: de dónde sale la orden y luego la orden.
+const documentos = (o) => [
+  o.requerimiento_id && { tipo: 'requerimiento', texto: 'Requerimiento', pdf: () => pdfRequerimientoProveedor(o.requerimiento_id), archivo: `requerimiento-${o.requerimiento_numero}.pdf` },
+  o.valorizacion_id && { tipo: 'valorizacion', texto: 'Valorización', pdf: () => pdfMiValorizacion(o.valorizacion_id), archivo: `${o.requerimiento_numero}.pdf` },
+  { tipo: 'orden', texto: 'Orden', pdf: () => pdfOrden('proveedor', o.id), archivo: `orden-${o.tipo_orden_abreviatura || ''}-${o.numero}.pdf` },
+].filter(Boolean)
+async function descargar(doc) {
   try {
-    await abrirPdf(() => pdfOrden('proveedor', id), `orden-${abrev || ''}-${numero}.pdf`)
+    await abrirPdf(doc.pdf, doc.archivo)
   } catch {
-    ElMessage.error('No se pudo descargar la orden.')
+    ElMessage.error(`No se pudo descargar: ${doc.texto.toLowerCase()}.`)
   }
 }
 
@@ -320,11 +330,10 @@ onMounted(async () => {
 
     <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 overflow-hidden">
       <el-table v-loading="cargando" :data="filas" row-key="clave" :span-method="unir" class="tabla-excel" size="small" empty-text=" " data-tabla-comprobantes>
-        <el-table-column label="ÍTEM" prop="item" width="50" align="center" />
-        <el-table-column label="N.º DE ORDEN" width="155">
+        <el-table-column label="ÍTEM" prop="item" width="48" align="center" />
+        <el-table-column label="N.º DE ORDEN" width="120">
           <template #default="{ row: { orden } }">
-            <el-link type="primary" class="font-mono !whitespace-nowrap" title="Descargar la orden en PDF" :data-pdf-orden="orden.numero"
-              @click="descargarOrden(orden.id, orden.numero, orden.tipo_orden_abreviatura)">{{ orden.tipo_orden_abreviatura }} {{ orden.numero }}</el-link>
+            <div class="font-mono font-semibold whitespace-nowrap" :data-orden="orden.numero">{{ orden.tipo_orden_abreviatura }} {{ orden.numero }}</div>
             <div class="text-xs text-gray-500 leading-tight">{{ fechaCorta(orden.fecha) }}</div>
             <div class="text-xs text-gray-500 leading-tight">{{ orden.requerimiento_numero }}</div>
             <div v-if="orden.guia_recibida" class="text-xs text-green-600 leading-tight" data-guia-recibida>Recibida, guía {{ orden.guia_recibida.guia }}</div>
@@ -334,16 +343,23 @@ onMounted(async () => {
             </el-link>
           </template>
         </el-table-column>
-        <el-table-column label="PROYECTO" min-width="105">
+        <el-table-column label="DOCUMENTOS" width="115">
+          <template #default="{ row: { orden } }">
+            <div v-for="d in documentos(orden)" :key="d.tipo" class="leading-tight py-0.5">
+              <el-link type="primary" :icon="Download" class="!text-xs" :title="`Descargar en PDF: ${d.texto.toLowerCase()}`" :data-doc="`${d.tipo}-${orden.numero}`" @click="descargar(d)">{{ d.texto }}</el-link>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="PROYECTO" min-width="95">
           <template #default="{ row: { orden } }">{{ orden.proyecto || 'CORPORATIVO' }}</template>
         </el-table-column>
-        <el-table-column label="MONTO" width="95" align="right">
+        <el-table-column label="MONTO" width="85" align="right">
           <template #default="{ row: { orden } }">{{ orden.moneda }} {{ dinero(orden.total) }}</template>
         </el-table-column>
-        <el-table-column label="FALTA FACTURAR" width="95" align="right">
+        <el-table-column label="FALTA FACTURAR" width="90" align="right">
           <template #default="{ row: { orden } }"><span :class="orden.pendiente > 0 ? 'font-semibold text-amber-600' : 'text-green-600'">{{ orden.moneda }} {{ dinero(orden.pendiente) }}</span></template>
         </el-table-column>
-        <el-table-column label="COMPROBANTE" min-width="130">
+        <el-table-column label="COMPROBANTE" min-width="125">
           <template #default="{ row: { c, orden } }">
             <div v-if="c" class="leading-tight" :data-comprobante="c.serie_numero">
               <div class="font-medium">{{ c.tipo_comprobante }} {{ c.serie_numero }}</div>
@@ -355,7 +371,7 @@ onMounted(async () => {
             <span v-else class="text-gray-400">Sin registrar</span>
           </template>
         </el-table-column>
-        <el-table-column label="DETRACCIÓN" width="115">
+        <el-table-column label="DETRACCIÓN" width="108">
           <template #default="{ row: { c } }">
             <div v-if="c && c.detraccion !== null" class="text-xs leading-tight">
               <div>{{ tasaTexto(c.detraccion_tasa) }} Detr. {{ dinero(c.detraccion) }}</div>
@@ -365,7 +381,7 @@ onMounted(async () => {
             <span v-else class="text-gray-400">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="ESTADO" width="140">
+        <el-table-column label="ESTADO" width="112">
           <template #default="{ row: { c } }">
             <template v-if="c">
               <el-tag size="small" :type="ESTADO_TIPO[c.estado]" :data-estado-comprobante="c.serie_numero">{{ ESTADO_TEXTO[c.estado] }}</el-tag>
@@ -383,7 +399,7 @@ onMounted(async () => {
             <span v-else class="text-gray-400">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="ACCIONES" width="205" align="center" fixed="right">
+        <el-table-column label="ACCIONES" width="190" align="center" fixed="right">
           <template #default="{ row: { c, orden, registrar: porRegistrar } }">
             <el-button v-if="porRegistrar" size="small" type="primary" :icon="Plus" :data-registrar="orden.numero" @click="registrar(orden)">Registrar</el-button>
             <div v-else-if="c?.estado === 'borrador'" class="flex items-center justify-center gap-1">
