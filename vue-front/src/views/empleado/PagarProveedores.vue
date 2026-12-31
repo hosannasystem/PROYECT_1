@@ -4,7 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, ArrowRight, Document, Download, Search } from '@element-plus/icons-vue'
 import { useDebounceFn } from '@vueuse/core'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
-import { listarPagosTesoreria, descargarPorPagar, cuentasDePago, reprogramarPago, registrarPago, anularPago } from '@/api/tesoreria'
+import { listarPagosTesoreria, descargarPorPagar, descargarPagados, cuentasDePago, reprogramarPago, registrarPago, anularPago } from '@/api/tesoreria'
 import { pdfDePago } from '@/api/programarPagos'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { descargarArchivo } from '@/utils/descargarArchivo'
@@ -29,25 +29,34 @@ const buscar = ref('')
 const tipo = ref('') // de comprobante; vale para lo pendiente y lo pagado
 const tipos = ref([])
 const cargando = ref(true)
+const fechas = ref(null) // solo en «Pagados»: [desde, hasta] del pago al proveedor
+const sumasPagado = ref([])
+// Solo lo que sirve en cada vista; vacío no viaja.
+const filtrosPagados = () => ({ buscar: buscar.value.trim() || undefined, tipo: tipo.value || undefined, desde: fechas.value?.[0], hasta: fechas.value?.[1] })
+const ATAJOS = [['Este mes', 0, 0], ['Mes anterior', -1, -1], ['Últimos 3 meses', -2, 0], ['Este año', null, 0]].map(([text, a, b]) => ({ text, value: () => {
+  const d = new Date()
+  return [new Date(d.getFullYear(), a === null ? 0 : d.getMonth() + a, 1), new Date(d.getFullYear(), d.getMonth() + b + 1, 0)]
+} }))
 
 let pedido = 0
 async function cargar() {
   const n = ++pedido
   cargando.value = true
   try {
-    const r = await listarPagosTesoreria({ vista: vista.value, buscar: buscar.value.trim() || undefined, tipo: tipo.value || undefined, page: vista.value === 'pagados' ? pagina.value : undefined })
+    const r = await listarPagosTesoreria(vista.value === 'pagados' ? { vista: 'pagados', ...filtrosPagados(), page: pagina.value } : { vista: vista.value, buscar: buscar.value.trim() || undefined, tipo: tipo.value || undefined })
     if (n !== pedido) return // ya se pidió otra cosa
     filas.value = r.data
     tipos.value = r.tipos
     if (vista.value === 'pagados') {
       total.value = r.total
       porPagina.value = r.por_pagina
+      sumasPagado.value = r.totales
     } else {
       totales.value = r.totales
       hoy.value = r.hoy
     }
   } catch (e) {
-    if (n === pedido) ElMessage.error(e?.response?.data?.message || 'No se pudo cargar.')
+    if (n === pedido) ElMessage.error(primerError(e, 'No se pudo cargar.'))
   } finally {
     if (n === pedido) cargando.value = false
   }
@@ -99,6 +108,8 @@ function abrirGrupo(ruc) {
 }
 // Fila TOTAL: suma todo lo filtrado (no solo la página), una línea por moneda.
 const sumas = computed(() => {
+  // De lo pagado las sumas las manda el servidor: aquí solo está una página.
+  if (!pendientes.value) return sumasPagado.value.length ? Object.fromEntries(sumasPagado.value.map((x) => [x.moneda, x])) : { 'S/': { monto: 0, pago: 0, detraccion: 0 } }
   const s = {}
   for (const f of filtradas.value) {
     const m = (s[f.moneda] ||= { monto: 0, pago: 0, detraccion: 0 })
@@ -125,7 +136,10 @@ async function bajar(formato) {
   const p = { buscar: buscar.value.trim() || undefined, tipo: tipo.value || undefined, filtro: filtro.value || undefined }
   const nombre = `pagos-por-pagar-${hoy.value}`
   try {
-    if (formato === 'pdf') await abrirPdf(() => descargarPorPagar('pdf', p), `${nombre}.pdf`)
+    if (!pendientes.value) {
+      const [d, a] = fechas.value || []
+      descargarArchivo(await descargarPagados(filtrosPagados()), d ? `pagados-${d}-a-${a}.xlsx` : 'pagados.xlsx')
+    } else if (formato === 'pdf') await abrirPdf(() => descargarPorPagar('pdf', p), `${nombre}.pdf`)
     else descargarArchivo(await descargarPorPagar('excel', p), `${nombre}.xlsx`)
   } catch (e) {
     // El error viene como archivo: hay que leerlo.
@@ -277,9 +291,9 @@ onMounted(cargar)
           comprobante pasa a «Pagados».
         </p>
       </div>
-      <div v-if="pendientes" class="flex gap-2">
-        <el-button v-for="[formato, texto, icono] in [['excel', 'Excel', Download], ['pdf', 'PDF', Document]]" :key="formato" :icon="icono" :loading="bajando === formato"
-          :disabled="!filtradas.length || cargando || !!bajando" class="!ml-0" title="Descarga lo que falta pagar, con el filtro y la búsqueda elegidos" :data-bajar="formato" @click="bajar(formato)">{{ texto }}</el-button>
+      <div class="flex gap-2">
+        <el-button v-for="[formato, texto, icono] in [['excel', 'Excel', Download], ['pdf', 'PDF', Document]].slice(0, pendientes ? 2 : 1)" :key="formato" :icon="icono" :loading="bajando === formato"
+          :disabled="!filtradas.length || cargando || !!bajando" class="!ml-0" :title="pendientes ? 'Descarga lo que falta pagar, con el filtro y la búsqueda elegidos' : 'Descarga todo lo pagado, no solo esta página, con las fechas y los filtros elegidos'" :data-bajar="formato" @click="bajar(formato)">{{ texto }}</el-button>
       </div>
     </div>
 
@@ -302,6 +316,7 @@ onMounted(cargar)
         <el-radio-button v-for="([texto], k) in FILTROS" :key="k" :value="k" :data-filtro="k || 'todos'">{{ texto }} ({{ cuantos[k] }})</el-radio-button>
       </el-radio-group>
       <el-checkbox v-if="pendientes" v-model="agrupar" size="small" border data-agrupar>Agrupar por proveedor</el-checkbox>
+      <el-date-picker v-else v-model="fechas" type="daterange" size="small" value-format="YYYY-MM-DD" format="DD/MM/YYYY" range-separator="a" start-placeholder="Pagado desde" end-placeholder="hasta" :shortcuts="ATAJOS" unlink-panels class="!w-64 !grow-0" @change="desdeElInicio" />
       <el-select v-model="tipo" clearable size="small" placeholder="Todos los comprobantes" class="!w-52" :value-on-clear="''" data-tipo-comprobante @change="desdeElInicio">
         <el-option value="" label="Todos los comprobantes" />
         <el-option v-for="t in tipos" :key="t" :value="t" :label="t" />
@@ -310,8 +325,8 @@ onMounted(cargar)
     </div>
 
     <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 overflow-hidden">
-      <el-table v-loading="cargando" :data="visibles" row-key="id" :span-method="unir" :show-summary="pendientes" :summary-method="filaTotal" max-height="max(340px, calc(100vh - 130px))" class="tabla-excel" size="small" border :row-class-name="claseFila"
-        :empty-text="cargando ? ' ' : vista === 'pagados' && !tipo ? 'Todavía no hay comprobantes pagados.' : filtro || tipo ? 'Nada con ese filtro.' : 'No hay pagos programados pendientes.'" data-tabla-tesoreria>
+      <el-table v-loading="cargando" :data="visibles" row-key="id" :span-method="unir" show-summary :summary-method="filaTotal" max-height="max(340px, calc(100vh - 130px))" class="tabla-excel" size="small" border :row-class-name="claseFila"
+        :empty-text="cargando ? ' ' : vista === 'pagados' && !tipo && !fechas && !buscar ? 'Todavía no hay comprobantes pagados.' : filtro || tipo || !pendientes ? 'Nada con ese filtro.' : 'No hay pagos programados pendientes.'" data-tabla-tesoreria>
         <el-table-column label="N.º DE PROGRAMACIÓN" width="106">
           <template #default="{ row }">
             <button v-if="row.grupo" type="button" class="flex w-full cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 py-1 text-left" :aria-expanded="abiertos.has(row.ruc)" :data-grupo="row.ruc" @click="abrirGrupo(row.ruc)">
@@ -319,7 +334,7 @@ onMounted(cargar)
               <b class="text-sm">{{ row.proveedor }}</b>
               <span class="text-xs text-gray-500">RUC {{ row.ruc }}</span>
               <span>{{ row.filas.length }} {{ row.filas.length === 1 ? 'comprobante' : 'comprobantes' }}</span>
-              <span v-if="row.atrasados" class="font-semibold text-red-600">{{ row.atrasados }} {{ row.atrasados === 1 ? 'atrasada' : 'atrasadas' }}</span>
+              <span v-if="row.atrasados" class="font-semibold text-red-600">{{ row.atrasados }} {{ row.atrasados === 1 ? 'atrasado' : 'atrasados' }}</span>
               <span v-if="row.hoy" class="font-semibold text-amber-600">{{ row.hoy }} para hoy</span>
               <span class="ml-auto flex flex-wrap gap-x-4">
                 <span v-for="(m, moneda) in row.monedas" :key="moneda">

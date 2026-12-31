@@ -3,7 +3,7 @@ import request from '@/utils/request'
 /** «Pagar a proveedores» (Tesorería). */
 const T = '/empleado/tesoreria/pagos'
 
-/** vista 'pendientes': { data, hoy, totales }; vista 'pagados': { data, total, por_pagina } */
+/** vista 'pendientes': { data, hoy, totales }; vista 'pagados' (con desde y hasta opcionales): { data, total, por_pagina, totales } */
 export function listarPagosTesoreria(params) {
   return request({ url: T, method: 'get', params })
 }
@@ -11,6 +11,11 @@ export function listarPagosTesoreria(params) {
 /** Lo pendiente. formato: 'pdf' | 'excel'; filtro: { buscar, tipo: de comprobante, filtro: 'atrasados' | 'hoy' | 'semana' | 'detraccion' } */
 export function descargarPorPagar(formato, filtro) {
   return request({ url: `${T}/${formato}`, method: 'get', params: filtro, responseType: 'blob', timeout: 120000 })
+}
+
+/** Excel de todo lo pagado que se encuentra (no solo la página). filtro: { buscar, tipo, desde, hasta } */
+export function descargarPagados(filtro) {
+  return request({ url: `${T}/pagados/excel`, method: 'get', params: filtro, responseType: 'blob', timeout: 180000 })
 }
 
 /** { empresa: [cuentas con saldo, de donde sale], proveedor: [cuentas], detraccion: [cuentas] } */

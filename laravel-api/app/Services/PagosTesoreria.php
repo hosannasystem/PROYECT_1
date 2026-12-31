@@ -8,6 +8,7 @@ use App\Models\CuentaEmpleado;
 use App\Models\CuentaEmpresa;
 use App\Models\PagoProveedor;
 use App\Models\ProgramacionPago;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -64,13 +65,82 @@ class PagosTesoreria
             'proveedores' => $sumar(['moneda', 'ruc'], ['moneda', 'ruc', 'proveedor'])->sortBy([['moneda', 'asc'], ['saldo', 'desc']])->values()];
     }
 
-    /** Lo ya pagado, primero lo último. */
-    public static function pagados(int $empresaId, string $buscar, int $pagina, ?string $tipo = null): array
+    /**
+     * Lo ya pagado, primero lo último. Las fechas son las del pago al
+     * proveedor. Los totales son de todo lo encontrado, no solo de la página.
+     *
+     * @param array{buscar?: ?string, tipo?: ?string, desde?: ?string, hasta?: ?string} $f
+     */
+    public static function pagados(int $empresaId, array $f, int $pagina): array
     {
-        $ids = ProgramacionPago::where('empresa_id', $empresaId)->whereNotNull('pagado_en')->pluck('pagado_en', 'comprobante_id');
-        $filas = PagosProveedores::filas(PagosProveedores::base($empresaId)->when($tipo, fn ($q, $t) => $q->where('tipo_comprobante', $t))->whereIn('id', $ids->keys())->get(), $empresaId, $buscar)->sortByDesc(fn ($f) => [$f['pagos']['proveedor']['fecha'], $f['id']])->values();
+        $ids = self::idsPagados($empresaId, $f);
 
-        return ['data' => $filas->forPage($pagina, self::POR_PAGINA)->values(), 'tipos' => PagosProveedores::tiposComprobante($empresaId), 'total' => $filas->count(), 'por_pagina' => self::POR_PAGINA];
+        return ['data' => self::filasPagadas($empresaId, $ids->forPage($pagina, self::POR_PAGINA)), 'tipos' => PagosProveedores::tiposComprobante($empresaId), 'total' => $ids->count(), 'por_pagina' => self::POR_PAGINA, 'totales' => self::totalesPagados($ids)];
+    }
+
+    /** Todo lo pagado que se encuentra, con sus sumas, para el Excel. */
+    public static function pagadosCompleto(int $empresaId, array $f): array
+    {
+        $ids = self::idsPagados($empresaId, $f);
+        if (($n = $ids->count()) > PagosRealizadosDocumento::MAX) {
+            throw ValidationException::withMessages(['desde' => ["Son $n comprobantes, demasiados para un solo Excel (máximo ".PagosRealizadosDocumento::MAX.'). Elige menos días.']]);
+        }
+        $dia = fn (string $x) => Carbon::parse($x)->format('d/m/Y');
+        $fechas = match (true) {
+            isset($f['desde'], $f['hasta']) => "Pagado del {$dia($f['desde'])} al {$dia($f['hasta'])}",
+            default => 'Todas las fechas',
+        };
+
+        return ['hoy' => PagosProveedores::hoy(), 'data' => self::filasPagadas($empresaId, $ids), 'totales' => self::totalesPagados($ids),
+            'filtros' => collect([$fechas, empty($f['tipo']) ? null : "Tipo de comprobante: {$f['tipo']}", trim((string) ($f['buscar'] ?? '')) === '' ? null : 'Búsqueda: '.trim($f['buscar'])])->filter()->join('  |  ')];
+    }
+
+    /** Los comprobantes pagados, en orden: último pago al proveedor primero. */
+    private static function idsPagados(int $empresaId, array $f): Collection
+    {
+        return DB::table('programaciones_pago as p')->join('comprobantes as k', 'k.id', '=', 'p.comprobante_id')
+            ->join('pagos_proveedor as g', fn ($j) => $j->on('g.comprobante_id', '=', 'k.id')->where('g.tipo', PagoProveedor::PROVEEDOR)->whereNull('g.anulado_en'))
+            ->where('p.empresa_id', $empresaId)->where('k.estado', Comprobante::ENVIADO)->whereNotNull('p.pagado_en')
+            ->when($f['tipo'] ?? null, fn ($q, $t) => $q->where('k.tipo_comprobante', $t))
+            ->when($f['desde'] ?? null, fn ($q, $d) => $q->where('g.fecha', '>=', $d))
+            ->when($f['hasta'] ?? null, fn ($q, $d) => $q->where('g.fecha', '<=', $d))
+            ->when(trim((string) ($f['buscar'] ?? '')), fn ($q, $t) => self::buscarPagados($q, $t))
+            ->orderByDesc('g.fecha')->orderByDesc('k.id')->pluck('k.id');
+    }
+
+    /** Busca en lo mismo que PagosProveedores::filas, pero en la base: los pagados pueden ser miles. */
+    private static function buscarPagados(Builder $q, string $texto): void
+    {
+        $numero = fn (string $a, int $largo) => "lpad($a::text, greatest($largo, length($a::text)), '0')";
+        $descripcion = "trim(case when o.valorizacion_proveedor_id is null then i.descripcion else regexp_replace(i.descripcion, '^\S+ — ', '') end)";
+        $campos = [
+            $numero('k.correlativo', 5)." || '-' || k.anio", "k.serie || '-' || k.numero", $numero('o.correlativo', 5)." || '-' || o.anio", $numero('p.correlativo', 5)." || '-' || p.anio",
+            'v.razon_social', 'v.ruc', 'y.codigo', "'VALORIZACIÓN ' || ".$numero('z.numero', 2), $numero('r.correlativo', 4)." || '-' || ".$numero('r.codigo_area', 4)." || '-' || r.anio",
+            "coalesce(k.glosa, (select upper(t.nombre) || ' DE ' || string_agg($descripcion, ', ' order by i.item) from orden_items i where i.orden_id = o.id))",
+            "(select string_agg(x.operacion, ' | ') from pagos_proveedor x where x.comprobante_id = k.id and x.anulado_en is null)",
+        ];
+        $q->join('ordenes as o', 'o.id', '=', 'k.orden_id')->join('proveedores as v', 'v.id', '=', 'k.proveedor_id')->leftJoin('tipos_orden as t', 't.id', '=', 'o.tipo_orden_id')->leftJoin('proyectos as y', 'y.id', '=', 'o.proyecto_id')
+            ->leftJoin('requerimientos as r', 'r.id', '=', 'o.requerimiento_id')->leftJoin('valorizaciones_proveedor as z', 'z.id', '=', 'o.valorizacion_proveedor_id')
+            ->whereRaw("concat_ws(' | ', ".implode(', ', $campos).') ilike ?', ['%'.addcslashes($texto, '%_\\').'%']);
+    }
+
+    /** Las filas de esos comprobantes, en ese mismo orden. */
+    private static function filasPagadas(int $empresaId, Collection $ids): Collection
+    {
+        return $ids->chunk(500)->flatMap(function (Collection $x) use ($empresaId) {
+            $filas = PagosProveedores::filas(PagosProveedores::base($empresaId)->whereIntegerInRaw('id', $x)->get(), $empresaId, '')->keyBy('id');
+
+            return $x->map(fn ($id) => $filas[$id])->values();
+        })->values();
+    }
+
+    private static function totalesPagados(Collection $ids): Collection
+    {
+        $pagado = fn (string $tipo) => "coalesce(sum((select g.monto from pagos_proveedor g where g.comprobante_id = k.id and g.anulado_en is null and g.tipo = '$tipo')), 0) as $tipo";
+
+        return DB::table('comprobantes as k')->join('monedas as m', 'm.id', '=', 'k.moneda_id')->whereIntegerInRaw('k.id', $ids)->groupBy('m.simbolo')->orderBy('m.simbolo')
+            ->selectRaw('m.simbolo, count(*) as n, sum(k.monto) as monto, '.$pagado(PagoProveedor::PROVEEDOR).', '.$pagado(PagoProveedor::DETRACCION))->get()
+            ->map(fn ($x) => ['moneda' => $x->simbolo, 'comprobantes' => (int) $x->n, 'monto' => (float) $x->monto, 'pago' => (float) $x->proveedor, 'detraccion' => (float) $x->detraccion, 'total' => round($x->proveedor + $x->detraccion, 2)]);
     }
 
     public static function reprogramar(CuentaEmpleado $cuenta, int $id, string $fecha, string $comentario): array
