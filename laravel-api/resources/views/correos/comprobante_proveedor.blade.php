@@ -22,6 +22,9 @@
             @if ($c->guia_serie)
                 <tr><td style="padding:3px 8px 3px 0; color:#6b7280;">Guía</td><td style="padding:3px 0;">{{ $c->guia_serie }}-{{ $c->guia_numero }} del {{ $c->guia_fecha->format('d/m/Y') }}</td></tr>
             @endif
+            @if ($c->informe_numero)
+                <tr><td style="padding:3px 8px 3px 0; color:#6b7280;">Informe</td><td style="padding:3px 0;">{{ $c->informe_numero }} del {{ $c->informe_fecha->format('d/m/Y') }}</td></tr>
+            @endif
         </table>
         @if ($nombres)
             <p style="font-size:13px; margin:0 0 12px;">Archivos adjuntos: {{ implode(', ', $nombres) }}</p>

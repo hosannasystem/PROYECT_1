@@ -43,7 +43,7 @@ class Comprobante extends Model
     protected $fillable = [
         'tipo_comprobante_id', 'serie', 'numero', 'fecha_emision', 'monto',
         'detraccion_tasa', 'detraccion', 'corriente', 'detraccion_cuenta',
-        'guia_serie', 'guia_numero', 'guia_fecha',
+        'guia_serie', 'guia_numero', 'guia_fecha', 'informe_numero', 'informe_fecha',
     ];
 
     protected $attributes = ['estado' => self::BORRADOR];
@@ -55,6 +55,7 @@ class Comprobante extends Model
             'anio' => 'integer',
             'fecha_emision' => 'date:Y-m-d',
             'guia_fecha' => 'date:Y-m-d',
+            'informe_fecha' => 'date:Y-m-d',
             'monto' => 'decimal:2',
             'detraccion_tasa' => 'decimal:2',
             'detraccion' => 'decimal:2',
@@ -136,7 +137,7 @@ class Comprobante extends Model
      * Marca el comprobante enviado, con los nombres de los archivos que se
      * mandaron. No guarda.
      *
-     * @param  array<string, string>  $archivos  clave (factura_pdf, factura_xml, guia_pdf, guia_xml) → nombre
+     * @param  array<string, string>  $archivos  clave (factura_pdf, factura_xml, guia_pdf, guia_xml, informe_pdf) → nombre
      */
     public function marcarEnviado(array $archivos): void
     {

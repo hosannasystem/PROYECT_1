@@ -23,6 +23,12 @@ class Proveedor extends Authenticatable
 {
     use HasApiTokens, PerteneceAEmpresa;
 
+    /** Es una persona (su RUC no empieza con 20): su comprobante puede llevar un informe del servicio. */
+    public function esPersona(): bool
+    {
+        return ! str_starts_with((string) $this->ruc, '20');
+    }
+
     protected $table = 'proveedores';
 
     public const ESTADO_PENDIENTE = 'pendiente';

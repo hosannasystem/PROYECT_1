@@ -153,11 +153,11 @@ class CorreoEmpresa
     /**
      * Manda el comprobante del proveedor a los «Correos de recepción» de la
      * empresa: a cada uno, los archivos que recibe según «Recibe» (facturas:
-     * los del comprobante; guías: los de la guía; ambos: todos). Un correo
+     * los del comprobante y su informe; guías: los de la guía; ambos: todos). Un correo
      * que no tiene nada que recibir (solo guías y no hay guía) se salta.
      * Los archivos no se guardan: solo viajan en el correo.
      *
-     * @param  array<string, array{nombre: string, contenido: string, mime: string}>  $archivos  factura_pdf, factura_xml, guia_pdf, guia_xml
+     * @param  array<string, array{nombre: string, contenido: string, mime: string}>  $archivos  factura_pdf, factura_xml, guia_pdf, guia_xml, informe_pdf
      * @return array{enviados: array<int, string>, errores: array<string, string>}
      */
     public function enviarComprobante(Comprobante $c, array $archivos): array
@@ -165,7 +165,7 @@ class CorreoEmpresa
         $c->loadMissing(['orden.empresa', 'proveedor', 'moneda']);
         $empresa = $c->orden->empresa;
         $resultado = ['enviados' => [], 'errores' => []];
-        $deFactura = array_values(array_intersect_key($archivos, array_flip(['factura_pdf', 'factura_xml'])));
+        $deFactura = array_values(array_intersect_key($archivos, array_flip(['factura_pdf', 'factura_xml', 'informe_pdf'])));
         $deGuia = array_values(array_intersect_key($archivos, array_flip(['guia_pdf', 'guia_xml'])));
         foreach (CorreoRecepcion::where('empresa_id', $empresa->id)->where('activo', true)->orderBy('id')->get() as $destino) {
             $adjuntos = match ($destino->recibe) {

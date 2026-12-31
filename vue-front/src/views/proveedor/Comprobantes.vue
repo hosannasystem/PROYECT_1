@@ -19,19 +19,21 @@ import { useAuthStore } from '@/stores/AuthStore'
  * - «Órdenes por facturar»: sus órdenes enviadas con lo facturado y lo que
  *   falta; «Registrar comprobante».
  * - «Mis comprobantes»: comprobante (tipo, serie, número, fecha), detracción
- *   (tasa, detracción, corriente, código de cuenta) y guía; EDITAR mientras
+ *   (tasa, detracción, corriente, código de cuenta), guía e informe (solo personas); EDITAR mientras
  *   está en borrador y ENVIAR con el PDF y el XML (van por correo a los
  *   correos de recepción de la empresa; no se guardan en el sistema).
- *   Enviado: ya no se edita; si está mal, se anula con motivo.
+ *   Enviado: ya no se edita; si está mal o la empresa lo rechaza, se anula
+ *   con motivo y se registra otro.
  */
 const authStore = useAuthStore()
 const empresa = computed(() => authStore.proveedor?.empresa?.razon_social || 'la empresa')
 
 const pestana = ref('ordenes')
-const opciones = ref({ tipos_comprobante: [], puede_enviar: true, motivo_no_envia: null, max_mb: 2 })
+const opciones = ref({ tipos_comprobante: [], con_informe: false, puede_enviar: true, motivo_no_envia: null, max_mb: 2 })
 const ordenes = ref([])
 const comprobantes = ref([])
 const conteo = ref({})
+const rechazados = ref([])
 const total = ref(0)
 const pagina = ref(1)
 const porPagina = 20
@@ -54,6 +56,7 @@ async function cargar() {
     comprobantes.value = l.data
     total.value = l.total
     conteo.value = l.conteo || {}
+    rechazados.value = l.rechazados || []
   } catch (e) {
     ElMessage.error(e?.response?.data?.message || 'No se pudo cargar.')
   } finally {
@@ -85,6 +88,7 @@ const ordenForm = ref(null) // { id, numero, total, pendiente, moneda }
 const form = ref({})
 const conDetraccion = ref(false)
 const conGuia = ref(false)
+const conInforme = ref(false)
 const errores = ref({})
 const guardando = ref(false)
 const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Lima' })
@@ -96,6 +100,7 @@ function nuevoForm(orden) {
     detraccion_tasa: null, detraccion: null, corriente: null, detraccion_cuenta: '',
     // Si la orden se hizo con lo recibido, la guía ya se conoce (se usa solo si marca «Lleva guía»).
     guia_serie: orden.guia_recibida?.serie || '', guia_numero: orden.guia_recibida?.numero || '', guia_fecha: orden.guia_recibida?.fecha || null,
+    informe_numero: '', informe_fecha: hoy(),
   }
 }
 
@@ -105,6 +110,7 @@ function registrar(orden) {
   form.value = nuevoForm(orden)
   conDetraccion.value = false
   conGuia.value = false
+  conInforme.value = false
   errores.value = {}
   formVisible.value = true
 }
@@ -121,9 +127,11 @@ function editar(c) {
     tipo_comprobante_id: c.tipo_comprobante_id, serie: c.serie, numero: c.numero, fecha_emision: c.fecha_emision, monto: c.monto,
     detraccion_tasa: c.detraccion_tasa, detraccion: c.detraccion, corriente: c.corriente, detraccion_cuenta: c.detraccion_cuenta || '',
     guia_serie: c.guia_serie || '', guia_numero: c.guia_numero || '', guia_fecha: c.guia_fecha,
+    informe_numero: c.informe_numero || '', informe_fecha: c.informe_fecha || hoy(),
   }
   conDetraccion.value = c.detraccion !== null
   conGuia.value = !!c.guia_serie
+  conInforme.value = !!c.informe_numero
   errores.value = {}
   formVisible.value = true
 }
@@ -147,6 +155,7 @@ async function guardar() {
   const d = { ...form.value, orden_id: ordenForm.value.id }
   if (!conDetraccion.value) Object.assign(d, { detraccion_tasa: null, detraccion: null, corriente: null, detraccion_cuenta: null })
   if (!conGuia.value) Object.assign(d, { guia_serie: null, guia_numero: null, guia_fecha: null })
+  if (!conInforme.value) Object.assign(d, { informe_numero: null, informe_fecha: null })
   guardando.value = true
   errores.value = {}
   try {
@@ -185,13 +194,13 @@ async function borrar(c) {
 // ---------- Enviar ----------
 const envioVisible = ref(false)
 const enviando = ref(null) // comprobante a enviar
-const archivos = ref({ factura_pdf: null, factura_xml: null, guia_pdf: null, guia_xml: null })
+const archivos = ref({ factura_pdf: null, factura_xml: null, guia_pdf: null, guia_xml: null, informe_pdf: null })
 const erroresEnvio = ref({})
 const subiendo = ref(false)
 
 function abrirEnvio(c) {
   enviando.value = c
-  archivos.value = { factura_pdf: null, factura_xml: null, guia_pdf: null, guia_xml: null }
+  archivos.value = { factura_pdf: null, factura_xml: null, guia_pdf: null, guia_xml: null, informe_pdf: null }
   erroresEnvio.value = {}
   envioVisible.value = true
 }
@@ -214,11 +223,14 @@ async function enviar() {
   if (!archivos.value.factura_pdf) faltan.push('el PDF del comprobante')
   if (!archivos.value.factura_xml) faltan.push('el XML del comprobante')
   if (c.guia_serie && !archivos.value.guia_pdf) faltan.push('el PDF de la guía')
+  if (c.informe_numero && !archivos.value.informe_pdf) faltan.push('el PDF del informe')
   if (faltan.length) {
     ElMessage.error(`Falta adjuntar ${faltan.join(', ')}.`)
     return
   }
-  const lista = c.guia_serie ? archivos.value : { factura_pdf: archivos.value.factura_pdf, factura_xml: archivos.value.factura_xml }
+  const { guia_pdf, guia_xml, informe_pdf, ...lista } = archivos.value
+  if (c.guia_serie) Object.assign(lista, { guia_pdf, guia_xml })
+  if (c.informe_numero) lista.informe_pdf = informe_pdf
   subiendo.value = true
   erroresEnvio.value = {}
   try {
@@ -292,6 +304,10 @@ onMounted(async () => {
     </div>
     <el-alert v-if="!opciones.puede_enviar" type="warning" :closable="false" show-icon class="mb-3" data-no-envia
       :title="`Puedes registrar tus comprobantes, pero aún no enviarlos: ${opciones.motivo_no_envia}`" />
+
+    <el-alert v-if="rechazados.length" type="error" :closable="false" show-icon class="!mb-3" data-aviso-rechazados
+      :title="`${empresa} rechazó: ${rechazados.join(', ')}`"
+      description="En «Mis comprobantes» ves el motivo. Presiona «Anular» y registra otro con los datos corregidos." />
 
     <div class="flex flex-wrap items-center gap-3 mb-3">
       <el-radio-group v-model="pestana" size="small" data-pestanas>
@@ -371,13 +387,17 @@ onMounted(async () => {
             <span v-else class="text-gray-400">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="GUÍA" width="115">
+        <el-table-column label="GUÍA / INFORME" width="125">
           <template #default="{ row }">
             <div v-if="row.guia_serie" class="text-xs leading-tight">
               <div>{{ row.guia_serie }}-{{ row.guia_numero }}</div>
               <div class="text-gray-500">{{ fechaCorta(row.guia_fecha) }}</div>
             </div>
-            <span v-else class="text-gray-400">—</span>
+            <div v-if="row.informe_numero" class="text-xs leading-tight" data-informe-fila>
+              <div>Inf. {{ row.informe_numero }}</div>
+              <div class="text-gray-500">{{ fechaCorta(row.informe_fecha) }}</div>
+            </div>
+            <span v-if="!row.guia_serie && !row.informe_numero" class="text-gray-400">—</span>
           </template>
         </el-table-column>
         <el-table-column label="ESTADO" width="140">
@@ -385,6 +405,9 @@ onMounted(async () => {
             <el-tag size="small" :type="ESTADO_TIPO[row.estado]" :data-estado-comprobante="row.serie_numero">{{ ESTADO_TEXTO[row.estado] }}</el-tag>
             <div v-if="row.estado !== 'borrador' && row.enviado_en" class="text-xs text-gray-500 leading-tight mt-0.5">
               {{ fechaHora(row.enviado_en).texto }}
+            </div>
+            <div v-if="row.estado === 'enviado' && row.motivo_rechazo" class="mt-1 text-xs leading-tight text-red-500" :data-rechazado="row.serie_numero">
+              <b>RECHAZADO:</b> {{ row.motivo_rechazo }}
             </div>
             <div v-if="row.motivo_anulacion" class="text-xs text-red-500 leading-tight mt-0.5">{{ row.motivo_anulacion }}</div>
           </template>
@@ -482,6 +505,21 @@ onMounted(async () => {
             <el-date-picker v-model="form.guia_fecha" type="date" value-format="YYYY-MM-DD" format="DD/MM/YYYY" class="!w-full" data-guia-fecha />
           </el-form-item>
         </div>
+
+        <template v-if="opciones.con_informe || conInforme">
+          <div class="seccion flex items-center justify-between">
+            <span>INFORME DEL SERVICIO</span>
+            <el-switch v-model="conInforme" active-text="Lleva informe" data-con-informe />
+          </div>
+          <div v-if="conInforme" class="grid gap-x-4 sm:grid-cols-3" data-bloque-informe>
+            <el-form-item label="Número del informe" :error="err('informe_numero')">
+              <el-input v-model="form.informe_numero" maxlength="30" placeholder="001-2026" data-informe-numero />
+            </el-form-item>
+            <el-form-item label="Fecha del informe" :error="err('informe_fecha')">
+              <el-date-picker v-model="form.informe_fecha" type="date" value-format="YYYY-MM-DD" format="DD/MM/YYYY" class="!w-full" data-informe-fecha />
+            </el-form-item>
+          </div>
+        </template>
       </el-form>
       <template #footer>
         <el-button @click="formVisible = false">Cancelar</el-button>
@@ -504,6 +542,7 @@ onMounted(async () => {
               { campo: 'guia_pdf', texto: `PDF de la guía ${enviando.guia_serie}-${enviando.guia_numero}`, accept: '.pdf,application/pdf', obligatorio: true },
               { campo: 'guia_xml', texto: 'XML de la guía (opcional)', accept: '.xml,text/xml,application/xml', obligatorio: false },
             ] : []),
+            ...(enviando.informe_numero ? [{ campo: 'informe_pdf', texto: `PDF del informe ${enviando.informe_numero}`, accept: '.pdf,application/pdf', obligatorio: true }] : []),
           ]" :key="a.campo" class="flex flex-wrap items-center gap-3">
             <span class="w-56 font-medium">{{ a.texto }}<span v-if="a.obligatorio" class="text-red-500"> *</span></span>
             <label class="inline-flex items-center gap-2 cursor-pointer rounded border border-gray-300 dark:border-gray-600 px-3 py-1 hover:border-brand-primary">

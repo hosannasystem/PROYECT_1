@@ -36,6 +36,8 @@ class ComprobantesProveedorController extends Controller
 
         return response()->json([
             'tipos_comprobante' => TipoComprobante::where('empresa_id', $p->empresa_id)->where('activo', true)->orderBy('id')->get(['id', 'nombre']),
+            // El informe es solo para personas que prestaron un servicio.
+            'con_informe' => $p->esPersona(),
             'puede_enviar' => $this->motivoNoEnvia($p) === null,
             'motivo_no_envia' => $this->motivoNoEnvia($p),
             'max_mb' => self::MAX_KB / 1024,
@@ -84,6 +86,9 @@ class ComprobantesProveedorController extends Controller
             'por_pagina' => ['nullable', 'integer', 'min:5', 'max:100'],
         ]);
         $base = Comprobante::where('empresa_id', $p->empresa_id)->where('proveedor_id', $p->id);
+        // Los que rechazó el administrador: tiene que anularlos y registrar otro.
+        $rechazados = (clone $base)->where('estado', Comprobante::ENVIADO)->where('revision', Comprobante::RECHAZADA)->orderBy('id')->get(['id', 'tipo_comprobante', 'serie', 'numero'])
+            ->map(fn (Comprobante $c) => $c->tipo_comprobante.' '.$c->serie_numero);
         $conteo = (clone $base)->selectRaw('estado, count(*) as n')->groupBy('estado')->pluck('n', 'estado');
         $buscar = trim((string) ($f['buscar'] ?? ''));
         $pagina = $base
@@ -109,6 +114,7 @@ class ComprobantesProveedorController extends Controller
             'pagina' => $pagina->currentPage(),
             'por_pagina' => $pagina->perPage(),
             'conteo' => $conteo,
+            'rechazados' => $rechazados,
         ]);
     }
 
@@ -177,8 +183,8 @@ class ComprobantesProveedorController extends Controller
     }
 
     /**
-     * ENVIAR: con el PDF y el XML del comprobante (y de la guía, si la
-     * tiene) manda el correo a los «Correos de recepción». Los archivos no
+     * ENVIAR: con el PDF y el XML del comprobante (y los de la guía y el
+     * informe, si los tiene) manda el correo a los «Correos de recepción». Los archivos no
      * se guardan. Si no llegó a ningún correo, sigue en borrador.
      */
     public function enviar(Request $request, Comprobante $comprobante, CorreoEmpresa $correo)
@@ -197,27 +203,32 @@ class ComprobantesProveedorController extends Controller
             'factura_xml' => ['required', ...$xml],
             'guia_pdf' => $conGuia ? $pdf : ['prohibited'],
             'guia_xml' => $conGuia ? ['nullable', ...$xml] : ['prohibited'],
+            'informe_pdf' => $comprobante->informe_numero !== null ? $pdf : ['prohibited'],
         ], [
             'factura_pdf.required' => 'Adjunta el PDF del comprobante.',
             'factura_xml.required' => 'Adjunta el XML del comprobante.',
             'guia_pdf.required' => 'Adjunta el PDF de la guía.',
+            'informe_pdf.required' => 'Adjunta el PDF del informe.',
+            'informe_pdf.prohibited' => 'Este comprobante no tiene informe: registra sus datos primero.',
             '*.extensions' => 'El archivo no es del tipo pedido.',
             'factura_pdf.mimes' => 'El PDF del comprobante no es un PDF válido.',
             'guia_pdf.mimes' => 'El PDF de la guía no es un PDF válido.',
+            'informe_pdf.mimes' => 'El PDF del informe no es un PDF válido.',
             '*.mimetypes' => 'El XML no es un archivo XML válido.',
             '*.max' => 'Cada archivo puede pesar hasta '.(self::MAX_KB / 1024).' MB.',
             '*.prohibited' => 'Este comprobante no tiene guía: registra sus datos primero.',
         ]);
         // Los datos siguen valiendo (otro comprobante pudo usar lo pendiente).
-        ReglasComprobante::validar($comprobante->only(['tipo_comprobante_id', 'serie', 'numero', 'monto', 'detraccion_tasa', 'detraccion', 'corriente', 'detraccion_cuenta', 'guia_serie', 'guia_numero'])
-            + ['fecha_emision' => $comprobante->fecha_emision->toDateString(), 'guia_fecha' => $comprobante->guia_fecha?->toDateString()],
+        ReglasComprobante::validar($comprobante->only(['tipo_comprobante_id', 'serie', 'numero', 'monto', 'detraccion_tasa', 'detraccion', 'corriente', 'detraccion_cuenta', 'guia_serie', 'guia_numero', 'informe_numero'])
+            + ['fecha_emision' => $comprobante->fecha_emision->toDateString(), 'guia_fecha' => $comprobante->guia_fecha?->toDateString(), 'informe_fecha' => $comprobante->informe_fecha?->toDateString()],
             $comprobante->orden, $comprobante);
 
         $base = $comprobante->tipo_comprobante.'-'.$comprobante->serie_numero;
         $archivos = [];
         foreach (['factura_pdf' => [$base, 'pdf'], 'factura_xml' => [$base, 'xml'],
             'guia_pdf' => ['GUIA-'.$comprobante->guia_serie.'-'.$comprobante->guia_numero, 'pdf'],
-            'guia_xml' => ['GUIA-'.$comprobante->guia_serie.'-'.$comprobante->guia_numero, 'xml']] as $campo => [$nombre, $ext]) {
+            'guia_xml' => ['GUIA-'.$comprobante->guia_serie.'-'.$comprobante->guia_numero, 'xml'],
+            'informe_pdf' => ['INFORME-'.str_replace('/', '-', (string) $comprobante->informe_numero), 'pdf']] as $campo => [$nombre, $ext]) {
             $f = $request->file($campo);
             if ($f instanceof UploadedFile) {
                 $archivos[$campo] = ['nombre' => str_replace(' ', '_', $nombre).'.'.$ext, 'contenido' => $f->get(),
@@ -309,6 +320,10 @@ class ComprobantesProveedorController extends Controller
             'guia_serie' => $c->guia_serie,
             'guia_numero' => $c->guia_numero,
             'guia_fecha' => $c->guia_fecha?->format('Y-m-d'),
+            'informe_numero' => $c->informe_numero,
+            'informe_fecha' => $c->informe_fecha?->format('Y-m-d'),
+            // Si el administrador lo rechazó: por qué.
+            'motivo_rechazo' => $c->revision === Comprobante::RECHAZADA ? $c->revision_motivo : null,
             'enviado_en' => $c->enviado_en?->toIso8601String(),
             'archivos' => array_values($c->archivos ?? []),
             'correos_enviados' => count($c->correo_destinos ?? []),
