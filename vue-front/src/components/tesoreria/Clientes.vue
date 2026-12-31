@@ -107,7 +107,7 @@ onMounted(cargar)
         <el-table-column label="TELÉFONO" width="100"><template #default="{ row }">{{ row.telefono || '—' }}</template></el-table-column>
         <el-table-column label="CORREO" min-width="150"><template #default="{ row }"><span class="break-all">{{ row.correo || '—' }}</span></template></el-table-column>
         <el-table-column label="ESTADO" width="84" align="center"><template #default="{ row }"><el-tag size="small" :type="row.activo ? 'success' : 'info'">{{ row.activo ? 'Activo' : 'Inactivo' }}</el-tag></template></el-table-column>
-        <el-table-column v-if="realiza" label="" width="80" align="center"><template #default="{ row }"><el-link type="primary" class="!text-xs" :data-modificar="row.documento" @click="abrir(row)">Modificar</el-link></template></el-table-column>
+        <el-table-column v-if="realiza" label="" width="96" align="center"><template #default="{ row }"><el-link type="primary" class="!text-xs" :data-modificar="row.documento" @click="abrir(row)">Modificar</el-link></template></el-table-column>
       </el-table>
       <div v-if="encontrados.length > POR_PAGINA" class="flex justify-end px-4 py-3"><el-pagination v-model:current-page="pagina" :page-size="POR_PAGINA" :total="encontrados.length" layout="total, prev, pager, next" /></div>
     </section>
