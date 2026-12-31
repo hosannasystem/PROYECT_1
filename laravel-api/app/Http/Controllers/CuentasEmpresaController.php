@@ -5,11 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\CuentaBancariaProveedor;
 use App\Models\CuentaEmpresa;
 use App\Models\Moneda;
-use App\Models\MovimientoCuenta;
 use App\Models\User;
 use App\Services\AprobacionPrecios;
 use App\Services\CuentasEmpresa;
 use App\Services\MovimientosCuentaExcel;
+use App\Services\TransferenciasCuenta;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -20,7 +20,10 @@ class CuentasEmpresaController extends Controller
 {
     private const DIGITADOS = ['fecha_valor' => ['nullable', 'date_format:Y-m-d'], 'origen' => ['nullable', 'string', 'max:60'], 'referencia' => ['nullable', 'string', 'max:60']];
 
-    private const MENSAJES = ['fecha_valor.*' => 'Esa fecha no es válida.', 'origen.*' => 'El origen va hasta 60 letras.', 'referencia.*' => 'La referencia va hasta 60 letras.'];
+    /** Lo común a los ingresos, los egresos y las transferencias. */
+    private const MOVIMIENTO = ['fecha' => ['required', 'date_format:Y-m-d'], 'monto' => ['required', 'numeric', 'gt:0', 'max:999999999999', 'decimal:0,2'], 'operacion' => ['nullable', 'string', 'max:40']] + self::DIGITADOS;
+
+    private const MENSAJES = ['fecha.required' => 'Escribe la fecha.', 'fecha.*' => 'Esa fecha no es válida.', 'monto.required' => 'Escribe el monto.', 'monto.*' => 'El monto debe ser mayor que 0, con hasta 2 decimales.', 'concepto.*' => 'Va hasta 200 letras.', 'operacion.*' => 'El número va hasta 40.', 'fecha_valor.*' => 'Esa fecha no es válida.', 'origen.*' => 'El origen va hasta 60 letras.', 'referencia.*' => 'La referencia va hasta 60 letras.'];
 
     public function index(Request $request)
     {
@@ -29,6 +32,7 @@ class CuentasEmpresaController extends Controller
         $cuentas = CuentasEmpresa::lista($empresa);
 
         return response()->json(['data' => $cuentas, 'edita' => CuentasEmpresa::edita($request->user()), 'administra' => CuentasEmpresa::administra($request->user()), 'hoy' => CuentasEmpresa::hoy(),
+            'transfiere' => TransferenciasCuenta::puede($request->user()), 'transferencias_por' => TransferenciasCuenta::quien($empresa),
             'totales' => $cuentas->groupBy('moneda')->sortKeys()->map(fn ($f, $m) => ['moneda' => $m, 'saldo' => round($f->sum('saldo'), 2), 'cuentas' => $f->count()])->values(),
             'monedas' => Moneda::where('empresa_id', $empresa)->where('activo', true)->orderBy('id')->get(['id', 'codigo', 'simbolo']), 'tipos' => CuentaEmpresa::TIPOS, 'bancos' => CuentaBancariaProveedor::BANCOS_SUGERIDOS]);
     }
@@ -79,41 +83,52 @@ class CuentasEmpresaController extends Controller
         return $this->guardar($request, $this->cuenta($request, $cuenta));
     }
 
-    /** Ingreso, egreso o transferencia a otra cuenta de la empresa. */
+    /** Ingreso o egreso. */
     public function mover(Request $request, int $cuenta)
     {
         $c = $this->cuenta($request, $cuenta);
-        $d = $request->validate([
-            'tipo' => ['required', Rule::in(MovimientoCuenta::TIPOS)],
-            'fecha' => ['required', 'date_format:Y-m-d'],
-            'monto' => ['required', 'numeric', 'gt:0', 'max:999999999999', 'decimal:0,2'],
-            'concepto' => ['required', 'string', 'max:200'],
-            'operacion' => ['nullable', 'string', 'max:40'],
-            'destino_id' => ['required_if:tipo,transferencia', 'nullable', 'integer'],
-            'monto_destino' => ['nullable', 'numeric', 'gt:0', 'max:999999999999', 'decimal:0,2'],
-        ] + self::DIGITADOS, self::MENSAJES + ['tipo.*' => 'Elige qué registras.', 'fecha.required' => 'Escribe la fecha.', 'fecha.*' => 'Esa fecha no es válida.', 'monto.required' => 'Escribe el monto.', 'monto.*' => 'El monto debe ser mayor que 0, con hasta 2 decimales.',
-            'concepto.required' => 'Escribe de qué es.', 'concepto.*' => 'Va hasta 200 letras.', 'operacion.*' => 'El número va hasta 40.', 'destino_id.*' => 'Elige a qué cuenta entra.', 'monto_destino.*' => 'El monto que entra debe ser mayor que 0, con hasta 2 decimales.']);
+        $d = $request->validate(['tipo' => ['required', Rule::in(['ingreso', 'egreso'])], 'concepto' => ['required', 'string', 'max:200']] + self::MOVIMIENTO, ['tipo.*' => 'Elige qué registras.', 'concepto.required' => 'Escribe de qué es.'] + self::MENSAJES);
         abort_unless($c->activo, 409, 'Esa cuenta está inactiva.');
-        $destino = null;
-        if ($d['tipo'] === 'transferencia') {
-            $destino = CuentaEmpresa::where('empresa_id', $c->empresa_id)->where('activo', true)->whereKeyNot($c->id)->find($d['destino_id']) ?? $this->error('destino_id', 'Elige otra cuenta activa de la empresa.');
-            if ($destino->moneda_id !== $c->moneda_id && empty($d['monto_destino'])) {
-                $this->error('monto_destino', 'Escribe cuánto entró, porque la otra cuenta es en otra moneda.');
-            }
-        }
         if ($d['fecha'] > CuentasEmpresa::hoy()) {
             $this->error('fecha', 'La fecha no puede ser futura.');
         }
-        foreach (array_filter([$c, $destino]) as $x) {
-            if ($d['fecha'] < $x->saldo_fecha->toDateString()) {
-                $this->error('fecha', "El saldo inicial de {$x->corta} es del {$x->saldo_fecha->format('d/m/Y')}: lo anterior ya está incluido.");
-            }
+        if ($d['fecha'] < $c->saldo_fecha->toDateString()) {
+            $this->error('fecha', "El saldo inicial de {$c->corta} es del {$c->saldo_fecha->format('d/m/Y')}: lo anterior ya está incluido.");
         }
-        CuentasEmpresa::mover($request->user(), $c, ['tipo' => $d['tipo'], 'fecha' => $d['fecha'], 'monto' => $d['monto'], 'concepto' => $this->texto($d['concepto'], 'concepto', 'Escribe de qué es.'),
-            'operacion' => ($o = mb_strtoupper(trim((string) ($d['operacion'] ?? '')))) === '' ? null : $o, 'destino_id' => $destino?->id,
-            'monto_destino' => $destino ? ($destino->moneda_id === $c->moneda_id ? $d['monto'] : $d['monto_destino']) : null] + $this->digitados($d, $d['fecha']));
+        CuentasEmpresa::mover($request->user(), $c, ['tipo' => $d['tipo'], 'fecha' => $d['fecha'], 'monto' => $d['monto'], 'concepto' => $this->texto($d['concepto'], 'concepto', 'Escribe de qué es.'), 'operacion' => $this->limpio($d['operacion'] ?? null)]
+            + $this->digitados($d, $d['fecha']));
 
-        return response()->json(['message' => ['ingreso' => 'Ingreso registrado.', 'egreso' => 'Egreso registrado.', 'transferencia' => 'Transferencia registrada.'][$d['tipo']], 'aviso' => $d['tipo'] === 'ingreso' ? null : CuentasEmpresa::aviso($c)], 201);
+        return response()->json(['message' => $d['tipo'] === 'ingreso' ? 'Ingreso registrado.' : 'Egreso registrado.', 'aviso' => $d['tipo'] === 'ingreso' ? null : CuentasEmpresa::aviso($c)], 201);
+    }
+
+    /** «Pasar entre cuentas»: a otra cuenta de la empresa, también en otra moneda. */
+    public function pasar(Request $request)
+    {
+        $monto = ['nullable', 'numeric', 'gt:0', 'max:999999999999', 'decimal:0,2'];
+        $d = $request->validate(['origen_id' => ['required', 'integer'], 'destino_id' => ['required', 'integer'], 'tipo_cambio' => ['nullable', 'numeric', 'gt:0', 'max:9999999', 'decimal:0,6'], 'monto_destino' => $monto,
+            'comision' => ['nullable', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,2'], 'concepto' => ['nullable', 'string', 'max:200']] + self::MOVIMIENTO,
+            ['origen_id.*' => 'Elige de qué cuenta sale.', 'destino_id.*' => 'Elige a qué cuenta entra.', 'tipo_cambio.*' => 'El tipo de cambio debe ser mayor que 0, con hasta 6 decimales.', 'monto_destino.*' => 'El monto que entra debe ser mayor que 0, con hasta 2 decimales.', 'comision.*' => 'La comisión lleva hasta 2 decimales.'] + self::MENSAJES);
+        $de = TransferenciasCuenta::pasar($request->user(), ['origen_id' => (int) $d['origen_id'], 'destino_id' => (int) $d['destino_id'], 'fecha' => $d['fecha'], 'monto' => $d['monto'], 'tipo_cambio' => $d['tipo_cambio'] ?? null, 'monto_destino' => $d['monto_destino'] ?? null,
+            'comision' => $d['comision'] ?? null, 'concepto' => $this->limpio($d['concepto'] ?? null), 'operacion' => $this->limpio($d['operacion'] ?? null)] + $this->digitados($d, $d['fecha']));
+
+        return response()->json(['message' => 'Dinero pasado a la otra cuenta.', 'aviso' => CuentasEmpresa::aviso($de)], 201);
+    }
+
+    public function tipoCambio(Request $request)
+    {
+        $this->puedeVer($request);
+        $f = $request->validate(['fecha' => ['required', 'date_format:Y-m-d']]);
+
+        return response()->json(['data' => TransferenciasCuenta::sugerido($request->user()->empresa_id, $f['fecha'])]);
+    }
+
+    /** Quién pasa dinero entre cuentas: lo configura el gerente. */
+    public function configurar(Request $request)
+    {
+        $d = $request->validate(['transferencias_por' => ['required', Rule::in(TransferenciasCuenta::QUIENES)]], ['*' => 'Elige una de las opciones.']);
+        DB::table('empresas')->where('id', $request->user()->empresa_id)->update($d + ['updated_at' => now()]);
+
+        return response()->json(['message' => 'Configuración guardada.']);
     }
 
     public function anular(Request $request, int $movimiento)
@@ -177,9 +192,12 @@ class CuentasEmpresaController extends Controller
     /** @return array{fecha_valor: ?string, origen: ?string, referencia: ?string} */
     private function digitados(array $d, ?string $fecha = null): array
     {
-        $texto = fn (string $k) => ($t = mb_strtoupper(trim(preg_replace('/\s+/u', ' ', (string) ($d[$k] ?? ''))))) === '' ? null : $t;
+        return ['fecha_valor' => ($d['fecha_valor'] ?? null) === $fecha ? null : $d['fecha_valor'] ?? null, 'origen' => $this->limpio($d['origen'] ?? null), 'referencia' => $this->limpio($d['referencia'] ?? null)];
+    }
 
-        return ['fecha_valor' => ($d['fecha_valor'] ?? null) === $fecha ? null : $d['fecha_valor'] ?? null, 'origen' => $texto('origen'), 'referencia' => $texto('referencia')];
+    private function limpio(?string $t): ?string
+    {
+        return ($t = mb_strtoupper(trim(preg_replace('/\s+/u', ' ', (string) $t)))) === '' ? null : $t;
     }
 
     private function cuenta(Request $request, int $id): CuentaEmpresa
