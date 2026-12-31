@@ -8,6 +8,11 @@ export function listarPagosTesoreria(params) {
   return request({ url: T, method: 'get', params })
 }
 
+/** Lo pendiente. formato: 'pdf' | 'excel'; filtro: { buscar, filtro: 'atrasados' | 'hoy' | 'semana' | 'detraccion' } */
+export function descargarPorPagar(formato, filtro) {
+  return request({ url: `${T}/${formato}`, method: 'get', params: filtro, responseType: 'blob', timeout: 120000 })
+}
+
 /** { empresa: [cuentas con saldo, de donde sale], proveedor: [cuentas], detraccion: [cuentas] } */
 export function cuentasDePago(id) {
   return request({ url: `${T}/${id}/cuentas`, method: 'get' })

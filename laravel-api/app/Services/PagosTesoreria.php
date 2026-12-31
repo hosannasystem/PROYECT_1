@@ -37,6 +37,33 @@ class PagosTesoreria
         })->values()];
     }
 
+    /** Los mismos filtros de la pantalla «Pagar a proveedores» => cómo se leen. */
+    public const FILTROS = ['atrasados' => 'Atrasados', 'hoy' => 'Para hoy', 'semana' => 'Próximos 7 días', 'detraccion' => 'Detracciones por pagar'];
+
+    /** Lo pendiente con el filtro elegido y sus sumas (por moneda, y por proveedor), para el Excel y el PDF. */
+    public static function porPagar(int $empresaId, string $buscar, ?string $filtro): array
+    {
+        $hoy = PagosProveedores::hoy();
+        $semana = Carbon::parse($hoy)->addDays(7)->toDateString();
+        $filas = self::pendientes($empresaId, $buscar)['data']->filter(fn ($f) => match ($filtro) {
+            'atrasados' => $f['por_pagar'] > 0 && $f['fecha_pago'] < $hoy,
+            'hoy' => $f['por_pagar'] > 0 && $f['fecha_pago'] === $hoy,
+            'semana' => $f['por_pagar'] > 0 && $f['fecha_pago'] > $hoy && $f['fecha_pago'] <= $semana,
+            'detraccion' => $f['detraccion_por_pagar'] > 0,
+            default => true,
+        })->values();
+        $sumar = fn (array $por, array $datos) => $filas->groupBy(fn ($f) => implode('|', array_map(fn ($c) => $f[$c], $por)))->map(function (Collection $x) use ($datos) {
+            [$pago, $detraccion] = [round($x->sum('por_pagar'), 2), round($x->sum('detraccion_por_pagar'), 2)];
+
+            return array_intersect_key($x->first(), array_flip($datos)) + ['facturas' => $x->count(), 'monto' => round($x->sum('monto'), 2), 'por_pagar' => $pago, 'detraccion' => $detraccion, 'saldo' => round($pago + $detraccion, 2)];
+        });
+
+        return ['hoy' => $hoy, 'data' => $filas,
+            'filtros' => collect([$filtro ? self::FILTROS[$filtro] : null, trim($buscar) === '' ? null : 'Búsqueda: '.trim($buscar)])->filter()->join('  |  '),
+            'totales' => $sumar(['moneda'], ['moneda'])->sortBy('moneda')->values(),
+            'proveedores' => $sumar(['moneda', 'ruc'], ['moneda', 'ruc', 'proveedor'])->sortBy([['moneda', 'asc'], ['saldo', 'desc']])->values()];
+    }
+
     /** Lo ya pagado, primero lo último. */
     public static function pagados(int $empresaId, string $buscar, int $pagina): array
     {
