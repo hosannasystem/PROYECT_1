@@ -19,6 +19,7 @@ use App\Http\Controllers\CodificacionAlmacenController;
 use App\Http\Controllers\ComprobantesProveedorController;
 use App\Http\Controllers\ComprobantesRecibidosController;
 use App\Http\Controllers\CuentasEmpresaController;
+use App\Http\Controllers\ReportePagosController;
 use App\Http\Controllers\PagosTesoreriaController;
 use App\Http\Controllers\ProgramarPagosController;
 use App\Http\Controllers\CondicionPagoController;
@@ -951,6 +952,12 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
     Route::middleware($mw)->prefix("$actor/cuentas-empresa")->group(function () {
         Route::get('/', [CuentasEmpresaController::class, 'index']);
         Route::get('/{cuenta}/movimientos', [CuentasEmpresaController::class, 'movimientos'])->whereNumber('cuenta');
+    });
+    // «Reporte de pagos»: también Contabilidad (lo revisa el controlador).
+    Route::middleware($mw)->prefix("$actor/reporte-pagos")->group(function () {
+        Route::get('/', [ReportePagosController::class, 'index']);
+        Route::get('/pdf', [ReportePagosController::class, 'pdf']);
+        Route::get('/excel', [ReportePagosController::class, 'excel']);
     });
 }
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:tesoreria'])->prefix('empleado/cuentas-empresa')->group(function () {

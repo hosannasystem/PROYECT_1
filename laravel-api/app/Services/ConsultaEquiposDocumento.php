@@ -70,7 +70,7 @@ class ConsultaEquiposDocumento
     }
 
     /** Fechas, horas y cantidades van como tales, para poder sumar y filtrar; todo lo demás como TEXTO (nunca fórmula). */
-    private function tabla(Worksheet $hoja, int $f, array $columnas, array $filas, array $total = []): void
+    public function tabla(Worksheet $hoja, int $f, array $columnas, array $filas, array $total = []): void
     {
         $ini = $f;
         $ultima = Coordinate::stringFromColumnIndex(count($columnas));
@@ -89,13 +89,13 @@ class ConsultaEquiposDocumento
                 match ($v === 'TOTAL' ? 'texto' : $columnas[$i]['clase']) {
                     'fecha' => $hoja->setCellValue($celda, Date::PHPToExcel(new \DateTime("$v 00:00:00", new \DateTimeZone('UTC')))),
                     'minutos' => $hoja->setCellValue($celda, $v / 1440),
-                    'numero' => $hoja->setCellValue($celda, $v),
+                    'numero', 'dinero' => $hoja->setCellValue($celda, $v),
                     default => $hoja->setCellValueExplicit($celda, (string) $v, DataType::TYPE_STRING),
                 };
             }
         }
         foreach ($columnas as $i => $c) {
-            if ($formato = ['fecha' => 'dd/mm/yyyy', 'minutos' => '[h]:mm'][$c['clase']] ?? null) {
+            if ($formato = ['fecha' => 'dd/mm/yyyy', 'minutos' => '[h]:mm', 'dinero' => '#,##0.00'][$c['clase']] ?? null) {
                 $letra = Coordinate::stringFromColumnIndex($i + 1);
                 $hoja->getStyle("$letra$ini:$letra$f")->getNumberFormat()->setFormatCode($formato);
             }
