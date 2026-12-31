@@ -429,7 +429,7 @@ onMounted(async () => {
             <div v-if="row.motivo_anulacion" class="text-xs text-red-500 leading-tight mt-0.5">{{ row.motivo_anulacion }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="ACCIONES" width="200" align="center">
+        <el-table-column label="ACCIONES" width="215" align="center" fixed="right">
           <template #default="{ row }">
             <template v-if="row.estado === 'borrador'">
               <el-button size="small" type="success" :icon="Edit" :data-editar="row.serie_numero" @click="editar(row)">Editar</el-button>
