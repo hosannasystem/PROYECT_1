@@ -132,6 +132,13 @@ async function borrar() {
 async function cerrar() {
   if (!cambios.value || (await preguntar('Hay cambios sin guardar. Si sales, se pierden.', '¿Salir sin guardar?', 'Sí, salir'))) emit('cerrar')
 }
+// Qué toca hacer con lo que observó el proveedor.
+const siguiente = computed(() => {
+  if (v.value.respuesta?.es !== 'observada') return ''
+  if (v.value.estado === 'devuelta') return v.value.puede_editar ? 'Corrígela aquí abajo y presiona «Guardar y enviar»: se aprueba de nuevo y después se le envía otra vez.' : 'La está corrigiendo quien la elabora.'
+  if (v.value.estado === 'enviada') return 'Ya la corrigieron: revísala antes de aprobarla.'
+  return v.value.enviada_a ? 'Ya hay otra valorización después de esta. Para corregirla, primero hay que anular o borrar la que sigue.' : 'Ya está corregida y aprobada: falta que el logístico se la envíe de nuevo.'
+})
 const num = (x) => Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const fecha = (f) => f.split('-').reverse().join('/')
 const cuando = (iso) => new Date(iso).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' })
@@ -152,7 +159,7 @@ const CAJA = 'rounded-xl border border-gray-200 dark:border-gray-700 bg-white da
     </div>
     <el-alert v-if="v.motivo" type="error" show-icon :closable="false" :title="`${v.estado_texto}: ${v.motivo}`" data-motivo />
     <el-alert v-if="v.copiada" type="info" show-icon :closable="false" :title="`Se copió lo digitado en la n.º ${v.copiada.numero}, que se anuló: «${v.copiada.motivo}». La tarifa sale del contrato de hoy. Revisa todo antes de enviarla.`" :description="v.copiada.observacion ? `El proveedor había observado: «${v.copiada.observacion}»` : ''" data-copiada />
-    <el-alert v-if="v.respuesta && v.estado === 'aprobada'" :type="v.respuesta.es === 'aprobada' ? 'success' : 'error'" show-icon :closable="false" :title="`El proveedor la ${v.respuesta.es === 'aprobada' ? 'aprobó' : 'observó'} el ${cuando(v.respuesta.cuando)}${v.respuesta.comentario ? `: «${v.respuesta.comentario}»` : '.'}`" :description="v.respuesta.es === 'aprobada' ? '' : v.puede_anular ? 'Si tiene razón, anúlala para que la rehagan. Si no, déjala como está: el proveedor todavía puede aprobarla.' : 'La resuelve el gerente.'" data-respuesta-proveedor />
+    <el-alert v-if="v.respuesta && v.estado !== 'anulada'" :type="v.respuesta.es === 'aprobada' ? 'success' : 'error'" show-icon :closable="false" :title="`El proveedor la ${v.respuesta.es === 'aprobada' ? 'aprobó' : 'observó'} el ${cuando(v.respuesta.cuando)}${v.respuesta.comentario ? `: «${v.respuesta.comentario}»` : '.'}`" :description="siguiente" data-respuesta-proveedor />
 
     <div :class="CAJA" class="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-3 text-sm">
       <div class="space-y-1">
@@ -212,7 +219,7 @@ const CAJA = 'rounded-xl border border-gray-200 dark:border-gray-700 bg-white da
       <template v-if="editar">
         <el-button :loading="ocupado === 'guardar'" :disabled="!!ocupado" data-boton="guardar" @click="guardar">Guardar borrador</el-button>
         <el-button type="primary" :loading="ocupado === 'enviar'" :disabled="!!ocupado" data-boton="enviar" @click="enviar">Guardar y enviar</el-button>
-        <el-button v-if="v.id" type="danger" plain :loading="ocupado === 'borrar'" :disabled="!!ocupado" data-boton="borrar" @click="borrar">Borrar</el-button>
+        <el-button v-if="v.id && !v.respuesta" type="danger" plain :loading="ocupado === 'borrar'" :disabled="!!ocupado" data-boton="borrar" @click="borrar">Borrar</el-button>
       </template>
       <template v-if="v.puede_decidir">
         <el-button type="success" :loading="ocupado === 'aprobar'" :disabled="!!ocupado" data-boton="aprobar" @click="aprobar">Aprobar</el-button>

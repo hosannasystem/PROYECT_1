@@ -25,6 +25,8 @@ use Illuminate\Validation\ValidationException;
  *   hora se paga dos veces y el acumulado siempre sale de las aprobadas.
  * - Solo el gerente anula una aprobada, y solo la última del contrato: las que
  *   siguen suman su acumulado. Se conserva, pero su número y periodo se liberan.
+ * - La que observa el proveedor vuelve a quien la elabora: se corrige, se aprueba
+ *   de nuevo y se le envía otra vez.
  * - La tarifa, la moneda y el IGV salen del contrato; no se digitan aquí.
  */
 class ValorizacionesProveedor
@@ -88,7 +90,7 @@ class ValorizacionesProveedor
         return $o !== null && in_array(Flujo::OPCIONES[$o]['elabora'], self::papeles($actor, $p), true);
     }
 
-    /** Lo que espera a esa persona: por aprobar, devuelta para corregir, aprobada para enviar al proveedor, u observada por él (la resuelve el gerente). */
+    /** Lo que espera a esa persona: por aprobar, devuelta para corregir, aprobada para enviar al proveedor, u observada por él con otra después (el gerente anula primero la que sigue). */
     public static function pendientes(CuentaEmpleado|User $actor, ?Proyecto $p = null): int
     {
         return ValorizacionProveedor::where('empresa_id', $actor->empresa_id)->where(fn ($q) => $q->whereIn('estado', ['enviada', 'devuelta'])->orWhere(fn ($x) => $x->where('estado', 'aprobada')->where(fn ($y) => $y->whereNull('correo_enviado_en')->orWhere('proveedor_respuesta', 'observada'))))->when($p, fn ($q) => $q->where('proyecto_id', $p->id))->with('proyecto')->get()
@@ -145,7 +147,8 @@ class ValorizacionesProveedor
                 'enviado_en' => $v->correo_enviado_en?->toIso8601String(), 'destino' => $v->correo_destino, 'por' => $v->correo_enviado_por, 'error' => $v->correo_error,
             ],
             'respuesta' => self::respuesta($v),
-            'motivo' => in_array($v->estado, ['devuelta', 'anulada'], true) ? $v->pasos->last()?->motivo : null,
+            // Lo que observó el proveedor ya va en «respuesta».
+            'motivo' => in_array($v->estado, ['devuelta', 'anulada'], true) && $v->pasos->last()?->accion !== 'observo' ? $v->pasos->last()?->motivo : null,
             'pasos' => $v->pasos->map(fn (ValorizacionProveedorPaso $x) => ['papel' => Flujo::NOMBRES[$x->papel] ?? 'Proveedor', 'accion' => ValorizacionProveedorPaso::ACCIONES[$x->accion], 'nombre' => $x->nombre, 'motivo' => $x->motivo, 'cuando' => $x->created_at->toIso8601String()]),
         ];
     }
@@ -242,9 +245,13 @@ class ValorizacionesProveedor
     {
         self::exigirElabora($actor, $p);
         DB::transaction(function () use ($p, $id, $version) {
+            self::contrato($p, ValorizacionProveedor::where('proyecto_id', $p->id)->whereKey($id)->value('contrato_alquiler_id'), true);
             $v = self::buscar($p, $id, $version);
             abort_unless($v->abierta(), 409, 'Esta valorización ya se envió: no se puede borrar.');
+            abort_if($v->proveedor_respuesta !== null, 409, 'El proveedor ya la vio y la observó: no se puede borrar. Corrígela y envíala.');
+            $contrato = $v->contrato_alquiler_id;
             $v->delete();
+            self::reabrirObservada($contrato);
         });
     }
 
@@ -318,6 +325,20 @@ class ValorizacionesProveedor
         });
     }
 
+    /**
+     * Si la última del contrato está observada por el proveedor, vuelve a quien la
+     * elabora para corregirla. Con otra después no se puede: su acumulado la cuenta.
+     * Se llama con el contrato bloqueado.
+     */
+    public static function reabrirObservada(int $contratoId): void
+    {
+        $v = ValorizacionProveedor::where('contrato_alquiler_id', $contratoId)->where('estado', '!=', 'anulada')->orderByDesc('numero')->lockForUpdate()->first();
+        if (! $v?->observada()) {
+            return;
+        }
+        $v->forceFill(['estado' => 'devuelta', 'hoja' => null, 'paso' => 0, 'aprobada_en' => null, 'correo_enviado_en' => null, 'correo_destino' => null, 'correo_enviado_por' => null, 'correo_error' => null, 'version' => $v->version + 1])->save();
+    }
+
     /** El gerente deja sin efecto una aprobada, para corregirla y volver a hacerla. */
     public static function anular(CuentaEmpleado|User $actor, Proyecto $p, int $id, mixed $version, mixed $motivo): ValorizacionProveedor
     {
@@ -333,6 +354,7 @@ class ValorizacionesProveedor
             abort_if($sigue !== null, 409, $sigue?->estado === 'aprobada' ? "Primero hay que anular la n.º {$sigue->numero}: su acumulado cuenta esta." : "Ya se empezó la n.º {$sigue?->numero}, y su acumulado cuenta esta. Quien la elabora debe borrarla primero".($sigue?->estado === 'enviada' ? ', después de que se la devuelvan.' : '.'));
             $v->forceFill(['estado' => 'anulada', 'version' => $v->version + 1])->save();
             $v->pasos()->create(['papel' => Flujo::GERENTE, 'accion' => 'anulo', 'nombre' => self::nombre($actor), 'motivo' => $motivo]);
+            self::reabrirObservada($v->contrato_alquiler_id);
 
             return $v->refresh();
         });
@@ -357,8 +379,12 @@ class ValorizacionesProveedor
         $destino = self::correoProveedor($v);
         $error = $destino === null ? 'El proveedor no tiene un correo válido: corrígelo en «Relación de proveedores».'
             : app(CorreoEmpresa::class)->enviarValorizacionEquipos($v, $destino, app(ValorizacionProveedorDocumento::class)->archivoPdf($v));
+        // El correo tarda: si mientras tanto el proveedor la observó o el gerente la anuló, eso vale.
+        abort_if($v->refresh()->estado !== 'aprobada', 409, 'La valorización cambió mientras se enviaba. Vuelve a abrirla.');
         $v->forceFill($error === null
             ? ['correo_enviado_en' => now(), 'correo_destino' => $destino, 'correo_enviado_por' => mb_substr((string) self::nombre($actor), 0, 200), 'correo_error' => null]
+                // La corregida se responde de nuevo; lo que había observado queda en la historia.
+                + ($v->correo_enviado_en === null ? ['proveedor_respuesta' => null, 'proveedor_comentario' => null, 'proveedor_respondio_en' => null] : [])
             : ['correo_error' => mb_substr($error, 0, 300)])->save();
         if ($error !== null) {
             self::error('correo', $error);
