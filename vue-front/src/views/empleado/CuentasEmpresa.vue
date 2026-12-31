@@ -2,7 +2,7 @@
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
 import CuentasEmpresa from '@/components/tesoreria/CuentasEmpresa.vue'
 
-// «Cuentas de la empresa»: Tesorería las lleva; el administrador corporativo solo ve.
+// «Cuentas de la empresa»: el administrador corporativo las crea; Tesorería registra sus movimientos.
 </script>
 
 <template>

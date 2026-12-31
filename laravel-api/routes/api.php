@@ -453,9 +453,9 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:tipos_cambio.admin
     Route::get('/staff/tipos-cambio', [TipoCambioController::class, 'index']);
     Route::put('/staff/tipos-cambio/lote', [TipoCambioController::class, 'guardarLote']);
 });
-// Lo mismo para los empleados cuya área tiene Logística o Contabilidad:
+// Lo mismo para los empleados cuya área tiene Logística, Contabilidad o Tesorería:
 // misma lógica y misma empresa (la de su cuenta).
-Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,contabilidad'])->group(function () {
+Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,contabilidad,tesoreria'])->group(function () {
     Route::get('/empleado/tipos-cambio', [TipoCambioController::class, 'index']);
     Route::put('/empleado/tipos-cambio/lote', [TipoCambioController::class, 'guardarLote']);
 });
@@ -947,10 +947,12 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica,tesoreria
     Route::get('/{comprobante}/origen-pdf', [ProgramarPagosController::class, 'origenPdf'])->whereNumber('comprobante');
 });
 
-// «Cuentas de la empresa»: Tesorería las lleva; el gerente y el administrador corporativo solo miran (lo revisa el controlador).
+// «Cuentas de la empresa»: las crean el gerente y el administrador corporativo; Tesorería las ve y registra movimientos (lo revisa el controlador).
 foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar']] as $actor => $mw) {
     Route::middleware($mw)->prefix("$actor/cuentas-empresa")->group(function () {
         Route::get('/', [CuentasEmpresaController::class, 'index']);
+        Route::post('/', [CuentasEmpresaController::class, 'store']);
+        Route::put('/{cuenta}', [CuentasEmpresaController::class, 'update'])->whereNumber('cuenta');
         Route::get('/{cuenta}/movimientos', [CuentasEmpresaController::class, 'movimientos'])->whereNumber('cuenta');
     });
     // «Reporte de pagos»: también Contabilidad (lo revisa el controlador).
@@ -961,8 +963,6 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
     });
 }
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:tesoreria'])->prefix('empleado/cuentas-empresa')->group(function () {
-    Route::post('/', [CuentasEmpresaController::class, 'store']);
-    Route::put('/{cuenta}', [CuentasEmpresaController::class, 'update'])->whereNumber('cuenta');
     Route::post('/{cuenta}/movimientos', [CuentasEmpresaController::class, 'mover'])->whereNumber('cuenta');
     Route::post('/movimientos/{movimiento}/anular', [CuentasEmpresaController::class, 'anular'])->whereNumber('movimiento');
 });

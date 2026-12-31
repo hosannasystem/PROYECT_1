@@ -496,8 +496,8 @@ export default [
     path: '/empleado/tipos-cambio',
     name: 'empleado-tipos-cambio',
     component: () => import('@/views/empleado/TiposCambio.vue'),
-    // Si alguna de sus áreas tiene Logística o Contabilidad (basta una).
-    meta: { actor: 'empleado', modulo: ['logistica', 'contabilidad'] },
+    // Si alguna de sus áreas tiene Logística, Contabilidad o Tesorería (basta una).
+    meta: { actor: 'empleado', modulo: ['logistica', 'contabilidad', 'tesoreria'] },
   },
   {
     path: '/empleado/tipos-requerimiento',

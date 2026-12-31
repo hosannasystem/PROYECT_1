@@ -13,14 +13,23 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Cuentas bancarias de la empresa y sus saldos. Las lleva Tesorería; el
- * gerente y el administrador corporativo solo las ven.
+ * Cuentas bancarias de la empresa y sus saldos. Las crean y corrigen el
+ * gerente y el administrador corporativo; Tesorería las ve y registra lo que
+ * entra y sale.
  * Saldo = saldo inicial + lo que se movió desde esa fecha: lo escrito a mano
  * (movimientos_cuenta) y los pagos a proveedores (pagos_proveedor). Lo
  * anterior a esa fecha ya está dentro del saldo inicial y no se cuenta.
  */
 class CuentasEmpresa
 {
+    /** Crea y corrige las cuentas (y su saldo inicial). */
+    public static function administra(User|CuentaEmpleado $quien): bool
+    {
+        return $quien->empresa_id !== null && ($quien instanceof User
+            || AprobacionPrecios::administradoresCorporativos($quien->empresa_id)->where('cuenta_empleado_id', $quien->id)->exists());
+    }
+
+    /** Registra ingresos, egresos, transferencias y pagos. */
     public static function edita(User|CuentaEmpleado $quien): bool
     {
         return $quien instanceof CuentaEmpleado && $quien->usaModulo('tesoreria');
@@ -28,8 +37,7 @@ class CuentasEmpresa
 
     public static function ve(User|CuentaEmpleado $quien): bool
     {
-        return $quien->empresa_id !== null && ($quien instanceof User || self::edita($quien)
-            || AprobacionPrecios::administradoresCorporativos($quien->empresa_id)->where('cuenta_empleado_id', $quien->id)->exists());
+        return $quien->empresa_id !== null && (self::edita($quien) || self::administra($quien));
     }
 
     public static function tesorero(CuentaEmpleado $cuenta): Empleado
@@ -37,10 +45,10 @@ class CuentasEmpresa
         return $cuenta->empleadosActivos()->whereHas('area', fn ($q) => $q->whereJsonContains('modulos', 'tesoreria'))->orderBy('id')->firstOrFail();
     }
 
-    /** Todas las cuentas con su saldo de hoy; primero las activas. */
+    /** Todas las cuentas con su saldo de hoy: primero las activas, en el orden en que se crearon. */
     public static function lista(int $empresaId): Collection
     {
-        $cuentas = CuentaEmpresa::where('empresa_id', $empresaId)->with('moneda:id,codigo,simbolo')->orderByDesc('activo')->orderBy('banco')->orderBy('id')->get();
+        $cuentas = CuentaEmpresa::where('empresa_id', $empresaId)->with('moneda:id,codigo,simbolo')->orderByDesc('activo')->orderBy('id')->get();
         $movido = DB::query()->fromSub(self::movimientos($empresaId), 'm')->groupBy('cuenta_id')->selectRaw('cuenta_id, sum(importe) as total, count(*) as n')->get()->keyBy('cuenta_id');
 
         return $cuentas->map(fn (CuentaEmpresa $c) => self::datos($c, (float) ($movido[$c->id]->total ?? 0), (int) ($movido[$c->id]->n ?? 0)));
@@ -102,7 +110,7 @@ class CuentasEmpresa
 
     private static function datos(CuentaEmpresa $c, float $movido, int $n): array
     {
-        return ['id' => $c->id, 'banco' => $c->banco, 'tipo' => $c->tipo, 'numero' => $c->numero, 'cci' => $c->cci, 'corta' => $c->corta, 'moneda_id' => $c->moneda_id, 'moneda' => $c->moneda->simbolo,
+        return ['id' => $c->id, 'banco' => $c->banco, 'tipo' => $c->tipo, 'numero' => $c->numero, 'cci' => $c->cci, 'corta' => $c->corta, 'moneda_id' => $c->moneda_id, 'moneda' => $c->moneda->simbolo, 'moneda_codigo' => $c->moneda->codigo, 'codigo' => $c->codigo, 'cuenta_contable' => $c->cuenta_contable,
             'saldo_inicial' => (float) $c->saldo_inicial, 'saldo_fecha' => $c->saldo_fecha->toDateString(), 'activo' => $c->activo, 'saldo' => round((float) $c->saldo_inicial + $movido, 2), 'movimientos' => $n,
             'actualizado' => $c->actualizado_nombre];
     }
