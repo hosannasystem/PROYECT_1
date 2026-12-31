@@ -164,7 +164,7 @@ onMounted(cargar)
       <div>
         <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Cuentas de la empresa</h2>
         <p class="text-sm text-gray-500 dark:text-gray-400">
-          Elige una cuenta para ver lo que entró y salió. Los pagos a proveedores se suman solos al saldo usado.
+          Elige una cuenta para ver sus abonos (lo que entró) y sus cargos (lo que salió). Los pagos a proveedores se suman solos al saldo usado.
         </p>
       </div>
       <el-button v-if="administra" type="primary" :icon="Plus" data-nueva-cuenta @click="abrirCuenta(null)">Nueva cuenta</el-button>
@@ -223,8 +223,8 @@ onMounted(cargar)
             <template #default="{ row }"><div class="leading-tight">{{ row.detalle }}</div><div class="text-xs text-gray-500">{{ row.por }}</div></template>
           </el-table-column>
           <el-table-column label="N.º DE OPERACIÓN" width="140"><template #default="{ row }"><span class="font-mono">{{ row.operacion || '—' }}</span></template></el-table-column>
-          <el-table-column label="ENTRÓ" width="120" align="right"><template #default="{ row }"><span v-if="row.entra !== null" class="text-green-600">{{ dinero(row.entra) }}</span></template></el-table-column>
-          <el-table-column label="SALIÓ" width="120" align="right"><template #default="{ row }"><span v-if="row.sale !== null" class="text-red-600">{{ dinero(row.sale) }}</span></template></el-table-column>
+          <el-table-column label="ABONO" width="120" align="right"><template #default="{ row }"><span v-if="row.entra !== null" class="text-green-600">{{ dinero(row.entra) }}</span></template></el-table-column>
+          <el-table-column label="CARGO" width="120" align="right"><template #default="{ row }"><span v-if="row.sale !== null" class="text-red-600">{{ dinero(row.sale) }}</span></template></el-table-column>
           <el-table-column label="SALDO" width="130" align="right"><template #default="{ row }"><b :class="row.saldo < 0 ? 'text-red-600' : ''">{{ dinero(row.saldo) }}</b></template></el-table-column>
           <el-table-column v-if="edita" label="" width="150" align="center">
             <template #default="{ row }">
@@ -235,8 +235,8 @@ onMounted(cargar)
         </el-table>
         <footer v-if="detalle" class="flex flex-wrap gap-x-6 gap-y-1 px-4 py-3 text-sm" data-resumen>
           <span>Saldo anterior: <b>{{ actual.moneda }} {{ dinero(detalle.saldo_anterior) }}</b></span>
-          <span>Entró: <b class="text-green-600">{{ dinero(detalle.entra) }}</b></span>
-          <span>Salió: <b class="text-red-600">{{ dinero(detalle.sale) }}</b></span>
+          <span>Abonos: <b class="text-green-600">{{ dinero(detalle.entra) }}</b></span>
+          <span>Cargos: <b class="text-red-600">{{ dinero(detalle.sale) }}</b></span>
           <span>Saldo al {{ fechaCorta(detalle.hasta) }}: <b>{{ actual.moneda }} {{ dinero(detalle.saldo_final) }}</b></span>
         </footer>
       </section>
