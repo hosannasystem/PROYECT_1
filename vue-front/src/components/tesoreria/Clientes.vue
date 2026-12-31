@@ -101,13 +101,13 @@ onMounted(cargar)
         <el-table-column label="ÍTEM" width="52" align="center"><template #default="{ $index }">{{ (pagina - 1) * POR_PAGINA + $index + 1 }}</template></el-table-column>
         <el-table-column label="TIPO" width="84"><template #default="{ row }"><el-tag size="small" :type="COLORES[row.tipo]">{{ NOMBRES[row.tipo] }}</el-tag></template></el-table-column>
         <el-table-column label="RUC O DNI" width="106" prop="documento" />
-        <el-table-column label="RAZÓN SOCIAL" min-width="180" prop="razon_social" />
-        <el-table-column label="DIRECCIÓN" min-width="150"><template #default="{ row }">{{ row.direccion || '—' }}</template></el-table-column>
-        <el-table-column label="CONTACTO" min-width="120"><template #default="{ row }">{{ row.contacto || '—' }}</template></el-table-column>
+        <el-table-column label="RAZÓN SOCIAL" min-width="170" prop="razon_social" />
+        <el-table-column label="DIRECCIÓN" min-width="130"><template #default="{ row }">{{ row.direccion || '—' }}</template></el-table-column>
+        <el-table-column label="CONTACTO" min-width="105"><template #default="{ row }">{{ row.contacto || '—' }}</template></el-table-column>
         <el-table-column label="TELÉFONO" width="100"><template #default="{ row }">{{ row.telefono || '—' }}</template></el-table-column>
-        <el-table-column label="CORREO" min-width="150"><template #default="{ row }"><span class="break-all">{{ row.correo || '—' }}</span></template></el-table-column>
+        <el-table-column label="CORREO" min-width="130"><template #default="{ row }"><span class="break-all">{{ row.correo || '—' }}</span></template></el-table-column>
         <el-table-column label="ESTADO" width="84" align="center"><template #default="{ row }"><el-tag size="small" :type="row.activo ? 'success' : 'info'">{{ row.activo ? 'Activo' : 'Inactivo' }}</el-tag></template></el-table-column>
-        <el-table-column v-if="realiza" label="" width="96" align="center"><template #default="{ row }"><el-link type="primary" class="!text-xs" :data-modificar="row.documento" @click="abrir(row)">Modificar</el-link></template></el-table-column>
+        <el-table-column v-if="realiza" label="" width="82" align="center"><template #default="{ row }"><el-link type="primary" class="!text-xs" :data-modificar="row.documento" @click="abrir(row)">Modificar</el-link></template></el-table-column>
       </el-table>
       <div v-if="encontrados.length > POR_PAGINA" class="flex justify-end px-4 py-3"><el-pagination v-model:current-page="pagina" :page-size="POR_PAGINA" :total="encontrados.length" layout="total, prev, pager, next" /></div>
     </section>
