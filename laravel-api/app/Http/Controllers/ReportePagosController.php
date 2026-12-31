@@ -8,6 +8,7 @@ use App\Services\ReportePagos;
 use App\Services\ReportePagosDocumento;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /** «Reporte de pagos»: Tesorería, Contabilidad, el gerente y el administrador corporativo. */
@@ -17,7 +18,7 @@ class ReportePagosController extends Controller
     {
         $f = $this->filtros($request);
 
-        return response()->json(ReportePagos::ver($request->user()->empresa_id, $f) + ['hoy' => PagosProveedores::hoy(), 'opciones' => ReportePagos::opciones($request->user()->empresa_id)]);
+        return response()->json(ReportePagos::ver($request->user()->empresa_id, $f, (int) ($f['pagina'] ?? 1)) + ['hoy' => PagosProveedores::hoy(), 'opciones' => ReportePagos::opciones($request->user()->empresa_id)]);
     }
 
     public function pdf(Request $request, ReportePagosDocumento $documento)
@@ -48,7 +49,8 @@ class ReportePagosController extends Controller
     {
         abort_unless(ReportePagos::ve($request->user()), 403, 'El reporte de pagos lo ven Tesorería, Contabilidad, el gerente y el administrador corporativo.');
         $f = $request->validate(['desde' => ['nullable', 'required_with:hasta', 'date_format:Y-m-d'], 'hasta' => ['nullable', 'required_with:desde', 'date_format:Y-m-d', 'after_or_equal:desde'],
-            'proveedor_id' => ['nullable', 'integer', 'min:1'], 'proyecto_id' => ['nullable', 'integer', 'min:0'], 'cuenta_id' => ['nullable', 'integer', 'min:0'], 'tipo' => ['nullable', 'string', 'max:100']],
+            'proveedor_id' => ['nullable', 'integer', 'min:1'], 'proyecto_id' => ['nullable', 'integer', 'min:0'], 'cuenta_id' => ['nullable', 'integer', 'min:0'], 'tipo' => ['nullable', 'string', 'max:100'],
+            'pago' => ['nullable', Rule::in(array_keys(ReportePagos::PAGOS))], 'buscar' => ['nullable', 'string', 'max:100'], 'pagina' => ['nullable', 'integer', 'min:1']],
             ['desde.*' => 'Elige las dos fechas.', 'hasta.after_or_equal' => 'La segunda fecha no puede ser anterior a la primera.', 'hasta.*' => 'Elige las dos fechas.', '*' => 'Ese filtro no es válido.']);
         $hoy = PagosProveedores::hoy();
         $f['desde'] ??= substr($hoy, 0, 8).'01';
@@ -57,6 +59,6 @@ class ReportePagosController extends Controller
             throw ValidationException::withMessages(['hasta' => ['Elige como máximo un año.']]);
         }
 
-        return $f + ['proveedor_id' => null, 'proyecto_id' => null, 'cuenta_id' => null, 'tipo' => null];
+        return $f + ['proveedor_id' => null, 'proyecto_id' => null, 'cuenta_id' => null, 'tipo' => null, 'pago' => null, 'buscar' => null];
     }
 }
