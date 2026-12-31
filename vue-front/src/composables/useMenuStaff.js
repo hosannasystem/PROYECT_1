@@ -84,6 +84,7 @@ const NAV = [
     descripcion: 'Cuentas bancarias y pagos',
     items: [
       { to: '/staff/cuentas-empresa', label: 'Cuentas de la empresa', icon: Wallet, permission: 'proyectos.administrar' },
+      { to: '/staff/reporte-pagos', label: 'Reporte de pagos', icon: DataLine, permission: 'proyectos.administrar' },
     ],
   },
   {

@@ -103,6 +103,12 @@ const NAV = computed(() => {
     const i = opciones.findIndex((o) => ['/empleado/pagar-proveedores', '/empleado/comprobantes-recibidos'].includes(o.to))
     opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/cuentas-empresa', label: 'Cuentas de la empresa', icon: CreditCard })
   }
+  // «Reporte de pagos»: los mismos y Contabilidad.
+  if (authStore.empleado?.ve_reporte_pagos) {
+    const i = opciones.findIndex((o) => o.to === '/empleado/cuentas-empresa')
+    const j = i >= 0 ? i : opciones.findIndex((o) => o.to === '/empleado/comprobantes-recibidos')
+    opciones.splice(j >= 0 ? j + 1 : opciones.length, 0, { to: '/empleado/reporte-pagos', label: 'Reporte de pagos', icon: DataLine })
+  }
   // «Stock de materiales» solo para ver (residente y administradores). Si
   // también es almacenero ya tiene una con ese nombre: esta se distingue.
   if (authStore.empleado?.ve_stock) {
