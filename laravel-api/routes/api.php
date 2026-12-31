@@ -971,6 +971,7 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::put('/{proyecto}/{valorizacion}', [ValorizacionProveedorController::class, 'guardar'])->whereNumber(['proyecto', 'valorizacion']);
         Route::delete('/{proyecto}/{valorizacion}', [ValorizacionProveedorController::class, 'quitar'])->whereNumber(['proyecto', 'valorizacion']);
         Route::get('/{proyecto}/{valorizacion}/{formato}', [ValorizacionProveedorController::class, 'archivo'])->whereNumber(['proyecto', 'valorizacion'])->whereIn('formato', ['pdf', 'excel']);
+        Route::post('/{proyecto}/{valorizacion}/proveedor', [ValorizacionProveedorController::class, 'proveedor'])->whereNumber(['proyecto', 'valorizacion']);
         Route::post('/{proyecto}/{valorizacion}/{accion}', [ValorizacionProveedorController::class, 'accion'])->whereNumber(['proyecto', 'valorizacion'])->whereIn('accion', ['enviar', 'aprobar', 'devolver']);
     });
 }

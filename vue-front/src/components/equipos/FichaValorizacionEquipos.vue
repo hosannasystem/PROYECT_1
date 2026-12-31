@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { calcularValorizacionEquipos, guardarValorizacionEquipos, quitarValorizacionEquipos, accionValorizacionEquipos } from '@/api/valorizacionProveedor'
+import { calcularValorizacionEquipos, guardarValorizacionEquipos, quitarValorizacionEquipos, accionValorizacionEquipos, enviarValorizacionAlProveedor } from '@/api/valorizacionProveedor'
 import EquipoValorizado from '@/components/equipos/EquipoValorizado.vue'
 import ResumenValorizacionEquipos from '@/components/equipos/ResumenValorizacionEquipos.vue'
 import DescargarValorizacionEquipos from '@/components/equipos/DescargarValorizacionEquipos.vue'
@@ -80,7 +80,7 @@ async function hacer(que, f, listo) {
   } catch (e) {
     calculando.value = false
     errores.value = errs(e)
-    ElMessage.error(errores.value.hoja || errorDe(e, 'No se pudo completar.'))
+    ElMessage.error(errores.value.hoja || errores.value.correo || errorDe(e, 'No se pudo completar.'))
     return false
   } finally {
     ocupado.value = ''
@@ -101,6 +101,11 @@ async function devolver() {
     const { value } = await ElMessageBox.prompt('Escribe qué hay que corregir.', 'Devolver la valorización', { confirmButtonText: 'Devolver', cancelButtonText: 'Cancelar', inputType: 'textarea', inputValidator: (x) => (!!x?.trim() && x.length <= 500) || 'Escribe el motivo (máximo 500 letras).' })
     hacer('devolver', () => accionValorizacionEquipos(props.quien, props.proyecto, v.value, 'devolver', value), 'Valorización devuelta.')
   } catch { /* canceló */ }
+}
+async function alProveedor() {
+  const e = v.value.proveedor_envio
+  const otra = e.enviado_en ? `Ya se envió el ${cuando(e.enviado_en)}. ` : ''
+  if (await preguntar(`${otra}Se mandará el PDF de la valorización n.º ${hoja.value.numero} por ${hoja.value.contrato.simbolo} ${num(hoja.value.pie.actual.pagar)} (inc. IGV) a ${e.correo}.`, `¿Enviar a ${hoja.value.contrato.proveedor}?`, 'Sí, enviar')) hacer('proveedor', () => enviarValorizacionAlProveedor(props.quien, props.proyecto, v.value.id), 'Correo enviado al proveedor.')
 }
 async function borrar() {
   if (!(await preguntar('Se borrará lo digitado en esta valorización.', '¿Borrar la valorización?', 'Sí, borrar'))) return
@@ -175,6 +180,18 @@ const CAJA = 'rounded-xl border border-gray-200 dark:border-gray-700 bg-white da
     </div>
 
     <div v-loading="calculando"><ResumenValorizacionEquipos :hoja="hoja" /></div>
+
+    <div v-if="v.proveedor_envio" :class="CAJA" class="text-sm flex flex-wrap items-center justify-between gap-3" data-envio-proveedor>
+      <div>
+        <div class="font-semibold">Envío al proveedor</div>
+        <p v-if="v.proveedor_envio.enviado_en" class="text-green-700 dark:text-green-400" data-enviada-proveedor>Enviada el {{ cuando(v.proveedor_envio.enviado_en) }} a {{ v.proveedor_envio.destino }} por {{ v.proveedor_envio.por }}.</p>
+        <p v-else>Todavía no se envía.<template v-if="!v.proveedor_envio.puede"> Lo hace el logístico.</template></p>
+        <p v-if="!v.proveedor_envio.correo" class="text-red-600" data-sin-correo>El proveedor no tiene un correo válido: corrígelo en «Relación de proveedores».</p>
+        <p v-else-if="v.proveedor_envio.puede && v.proveedor_envio.correo !== v.proveedor_envio.destino" class="text-gray-500" data-correo-proveedor>Se mandará a {{ v.proveedor_envio.correo }}.</p>
+        <p v-if="errores.correo || v.proveedor_envio.error" class="text-red-600" data-error>El último envío falló: {{ errores.correo || v.proveedor_envio.error }}</p>
+      </div>
+      <el-button v-if="v.proveedor_envio.puede" type="primary" :plain="!!v.proveedor_envio.enviado_en" :loading="ocupado === 'proveedor'" :disabled="!!ocupado || !v.proveedor_envio.correo" data-boton="proveedor" @click="alProveedor">{{ v.proveedor_envio.enviado_en ? 'Volver a enviar' : 'Enviar al proveedor' }}</el-button>
+    </div>
 
     <div v-if="v.pasos?.length" :class="CAJA" class="text-sm" data-pasos>
       <div class="font-semibold mb-1">Historia</div>

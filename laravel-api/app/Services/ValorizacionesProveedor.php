@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\ContratoAlquiler;
 use App\Models\CuentaEmpleado;
+use App\Models\Proveedor;
 use App\Models\Proyecto;
 use App\Models\User;
 use App\Models\ValorizacionProveedor;
@@ -44,8 +45,17 @@ class ValorizacionesProveedor
             fn ($x) => Flujo::empleados($x, $p)->where('cuenta_empleado_id', $actor->id)->exists()));
     }
 
-    /** La ven el gerente y el administrador corporativo; el logístico y Control de proyecto, donde la elaboran. */
+    /**
+     * La ven el gerente y el administrador corporativo; el logístico y Control de proyecto, donde la elaboran.
+     * El logístico, además, donde haya aprobadas: es quien las envía al proveedor.
+     */
     public static function ve(CuentaEmpleado|User $actor, Proyecto $p): bool
+    {
+        return self::veTodas($actor, $p) || (in_array(Flujo::LOGISTICO, self::papeles($actor, $p), true) && ValorizacionProveedor::where('proyecto_id', $p->id)->where('estado', 'aprobada')->exists());
+    }
+
+    /** ¿Ve también las que todavía no se aprueban? El logístico que solo las envía al proveedor, no. */
+    public static function veTodas(CuentaEmpleado|User $actor, Proyecto $p): bool
     {
         $papeles = self::papeles($actor, $p);
         if (array_intersect($papeles, [Flujo::GERENTE, Flujo::ADMINISTRADOR])) {
@@ -76,11 +86,11 @@ class ValorizacionesProveedor
         return $o !== null && in_array(Flujo::OPCIONES[$o]['elabora'], self::papeles($actor, $p), true);
     }
 
-    /** Lo que espera a esa persona: por aprobar, o devuelta para corregir. */
+    /** Lo que espera a esa persona: por aprobar, devuelta para corregir, o aprobada para enviar al proveedor. */
     public static function pendientes(CuentaEmpleado|User $actor, ?Proyecto $p = null): int
     {
-        return ValorizacionProveedor::where('empresa_id', $actor->empresa_id)->whereIn('estado', ['enviada', 'devuelta'])->when($p, fn ($q) => $q->where('proyecto_id', $p->id))->with('proyecto')->get()
-            ->filter(fn (ValorizacionProveedor $v) => $v->estado === 'enviada' ? in_array($v->leToca(), self::papeles($actor, $v->proyecto), true) : self::elabora($actor, $v->proyecto))->count();
+        return ValorizacionProveedor::where('empresa_id', $actor->empresa_id)->where(fn ($q) => $q->whereIn('estado', ['enviada', 'devuelta'])->orWhere(fn ($x) => $x->where('estado', 'aprobada')->whereNull('correo_enviado_en')))->when($p, fn ($q) => $q->where('proyecto_id', $p->id))->with('proyecto')->get()
+            ->filter(fn (ValorizacionProveedor $v) => $v->estado === 'devuelta' ? self::elabora($actor, $v->proyecto) : in_array($v->leToca() ?? Flujo::LOGISTICO, self::papeles($actor, $v->proyecto), true))->count();
     }
 
     // ── Ver ──
@@ -89,23 +99,26 @@ class ValorizacionesProveedor
     {
         $opcion = Flujo::opcionDe($p);
         $elabora = self::elabora($actor, $p);
-        $todas = ValorizacionProveedor::where('proyecto_id', $p->id)->with(['contrato.items.equipo.dato', 'contrato.moneda', 'items', 'proyecto'])->orderByDesc('numero')->get()->groupBy('contrato_alquiler_id');
+        $papeles = self::papeles($actor, $p);
+        $completo = self::veTodas($actor, $p);
+        $todas = ValorizacionProveedor::where('proyecto_id', $p->id)->when(! $completo, fn ($q) => $q->where('estado', 'aprobada'))->with(['contrato.items.equipo.dato', 'contrato.moneda', 'items', 'proyecto'])->orderByDesc('numero')->get()->groupBy('contrato_alquiler_id');
 
         return [
             'opcion' => $opcion,
             'flujo' => $opcion ? [Flujo::NOMBRES[Flujo::OPCIONES[$opcion]['elabora']], ...array_map(fn ($x) => Flujo::NOMBRES[$x], Flujo::OPCIONES[$opcion]['aprueban'])] : [],
             'puede_elaborar' => $elabora,
-            'contratos' => ContratoAlquiler::where('proyecto_id', $p->id)->with('moneda')->orderByDesc('desde')->orderByDesc('id')->get()->map(function (ContratoAlquiler $c) use ($todas, $elabora, $actor, $p) {
+            'contratos' => ContratoAlquiler::where('proyecto_id', $p->id)->with('moneda')->orderByDesc('desde')->orderByDesc('id')->get()->filter(fn ($c) => $completo || $todas->has($c->id))->values()->map(function (ContratoAlquiler $c) use ($todas, $elabora, $papeles) {
                 $suyas = $todas[$c->id] ?? collect();
 
                 return $c->only(['id', 'numero', 'proveedor', 'proveedor_ruc', 'descripcion']) + ['desde' => $c->desde->toDateString(), 'hasta' => $c->hasta->toDateString(), 'simbolo' => $c->moneda->simbolo,
                     'puede_crear' => $elabora && ! $suyas->contains(fn ($v) => $v->estado !== 'aprobada'),
-                    'valorizaciones' => $suyas->map(function (ValorizacionProveedor $v) use ($actor, $p) {
+                    'valorizaciones' => $suyas->map(function (ValorizacionProveedor $v) use ($papeles) {
                         $h = $v->hoja ?? HojaValorizacionProveedor::calcular($v);
 
                         return ['id' => $v->id, 'numero' => $v->numero, 'desde' => $h['desde'], 'hasta' => $h['hasta'], 'estado' => $v->estado, 'estado_texto' => ValorizacionProveedor::ESTADOS[$v->estado],
                             'horas' => round(array_sum(array_column($h['equipos'], 'horas')), 2), 'pagar' => $h['pie']['actual']['pagar'],
-                            'le_toca' => $v->leToca() ? Flujo::NOMBRES[$v->leToca()] : null, 'me_toca' => in_array($v->leToca(), self::papeles($actor, $p), true)];
+                            'le_toca' => $v->leToca() ? Flujo::NOMBRES[$v->leToca()] : null, 'me_toca' => in_array($v->leToca(), $papeles, true),
+                            'enviada_proveedor_en' => $v->correo_enviado_en?->toIso8601String(), 'por_enviar' => $v->estado === 'aprobada' && $v->correo_enviado_en === null && in_array(Flujo::LOGISTICO, $papeles, true)];
                     })->values(),
                 ];
             }),
@@ -122,6 +135,10 @@ class ValorizacionesProveedor
             'id' => $v->id, 'version' => $v->version, 'estado' => $v->estado, 'estado_texto' => ValorizacionProveedor::ESTADOS[$v->estado], 'elaborado_nombre' => $v->elaborado_nombre,
             'le_toca' => $v->leToca() ? Flujo::NOMBRES[$v->leToca()] : null,
             'puede_editar' => $editar, 'puede_decidir' => $v->leToca() !== null && in_array($v->leToca(), self::papeles($actor, $p), true),
+            'proveedor_envio' => $v->estado !== 'aprobada' ? null : [
+                'puede' => in_array(Flujo::LOGISTICO, self::papeles($actor, $p), true), 'correo' => self::correoProveedor($v),
+                'enviado_en' => $v->correo_enviado_en?->toIso8601String(), 'destino' => $v->correo_destino, 'por' => $v->correo_enviado_por, 'error' => $v->correo_error,
+            ],
             'motivo' => $v->estado === 'devuelta' ? $v->pasos->last()?->motivo : null,
             'pasos' => $v->pasos->map(fn (ValorizacionProveedorPaso $x) => ['papel' => Flujo::NOMBRES[$x->papel], 'accion' => ValorizacionProveedorPaso::ACCIONES[$x->accion], 'nombre' => $x->nombre, 'motivo' => $x->motivo, 'cuando' => $x->created_at->toIso8601String()]),
         ];
@@ -275,6 +292,34 @@ class ValorizacionesProveedor
 
             return $v->refresh();
         });
+    }
+
+    /** El logístico le manda al proveedor el PDF de la aprobada, al correo que tiene registrado. Se puede volver a enviar. */
+    public static function enviarProveedor(CuentaEmpleado|User $actor, Proyecto $p, int $id): ValorizacionProveedor
+    {
+        abort_unless(in_array(Flujo::LOGISTICO, self::papeles($actor, $p), true), 403, 'La envía al proveedor el logístico.');
+        $v = self::buscar($p, $id);
+        abort_unless($v->estado === 'aprobada', 409, 'Solo se envía al proveedor una valorización aprobada.');
+        $destino = self::correoProveedor($v);
+        $error = $destino === null ? 'El proveedor no tiene un correo válido: corrígelo en «Relación de proveedores».'
+            : app(CorreoEmpresa::class)->enviarValorizacionEquipos($v, $destino, app(ValorizacionProveedorDocumento::class)->archivoPdf($v));
+        $v->forceFill($error === null
+            ? ['correo_enviado_en' => now(), 'correo_destino' => $destino, 'correo_enviado_por' => mb_substr((string) self::nombre($actor), 0, 200), 'correo_error' => null]
+            : ['correo_error' => mb_substr($error, 0, 300)])->save();
+        if ($error !== null) {
+            self::error('correo', $error);
+        }
+
+        return $v->refresh();
+    }
+
+    /** El correo con el que se registró el proveedor; si no está registrado, el del máster de equipos. */
+    private static function correoProveedor(ValorizacionProveedor $v): ?string
+    {
+        $ruc = $v->contrato->proveedor_ruc;
+        $correos = [$ruc ? Proveedor::where('empresa_id', $v->empresa_id)->where('ruc', $ruc)->value('correo') : null, ...$v->contrato->items->pluck('equipo.proveedor_correo')];
+
+        return collect($correos)->first(fn ($c) => filter_var($c, FILTER_VALIDATE_EMAIL) !== false);
     }
 
     private static function decidir(CuentaEmpleado|User $actor, Proyecto $p, int $id, mixed $version): ValorizacionProveedor

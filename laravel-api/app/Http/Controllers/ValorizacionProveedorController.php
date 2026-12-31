@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Proyecto;
+use App\Models\ValorizacionProveedor;
 use App\Services\ValorizacionesProveedor as Servicio;
 use App\Services\ValorizacionProveedorDocumento;
 use Illuminate\Http\Request;
@@ -44,7 +45,7 @@ class ValorizacionProveedorController extends Controller
     {
         $this->autorizar($request, $proyecto);
 
-        return response()->json(Servicio::abrir($request->user(), Servicio::buscar($proyecto, $valorizacion)));
+        return response()->json(Servicio::abrir($request->user(), $this->una($request, $proyecto, $valorizacion)));
     }
 
     public function guardar(Request $request, Proyecto $proyecto, ?int $valorizacion = null)
@@ -68,7 +69,16 @@ class ValorizacionProveedorController extends Controller
     {
         $this->autorizar($request, $proyecto);
 
-        return $documento->$formato(Servicio::buscar($proyecto, $valorizacion));
+        return $documento->$formato($this->una($request, $proyecto, $valorizacion));
+    }
+
+    /** El logístico manda la aprobada al correo del proveedor. */
+    public function proveedor(Request $request, Proyecto $proyecto, int $valorizacion)
+    {
+        $this->autorizar($request, $proyecto);
+        $v = Servicio::enviarProveedor($request->user(), $proyecto, $valorizacion);
+
+        return response()->json(Servicio::abrir($request->user(), $v));
     }
 
     /** enviar, aprobar o devolver. */
@@ -79,6 +89,15 @@ class ValorizacionProveedorController extends Controller
         $v = $accion === 'devolver' ? Servicio::devolver(...$datos, motivo: $request->input('motivo')) : Servicio::$accion(...$datos);
 
         return response()->json(Servicio::abrir($request->user(), Servicio::buscar($proyecto, $v->id)));
+    }
+
+    /** Quien solo las envía al proveedor no ve las que todavía no se aprueban. */
+    private function una(Request $request, Proyecto $proyecto, int $id): ValorizacionProveedor
+    {
+        $v = Servicio::buscar($proyecto, $id);
+        abort_unless($v->estado === 'aprobada' || Servicio::veTodas($request->user(), $proyecto), 403, 'Esta valorización todavía no está aprobada.');
+
+        return $v;
     }
 
     private function autorizar(Request $request, Proyecto $proyecto): void

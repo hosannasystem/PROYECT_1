@@ -10,6 +10,7 @@ use App\Mail\PruebaCorreoEnvioMail;
 use App\Mail\ReingresoProveedorMail;
 use App\Mail\ReporteDiarioMail;
 use App\Mail\RequerimientoProveedorMail;
+use App\Mail\ValorizacionProveedorMail;
 use App\Models\Comprobante;
 use App\Models\CorreoRecepcion;
 use App\Models\Empresa;
@@ -20,6 +21,7 @@ use App\Models\Proyecto;
 use App\Models\ReingresoAlmacen;
 use App\Models\ReporteDiario;
 use App\Models\RequerimientoEnvio;
+use App\Models\ValorizacionProveedor;
 use Illuminate\Contracts\Mail\Mailer;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -129,6 +131,22 @@ class CorreoEmpresa
             $orden->forceFill(['correo_error' => mb_substr($motivo, 0, 300)])->save();
 
             return $motivo;
+        }
+    }
+
+    /** La valorización aprobada de sus equipos, en PDF. Devuelve null si salió o el motivo si no. @param  array{nombre: string, contenido: string}  $pdf */
+    public function enviarValorizacionEquipos(ValorizacionProveedor $v, string $destino, array $pdf): ?string
+    {
+        $empresa = Empresa::findOrFail($v->empresa_id);
+        if (! $empresa->tieneCorreoEnvio()) {
+            return 'El gerente aún no configuró el «Correo de envío» de la empresa.';
+        }
+        try {
+            $this->mailer($empresa)->to($destino, $v->hoja['contrato']['proveedor'])->send(new ValorizacionProveedorMail($empresa, "{$v->proyecto->codigo} — {$v->proyecto->nombre}", $v->hoja, $pdf));
+
+            return null;
+        } catch (Throwable $e) {
+            return $this->motivo($e, $empresa);
         }
     }
 

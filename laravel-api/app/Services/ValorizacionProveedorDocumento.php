@@ -32,6 +32,14 @@ class ValorizacionProveedorDocumento
 
     public function pdf(ValorizacionProveedor $v): Response
     {
+        $pdf = $this->archivoPdf($v);
+
+        return response($pdf['contenido'], 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => "attachment; filename=\"{$pdf['nombre']}\"", 'Cache-Control' => 'no-store, private, max-age=0']);
+    }
+
+    /** @return array{nombre: string, contenido: string} */
+    public function archivoPdf(ValorizacionProveedor $v): array
+    {
         set_time_limit(120);
         $d = self::datos($v);
         $dompdf = Pdf::loadView('documentos.valorizacion-proveedor', $d + ['logo' => ReporteListadoPdf::logoEnLinea($d['empresa']), 'f' => fn (string $x) => date('d/m/Y', strtotime($x))])
@@ -40,7 +48,7 @@ class ValorizacionProveedorDocumento
         $canvas = $dompdf->getCanvas();
         $canvas->page_text($canvas->get_width() - 100, $canvas->get_height() - 24, 'Página {PAGE_NUM} de {PAGE_COUNT}', $dompdf->getFontMetrics()->getFont('DejaVu Sans'), 6.5, [0.4, 0.4, 0.4]);
 
-        return response($dompdf->output(), 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => 'attachment; filename="'.self::nombre($d['h']).'.pdf"', 'Cache-Control' => 'no-store, private, max-age=0']);
+        return ['nombre' => self::nombre($d['h']).'.pdf', 'contenido' => $dompdf->output()];
     }
 
     public function excel(ValorizacionProveedor $v): Response
