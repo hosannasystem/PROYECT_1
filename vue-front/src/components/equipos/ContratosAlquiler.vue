@@ -55,9 +55,23 @@ onMounted(async () => {
 })
 
 const itemVacio = () => ({ equipo_id: null, concepto: '', cantidad: '', precio: '', horas_minimas: '' })
+/** La moneda con la que Logística trabaja con ese proveedor; si no hay, soles. */
+const deLogistica = (clave) => d.value.proveedores.find((p) => p.clave === clave)?.moneda
+const monedaDe = (clave) => deLogistica(clave)?.id ?? d.value.monedas.find((m) => m.codigo === 'PEN')?.id
+const notaMoneda = computed(() => {
+  const f = form.value
+  if (!f?.proveedor || f.id) return ''
+  const m = deLogistica(f.proveedor)
+  if (!m) return 'Logística no tiene órdenes ni cotizaciones enviadas a este proveedor: se puso soles.'
+  return m.id === f.moneda_id ? `Automática: la de ${m.origen}.` : `Distinta de ${m.origen}.`
+})
+function cambiarProveedor() {
+  form.value.items = [itemVacio()]
+  if (!form.value.id) form.value.moneda_id = monedaDe(form.value.proveedor)
+}
 function nuevo() {
   errores.value = {}
-  form.value = { id: null, numero: '', proveedor: d.value.proveedores.length === 1 ? d.value.proveedores[0].clave : null, descripcion: 'ALQUILER DE EQUIPOS', vigencia: null, moneda_id: d.value.monedas.find((m) => m.codigo === 'PEN')?.id, igv: String(d.value.igv), adelanto: '', items: [itemVacio()] }
+  form.value = { id: null, numero: '', proveedor: d.value.proveedores.length === 1 ? d.value.proveedores[0].clave : null, descripcion: 'ALQUILER DE EQUIPOS', vigencia: null, moneda_id: monedaDe(d.value.proveedores.length === 1 ? d.value.proveedores[0].clave : null), igv: String(d.value.igv), adelanto: '', items: [itemVacio()] }
 }
 function modificar(c) {
   errores.value = {}
@@ -123,7 +137,7 @@ const CAJA = 'rounded-xl border border-gray-200 dark:border-gray-700 bg-white da
         <h3 class="font-semibold mb-3">{{ form.id ? `Modificar el contrato ${form.numero}` : 'Nuevo contrato' }}</h3>
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-4 text-sm">
           <label>Proveedor
-            <el-select v-model="form.proveedor" placeholder="Elige el proveedor" class="w-full" data-campo="proveedor" @change="form.items = [itemVacio()]">
+            <el-select v-model="form.proveedor" placeholder="Elige el proveedor" class="w-full" data-campo="proveedor" @change="cambiarProveedor">
               <el-option v-for="p in proveedores" :key="p.clave" :value="p.clave" :label="p.ruc ? `${p.nombre} — RUC ${p.ruc}` : p.nombre" />
             </el-select>
             <span v-if="errores.proveedor" class="text-xs text-red-600" data-error>{{ errores.proveedor }}</span>
@@ -145,6 +159,7 @@ const CAJA = 'rounded-xl border border-gray-200 dark:border-gray-700 bg-white da
               <el-option v-for="m in d.monedas" :key="m.id" :value="m.id" :label="`${m.codigo} — ${m.nombre}`" />
             </el-select>
             <span v-if="errores.moneda_id" class="text-xs text-red-600" data-error>{{ errores.moneda_id }}</span>
+            <span v-else-if="notaMoneda" class="text-xs text-gray-500" data-nota-moneda>{{ notaMoneda }}</span>
           </label>
         </div>
         <PresupuestoContrato v-if="form.proveedor" v-model="form" editar :equipos="equipos" :simbolo="simbolo" :errores="errores" />

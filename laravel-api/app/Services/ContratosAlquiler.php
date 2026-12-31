@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\ContratoAlquiler;
 use App\Models\ContratoAlquilerItem;
+use App\Models\Cotizacion;
+use App\Models\CotizacionProveedor;
 use App\Models\CuentaEmpleado;
 use App\Models\Equipo;
 use App\Models\Moneda;
@@ -108,12 +110,40 @@ class ContratosAlquiler
     private static function proveedores(Proyecto $p): Collection
     {
         $equipos = Equipo::where('proyecto_id', $p->id)->where('tipo', 'pesado')->whereNotNull('proveedor')->with('dato')->orderBy('codigo')->get();
-        $nombres = Proveedor::where('empresa_id', $p->empresa_id)->whereIn('ruc', $equipos->pluck('proveedor_ruc')->filter()->unique())->pluck('razon_social', 'ruc');
+        $registrados = Proveedor::where('empresa_id', $p->empresa_id)->whereIn('ruc', $equipos->pluck('proveedor_ruc')->filter()->unique())->get(['id', 'ruc', 'razon_social'])->keyBy('ruc');
+        $monedas = self::monedasDeLogistica($p, $registrados->pluck('id'));
 
         return $equipos->groupBy(fn (Equipo $e) => self::clave($e->proveedor_ruc, $e->proveedor))->map(fn (Collection $x, $clave) => [
-            'clave' => (string) $clave, 'ruc' => $x[0]->proveedor_ruc, 'nombre' => $nombres[$x[0]->proveedor_ruc] ?? $x[0]->proveedor,
+            'clave' => (string) $clave, 'ruc' => $x[0]->proveedor_ruc, 'nombre' => $registrados[$x[0]->proveedor_ruc]?->razon_social ?? $x[0]->proveedor,
+            'moneda' => $monedas[$registrados[$x[0]->proveedor_ruc]?->id ?? 0] ?? null,
             'equipos' => $x->map(fn (Equipo $e) => ['id' => $e->id, 'codigo' => $e->codigo, 'nombre' => PartesEquipos::nombreEquipo($e), 'activo' => $e->activo])->values(),
         ])->sortBy('nombre');
+    }
+
+    /**
+     * La moneda con la que Logística trabaja con cada proveedor: la de su última
+     * orden (primero las de este proyecto) o, si no tiene, la de su última
+     * cotización enviada. Solo monedas activas.
+     *
+     * @return array<int, array{id: int, origen: string}> por id de proveedor
+     */
+    private static function monedasDeLogistica(Proyecto $p, Collection $ids): array
+    {
+        $activas = Moneda::where('activo', true)->pluck('id');
+        $ordenes = Orden::where('empresa_id', $p->empresa_id)->whereIn('proveedor_id', $ids)->whereIn('moneda_id', $activas)->where('estado', '!=', Orden::ANULADA)
+            ->with('tipoOrden')->orderByRaw('(proyecto_id is not distinct from ?) desc', [$p->id])->orderByDesc('fecha')->orderByDesc('id')->get()->unique('proveedor_id');
+        $r = [];
+        foreach ($ordenes as $o) {
+            $r[$o->proveedor_id] = ['id' => $o->moneda_id, 'origen' => "la orden {$o->numeroConTipo()}"];
+        }
+        $cotizaciones = CotizacionProveedor::whereIn('proveedor_id', $ids)->whereNotIn('proveedor_id', array_keys($r))
+            ->whereHas('cotizacion', fn ($q) => $q->where('empresa_id', $p->empresa_id)->where('estado', Cotizacion::ENVIADA)->whereIn('moneda_id', $activas))
+            ->with('cotizacion')->get()->sortByDesc(fn ($x) => [$x->cotizacion->fecha->toDateString(), $x->cotizacion_id])->unique('proveedor_id');
+        foreach ($cotizaciones as $x) {
+            $r[$x->proveedor_id] = ['id' => $x->cotizacion->moneda_id, 'origen' => "la cotización {$x->cotizacion->numero}"];
+        }
+
+        return $r;
     }
 
     private static function clave(?string $ruc, string $nombre): string
