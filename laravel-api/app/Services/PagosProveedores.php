@@ -10,6 +10,7 @@ use App\Models\Orden;
 use App\Models\PagoProveedor;
 use App\Models\ProgramacionPago;
 use App\Models\Requerimiento;
+use App\Models\TipoComprobante;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -55,6 +56,13 @@ class PagosProveedores
 
         return $todas->map(fn (Comprobante $c) => self::fila($c, $dias))
             ->filter(fn ($f) => $texto === '' || collect([$f['registro'], $f['serie'].'-'.$f['numero'], $f['orden']['numero'], $f['origen'], $f['proveedor'], $f['ruc'], $f['proyecto'], $f['glosa_completa'], $f['programacion']['numero'] ?? '', $f['pagos']['proveedor']['operacion'] ?? '', $f['pagos']['detraccion']['operacion'] ?? ''])->contains(fn ($x) => str_contains(mb_strtoupper((string) $x), $texto)));
+    }
+
+    /** Para filtrar por tipo de comprobante: los activos y los que ya se usaron (aunque se desactivaran o cambiaran de nombre). */
+    public static function tiposComprobante(int $empresaId): Collection
+    {
+        return TipoComprobante::where('empresa_id', $empresaId)->where('activo', true)->orderBy('id')->pluck('nombre')
+            ->concat(Comprobante::where('empresa_id', $empresaId)->where('estado', Comprobante::ENVIADO)->distinct()->orderBy('tipo_comprobante')->pluck('tipo_comprobante'))->unique()->values();
     }
 
     public static function programar(CuentaEmpleado $cuenta, int $id, string $fecha): array

@@ -21,7 +21,7 @@ const cargando = ref(false)
 const vista = ref('pagos')
 const pagina = ref(1)
 const fechas = ref(null)
-const filtro = ref({ proveedor_id: null, proyecto_id: null, cuenta_id: null })
+const filtro = ref({ proveedor_id: null, proyecto_id: null, cuenta_id: null, tipo: null })
 const params = computed(() => Object.fromEntries(Object.entries({ desde: fechas.value?.[0], hasta: fechas.value?.[1], ...filtro.value }).filter(([, v]) => v !== null && v !== undefined && v !== '')))
 const visibles = computed(() => (datos.value?.data || []).slice((pagina.value - 1) * POR_PAGINA, pagina.value * POR_PAGINA))
 const grupo = computed(() => (vista.value === 'proveedores' ? datos.value?.proveedores : datos.value?.proyectos) || [])
@@ -96,6 +96,9 @@ onMounted(cargar)
       <el-select v-model="filtro.proveedor_id" clearable filterable placeholder="Todos los proveedores" class="!w-48" data-filtro="proveedor" @change="cargar">
         <el-option v-for="o in datos?.opciones.proveedores || []" :key="o.id" :value="o.id" :label="o.texto" />
       </el-select>
+      <el-select v-model="filtro.tipo" clearable placeholder="Todos los comprobantes" class="!w-52" data-filtro="tipo" @change="cargar">
+        <el-option v-for="t in datos?.opciones.tipos || []" :key="t" :value="t" :label="t" />
+      </el-select>
       <el-select v-model="filtro.proyecto_id" clearable filterable placeholder="Todos los proyectos" class="!w-48" data-filtro="proyecto" @change="cargar">
         <el-option v-for="o in datos?.opciones.proyectos || []" :key="o.id" :value="o.id" :label="o.texto" />
         <el-option :value="0" label="Sin proyecto" />
@@ -125,7 +128,7 @@ onMounted(cargar)
         <el-table v-if="vista === 'pagos'" :data="visibles" row-key="id" class="tabla-excel" size="small" border :empty-text="cargando ? ' ' : 'No hay pagos con estos filtros.'" data-tabla-pagos>
           <el-table-column label="FECHA" width="85"><template #default="{ row }">{{ fechaCorta(row.fecha) }}</template></el-table-column>
           <el-table-column label="PROVEEDOR" min-width="130"><template #default="{ row }"><div class="leading-tight">{{ row.proveedor }}</div><div class="text-xs text-gray-500">RUC {{ row.ruc }}</div></template></el-table-column>
-          <el-table-column label="COMPROBANTE" width="102" prop="comprobante" />
+          <el-table-column label="COMPROBANTE" width="102"><template #default="{ row }"><div class="text-[11px] leading-tight text-gray-500">{{ row.tipo_comprobante }}</div><div class="leading-tight">{{ row.serie_numero }}</div></template></el-table-column>
           <el-table-column label="ORDEN" width="114" prop="orden" />
           <el-table-column label="GLOSA" min-width="130"><template #default="{ row }"><div class="text-xs leading-tight" :title="row.glosa_completa" data-glosa>{{ row.glosa || '—' }}</div></template></el-table-column>
           <el-table-column label="PROYECTO" width="90" prop="proyecto" />
