@@ -416,6 +416,10 @@ onMounted(async () => {
               <div v-for="[texto, numero, pago] in [['PAGADO', 'Operación', c.pago], ['DETRACCIÓN PAGADA', 'Constancia', c.pago_detraccion]].filter((x) => x[2])" :key="texto" class="mt-1 text-xs leading-tight text-green-600" :data-pagado="numero">
                 <b>{{ texto }}</b> el {{ fechaCorta(pago.fecha) }}<br />{{ pago.banco }}<br />{{ numero }} {{ pago.operacion }}
               </div>
+              <!-- La detracción se paga aparte: mientras falte, se avisa. -->
+              <div v-if="c.pago && c.detraccion > 0 && !c.pago_detraccion" class="mt-1 text-xs leading-tight text-amber-600" :data-detraccion-pendiente="c.serie_numero">
+                <b>DETRACCIÓN PENDIENTE DE PAGO</b><br />{{ c.moneda }} {{ dinero(c.detraccion) }}
+              </div>
               <div v-if="c.estado === 'enviado' && c.motivo_rechazo" class="mt-1 text-xs leading-tight text-red-500" :data-rechazado="c.serie_numero">
                 <b>RECHAZADO:</b> {{ c.motivo_rechazo }}
               </div>
