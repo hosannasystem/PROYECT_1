@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Comprobante;
 use App\Models\CondicionPago;
 use App\Models\CorreoRecepcion;
+use App\Models\EnvioAlmacen;
 use App\Models\Orden;
 use App\Models\PagoProveedor;
 use App\Models\Proveedor;
@@ -63,7 +64,7 @@ class ComprobantesProveedorController extends Controller
             ->when($buscar !== '', fn ($q) => $q->where(fn ($w) => $w->where(fn ($o) => $this->porNumeroOrden($o, $buscar))
                 ->orWhereHas('comprobantes', fn ($c) => $this->porSerieNumero($c, $buscar))))
             ->with(['comprobantes' => fn ($q) => $q->with(['moneda:id,codigo,simbolo', 'pagos'])->orderByDesc('id')])
-            ->with(['tipoOrden:id,nombre,abreviatura', 'moneda:id,codigo,simbolo', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero', 'proyecto:id,nombre', 'envioAlmacen:id,guia_serie,guia_numero,guia_fecha'])
+            ->with(['tipoOrden:id,nombre,abreviatura', 'moneda:id,codigo,simbolo', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero', 'proyecto:id,nombre', 'envioAlmacen:id,guia_serie,guia_numero,guia_fecha,estado', 'enviosAlmacen'])
             ->withSum(['comprobantes as facturado' => fn ($q) => $q->where('estado', '<>', Comprobante::ANULADO)], 'monto')
             ->withCount(['comprobantes as comprobantes_vigentes' => fn ($q) => $q->where('estado', '<>', Comprobante::ANULADO)])
             ->orderByDesc('enviada_proveedor_en')->orderByDesc('id')->limit(self::MAX_ORDENES)->get();
@@ -91,6 +92,7 @@ class ComprobantesProveedorController extends Controller
             // La guía con la que el almacén recibió el material (órdenes «después de recibir»).
             'guia_recibida' => $o->envioAlmacen ? ['guia' => $o->envioAlmacen->guia, 'serie' => $o->envioAlmacen->guia_serie, 'numero' => $o->envioAlmacen->guia_numero,
                 'fecha' => $o->envioAlmacen->guia_fecha?->format('Y-m-d')] : null,
+            'guias' => self::guias($o),
             'moneda' => $o->moneda?->simbolo,
             'total' => (float) $o->total,
             'facturado' => round((float) $o->facturado, 2),
@@ -98,6 +100,20 @@ class ComprobantesProveedorController extends Controller
             'comprobantes' => (int) $o->comprobantes_vigentes,
             'lista_comprobantes' => $o->comprobantes->map(fn (Comprobante $c) => self::fila($c))->values(),
         ])->values()]);
+    }
+
+    /**
+     * Las guías de la orden, sin repetir: las que Logística registró al atender
+     * el requerimiento («Envío a almacén») y las que el proveedor puso en sus
+     * comprobantes. Sin lo anulado.
+     */
+    private static function guias(Orden $o): Collection
+    {
+        return $o->enviosAlmacen->toBase()->push($o->envioAlmacen)->filter(fn (?EnvioAlmacen $e) => $e && $e->estado !== EnvioAlmacen::ANULADO)
+            ->concat($o->comprobantes->where('estado', '<>', Comprobante::ANULADO))
+            ->filter(fn ($x) => $x->guia_serie !== null)
+            ->map(fn ($x) => ['serie' => $x->guia_serie, 'numero' => $x->guia_numero, 'fecha' => $x->guia_fecha?->toDateString()])
+            ->unique(fn ($g) => $g['serie'].'-'.$g['numero'])->values();
     }
 
     /** Sus comprobantes registrados. */

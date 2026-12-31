@@ -25,6 +25,8 @@ import { useAuthStore } from '@/stores/AuthStore'
  *   anulados no ocupan fila: se abren con «Ver anuladas».
  * - «Documentos»: el requerimiento o la valorización de donde sale la orden, y
  *   la orden, en PDF.
+ * - «Guía»: la que registró Logística al atender el requerimiento y la que el
+ *   proveedor puso en su comprobante (la misma no se repite).
  * - EDITAR mientras
  *   está en borrador y ENVIAR con el PDF y el XML (van por correo a los
  *   correos de recepción de la empresa; no se guardan en el sistema).
@@ -60,7 +62,7 @@ const filas = computed(() => ordenes.value.flatMap((orden, i) => {
   const deOrden = [...(registrar || !lista.length ? [null] : []), ...lista, ...(verAnuladas(orden) ? anuladas(orden) : [])]
   return deOrden.map((c, n) => ({ clave: `${orden.id}-${c?.id ?? 0}`, item: i + 1, orden, c, registrar: registrar && !c, alto: n ? 0 : deOrden.length }))
 }))
-const COLUMNAS_ORDEN = 6
+const COLUMNAS_ORDEN = 7
 const unir = ({ row, columnIndex }) => (columnIndex < COLUMNAS_ORDEN ? [row.alto, row.alto ? 1 : 0] : [1, 1])
 
 async function cargar() {
@@ -337,8 +339,8 @@ onMounted(async () => {
 
     <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 overflow-hidden">
       <el-table v-loading="cargando" :data="filas" row-key="clave" :span-method="unir" class="tabla-excel" size="small" empty-text=" " data-tabla-comprobantes>
-        <el-table-column label="ÍTEM" prop="item" width="48" align="center" />
-        <el-table-column label="N.º DE ORDEN" width="120">
+        <el-table-column label="ÍTEM" prop="item" width="46" align="center" />
+        <el-table-column label="N.º DE ORDEN" width="112">
           <template #default="{ row: { orden } }">
             <div class="font-mono font-semibold whitespace-nowrap" :data-orden="orden.numero">{{ orden.tipo_orden_abreviatura }} {{ orden.numero }}</div>
             <div class="text-xs text-gray-500 leading-tight">{{ fechaCorta(orden.fecha) }}</div>
@@ -350,36 +352,44 @@ onMounted(async () => {
             </el-link>
           </template>
         </el-table-column>
-        <el-table-column label="DOCUMENTOS" width="115">
+        <el-table-column label="DOCUMENTOS" width="110">
           <template #default="{ row: { orden } }">
             <div v-for="d in documentos(orden)" :key="d.tipo" class="leading-tight py-0.5">
               <el-link type="primary" :icon="Download" class="!text-xs" :title="`Descargar en PDF: ${d.texto.toLowerCase()}`" :data-doc="`${d.tipo}-${orden.numero}`" @click="descargar(d)">{{ d.texto }}</el-link>
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="PROYECTO" min-width="95">
+        <el-table-column label="GUÍA" width="79">
+          <template #default="{ row: { orden } }">
+            <div v-for="g in orden.guias" :key="`${g.serie}-${g.numero}`" class="py-0.5 leading-tight" :data-guia="`${g.serie}-${g.numero}`">
+              <div class="font-medium">{{ g.serie }}-{{ g.numero }}</div>
+              <div class="text-xs text-gray-500" title="Fecha de emisión de la guía">{{ g.fecha ? fechaCorta(g.fecha) : '' }}</div>
+            </div>
+            <span v-if="!orden.guias.length" class="text-gray-400" title="Esta orden no tiene guía registrada">—</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="PROYECTO" min-width="98">
           <template #default="{ row: { orden } }">{{ orden.proyecto || 'CORPORATIVO' }}</template>
         </el-table-column>
-        <el-table-column label="MONTO" width="85" align="right">
+        <el-table-column label="MONTO" width="76" align="right">
           <template #default="{ row: { orden } }">{{ orden.moneda }} {{ dinero(orden.total) }}</template>
         </el-table-column>
-        <el-table-column label="FALTA FACTURAR" width="90" align="right">
+        <el-table-column label="FALTA FACTURAR" width="86" align="right">
           <template #default="{ row: { orden } }"><span :class="orden.pendiente > 0 ? 'font-semibold text-amber-600' : 'text-green-600'">{{ orden.moneda }} {{ dinero(orden.pendiente) }}</span></template>
         </el-table-column>
-        <el-table-column label="COMPROBANTE" min-width="125">
+        <el-table-column label="COMPROBANTE" min-width="105">
           <template #default="{ row: { c, orden } }">
             <div v-if="c" class="leading-tight" :data-comprobante="c.serie_numero">
               <div class="font-medium">{{ c.tipo_comprobante }} {{ c.serie_numero }}</div>
               <div class="text-xs text-gray-500">{{ fechaCorta(c.fecha_emision) }}</div>
               <div v-if="c.fecha_vencimiento" class="text-xs text-gray-500" data-vence>Vence {{ fechaCorta(c.fecha_vencimiento) }}</div>
               <div v-if="c.monto !== orden.total" class="text-xs">Monto {{ c.moneda }} {{ dinero(c.monto) }}</div>
-              <div v-if="c.guia_serie" class="text-xs text-gray-500">Guía {{ c.guia_serie }}-{{ c.guia_numero }}, {{ fechaCorta(c.guia_fecha) }}</div>
               <div v-if="c.informe_numero" class="text-xs text-gray-500" data-informe-fila>Informe {{ c.informe_numero }}, {{ fechaCorta(c.informe_fecha) }}</div>
             </div>
             <span v-else class="text-gray-400">Sin registrar</span>
           </template>
         </el-table-column>
-        <el-table-column label="DETRACCIÓN" width="108">
+        <el-table-column label="DETRACCIÓN" width="100">
           <template #default="{ row: { c } }">
             <div v-if="c && c.detraccion !== null" class="text-xs leading-tight">
               <div>{{ tasaTexto(c.detraccion_tasa) }} Detr. {{ dinero(c.detraccion) }}</div>
@@ -389,7 +399,7 @@ onMounted(async () => {
             <span v-else class="text-gray-400">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="ESTADO" width="112">
+        <el-table-column label="ESTADO" width="100">
           <template #default="{ row: { c } }">
             <template v-if="c">
               <el-tag size="small" :type="ESTADO_TIPO[c.estado]" :data-estado-comprobante="c.serie_numero">{{ ESTADO_TEXTO[c.estado] }}</el-tag>
@@ -407,7 +417,7 @@ onMounted(async () => {
             <span v-else class="text-gray-400">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="ACCIONES" width="190" align="center" fixed="right">
+        <el-table-column label="ACCIONES" width="180" align="center" fixed="right">
           <template #default="{ row: { c, orden, registrar: porRegistrar } }">
             <el-button v-if="porRegistrar" size="small" type="primary" :icon="Plus" :data-registrar="orden.numero" @click="registrar(orden)">Registrar</el-button>
             <div v-else-if="c?.estado === 'borrador'" class="flex items-center justify-center gap-1">
