@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Search } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowRight, Search } from '@element-plus/icons-vue'
 import { useDebounceFn } from '@vueuse/core'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
 import { listarPagosTesoreria, cuentasDePago, reprogramarPago, registrarPago, anularPago } from '@/api/tesoreria'
@@ -14,7 +14,8 @@ import { dinero } from '@/utils/orden'
  * «Pagar a proveedores» (Tesorería): los pagos que programó Logística. El
  * tesorero digita el número de operación al pagar; la detracción se paga
  * aparte, con su constancia. Si no puede pagar ese día, lo reprograma con un
- * comentario que ve Logística.
+ * comentario que ve Logística. Lo pendiente llega completo: aquí se filtra por
+ * fecha, se junta por proveedor y se parte en páginas.
  */
 const vista = ref('pendientes')
 const filas = ref([])
@@ -48,6 +49,53 @@ const desdeElInicio = () => {
   pagina.value = 1
   cargar()
 }
+// ---------- Filtros, grupos y páginas de lo pendiente ----------
+const FILTROS = {
+  '': ['Todos', () => true],
+  atrasados: ['Atrasados', (f) => f.por_pagar > 0 && dias(f.fecha_pago) < 0],
+  hoy: ['Para hoy', (f) => f.por_pagar > 0 && dias(f.fecha_pago) === 0],
+  semana: ['Próximos 7 días', (f) => f.por_pagar > 0 && dias(f.fecha_pago) >= 1 && dias(f.fecha_pago) <= 7],
+  detraccion: ['Detracciones', (f) => f.detraccion_por_pagar > 0],
+}
+const filtro = ref('')
+const agrupar = ref(false)
+const abiertos = ref(new Set()) // RUC de los proveedores desplegados
+const pendientes = computed(() => vista.value === 'pendientes')
+const cuantos = computed(() => Object.fromEntries(Object.entries(FILTROS).map(([k, [, va]]) => [k, pendientes.value ? filas.value.filter(va).length : 0])))
+const filtradas = computed(() => (pendientes.value ? filas.value.filter(FILTROS[filtro.value][1]) : filas.value))
+/** Un grupo por proveedor, en el orden de su pago más antiguo; las monedas no se mezclan. */
+const grupos = computed(() => {
+  const g = new Map()
+  for (const f of filtradas.value) {
+    if (!g.has(f.ruc)) g.set(f.ruc, { id: `g${f.ruc}`, grupo: true, ruc: f.ruc, proveedor: f.proveedor, filas: [], monedas: {} })
+    const x = g.get(f.ruc)
+    x.filas.push(f)
+    const m = (x.monedas[f.moneda] ||= { pago: 0, detraccion: 0 })
+    m.pago += f.por_pagar
+    m.detraccion += f.detraccion_por_pagar
+  }
+  return [...g.values()].map((x) => ({ ...x, atrasados: x.filas.filter(FILTROS.atrasados[1]).length, hoy: x.filas.filter(FILTROS.hoy[1]).length }))
+})
+const agrupado = computed(() => pendientes.value && agrupar.value)
+const cantidad = computed(() => (pendientes.value ? (agrupado.value ? grupos : filtradas).value.length : total.value))
+const visibles = computed(() => {
+  if (!pendientes.value) return filas.value
+  const parte = (x) => x.slice((pagina.value - 1) * porPagina.value, pagina.value * porPagina.value)
+  return agrupado.value ? parte(grupos.value).flatMap((g) => (abiertos.value.has(g.ruc) ? [g, ...g.filas] : [g])) : parte(filtradas.value)
+})
+const COLUMNAS = 10
+const unir = ({ row, columnIndex }) => (row.grupo ? (columnIndex === 0 ? [1, COLUMNAS] : [0, 0]) : [1, 1])
+function abrirGrupo(ruc) {
+  const s = new Set(abiertos.value)
+  if (!s.delete(ruc)) s.add(ruc)
+  abiertos.value = s
+}
+watch([filtro, agrupar], () => { pagina.value = 1 })
+// Al pagar lo último de una página se vuelve a la anterior.
+watch(cantidad, (n) => {
+  if (pendientes.value) pagina.value = Math.min(pagina.value, Math.max(1, Math.ceil(n / porPagina.value)))
+})
+
 const buscarLuego = useDebounceFn(desdeElInicio, 400)
 watch(vista, () => {
   filas.value = []
@@ -61,7 +109,7 @@ function cuando(f) {
   if (d === 0) return { clase: 'text-amber-600 font-semibold', texto: 'Para hoy' }
   return { clase: 'text-gray-500', texto: `En ${d} ${d === 1 ? 'día' : 'días'}` }
 }
-const claseFila = ({ row }) => (vista.value === 'pendientes' && row.por_pagar > 0 ? (dias(row.fecha_pago) < 0 ? 'fila-vencida' : dias(row.fecha_pago) === 0 ? 'fila-por-vencer' : '') : '')
+const claseFila = ({ row }) => (row.grupo ? 'fila-grupo' : vista.value === 'pendientes' && row.por_pagar > 0 ? (dias(row.fecha_pago) < 0 ? 'fila-vencida' : dias(row.fecha_pago) === 0 ? 'fila-por-vencer' : '') : '')
 
 async function pdfOrden(row) {
   try {
@@ -198,14 +246,33 @@ onMounted(cargar)
         <el-radio-button value="pendientes" data-tab="pendientes">Por pagar</el-radio-button>
         <el-radio-button value="pagados" data-tab="pagados">Pagados</el-radio-button>
       </el-radio-group>
+      <el-radio-group v-if="pendientes" v-model="filtro" size="small">
+        <el-radio-button v-for="([texto], k) in FILTROS" :key="k" :value="k" :data-filtro="k || 'todos'">{{ texto }} ({{ cuantos[k] }})</el-radio-button>
+      </el-radio-group>
+      <el-checkbox v-if="pendientes" v-model="agrupar" size="small" border data-agrupar>Agrupar por proveedor</el-checkbox>
       <el-input v-model="buscar" :prefix-icon="Search" clearable size="small" class="!w-96" placeholder="Proveedor, RUC, comprobante, orden, glosa o n.º de operación" @input="buscarLuego" @clear="desdeElInicio" />
     </div>
 
     <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 overflow-hidden">
-      <el-table v-loading="cargando" :data="filas" row-key="id" class="tabla-excel" size="small" border :row-class-name="claseFila"
-        :empty-text="cargando ? ' ' : vista === 'pagados' ? 'Todavía no hay comprobantes pagados.' : 'No hay pagos programados pendientes.'" data-tabla-tesoreria>
+      <el-table v-loading="cargando" :data="visibles" row-key="id" :span-method="unir" max-height="max(340px, calc(100vh - 130px))" class="tabla-excel" size="small" border :row-class-name="claseFila"
+        :empty-text="cargando ? ' ' : vista === 'pagados' ? 'Todavía no hay comprobantes pagados.' : filtro ? 'Nada con ese filtro.' : 'No hay pagos programados pendientes.'" data-tabla-tesoreria>
         <el-table-column label="N.º DE PROGRAMACIÓN" width="106">
-          <template #default="{ row }"><span class="font-mono font-semibold" :title="`Programó: ${row.programacion.por}`">{{ row.programacion.numero }}</span></template>
+          <template #default="{ row }">
+            <button v-if="row.grupo" type="button" class="flex w-full cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 py-1 text-left" :aria-expanded="abiertos.has(row.ruc)" :data-grupo="row.ruc" @click="abrirGrupo(row.ruc)">
+              <el-icon><ArrowDown v-if="abiertos.has(row.ruc)" /><ArrowRight v-else /></el-icon>
+              <b class="text-sm">{{ row.proveedor }}</b>
+              <span class="text-xs text-gray-500">RUC {{ row.ruc }}</span>
+              <span>{{ row.filas.length }} {{ row.filas.length === 1 ? 'factura' : 'facturas' }}</span>
+              <span v-if="row.atrasados" class="font-semibold text-red-600">{{ row.atrasados }} {{ row.atrasados === 1 ? 'atrasada' : 'atrasadas' }}</span>
+              <span v-if="row.hoy" class="font-semibold text-amber-600">{{ row.hoy }} para hoy</span>
+              <span class="ml-auto flex flex-wrap gap-x-4">
+                <span v-for="(m, moneda) in row.monedas" :key="moneda">
+                  Al proveedor <b class="text-[#0070c0]">{{ moneda }} {{ dinero(m.pago) }}</b><template v-if="m.detraccion"> · Detracción <b class="text-amber-600">{{ moneda }} {{ dinero(m.detraccion) }}</b></template>
+                </span>
+              </span>
+            </button>
+            <span v-else class="font-mono font-semibold" :title="`Programó: ${row.programacion.por}`">{{ row.programacion.numero }}</span>
+          </template>
         </el-table-column>
         <el-table-column label="FECHA DE PAGO" width="100">
           <template #default="{ row }">
@@ -215,7 +282,7 @@ onMounted(cargar)
             <div v-if="row.reprogramacion" class="text-xs leading-tight text-gray-500">{{ row.reprogramacion.comentario }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="PROVEEDOR" min-width="115">
+        <el-table-column label="PROVEEDOR" min-width="112">
           <template #default="{ row }">
             <div class="font-medium leading-tight">{{ row.proveedor }}</div>
             <div class="text-xs text-gray-500">RUC {{ row.ruc }}</div>
@@ -228,7 +295,7 @@ onMounted(cargar)
             <div class="text-xs text-gray-500">{{ row.proyecto || 'CORPORATIVO' }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="GLOSA" min-width="120"><template #default="{ row }"><div class="text-xs leading-tight" :title="row.glosa_completa" data-glosa>{{ row.glosa || '—' }}</div></template></el-table-column>
+        <el-table-column label="GLOSA" min-width="115"><template #default="{ row }"><div class="text-xs leading-tight" :title="row.glosa_completa" data-glosa>{{ row.glosa || '—' }}</div></template></el-table-column>
         <el-table-column label="VENCE" width="80"><template #default="{ row }">{{ fechaCorta(row.vencimiento) }}</template></el-table-column>
         <el-table-column label="MONTO DE FACTURA" width="82" align="right"><template #default="{ row }">{{ row.moneda }} {{ dinero(row.monto) }}</template></el-table-column>
         <el-table-column v-for="[tipo, titulo, numero] in [['proveedor', 'PAGO AL PROVEEDOR', 'Operación'], ['detraccion', 'DETRACCIÓN', 'Constancia']]" :key="tipo" :label="titulo" width="130">
@@ -247,7 +314,7 @@ onMounted(cargar)
             </template>
           </template>
         </el-table-column>
-        <el-table-column v-if="vista === 'pendientes'" label="REPROGRAMAR" width="110" align="center">
+        <el-table-column v-if="vista === 'pendientes'" label="REPROGRAMAR" width="118" align="center">
           <template #default="{ row }">
             <el-button v-if="row.por_pagar > 0" size="small" :data-reprogramar="row.id" @click="abrirReprogramar(row)">Reprogramar</el-button>
             <span v-else class="text-gray-400">—</span>
@@ -255,8 +322,8 @@ onMounted(cargar)
         </el-table-column>
       </el-table>
     </section>
-    <div v-if="vista === 'pagados' && total > porPagina" class="mt-3 flex justify-end">
-      <el-pagination v-model:current-page="pagina" :page-size="porPagina" :total="total" layout="prev, pager, next, total" @current-change="cargar" />
+    <div v-if="cantidad > porPagina" class="mt-3 flex justify-end" data-paginas>
+      <el-pagination v-model:current-page="pagina" :page-size="porPagina" :total="cantidad" layout="prev, pager, next, total" @current-change="pendientes || cargar()" />
     </div>
 
     <el-dialog :model-value="pagando !== null" :title="esDetraccion ? 'Pagar detracción' : 'Pagar al proveedor'" width="min(480px, 94vw)" data-dialogo-pago @update:model-value="pagando = null">
@@ -329,6 +396,12 @@ onMounted(cargar)
 }
 .tabla-excel :deep(.el-table__header th .cell) {
   word-break: normal;
+}
+.tabla-excel :deep(.fila-grupo) {
+  --el-table-tr-bg-color: #eef2ff;
+}
+:global(.dark) .tabla-excel :deep(.fila-grupo) {
+  --el-table-tr-bg-color: #1e1b4b;
 }
 .tabla-excel :deep(.fila-vencida) {
   --el-table-tr-bg-color: #fee2e2;
