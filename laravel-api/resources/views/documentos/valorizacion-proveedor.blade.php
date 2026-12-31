@@ -66,9 +66,9 @@
             <tr><td class="c">1.{{ $k + 1 }}</td><td class="l">{{ $r['concepto'] }}</td><td class="c">{{ $r['unidad'] }}</td><td>{{ $m($r['contratado']['cantidad']) }}</td><td>{{ $m($r['contratado']['precio']) }}</td><td>{{ $m($r['contratado']['monto']) }}</td>
                 @foreach ($g as $x)<td class="{{ $x === 'actual' ? 'act' : '' }}">{{ $m($r[$x]['cantidad']) }}</td><td class="{{ $x === 'actual' ? 'act' : '' }}">{{ $m($r[$x]['monto']) }}</td>@endforeach</tr>
         @endforeach
-        @foreach (['total' => 'Total', 'penalidad' => 'PENALIDAD POR DISPONIBILIDAD', 'adelanto' => 'ADELANTO', 'amortizacion' => 'AMORTIZACIÓN DEL ADELANTO', 'facturar' => 'Total a Facturar', 'igv' => "IGV $igv%", 'pagar' => 'TOTAL A PAGAR (Inc. IGV)'] as $k => $t)
+        @foreach (['total' => 'Total', 'penalidad' => 'PENALIDAD POR DISPONIBILIDAD'] + ($ajustes ? ['ajustes' => 'OTRAS CONSIDERACIONES'] : []) + ['adelanto' => 'ADELANTO', 'amortizacion' => 'AMORTIZACIÓN DEL ADELANTO', 'facturar' => 'Total a Facturar', 'igv' => "IGV $igv%", 'pagar' => 'TOTAL A PAGAR (Inc. IGV)'] as $k => $t)
             @php $z = in_array($k, ['penalidad', 'amortizacion'], true) ? $menos : $m; @endphp
-            <tr class="n"><td class="l" colspan="5">{{ $t }}</td><td>{{ $z($h['pie']['contratado'][$k]) }}</td>@foreach ($g as $x)<td colspan="2" class="{{ $x === 'actual' ? 'act' : '' }}">{{ $z($h['pie'][$x][$k]) }}</td>@endforeach</tr>
+            <tr class="n"><td class="l" colspan="5">{{ $t }}</td><td>{{ $z($h['pie']['contratado'][$k] ?? 0) }}</td>@foreach ($g as $x)<td colspan="2" class="{{ $x === 'actual' ? 'act' : '' }}">{{ $z($h['pie'][$x][$k] ?? 0) }}</td>@endforeach</tr>
         @endforeach
     </table>
     @foreach ($notas as $nota)<div class="nota">{{ $nota }}</div>@endforeach
@@ -107,13 +107,14 @@
                     <br>No se considera (HM): <span class="azul">{{ $m($e['calentamiento']) }}</span> HM por calentamiento de equipo
                     <br>No se considera (HM): <span class="azul">{{ $m($e['mantenimiento']) }}</span> HM por salida a mantenimiento y otros tiempos no productivos
                     @if (abs($e['salto']) >= 0.01)<br>No se considera (HM): <span class="azul">{{ $m($e['salto']) }}</span> HM que avanzó el horómetro sin parte diario aprobado @endif
+                    @foreach ($e['consideraciones'] ?? [] as $o)<br>{{ $consideracion($o['tipo']) }} <span class="azul">{{ $m($o['cantidad']) }}</span> {{ $o['descripcion'] }}@endforeach
                     @if ($e['observacion'])<br>Observación: {{ $e['observacion'] }}@endif
                 </div>
             @endforeach
         </td>
         <td>
             <table class="val">
-                @foreach (array_filter([['Subtotal', $a['total'] - $a['penalidad'], true], ['Adelanto', $a['adelanto'], $a['adelanto'] > 0], ['Amortización del adelanto', -$a['amortizacion'], $a['amortizacion'] > 0], ["IGV $igv%", $a['igv'], true]], fn ($x) => $x[2]) as [$t, $x])<tr class="n"><td class="l">{{ $t }}</td><td>{{ $m($x) }}</td></tr>@endforeach
+                @foreach (array_filter([['Subtotal', $a['total'] - $a['penalidad'] + ($a['ajustes'] ?? 0), true], ['Adelanto', $a['adelanto'], $a['adelanto'] > 0], ['Amortización del adelanto', -$a['amortizacion'], $a['amortizacion'] > 0], ["IGV $igv%", $a['igv'], true]], fn ($x) => $x[2]) as [$t, $x])<tr class="n"><td class="l">{{ $t }}</td><td>{{ $m($x) }}</td></tr>@endforeach
                 <tr class="n"><td class="l gris">TOTAL</td><td class="gris">{{ $c['simbolo'] }} {{ $m($a['pagar']) }}</td></tr>
             </table>
             <table class="val" style="margin-top: 10px;">

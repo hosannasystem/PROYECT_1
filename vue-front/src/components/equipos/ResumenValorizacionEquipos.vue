@@ -1,8 +1,12 @@
 <script setup>
+import { computed } from 'vue'
+
 /** «Hoja resumen de valorización»: contratado, acumulado anterior, periodo actual y acumulado actual. Lo calcula el servidor. */
-defineProps({ hoja: { type: Object, required: true } })
+const props = defineProps({ hoja: { type: Object, required: true } })
 const GRUPOS = [['anterior', 'ACUMULADO ANTERIOR'], ['actual', 'PERIODO ACTUAL'], ['acumulado', 'ACUMULADO ACTUAL']]
-const PIE = [['total', 'Total'], ['penalidad', 'PENALIDAD POR DISPONIBILIDAD', '-'], ['adelanto', 'ADELANTO'], ['amortizacion', 'AMORTIZACIÓN DEL ADELANTO', '-'], ['facturar', 'Total a facturar'], ['igv', 'IGV'], ['pagar', 'TOTAL A PAGAR (inc. IGV)']]
+const TODO = [['total', 'Total'], ['penalidad', 'PENALIDAD POR DISPONIBILIDAD', '-'], ['ajustes', 'OTRAS CONSIDERACIONES'], ['adelanto', 'ADELANTO'], ['amortizacion', 'AMORTIZACIÓN DEL ADELANTO', '-'], ['facturar', 'Total a facturar'], ['igv', 'IGV'], ['pagar', 'TOTAL A PAGAR (inc. IGV)']]
+// La línea de otras consideraciones solo sale si hay.
+const PIE = computed(() => TODO.filter(([c]) => c !== 'ajustes' || props.hoja.pie.anterior.ajustes || props.hoja.pie.actual.ajustes))
 const num = (v) => Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const monto = (v, menos) => (menos && v ? `-${num(v)}` : num(v))
 const TH = 'bg-[#002060] text-white border border-gray-400 px-2 py-1 font-medium text-center'

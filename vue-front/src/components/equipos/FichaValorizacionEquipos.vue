@@ -35,7 +35,7 @@ function poner(r) {
   turno++
   hoja.value = r.hoja
   // Cero en estas casillas es «sin dato»; en las de horas, un cero digitado sí vale.
-  v.value = { ...r, hoja: undefined, ...Object.fromEntries(NUMEROS.map((k) => [k, vacio(r[k])])), items: r.items.map((i) => ({ ...i, dias_no_disponibles: vacio(i.dias_no_disponibles), anterior_horas: vacio(i.anterior_horas), anterior_monto: vacio(i.anterior_monto), ...Object.fromEntries(['calentamiento', 'mantenimiento', 'horas_pagadas', 'horas_minimas_pagar'].map((k) => [k, i[k] === null ? '' : String(i[k])])) })) }
+  v.value = { ...r, hoja: undefined, ...Object.fromEntries(NUMEROS.map((k) => [k, vacio(r[k])])), items: r.items.map((i) => ({ ...i, consideraciones: (i.consideraciones || []).map((c) => ({ ...c, cantidad: String(c.cantidad) })), dias_no_disponibles: vacio(i.dias_no_disponibles), anterior_horas: vacio(i.anterior_horas), anterior_monto: vacio(i.anterior_monto), ...Object.fromEntries(['calentamiento', 'mantenimiento', 'horas_pagadas', 'horas_minimas_pagar'].map((k) => [k, i[k] === null ? '' : String(i[k])])) })) }
   errores.value = {}
   cambios.value = false
   calculando.value = false

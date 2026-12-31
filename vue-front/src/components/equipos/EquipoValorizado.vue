@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import ConsideracionesEquipo from '@/components/equipos/ConsideracionesEquipo.vue'
 
 /**
  * Un equipo de la valorización: sus datos, y en azul lo que se digita. Vacío,
@@ -52,6 +53,7 @@ const corregido = (x) => x.s && f.value[x.c] !== null && f.value[x.c] !== '' && 
           <p v-if="errores[`items.${k}.${x.c}`]" class="text-xs text-red-600" data-error>{{ errores[`items.${k}.${x.c}`] }}</p>
           <p v-else-if="corregido(x)" class="text-xs text-amber-600" :data-corregido="x.c">Corregido a mano. El sistema decía {{ num(e.sistema[x.s]) }}.</p>
           <p v-else-if="x.n && editar" class="text-xs text-gray-400">{{ x.n }}</p>
+          <ConsideracionesEquipo v-if="x.c === 'mantenimiento' && (editar || f.consideraciones.length)" v-model="f.consideraciones" class="mt-2" :editar="editar" :simbolo="simbolo" :campo="`items.${k}.consideraciones`" :errores="errores" />
         </div>
         <div v-if="primera && (editar || f.anterior_horas || f.anterior_monto)" class="rounded-lg bg-gray-50 dark:bg-gray-800 p-2 space-y-1">
           <div class="text-xs text-gray-500">Acumulado anterior al sistema (sin IGV)</div>
@@ -69,7 +71,7 @@ const corregido = (x) => x.s && f.value[x.c] !== null && f.value[x.c] !== '' && 
       <div class="bg-[#ffe699] px-4 py-2">Horas a pagar<div class="font-bold" data-dato="horas">{{ num(e.horas) }} h</div></div>
       <div class="bg-[#bdd7ee] px-4 py-2">Monto valorizado<div class="font-bold" data-dato="monto">{{ simbolo }} {{ num(e.monto) }}</div></div>
       <div class="bg-[#f8cbad] px-4 py-2">Penalidad ({{ e.penalidad_pct }}%)<div class="font-bold" data-dato="penalidad">{{ simbolo }} {{ num(e.penalidad) }}</div></div>
-      <div class="bg-[#c6e0b4] px-4 py-2">Neto a pagar (sin IGV)<div class="font-bold" data-dato="neto">{{ simbolo }} {{ num(e.neto) }}</div></div>
+      <div class="bg-[#c6e0b4] px-4 py-2">Neto a pagar (sin IGV)<div class="font-bold" data-dato="neto">{{ simbolo }} {{ num(e.neto) }}</div><div v-if="e.ajuste_monto" class="text-xs" data-dato="ajuste">Incluye {{ e.ajuste_monto < 0 ? '-' : '+' }}{{ simbolo }} {{ num(Math.abs(e.ajuste_monto)) }} de consideraciones</div></div>
     </div>
   </div>
 </template>

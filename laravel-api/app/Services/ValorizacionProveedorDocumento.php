@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Empresa;
 use App\Models\ValorizacionProveedor;
 use App\Models\ValorizacionProveedorFlujo as Flujo;
+use App\Models\ValorizacionProveedorItem;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
@@ -80,7 +81,7 @@ class ValorizacionProveedorDocumento
         }
 
         return [
-            'empresa' => Empresa::findOrFail($v->empresa_id), 'proyecto' => $v->proyecto, 'h' => $h, 'horometros' => $horometros, 'notas' => $notas, 'firmas' => self::firmas($v),
+            'empresa' => Empresa::findOrFail($v->empresa_id), 'proyecto' => $v->proyecto, 'h' => $h, 'horometros' => $horometros, 'ajustes' => self::conAjustes($h), 'consideracion' => fn (string $t) => self::consideracion(...[...ValorizacionProveedorItem::CONSIDERACIONES[$t], $h['contrato']['moneda']]), 'notas' => $notas, 'firmas' => self::firmas($v),
             'sin_aprobar' => match ($v->estado) {
                 'aprobada' => null,
                 'enviada' => 'POR APROBAR: todavía no la aprueban todos.',
@@ -164,14 +165,18 @@ class ValorizacionProveedorDocumento
             if (abs($e['salto']) >= 0.01) {
                 $descuentos[] = ['salto', $e['salto'], 'HM que avanzó el horómetro sin parte diario aprobado'];
             }
+            foreach ($e['consideraciones'] ?? [] as $o) {
+                $descuentos[] = [$o['tipo'], $o['cantidad'], $o['descripcion']];
+            }
             $x->setCellValue("A$con", "=A$f")->getStyle("A$con")->getFont()->setBold(true);
-            $menos = '';
-            foreach ($descuentos as $j => [, $horas, $t]) {
+            $menos = $montos = '';
+            foreach ($descuentos as $j => [$tipo, $horas, $t]) {
                 $g = $con + $j;
-                self::pon($x, "B$g", 'No se considera (HM):');
+                [$sobre, $signo] = ValorizacionProveedorItem::CONSIDERACIONES[$tipo] ?? ['horas', -1];
+                self::pon($x, "B$g", self::consideracion($sobre, $signo, $c['moneda']));
                 self::num($x, "C$g", $horas)->getFont()->getColor()->setRGB(self::AZUL);
                 self::pon($x, "D$g", $t);
-                $menos .= "-C$g";
+                $sobre === 'horas' ? $menos .= ($signo < 0 ? '-' : '+')."C$g" : $montos .= ($signo < 0 ? '-' : '+')."C$g";
             }
             $con += count($descuentos) - 1;
             if ($e['observacion']) {
@@ -203,7 +208,7 @@ class ValorizacionProveedorDocumento
             $x->setCellValue("S$f", "=ROUND(IF(R$f=\"\",Q$f,R$f)*E$f,2)");
             [$a, $b, $z] = [$tabla + 1, $tabla + 2, $tabla + 3];
             $x->setCellValue("T$f", "=ROUND(S$f*IF(ROUND(M$f,6)<0.8,U$z,IF(ROUND(M$f,6)<0.85,U$b,IF(ROUND(M$f,6)<0.9,U$a,0))),2)");
-            $x->setCellValue("U$f", "=S$f-T$f");
+            $x->setCellValue("U$f", "=S$f-T$f$montos");
         }
         $u = $sub - 1;
         $x->getStyle("E15:U$u")->getNumberFormat()->setFormatCode('#,##0.00');
@@ -232,7 +237,7 @@ class ValorizacionProveedorDocumento
             $suma .= $signo.'U'.($sub + 1 + $i);
         }
         $linea($fIgv, 'IGV', "=ROUND(($suma)*T$fIgv,2)");
-        $x->setCellValue("T$fIgv", '=Resumen!C'.(19 + $n))->getStyle("T$fIgv")->getNumberFormat()->setFormatCode('0.##%');
+        $x->setCellValue("T$fIgv", '=Resumen!C'.(19 + $n + (self::conAjustes($h) ? 1 : 0)))->getStyle("T$fIgv")->getNumberFormat()->setFormatCode('0.##%');
         $linea($fIgv + 1, 'TOTAL', "=$suma+U$fIgv");
         self::pinta($x, 'R'.($fIgv + 1).':U'.($fIgv + 1), 'D9D9D9');
         self::pon($x, "R$tabla", 'Disponibilidad', true);
@@ -312,13 +317,15 @@ class ValorizacionProveedorDocumento
         $u = 13 + count($filas);
         $x->getStyle("A13:A$u")->getAlignment()->setHorizontal('center');
         $t = $u + 1; // Total, penalidad, adelanto, amortización, a facturar, IGV y a pagar
-        foreach (['Total', 'PENALIDAD POR DISPONIBILIDAD', 'ADELANTO', 'AMORTIZACIÓN DEL ADELANTO', 'Total a Facturar', 'IGV', 'TOTAL A PAGAR (Inc. IGV)'] as $i => $n) {
+        $z = self::conAjustes($h) ? 1 : 0; // la línea de otras consideraciones solo sale si hay
+        foreach (['Total', 'PENALIDAD POR DISPONIBILIDAD', ...($z ? ['OTRAS CONSIDERACIONES'] : []), 'ADELANTO', 'AMORTIZACIÓN DEL ADELANTO', 'Total a Facturar', 'IGV', 'TOTAL A PAGAR (Inc. IGV)'] as $i => $n) {
             self::pon($x, 'A'.($t + $i), $n);
-            if ($i !== 5) {
+            if ($n !== 'IGV') {
                 $x->mergeCells('A'.($t + $i).':C'.($t + $i));
             }
         }
-        [$pen, $ade, $amo, $fac, $igv, $pag] = [$t + 1, $t + 2, $t + 3, $t + 4, $t + 5, $t + 6];
+        [$pen, $ade, $amo, $fac, $igv, $pag] = [$t + 1, $t + 2 + $z, $t + 3 + $z, $t + 4 + $z, $t + 5 + $z, $t + 6 + $z];
+        $aju = $t + 2;
         $x->mergeCells("A$igv:B$igv");
         $x->setCellValue("C$igv", $c['igv'] / 100)->getStyle("C$igv")->getFont()->getColor()->setRGB(self::AZUL);
         foreach (range('G', 'L') as $col) {
@@ -326,15 +333,19 @@ class ValorizacionProveedorDocumento
         }
         $x->setCellValue("F$t", "=SUM(F14:F$u)");
         foreach (['F' => 'contratado', 'H' => 'anterior', 'J' => 'actual', 'L' => null] as $col => $k) {
-            foreach ([$pen => 'penalidad', $ade => 'adelanto', $amo => 'amortizacion'] as $f => $campo) {
-                $k === null ? $x->setCellValue("L$f", "=H$f+J$f") : self::num($x, "$col$f", $h['pie'][$k][$campo])->getFont()->getColor()->setRGB(self::AZUL);
+            foreach ([$pen => 'penalidad'] + ($z ? [$aju => 'ajustes'] : []) + [$ade => 'adelanto', $amo => 'amortizacion'] as $f => $campo) {
+                $k === null ? $x->setCellValue("L$f", "=H$f+J$f") : self::num($x, "$col$f", $h['pie'][$k][$campo] ?? 0)->getFont()->getColor()->setRGB(self::AZUL);
             }
-            $x->setCellValue("$col$fac", "=$col$t-$col$pen+$col$ade-$col$amo");
+            $x->setCellValue("$col$fac", "=$col$t-$col$pen".($z ? "+$col$aju" : '')."+$col$ade-$col$amo");
             // El acumulado suma los IGV de cada valorización, que ya están redondeados.
             $x->setCellValue("$col$igv", $k === null ? "=H$igv+J$igv" : "=ROUND($col$fac*\$C\$$igv,2)");
             $x->setCellValue("$col$pag", "=$col$fac+$col$igv");
         }
         $x->setCellValue("J$pen", '=SUM('.self::EQ."T{$filas[0]}:T".end($filas).')')->getStyle("J$pen")->getFont()->getColor()->setRGB('000000');
+        if ($z) {
+            [$a, $b, $q] = [$filas[0], end($filas), self::EQ];
+            $x->setCellValue("J$aju", "=SUM({$q}U$a:U$b)-SUM({$q}S$a:S$b)+SUM({$q}T$a:T$b)")->getStyle("J$aju")->getFont()->getColor()->setRGB('000000');
+        }
         // El IGV anterior es la suma de los ya redondeados.
         self::num($x, "H$igv", $h['pie']['anterior']['igv']);
         $x->getStyle("D14:L$pag")->getNumberFormat()->setFormatCode('#,##0.00');
@@ -361,6 +372,17 @@ class ValorizacionProveedorDocumento
     }
 
     // ── Ayudas ──
+
+    /** ¿Hay consideraciones en monto en este periodo o en los anteriores? */
+    public static function conAjustes(array $h): bool
+    {
+        return collect(['anterior', 'actual'])->contains(fn ($k) => abs($h['pie'][$k]['ajustes'] ?? 0) >= 0.005) || collect($h['equipos'])->flatMap(fn ($e) => $e['consideraciones'] ?? [])->contains(fn ($c) => str_ends_with($c['tipo'], 'monto'));
+    }
+
+    public static function consideracion(string $sobre, int $signo, string $moneda): string
+    {
+        return $sobre === 'horas' ? ($signo < 0 ? 'No se considera (HM):' : 'Se agrega (HM):') : ($signo < 0 ? "Se descuenta ($moneda):" : "Se agrega ($moneda):");
+    }
 
     private static function pon(Worksheet $x, string $celda, ?string $t, bool $negrita = false)
     {

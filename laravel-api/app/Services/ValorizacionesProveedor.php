@@ -161,7 +161,7 @@ class ValorizacionesProveedor
         $c = self::contrato($p, $d['contrato_id'] ?? null);
         $antes = is_numeric($d['id'] ?? null) ? ValorizacionProveedor::where('contrato_alquiler_id', $c->id)->find((int) $d['id']) : null;
 
-        return ['hoja' => self::armar($p, $c, $antes, $d)[1]];
+        return ['hoja' => self::armar($p, $c, $antes, $d, false)[1]];
     }
 
     public static function guardar(CuentaEmpleado|User $actor, Proyecto $p, ?int $id, array $d): ValorizacionProveedor
@@ -302,8 +302,13 @@ class ValorizacionesProveedor
         ];
     }
 
-    /** Revisa lo digitado y calcula. @return array{0: ValorizacionProveedor, 1: array, 2: list<array>} */
-    private static function armar(Proyecto $p, ContratoAlquiler $c, ?ValorizacionProveedor $antes, array $d): array
+    /**
+     * Revisa lo digitado y calcula. Si no es estricto (mientras se digita), una
+     * consideración a medio llenar todavía no cuenta ni da error.
+     *
+     * @return array{0: ValorizacionProveedor, 1: array, 2: list<array>}
+     */
+    private static function armar(Proyecto $p, ContratoAlquiler $c, ?ValorizacionProveedor $antes, array $d, bool $estricto = true): array
     {
         $err = [];
         $num = function (mixed $x, string $campo, float $max, mixed $vacio = 0) use (&$err) {
@@ -356,7 +361,7 @@ class ValorizacionesProveedor
             if ($obs !== null && mb_strlen($obs) > 500) {
                 $err["items.$k.observacion"] = 'Máximo 500 letras.';
             }
-            $items[] = ['contrato_alquiler_item_id' => $i->id, 'dias_no_disponibles' => $num($f['dias_no_disponibles'] ?? null, "items.$k.dias_no_disponibles", self::MAX_DIAS), 'observacion' => $obs]
+            $items[] = ['contrato_alquiler_item_id' => $i->id, 'dias_no_disponibles' => $num($f['dias_no_disponibles'] ?? null, "items.$k.dias_no_disponibles", self::MAX_DIAS), 'observacion' => $obs, 'consideraciones' => self::consideraciones($f['consideraciones'] ?? null, "items.$k.consideraciones", $num, $err, $estricto)]
                 + collect(['calentamiento', 'mantenimiento', 'horas_pagadas', 'horas_minimas_pagar'])->mapWithKeys(fn ($x) => [$x => $num($f[$x] ?? null, "items.$k.$x", 9999, null)])->all()
                 + ['anterior_horas' => $ultima ? 0 : $num($f['anterior_horas'] ?? null, "items.$k.anterior_horas", 999999), 'anterior_monto' => $ultima ? 0 : $num($f['anterior_monto'] ?? null, "items.$k.anterior_monto", $tope)];
         }
@@ -373,6 +378,8 @@ class ValorizacionesProveedor
             }
             if ($e['trabajadas'] < 0) {
                 $err["items.$k.calentamiento"] = 'Se descuentan más horas de las que marcó el horómetro ('.number_format($e['horometro'], 2).').';
+            } elseif ($e['neto'] < 0) {
+                $err["items.$k.consideraciones"] = 'Se descuenta más de lo que se paga por este equipo.';
             }
         }
         $a = $hoja['pie']['acumulado'];
@@ -389,6 +396,38 @@ class ValorizacionesProveedor
         }
 
         return [$v, $hoja, $items];
+    }
+
+    /** Otras consideraciones de un equipo. Las filas vacías no cuentan. @return list<array{tipo: string, descripcion: string, cantidad: float}> */
+    private static function consideraciones(mixed $filas, string $campo, callable $num, array &$err, bool $estricto): array
+    {
+        $r = [];
+        foreach (is_array($filas) ? array_values($filas) : [] as $n => $f) {
+            $f = is_array($f) ? $f : [];
+            $tipo = $f['tipo'] ?? null;
+            $texto = MasterEquipos::texto($f['descripcion'] ?? null);
+            $cantidad = $num($f['cantidad'] ?? null, "$campo.$n.cantidad", 9999999, null);
+            if (isset($err["$campo.$n.cantidad"]) || ($texto === null && $cantidad === null)) {
+                continue;
+            }
+            $falta = array_filter([
+                'tipo' => is_string($tipo) && isset(ValorizacionProveedorItem::CONSIDERACIONES[$tipo]) ? null : 'Elige el tipo.',
+                'descripcion' => $texto === null ? 'Escribe el motivo.' : (mb_strlen($texto) > 150 ? 'Máximo 150 letras.' : null),
+                'cantidad' => $cantidad === null || $cantidad == 0 ? 'Escribe la cantidad.' : null,
+            ]);
+            if ($falta === []) {
+                $r[] = ['tipo' => $tipo, 'descripcion' => $texto, 'cantidad' => $cantidad];
+            } elseif ($estricto) {
+                foreach ($falta as $k => $t) {
+                    $err["$campo.$n.$k"] = $t;
+                }
+            }
+        }
+        if (count($r) > ValorizacionProveedorItem::MAX_CONSIDERACIONES) {
+            $err[$campo] = 'Máximo '.ValorizacionProveedorItem::MAX_CONSIDERACIONES.' consideraciones por equipo.';
+        }
+
+        return $r;
     }
 
     /** Pone en la valorización sus datos relacionados sin guardarla. */
