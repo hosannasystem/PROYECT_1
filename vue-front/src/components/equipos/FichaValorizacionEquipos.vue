@@ -160,6 +160,7 @@ const CAJA = 'rounded-xl border border-gray-200 dark:border-gray-700 bg-white da
     <el-alert v-if="v.motivo" type="error" show-icon :closable="false" :title="`${v.estado_texto}: ${v.motivo}`" data-motivo />
     <el-alert v-if="v.copiada" type="info" show-icon :closable="false" :title="`Se copió lo digitado en la n.º ${v.copiada.numero}, que se anuló: «${v.copiada.motivo}». La tarifa sale del contrato de hoy. Revisa todo antes de enviarla.`" :description="v.copiada.observacion ? `El proveedor había observado: «${v.copiada.observacion}»` : ''" data-copiada />
     <el-alert v-if="v.respuesta && v.estado !== 'anulada'" :type="v.respuesta.es === 'aprobada' ? 'success' : 'error'" show-icon :closable="false" :title="`El proveedor la ${v.respuesta.es === 'aprobada' ? 'aprobó' : 'observó'} el ${cuando(v.respuesta.cuando)}${v.respuesta.comentario ? `: «${v.respuesta.comentario}»` : '.'}`" :description="siguiente" data-respuesta-proveedor />
+    <el-alert v-if="v.orden" type="info" show-icon :closable="false" :title="`Tiene la orden de servicio ${v.orden.numero}: ${v.orden.estado_texto.toLowerCase()}.`" data-orden-servicio />
 
     <div :class="CAJA" class="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-3 text-sm">
       <div class="space-y-1">

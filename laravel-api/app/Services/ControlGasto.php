@@ -38,6 +38,8 @@ use Illuminate\Support\Facades\DB;
  *   ya recibió y todavía no tiene orden (al precio acordado).
  * - Un detalle sin precio del APU no tiene monto propio: lo que se compra o trabaja con él cuenta en la
  *   fila del recurso del que es detalle, y dice su nombre.
+ * - Los equipos alquilados que se valorizan cuestan lo de su orden de servicio (AlquileresValorizados), repartido
+ *   entre las partidas que los usaron; sus horas de esas fechas ya no cuestan aparte.
  * - El presupuesto no lleva IGV: a las órdenes con IGV incluido se les quita.
  * - Lo que se pide junto para varias partidas se divide entre ellas según lo
  *   que le toca a cada una.
@@ -68,6 +70,12 @@ class ControlGasto
 
     private ?Collection $fuera = null;
 
+    /** Las órdenes de las valorizaciones de equipos (se leen una sola vez). */
+    private ?array $alquileres = null;
+
+    /** El recurso del APU de cada equipo alquilado, según la pestaña «Horas». */
+    private ?Collection $recursoDeAlquilado = null;
+
     /** Lo que resumen() encontró, para ponerle fecha a cada gasto (movimientos). */
     private array $vistas = [];
 
@@ -93,22 +101,34 @@ class ControlGasto
             'gastos_generales' => $this->porMonto($this->presupuesto->gastos()->get(), 'presupuesto_gasto_id', $this->personal()),
             'sin_partida' => $this->saldo('0.00', $sinPartida) + ['compras' => $sinPartida->sortByDesc('orden_id')->values()->map(fn ($l) => $this->lineaVista($l))],
         ];
+        // Los alquilados que ningún reporte diario aprobado tiene en una partida: cuentan en el total de la obra.
+        $sueltas = $this->alquileres()['sueltas'];
+        $suyo = $this->saldo('0.00', $sueltas);
+        $comun['alquiler_sin_partida'] = $suyo + ['compras' => $sueltas->map(fn ($l) => $this->lineaVista($l))->values()];
         if ($comun['tym']) {
-            return $comun + ['costo_directo' => $this->porMonto($this->presupuesto->partidas()->get(), 'presupuesto_partida_id')];
+            $directo = $this->porMonto($this->presupuesto->partidas()->get(), 'presupuesto_partida_id');
+            foreach (['gastado', 'en_tramite', 'saldo'] as $c) {
+                $directo['total'][$c] = bcadd($directo['total'][$c], $suyo[$c], 2);
+            }
+
+            return $comun + ['costo_directo' => $directo];
         }
 
         $partidas = $this->presupuesto->partidas()->where('es_titulo', false)->with('apu.recursos')->get();
         $complementos = ApuComplemento::whereIn('presupuesto_partida_id', $partidas->pluck('id'))->orderBy('orden')->get()->groupBy('presupuesto_partida_id');
-        $lineas = $this->lineas(fn ($q) => $q->whereIn('c.presupuesto_partida_id', $partidas->pluck('id')))->groupBy('presupuesto_partida_id');
+        $lineas = $this->lineas(fn ($q) => $q->whereIn('c.presupuesto_partida_id', $partidas->pluck('id')))->concat($this->alquileres()['lineas'])->groupBy('presupuesto_partida_id');
 
         $this->vistas['partidas'] = $lineas->flatten(1);
         $todos = collect();
-        $filas = $partidas->map(function (PresupuestoPartida $p) use ($complementos, $lineas, $todos) {
+        $dobles = collect();
+        $filas = $partidas->map(function (PresupuestoPartida $p) use ($complementos, $lineas, $todos, $dobles) {
             $suyas = $lineas[$p->id] ?? collect();
             $insumos = $this->insumosDe($p, $complementos[$p->id] ?? collect(), $suyas);
             $presupuestado = $this->sumar($insumos, 'costo_apu');
             $recursos = $this->recursosDe($p, $presupuestado, $suyas);
             $todos->push(...$recursos);
+            // El mismo equipo con una orden de su requerimiento y otra de su valorización: puede estar dos veces.
+            $dobles->push(...collect($recursos)->filter(fn ($x) => $x['compras']->contains(fn ($l) => isset($l->valorizacion)) && $x['compras']->contains(fn ($l) => ! isset($l->valorizacion) && $l->monto !== null))->map(fn ($x) => "{$x['descripcion']} en {$p->item}"));
             $conHoras = $this->conHoras($p, $recursos);
             $this->vistas['horas'][$p->id] = collect($conHoras)->whereNotNull('horas');
             $grupos = $this->grupos($insumos, $conHoras, $suyas);
@@ -129,7 +149,7 @@ class ControlGasto
             return [$grupo => ['gasto' => $total['gasto_estimado'], 'en_partidas' => bcsub($enPartidas, $enPlanilla, 2), 'pagado' => $total['pagado'], 'pagado_en_partidas' => $enPlanilla, 'sin_enlazar' => $horas[$tipo]['sin_enlazar']->count()]];
         });
 
-        return $comun + ['horas' => $deHoras, 'planillas' => ['en_adicionales' => $this->enAdicionales(), 'faltan' => $this->sinPlanilla()],
+        return $comun + ['alquiler_doble' => $dobles, 'horas' => $deHoras, 'planillas' => ['en_adicionales' => $this->enAdicionales(), 'faltan' => $this->sinPlanilla()],
             'partidas' => $filas, 'total' => $this->conTotal($filas)['total']];
     }
 
@@ -326,6 +346,7 @@ class ControlGasto
 
         $lineas($this->lineasFuera()->filter(fn ($l) => $l->presupuesto_partida_id === null && $l->presupuesto_gasto_id === null), fn () => 'fuera');
         $lineas($this->vistas['presupuesto_gasto_id'], fn () => 'gastos_generales');
+        $lineas($this->alquileres()['sueltas'], fn () => $r['tym'] ? 'costo_directo' : 'equipo');
         foreach ([...$r['gastos_generales']['filas'], ['id' => null, 'personal' => $r['gastos_generales']['personal_sin_linea']['personal'] ?? null]] as $f) {
             foreach ($f['personal']['meses'] ?? [] as $x) {
                 $dias(RepartoPorDias::entre($x['monto'], "{$x['mes']}-01", Carbon::parse("{$x['mes']}-01")->endOfMonth()->toDateString()), 'gastos_generales', null, $f['id']);
@@ -474,7 +495,7 @@ class ControlGasto
         if (! $p) {
             return null;
         }
-        $lineas = $this->lineas(fn ($q) => $q->where('c.presupuesto_partida_id', $p->id));
+        $lineas = $this->lineas(fn ($q) => $q->where('c.presupuesto_partida_id', $p->id))->concat($this->alquileres()['lineas']->where('presupuesto_partida_id', $p->id)->values());
         $insumos = $this->insumosDe($p, ApuComplemento::where('presupuesto_partida_id', $p->id)->orderBy('orden')->get(), $lineas);
 
         $recursos = $this->conHoras($p, $this->recursosDe($p, $this->sumar($insumos, 'costo_apu'), $lineas), PersonalReporteDiario::dePartida($this->proyecto, $p->id));
@@ -492,7 +513,7 @@ class ControlGasto
     /**
      * La mano de obra y los equipos con sus horas de los reportes diarios aprobados y lo que cuestan: cada día, lo de
      * su planilla; si no la hay o ese cargo no tiene horas en el tareo, el precio del APU. El equipo con
-     * una orden (alquilado) ya cuesta por ella: sus horas se ven y no se cobran otra vez.
+     * una orden (alquilado) ya cuesta por ella: sus horas se ven y no se cobran otra vez. Con la de una valorización, solo las de sus fechas.
      *
      * @param  list<array<string, mixed>>  $recursos
      * @param  ?Collection<int, object>  $personal  quiénes trabajaron; solo para la ventana de la partida
@@ -514,7 +535,9 @@ class ControlGasto
 
         $personal = $enOriginal($personal ?? collect());
 
-        return $filas->map(function (array $x, string $clave) use ($horas, $personal, $detalles) {
+        $cubiertas = $this->alquileres()['cubiertas'];
+
+        return $filas->map(function (array $x, string $clave) use ($p, $horas, $personal, $detalles, $cubiertas) {
             if (! in_array($x['tipo'], HorasApu::TIPOS, true) || $x['porcentaje'] !== null || ! Apu::enHoras($x['unidad'] ?? '')) {
                 return $x;
             }
@@ -523,28 +546,28 @@ class ControlGasto
             $reales = $suyas->reduce(fn ($s, $h) => bcadd($s, $h->horas, 2), '0.00');
             $cambiado = $this->costos[$x['tipo'].'|'.HorasTym::clave($x['descripcion'])] ?? null;
             $costo = $cambiado ?? ($x['precio'] !== null ? Apu::redondear($x['precio'], 2) : ($suyas->isEmpty() ? null : ($this->precios ??= HorasApu::preciosDeLaObra($this->recursosDeLaObra()))[$clave] ?? null));
-            $conOrden = $x['compras']->contains(fn ($l) => $l->monto !== null);
+            $conOrden = $x['compras']->contains(fn ($l) => $l->monto !== null && ! isset($l->valorizacion));
             // Cada día con su planilla, si la hay, y el costo real de su hora.
-            $suyas = $suyas->map(function ($h) use ($x, $costo, $detalles) {
+            $suyas = $suyas->map(function ($h) use ($p, $x, $costo, $detalles, $cubiertas) {
                 $t = $x['tipo'] === 'mano_obra' ? PlanillaHoras::deFecha($this->tarifas(), $h->fecha) : null;
 
                 $detalle = $detalles->has($h->clave) ? $h->descripcion : null;
 
                 // El detalle cuesta lo de su propio cargo y, si no lo hay, lo de su original.
-                return (object) ((array) $h + ['cubierto' => $t !== null, 'costo_real' => $t['costos'][PlanillaHoras::cargo($h->descripcion)] ?? $t['costos'][PlanillaHoras::cargo($x['descripcion'])] ?? null,
+                return (object) ((array) $h + ['orden' => $cubiertas["{$p->id}|{$h->clave}|{$h->fecha}"] ?? null, 'cubierto' => $t !== null, 'costo_real' => $t['costos'][PlanillaHoras::cargo($h->descripcion)] ?? $t['costos'][PlanillaHoras::cargo($x['descripcion'])] ?? null,
                     'detalle' => $detalle, 'costo' => $detalle === null ? $costo : $this->costos[$x['tipo'].'|'.HorasTym::clave($detalle)] ?? $costo]);
             });
-            $cuesta = fn (Collection $hs) => $conOrden ? '0.00' : Apu::redondear($hs->reduce(fn ($s, $h) => bcadd($s, bcmul($h->horas, $h->costo_real ?? $h->costo ?? '0', 10), 10), '0'), 2);
-            [$cubiertas, $sinCubrir] = $suyas->partition('cubierto');
-            $gastoPlanilla = $cuesta($cubiertas);
+            $cuesta = fn (Collection $hs) => $conOrden ? '0.00' : Apu::redondear($hs->whereNull('orden')->reduce(fn ($s, $h) => bcadd($s, bcmul($h->horas, $h->costo_real ?? $h->costo ?? '0', 10), 10), '0'), 2);
+            [$conPlanilla, $sinCubrir] = $suyas->partition('cubierto');
+            $gastoPlanilla = $cuesta($conPlanilla);
             $gasto = bcadd($gastoPlanilla, $cuesta($sinCubrir), 2);
             $conReal = $suyas->whereNotNull('costo_real');
             $saldo = bcsub($x['saldo'], $gasto, 2);
 
             return array_merge($x, ['gastado' => bcadd($x['gastado'], $gasto, 2), 'saldo' => $saldo, 'pasa_costo' => ! ($x['detalle'] ?? false) && bccomp($saldo, '0', 2) < 0,
-                'horas' => ['reales' => $reales, 'gasto' => $gasto, 'pasa' => ! ($x['detalle'] ?? false) && bccomp($reales, $x['cantidad'], 2) > 0, 'costo' => $costo, 'cambiado' => $cambiado !== null, 'con_orden' => $conOrden,
+                'horas' => ['reales' => $reales, 'gasto' => $gasto, 'pasa' => ! ($x['detalle'] ?? false) && bccomp($reales, $x['cantidad'], 2) > 0, 'costo' => $costo, 'cambiado' => $cambiado !== null, 'con_orden' => $conOrden || ($suyas->isNotEmpty() && $suyas->every(fn ($h) => $h->orden !== null)),
                     'gasto_planilla' => $gastoPlanilla, 'horas_pagadas' => $conReal->reduce(fn ($s, $h) => bcadd($s, $h->horas, 2), '0.00'),
-                    'dias' => $suyas->map(fn ($h) => ['fecha' => $h->fecha, 'detalle' => $h->detalle, 'horas' => $h->horas, 'cubierto' => $h->cubierto, 'real' => $h->costo_real !== null, 'costo' => ($c = $h->costo_real ?? $h->costo) === null ? null : Apu::redondear($c, 2), 'cuadrilla' => $h->cuadrilla, 'cuadrilla_apu' => $h->cuadrilla_apu,
+                    'dias' => $suyas->map(fn ($h) => ['fecha' => $h->fecha, 'detalle' => $h->detalle, 'horas' => $h->horas, 'cubierto' => $h->cubierto, 'real' => $h->costo_real !== null, 'orden' => $h->orden, 'costo' => $h->orden !== null || ($c = $h->costo_real ?? $h->costo) === null ? null : Apu::redondear($c, 2), 'cuadrilla' => $h->cuadrilla, 'cuadrilla_apu' => $h->cuadrilla_apu,
                         'refuerzo' => ReportesDiarios::refuerzo($h->cuadrilla, $h->cuadrilla_apu), 'motivo' => $h->motivo,
                         'personal' => $gente->where('fecha', $h->fecha)->where('clave', $h->clave)->map(fn ($g) => ['nombre' => $g->nombre, 'horas' => $g->horas])->values()])->values(),
                     // Cada persona con todas sus horas en esta partida.
@@ -579,7 +602,7 @@ class ControlGasto
             ->groupBy(fn ($l) => $detalles[$l->recurso_clave]['de'] ?? $l->recurso_clave);
         $enApu = ($p->apu?->recursos ?? collect())->keyBy(fn (ApuRecurso $r) => PedidoPorPartida::claveRecurso($r));
         $filas = collect($this->otrosRecursos($p, $materiales))->keyBy('clave');
-        $filas = $filas->union($porClave->diffKeys($filas)->map(fn ($ls, string $clave) => ['clave' => $clave, 'tipo' => strtok($clave, '|'), 'descripcion' => $enApu->get($clave)?->descripcion ?? $ls[0]->recurso, 'unidad' => $enApu->get($clave)?->unidad,
+        $filas = $filas->union($porClave->diffKeys($filas)->map(fn ($ls, string $clave) => ['clave' => $clave, 'tipo' => strtok($clave, '|'), 'descripcion' => $enApu->get($clave)?->descripcion ?? $ls[0]->recurso, 'unidad' => $enApu->get($clave)?->unidad ?? $ls[0]->recurso_unidad ?? null,
             'porcentaje' => null, 'cantidad' => '0.0000', 'precio' => null, 'presupuestado' => '0.00']));
 
         return $filas->map(function (array $x, string $clave) use ($porClave, $enApu, $detalles) {
@@ -587,7 +610,10 @@ class ControlGasto
             $saldo = $this->saldo($x['presupuestado'], $compras);
 
             // El detalle que no es de ningún recurso no tiene tope: se compara en el total de su grupo.
-            return $x + $saldo + ['quitado' => ! $enApu->has($clave), 'detalle' => $detalles->has($clave), 'pasa_costo' => ! $detalles->has($clave) && bccomp($saldo['saldo'], '0', 2) < 0, 'compras' => $compras];
+            // El alquilado que se agregó en el reporte diario nunca estuvo en el APU.
+            $agregado = ! $enApu->has($clave) && $compras->isNotEmpty() && $compras->every(fn ($l) => isset($l->valorizacion));
+
+            return $x + $saldo + ['quitado' => ! $enApu->has($clave) && ! $agregado, 'agregado' => $agregado, 'detalle' => $detalles->has($clave), 'pasa_costo' => ! $detalles->has($clave) && bccomp($saldo['saldo'], '0', 2) < 0, 'compras' => $compras];
         })->values()->all();
     }
 
@@ -683,6 +709,18 @@ class ControlGasto
             'sin_cambio' => $lineas->filter(fn ($l) => ($l->orden_id !== null || $l->recibido !== null) && $l->monto === null)->count()];
     }
 
+    /** Las órdenes de servicio de las valorizaciones de equipos, por partida y sin partida. */
+    private function alquileres(): array
+    {
+        return $this->alquileres ??= AlquileresValorizados::de($this->proyecto,
+            fn () => $this->esTym() ? collect() : ($this->reportadas ??= HorasApu::deLosReportes($this->proyecto))->only($this->presupuesto->partidas()->where('es_titulo', false)->pluck('id')->all())->flatten(2),
+            function (string $nombre) {
+                $this->recursoDeAlquilado ??= $this->esTym() ? collect() : collect(HorasApu::ver($this->proyecto, $this->presupuesto, $this->recursosDeLaObra(), collect())['hm']['filas'])->flatMap(fn ($f) => $f['quienes'])->where('alquilado', true)->pluck('recurso_clave', 'nombre');
+
+                return $this->recursoDeAlquilado->get($nombre);
+            }, $this->monto(...));
+    }
+
     /** Lo pedido (menos lo rechazado y anulado) con su orden vigente o lo recibido que la espera, si ya tiene. */
     private function lineas(callable $filtro): Collection
     {
@@ -775,7 +813,7 @@ class ControlGasto
     private function lineaVista(object $l): array
     {
         return [
-            'requerimiento' => self::numeroRequerimiento($l),
+            'requerimiento' => $l->valorizacion ?? self::numeroRequerimiento($l),
             'fecha' => $l->fecha, 'area' => $l->area_nombre, 'solicitante' => $l->solicitante_nombre,
             'descripcion' => $l->descripcion, 'unidad' => $l->unidad, 'cantidad' => $l->orden_cantidad ?? $l->cantidad,
             'detalle' => $l->detalle ?? null, // con qué detalle del APU se pidió

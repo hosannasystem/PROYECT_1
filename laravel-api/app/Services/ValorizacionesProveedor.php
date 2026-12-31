@@ -106,7 +106,7 @@ class ValorizacionesProveedor
         $elabora = self::elabora($actor, $p);
         $papeles = self::papeles($actor, $p);
         $completo = self::veTodas($actor, $p);
-        $todas = ValorizacionProveedor::where('proyecto_id', $p->id)->when(! $completo, fn ($q) => $q->where('estado', 'aprobada'))->with(['contrato.items.equipo.dato', 'contrato.moneda', 'items', 'proyecto'])->orderByDesc('numero')->orderByDesc('id')->get()->groupBy('contrato_alquiler_id');
+        $todas = ValorizacionProveedor::where('proyecto_id', $p->id)->when(! $completo, fn ($q) => $q->where('estado', 'aprobada'))->with(['contrato.items.equipo.dato', 'contrato.moneda', 'items', 'proyecto', 'ordenes.tipoOrden'])->orderByDesc('numero')->orderByDesc('id')->get()->groupBy('contrato_alquiler_id');
 
         return [
             'opcion' => $opcion,
@@ -123,7 +123,7 @@ class ValorizacionesProveedor
                         return ['id' => $v->id, 'numero' => $v->numero, 'desde' => $h['desde'], 'hasta' => $h['hasta'], 'estado' => $v->estado, 'estado_texto' => ValorizacionProveedor::ESTADOS[$v->estado],
                             'horas' => round(array_sum(array_column($h['equipos'], 'horas')), 2), 'pagar' => $h['pie']['actual']['pagar'],
                             'le_toca' => $v->leToca() ? Flujo::NOMBRES[$v->leToca()] : null, 'me_toca' => in_array($v->leToca(), $papeles, true),
-                            'enviada_proveedor_en' => $v->correo_enviado_en?->toIso8601String(), 'respuesta' => self::respuesta($v), 'por_resolver' => $v->observada() && in_array(Flujo::GERENTE, $papeles, true), 'por_enviar' => $v->estado === 'aprobada' && $v->correo_enviado_en === null && in_array(Flujo::LOGISTICO, $papeles, true)];
+                            'enviada_proveedor_en' => $v->correo_enviado_en?->toIso8601String(), 'respuesta' => self::respuesta($v), 'orden' => self::orden($v), 'por_resolver' => $v->observada() && in_array(Flujo::GERENTE, $papeles, true), 'por_enviar' => $v->estado === 'aprobada' && $v->correo_enviado_en === null && in_array(Flujo::LOGISTICO, $papeles, true)];
                     })->values(),
                 ];
             }),
@@ -148,6 +148,7 @@ class ValorizacionesProveedor
                 'enviado_en' => $v->correo_enviado_en?->toIso8601String(), 'destino' => $v->correo_destino, 'por' => $v->correo_enviado_por, 'error' => $v->correo_error,
             ],
             'respuesta' => self::respuesta($v),
+            'orden' => self::orden($v),
             // Lo que observó el proveedor ya va en «respuesta».
             'motivo' => in_array($v->estado, ['devuelta', 'anulada'], true) && $v->pasos->last()?->accion !== 'observo' ? $v->pasos->last()?->motivo : null,
             'pasos' => $v->pasos->map(fn (ValorizacionProveedorPaso $x) => ['papel' => Flujo::NOMBRES[$x->papel] ?? 'Proveedor', 'accion' => ValorizacionProveedorPaso::ACCIONES[$x->accion], 'nombre' => $x->nombre, 'motivo' => $x->motivo, 'cuando' => $x->created_at->toIso8601String()]),
@@ -158,6 +159,14 @@ class ValorizacionesProveedor
     private static function respuesta(ValorizacionProveedor $v): ?array
     {
         return $v->proveedor_respuesta === null ? null : ['es' => $v->proveedor_respuesta, 'comentario' => $v->proveedor_comentario, 'cuando' => $v->proveedor_respondio_en->toIso8601String()];
+    }
+
+    /** La orden de servicio que Logística generó con ella, si no se anuló. */
+    private static function orden(ValorizacionProveedor $v): ?array
+    {
+        $o = $v->ordenes->where('estado', '<>', Orden::ANULADA)->first();
+
+        return $o ? ['numero' => $o->numeroConTipo(), 'estado' => $o->estado, 'estado_texto' => Orden::ESTADOS[$o->estado]] : null;
     }
 
     /** Lo que se necesita para empezar una nueva de ese contrato, con el periodo que sigue. */

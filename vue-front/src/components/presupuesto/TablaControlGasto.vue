@@ -84,11 +84,16 @@ const horas = computed(() => Object.entries(datos.value?.horas || {}).filter(([g
 /** Las horas y lo pagado se dividen con decimales: hasta 5 céntimos no son una diferencia. */
 const DIFERENCIA = 0.05
 /** Lo que falta sumar a las partidas para tener todas las horas de la obra. */
+/** Las órdenes de equipos alquilados (o la parte de ellas) que ningún reporte diario aprobado tiene en una partida: solo cuentan en el total. */
+const alquiler = computed(() => (marcado('equipo') ? datos.value?.alquiler_sin_partida : null))
+const ordenesAlquiler = computed(() => [...new Set((alquiler.value?.compras || []).filter((c) => c.monto !== null).map((c) => `${c.orden.numero} (${c.descripcion})`))].join('; '))
 const sinPartida = computed(() => sumar(horas.value.flatMap((h) => [h.sin_partida, h.pagado_sin_partida])))
 const conHoras = computed(() => horas.value.some((h) => Number(h.gasto) || Number(h.en_partidas) || Number(h.pagado) || Number(h.pagado_en_partidas)))
 /** Los grupos marcados sin órdenes ni horas: su saldo es todo lo presupuestado. */
-const sinGasto = computed(() => GRUPOS_COSTO.filter((g) => marcado(g.valor) && presupuestoDe(g.valor) && !Number(datos.value.horas[g.valor]?.gasto) && !Number(datos.value.horas[g.valor]?.pagado) && !datos.value.partidas.some((p) => Number(p.grupos[g.valor]?.gastado) || Number(p.grupos[g.valor]?.en_tramite))).map((g) => g.texto))
+const sinGasto = computed(() => GRUPOS_COSTO.filter((g) => marcado(g.valor) && presupuestoDe(g.valor) && !Number(datos.value.horas[g.valor]?.gasto) && !Number(datos.value.horas[g.valor]?.pagado) && !(g.valor === 'equipo' && ordenesAlquiler.value) && !datos.value.partidas.some((p) => Number(p.grupos[g.valor]?.gastado) || Number(p.grupos[g.valor]?.en_tramite))).map((g) => g.texto))
 const avisosGasto = computed(() => [
+  ordenesAlquiler.value && `Equipos alquilados: ${dinero(sumar([alquiler.value.gastado, alquiler.value.en_tramite]))} de ${ordenesAlquiler.value} son de horas que no están en ningún reporte diario aprobado de esas fechas. Cuentan solo en el total de arriba, sin partida.`,
+  marcado('equipo') && datos.value.alquiler_doble?.length && `Revisa que no sea el mismo alquiler dos veces: ${datos.value.alquiler_doble.join('; ')} tiene una orden de su requerimiento y otra de su valorización.`,
   sinGasto.value.length && `${sinGasto.value.join(', ')}: todavía sin gasto registrado. Su saldo es todo lo presupuestado.`,
   ...horas.value.filter((h) => Number(h.pagado)).map((h) => `Mano de obra según la planilla: se pagó ${dinero(h.pagado)}. ${dinero(h.pagado_en_partidas)} ya están en sus partidas, por los reportes diarios aprobados${Number(datos.value.planillas.en_adicionales) ? `; ${dinero(datos.value.planillas.en_adicionales)} son de sus adicionales` : ''}${h.pagado_sin_partida > DIFERENCIA ? `; los otros ${dinero(h.pagado_sin_partida)} no tienen partida y están solo en el total de arriba` : ''}.`),
   ...horas.value.filter((h) => Number(h.pagado) && sumar([h.pagado_en_partidas, datos.value.planillas.en_adicionales, -h.pagado]) > DIFERENCIA).map(() => 'Mano de obra: los reportes diarios tienen más horas que el tareo en alguna quincena con planilla. Revisa el tareo: el costo de las partidas sale más alto que lo pagado.'),
@@ -100,8 +105,10 @@ const avisosGasto = computed(() => [
 const filas = computed(() => porGrupos.value.filter((p) => !soloMovidas.value || conMovimiento(p)))
 const tarjetas = computed(() => {
   const t = Object.fromEntries(MONTOS.map((c) => [c, sumar(porGrupos.value.map((p) => p[c]))]))
-  t.gastado = sumar([t.gastado, sinPartida.value])
-  t.saldo = sumar([t.saldo, -sinPartida.value])
+  const a = alquiler.value || {}
+  t.gastado = sumar([t.gastado, sinPartida.value, a.gastado])
+  t.en_tramite = sumar([t.en_tramite, a.en_tramite])
+  t.saldo = sumar([t.saldo, -sinPartida.value, a.saldo])
   return [
     { clave: 'presupuestado', texto: 'Costo presupuestado', valor: t.presupuestado },
     { clave: 'gastado', texto: conHoras.value ? 'Gastado (órdenes aprobadas y horas)' : 'Gastado (órdenes aprobadas)', valor: t.gastado },
@@ -141,7 +148,10 @@ function abrir(p) {
         <FueraGasto v-else-if="vista === 'fuera'" :datos="datos.fuera" :moneda="datos.moneda" :puede-decidir="quien === 'empleado'" />
         <HorasApu v-else-if="vista === 'horas' && !datos.tym" :quien="quien" :proyecto-id="proyectoId" :puede-editar="quien === 'empleado'" @cambio="recargar" />
         <HorasTym v-else-if="vista === 'horas'" :quien="quien" :proyecto-id="proyectoId" :puede-editar="quien === 'empleado'" />
-        <ControlGastosGenerales v-else-if="datos.tym" directo :datos="datos.costo_directo" :moneda="datos.moneda" />
+        <template v-else-if="datos.tym">
+          <el-alert v-if="datos.alquiler_sin_partida.compras.length" class="!mb-3" type="info" show-icon :closable="false" data-aviso="alquiler-tym" :title="`El total incluye ${dinero(sumar([datos.alquiler_sin_partida.gastado, datos.alquiler_sin_partida.en_tramite]))} de órdenes de equipos alquilados, sin fila propia.`" />
+          <ControlGastosGenerales directo :datos="datos.costo_directo" :moneda="datos.moneda" />
+        </template>
         <template v-else>
           <el-checkbox-group v-model="grupos" class="mb-3 flex flex-wrap gap-x-6 gap-y-1" aria-label="Grupos del costo directo" data-grupos-costo>
             <el-checkbox v-for="g in GRUPOS_COSTO" :key="g.valor" :value="g.valor" class="!mr-0" :data-grupo="g.valor">{{ g.texto }} <span class="text-gray-500">{{ dinero(presupuestoDe(g.valor)) }}</span></el-checkbox>
@@ -155,7 +165,7 @@ function abrir(p) {
           <el-alert v-if="avisosGasto.length" class="!mb-3" type="info" show-icon :closable="false" data-aviso="sin-gasto">
             <template #title><div v-for="a in avisosGasto" :key="a">{{ a }}</div></template>
           </el-alert>
-          <el-alert v-if="porGrupos.some((p) => p.sin_cambio)" class="!mb-3" type="warning" show-icon :closable="false" data-aviso="sin-cambio"
+          <el-alert v-if="porGrupos.some((p) => p.sin_cambio) || alquiler?.sin_cambio" class="!mb-3" type="warning" show-icon :closable="false" data-aviso="sin-cambio"
             title="Hay compras en otra moneda que no se sumaron porque falta el tipo de cambio de su fecha. Pide a Contabilidad o Logística que lo registre." />
           <el-checkbox v-model="soloMovidas" class="mb-1" data-solo-movidas>Ver solo las partidas con pedidos o gasto</el-checkbox>
           <el-table :data="filas" border size="small" max-height="62vh" row-class-name="cursor-pointer" :empty-text="grupos.length ? 'No hay partidas para mostrar' : 'Marca al menos un grupo'" show-summary :summary-method="pie" data-tabla-gasto @row-click="abrir">

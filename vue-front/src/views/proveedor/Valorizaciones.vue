@@ -93,6 +93,7 @@ onMounted(cargar)
         <el-table-column label="TU RESPUESTA" min-width="170">
           <template #default="{ row }">
             <el-tag size="small" :type="SITUACION[row.situacion][1]" :data-situacion="row.id">{{ SITUACION[row.situacion][0] }}</el-tag>
+            <div v-if="row.orden" class="text-xs text-gray-500" data-orden-proveedor>Orden {{ row.orden }}: ya puedes facturar</div>
             <div v-if="row.comentario" class="text-xs text-gray-500 mt-0.5 leading-tight">{{ row.comentario }}</div>
           </template>
         </el-table-column>
