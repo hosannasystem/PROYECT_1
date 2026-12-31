@@ -1,8 +1,9 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { Postcard, CreditCard, CircleCheckFilled, Clock, PriceTag, Tickets, DocumentCopy, Ticket } from '@element-plus/icons-vue'
+import { Postcard, CreditCard, CircleCheckFilled, Clock, PriceTag, Tickets, DocumentCopy, Ticket, Money } from '@element-plus/icons-vue'
 import { listarRequerimientosProveedor } from '@/api/requerimientosProveedor'
 import { listarOrdenesProveedor } from '@/api/ordenes'
+import { listarMisValorizaciones } from '@/api/misValorizaciones'
 import ProveedorLayout from '@/layouts/ProveedorLayout.vue'
 import { useAuthStore } from '@/stores/AuthStore'
 
@@ -14,6 +15,8 @@ const p = computed(() => authStore.proveedor)
 const pendientes = ref(0)
 // Cuántas órdenes nuevas (aún sin abrir) tiene.
 const ordenesNuevas = ref(0)
+// Valorizaciones de sus equipos que aún no responde.
+const porResponder = ref(0)
 
 // El estado puede haber cambiado (Logística lo aprobó): se pide al día.
 onMounted(() => {
@@ -23,6 +26,9 @@ onMounted(() => {
     .catch(() => {})
   listarOrdenesProveedor({ vista: 'nuevas', por_pagina: 5 })
     .then((r) => (ordenesNuevas.value = r.resumen.nuevas))
+    .catch(() => {})
+  listarMisValorizaciones({ por_pagina: 5 })
+    .then((r) => (porResponder.value = r.resumen.por_responder))
     .catch(() => {})
 })
 </script>
@@ -63,6 +69,14 @@ onMounted(() => {
           <div class="text-sm text-gray-500">Las órdenes de compra y de servicio que te envió Logística: míralas y descárgalas en PDF.</div>
         </div>
         <el-tag v-if="ordenesNuevas" type="danger" data-ordenes-nuevas>{{ ordenesNuevas }} {{ ordenesNuevas === 1 ? 'nueva' : 'nuevas' }}</el-tag>
+      </router-link>
+      <router-link to="/proveedor/valorizaciones" class="acceso sm:col-span-2" data-acceso-valorizaciones>
+        <el-icon :size="26"><Money /></el-icon>
+        <div class="flex-1">
+          <div class="font-semibold">Mis valorizaciones</div>
+          <div class="text-sm text-gray-500">Las valorizaciones de tus equipos alquilados: revísalas y apruébalas, u observa lo que no te cuadre.</div>
+        </div>
+        <el-tag v-if="porResponder" type="warning" data-por-responder>{{ porResponder }} por responder</el-tag>
       </router-link>
       <router-link to="/proveedor/comprobantes" class="acceso sm:col-span-2" data-acceso-comprobantes>
         <el-icon :size="26"><Ticket /></el-icon>
