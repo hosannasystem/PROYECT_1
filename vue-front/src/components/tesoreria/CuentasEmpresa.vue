@@ -1,14 +1,17 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus } from '@element-plus/icons-vue'
-import { listarCuentasEmpresa, movimientosDeCuenta, guardarCuentaEmpresa, registrarMovimiento, anularMovimiento } from '@/api/cuentasEmpresa'
+import { Plus, Download, Upload } from '@element-plus/icons-vue'
+import { listarCuentasEmpresa, movimientosDeCuenta, guardarCuentaEmpresa, registrarMovimiento, anularMovimiento, completarMovimiento, descargarMovimientos } from '@/api/cuentasEmpresa'
 import { fechaCorta } from '@/utils/requerimiento'
 import { dinero } from '@/utils/orden'
+import { descargarArchivo } from '@/utils/descargarArchivo'
+import SubirMovimientos from './SubirMovimientos.vue'
 
 /**
  * «Cuentas de la empresa»: la tabla de cuentas con su saldo (el que se ingresó,
- * no cambia), lo usado y lo que sobra; al elegir una, sus movimientos. Las crean el gerente y el administrador corporativo;
+ * no cambia), lo usado y lo que sobra; al elegir una, sus movimientos con el
+ * modelo del usuario, que también se baja y se sube en Excel. Las crean el gerente y el administrador corporativo;
  * Tesorería anota ingresos, egresos y transferencias. Los pagos a proveedores
  * entran solos desde «Pagar a proveedores».
  */
@@ -53,7 +56,9 @@ async function cargarMovimientos() {
   cargandoMov.value = true
   try {
     const r = await movimientosDeCuenta(props.quien, elegida.value, { desde: rango.value?.[0], hasta: rango.value?.[1] })
-    if (n === pedido) detalle.value = r
+    if (n !== pedido) return
+    detalle.value = r
+    pagina.value = 1
   } catch (e) {
     if (n === pedido) ElMessage.error(primerError(e, 'No se pudieron cargar los movimientos.'))
   } finally {
@@ -65,6 +70,37 @@ function elegir(id) {
   elegida.value = id
   detalle.value = null
   cargarMovimientos()
+}
+
+// De arriba abajo: saldo inicial, los movimientos por fecha y el saldo final.
+const POR_PAGINA = 100
+const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SETIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE']
+const pagina = ref(1)
+const filas = computed(() => {
+  const d = detalle.value
+  if (!d) return []
+  const [a, m, dia] = d.hasta.split('-').map(Number)
+  return [
+    ...(pagina.value === 1 ? [{ clave: 'inicial', fijo: 'inicial', texto: 'SALDO INICIAL', sale: null, entra: null, saldo: d.saldo_anterior }] : []),
+    ...d.data.slice((pagina.value - 1) * POR_PAGINA, pagina.value * POR_PAGINA),
+    { clave: 'final', fijo: 'final', texto: `SALDO FINAL AL ${dia} DE ${MESES[m - 1]} DE ${a}`, sale: d.sale, entra: d.entra, saldo: d.saldo_final },
+  ]
+})
+/** El texto del saldo inicial y del final ocupa las seis primeras columnas. */
+const unir = ({ row, columnIndex }) => (!row.fijo || columnIndex > 5 ? [1, 1] : columnIndex === 0 ? [1, 6] : [0, 0])
+
+const bajando = ref(false)
+const subirVisible = ref(false)
+async function bajar() {
+  bajando.value = true
+  const { desde, hasta } = detalle.value
+  try {
+    descargarArchivo(await descargarMovimientos(props.quien, elegida.value, { desde, hasta }), `movimientos-${actual.value.codigo || actual.value.numero}-${desde}-a-${hasta}.xlsx`)
+  } catch {
+    ElMessage.error('No se pudo descargar. Inténtalo otra vez.')
+  } finally {
+    bajando.value = false
+  }
 }
 
 const guardando = ref(false)
@@ -115,7 +151,7 @@ const otras = computed(() => cuentas.value.filter((c) => c.activo && c.id !== el
 const destino = computed(() => otras.value.find((c) => c.id === mov.value.destino_id))
 const otraMoneda = computed(() => mov.value.tipo === 'transferencia' && destino.value && destino.value.moneda_id !== actual.value.moneda_id)
 function abrirMovimiento() {
-  mov.value = { tipo: 'ingreso', fecha: hoy.value, monto: null, concepto: '', operacion: '', destino_id: null, monto_destino: null }
+  mov.value = { tipo: 'ingreso', fecha: hoy.value, monto: null, concepto: '', operacion: '', fecha_valor: null, origen: '', referencia: '', destino_id: null, monto_destino: null }
   errores.value = {}
   movVisible.value = true
 }
@@ -133,6 +169,33 @@ async function guardarMovimiento() {
   } catch (e) {
     errores.value = e?.response?.data?.errors || {}
     ElMessage.error(primerError(e, 'No se pudo registrar.'))
+  } finally {
+    guardando.value = false
+  }
+}
+// ---------- Fecha de valor, origen y referencia ----------
+const datosVisible = ref(false)
+const datosDe = ref(null)
+const datos = ref({})
+function abrirDatos(row) {
+  datosDe.value = row
+  datos.value = { fecha_valor: row.fecha_valor, origen: row.origen || '', referencia: row.referencia || '' }
+  errores.value = {}
+  datosVisible.value = true
+}
+async function guardarDatos() {
+  guardando.value = true
+  errores.value = {}
+  try {
+    const r = await completarMovimiento(datosDe.value.clase === 'pago' ? 'pago' : 'mano', datosDe.value.id, datos.value)
+    ElMessage.success(r.message)
+    datosVisible.value = false
+    const p = pagina.value
+    await cargarMovimientos()
+    pagina.value = p
+  } catch (e) {
+    errores.value = e?.response?.data?.errors || {}
+    ElMessage.error(primerError(e, 'No se pudo guardar.'))
   } finally {
     guardando.value = false
   }
@@ -204,41 +267,51 @@ onMounted(cargar)
       </div>
 
       <section v-if="actual" class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
-        <header class="flex flex-wrap items-center gap-3 px-4 py-3">
+        <header class="flex flex-wrap items-center gap-2 px-4 py-3">
           <div class="mr-auto">
-            <b>{{ actual.banco }} {{ actual.numero }}</b>
+            <b>MOVIMIENTOS DE CUENTAS</b>
             <div class="text-xs text-gray-500">
-              Saldo inicial {{ actual.moneda }} {{ dinero(actual.saldo_inicial) }} al {{ fechaCorta(actual.saldo_fecha) }}<template v-if="actual.cci"> · CCI {{ actual.cci }}</template>
+              Moneda {{ actual.moneda_codigo }} · saldo inicial {{ actual.moneda }} {{ dinero(actual.saldo_inicial) }} al {{ fechaCorta(actual.saldo_fecha) }}<template v-if="actual.cci"> · CCI {{ actual.cci }}</template>
             </div>
           </div>
-          <el-date-picker v-model="rango" type="daterange" size="small" value-format="YYYY-MM-DD" format="DD/MM/YYYY" class="!w-64 !grow-0" range-separator="a"
-            start-placeholder="Últimos 90 días" end-placeholder="hasta hoy" @change="cargarMovimientos" />
-          <template v-if="edita">
-            <el-button v-if="actual.activo" size="small" type="primary" :icon="Plus" data-nuevo-movimiento @click="abrirMovimiento">Registrar movimiento</el-button>
-          </template>
+          <el-select :model-value="elegida" size="small" class="!w-52" aria-label="Seleccionar cuenta" data-elegir-cuenta @change="elegir">
+            <el-option v-for="c in cuentas" :key="c.id" :value="c.id" :label="`${c.banco} ${c.numero}`" />
+          </el-select>
+          <el-date-picker v-model="rango" type="daterange" size="small" value-format="YYYY-MM-DD" format="DD/MM/YYYY" class="!w-56 !grow-0" range-separator="a"
+            :start-placeholder="detalle ? fechaCorta(detalle.desde) : 'Desde'" :end-placeholder="detalle ? fechaCorta(detalle.hasta) : 'Hasta'" @change="cargarMovimientos" />
+          <div class="flex gap-2">
+            <el-button size="small" :icon="Download" :loading="bajando" :disabled="!detalle" class="!ml-0" data-bajar-movimientos @click="bajar">Excel</el-button>
+            <template v-if="edita && actual.activo">
+              <el-button size="small" :icon="Upload" class="!ml-0" data-subir-excel @click="subirVisible = true">Subir Excel</el-button>
+              <el-button size="small" type="primary" :icon="Plus" class="!ml-0" data-nuevo-movimiento @click="abrirMovimiento">Registrar movimiento</el-button>
+            </template>
+          </div>
         </header>
-        <el-table v-loading="cargandoMov" :data="detalle?.data || []" row-key="clave" class="tabla-excel" size="small" border :empty-text="cargandoMov ? ' ' : 'Sin movimientos en estas fechas.'" data-tabla-movimientos>
-          <el-table-column label="FECHA" width="95"><template #default="{ row }">{{ fechaCorta(row.fecha) }}</template></el-table-column>
-          <el-table-column label="DETALLE" min-width="260">
+        <el-table v-loading="cargandoMov" :data="filas" row-key="clave" class="tabla-excel" size="small" border empty-text=" " :span-method="unir" :row-class-name="({ row }) => (row.fijo ? `fila-${row.fijo}` : '')" data-tabla-movimientos>
+          <el-table-column label="FECHA DE OPERACIÓN" width="88"><template #default="{ row }"><b v-if="row.fijo">{{ row.texto }}</b><template v-else>{{ fechaCorta(row.fecha) }}</template></template></el-table-column>
+          <el-table-column label="FECHA DE VALOR" width="86"><template #default="{ row }">{{ row.fijo ? '' : fechaCorta(row.fecha_valor) }}</template></el-table-column>
+          <el-table-column label="ORIGEN" min-width="88"><template #default="{ row }"><div class="leading-tight">{{ row.origen }}</div></template></el-table-column>
+          <el-table-column label="CONCEPTO" min-width="190">
             <template #default="{ row }"><div class="leading-tight">{{ row.detalle }}</div><div class="text-xs text-gray-500">{{ row.por }}</div></template>
           </el-table-column>
-          <el-table-column label="N.º DE OPERACIÓN" width="140"><template #default="{ row }"><span class="font-mono">{{ row.operacion || '—' }}</span></template></el-table-column>
-          <el-table-column label="CARGO" width="120" align="right"><template #default="{ row }"><span v-if="row.sale !== null" class="text-red-600">{{ dinero(row.sale) }}</span></template></el-table-column>
-          <el-table-column label="ABONO" width="120" align="right"><template #default="{ row }"><span v-if="row.entra !== null" class="text-green-600">{{ dinero(row.entra) }}</span></template></el-table-column>
-          <el-table-column label="SALDO" width="130" align="right"><template #default="{ row }"><b :class="row.saldo < 0 ? 'text-red-600' : ''">{{ dinero(row.saldo) }}</b></template></el-table-column>
-          <el-table-column v-if="edita" label="" width="150" align="center">
+          <el-table-column label="NÚMERO DE OPERACIÓN" min-width="100"><template #default="{ row }"><div class="font-mono leading-tight">{{ row.operacion || '—' }}</div></template></el-table-column>
+          <el-table-column label="REFERENCIA" min-width="98"><template #default="{ row }"><div class="leading-tight">{{ row.referencia }}</div></template></el-table-column>
+          <el-table-column label="CARGO" width="95" align="right"><template #default="{ row }"><component :is="row.fijo ? 'b' : 'span'" v-if="row.sale !== null" class="text-red-600">{{ dinero(row.sale) }}</component></template></el-table-column>
+          <el-table-column label="ABONO" width="95" align="right"><template #default="{ row }"><component :is="row.fijo ? 'b' : 'span'" v-if="row.entra !== null" class="text-green-600">{{ dinero(row.entra) }}</component></template></el-table-column>
+          <el-table-column label="SALDO" width="105" align="right"><template #default="{ row }"><b :class="row.saldo < 0 ? 'text-red-600' : ''">{{ dinero(row.saldo) }}</b></template></el-table-column>
+          <el-table-column v-if="edita" label="" width="100" align="center">
             <template #default="{ row }">
-              <span v-if="row.clase === 'pago'" class="text-xs text-gray-400">Se anula en Pagar</span>
-              <el-link v-else type="danger" class="!text-xs" :data-anular="row.clave" @click="anular(row)">Anular</el-link>
+              <div v-if="!row.fijo" class="flex justify-center gap-2">
+                <el-link type="primary" class="!text-xs" :data-completar="row.clave" @click="abrirDatos(row)">Editar</el-link>
+                <el-link v-if="row.clase !== 'pago'" type="danger" class="!text-xs" :data-anular="row.clave" @click="anular(row)">Anular</el-link>
+              </div>
             </template>
           </el-table-column>
         </el-table>
-        <footer v-if="detalle" class="flex flex-wrap gap-x-6 gap-y-1 px-4 py-3 text-sm" data-resumen>
-          <span>Saldo anterior: <b>{{ actual.moneda }} {{ dinero(detalle.saldo_anterior) }}</b></span>
-          <span>Cargos: <b class="text-red-600">{{ dinero(detalle.sale) }}</b></span>
-          <span>Abonos: <b class="text-green-600">{{ dinero(detalle.entra) }}</b></span>
-          <span>Saldo al {{ fechaCorta(detalle.hasta) }}: <b>{{ actual.moneda }} {{ dinero(detalle.saldo_final) }}</b></span>
-        </footer>
+        <p v-if="detalle && !detalle.data.length" class="px-4 py-3 text-center text-sm text-gray-500" data-sin-movimientos>Sin movimientos en estas fechas.</p>
+        <div v-if="(detalle?.data.length || 0) > POR_PAGINA" class="flex justify-end px-4 py-3">
+          <el-pagination v-model:current-page="pagina" :page-size="POR_PAGINA" :total="detalle.data.length" layout="total, prev, pager, next" data-paginas />
+        </div>
       </section>
     </div>
 
@@ -285,11 +358,14 @@ onMounted(cargar)
                 <el-option v-for="c in otras" :key="c.id" :value="c.id" :label="`${c.banco} · ${c.numero} · ${c.moneda} ${dinero(c.saldo)}`" />
               </el-select>
             </el-form-item>
-            <el-form-item label="Fecha" :error="err('fecha')"><el-date-picker v-model="mov.fecha" type="date" value-format="YYYY-MM-DD" format="DD/MM/YYYY" :disabled-date="futura" :clearable="false" class="!w-full" /></el-form-item>
+            <el-form-item label="Fecha de operación" :error="err('fecha')"><el-date-picker v-model="mov.fecha" type="date" value-format="YYYY-MM-DD" format="DD/MM/YYYY" :disabled-date="futura" :clearable="false" class="!w-full" /></el-form-item>
             <el-form-item :label="`Monto (${actual.moneda})`" :error="err('monto')"><el-input-number v-model="mov.monto" :min="0" :precision="2" :controls="false" class="!w-full" data-monto /></el-form-item>
             <el-form-item v-if="otraMoneda" :label="`Cuánto entró (${destino.moneda})`" :error="err('monto_destino')"><el-input-number v-model="mov.monto_destino" :min="0" :precision="2" :controls="false" class="!w-full" /></el-form-item>
-            <el-form-item label="De qué es" :error="err('concepto')" class="sm:col-span-2"><el-input v-model="mov.concepto" maxlength="200" data-concepto /></el-form-item>
+            <el-form-item label="Concepto" :error="err('concepto')" class="sm:col-span-2"><el-input v-model="mov.concepto" maxlength="200" data-concepto /></el-form-item>
             <el-form-item label="N.º de operación (opcional)" :error="err('operacion')"><el-input v-model="mov.operacion" maxlength="40" /></el-form-item>
+            <el-form-item label="Fecha de valor (opcional)" :error="err('fecha_valor')"><el-date-picker v-model="mov.fecha_valor" type="date" value-format="YYYY-MM-DD" format="DD/MM/YYYY" placeholder="La misma" class="!w-full" /></el-form-item>
+            <el-form-item label="Origen (opcional)" :error="err('origen')"><el-input v-model="mov.origen" maxlength="60" data-origen /></el-form-item>
+            <el-form-item label="Referencia (opcional)" :error="err('referencia')"><el-input v-model="mov.referencia" maxlength="60" data-referencia /></el-form-item>
           </div>
         </el-form>
       </template>
@@ -298,6 +374,24 @@ onMounted(cargar)
         <el-button type="primary" :loading="guardando" data-guardar-movimiento @click="guardarMovimiento">Registrar</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="datosVisible" title="Editar movimiento" width="min(460px, 94vw)">
+      <template v-if="datosDe">
+        <p class="mb-3 text-sm"><b>{{ datosDe.detalle }}</b> · {{ fechaCorta(datosDe.fecha) }}</p>
+        <el-form label-position="top" @submit.prevent>
+          <el-form-item label="Fecha de valor" :error="err('fecha_valor')"><el-date-picker v-model="datos.fecha_valor" type="date" value-format="YYYY-MM-DD" format="DD/MM/YYYY" placeholder="La misma de la operación" class="!w-full" /></el-form-item>
+          <el-form-item label="Origen" :error="err('origen')"><el-input v-model="datos.origen" maxlength="60" data-origen-editar /></el-form-item>
+          <el-form-item label="Referencia" :error="err('referencia')"><el-input v-model="datos.referencia" maxlength="60" data-referencia-editar /></el-form-item>
+        </el-form>
+        <p class="text-xs text-gray-500">El monto, la fecha y el número de operación no se cambian aquí: si están mal, se anula {{ datosDe.clase === 'pago' ? 'el pago en «Pagar a proveedores»' : 'el movimiento' }} y se registra otra vez.</p>
+      </template>
+      <template #footer>
+        <el-button @click="datosVisible = false">Cancelar</el-button>
+        <el-button type="primary" :loading="guardando" data-guardar-datos @click="guardarDatos">Guardar</el-button>
+      </template>
+    </el-dialog>
+
+    <SubirMovimientos v-if="edita" v-model="subirVisible" :cuenta="actual" @guardado="cargar" />
   </div>
 </template>
 
@@ -308,6 +402,10 @@ onMounted(cargar)
   font-weight: 600;
   font-size: 11px;
   line-height: 1.2;
+}
+.tabla-excel :deep(.fila-inicial td.el-table__cell),
+.tabla-excel :deep(.fila-final td.el-table__cell) {
+  background-color: color-mix(in srgb, var(--el-text-color-primary) 9%, var(--el-bg-color)) !important;
 }
 .tabla-excel :deep(.fila-elegida td.el-table__cell) {
   background-color: color-mix(in srgb, var(--el-color-primary) 12%, transparent) !important;
