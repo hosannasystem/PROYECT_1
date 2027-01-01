@@ -25,3 +25,17 @@ export function guardarIngreso(quien, id, datos) {
 export function anularIngreso(quien, id, motivo) {
   return request({ url: `${base(quien)}/${id}/anular`, method: 'post', data: { motivo } })
 }
+
+/** { ingreso, partes, pagos, cuentas } */
+export function pagosDeIngreso(quien, id) {
+  return request({ url: `${base(quien)}/${id}/pagos`, method: 'get' })
+}
+
+/** datos: { parte: 'corriente' | 'detraccion', monto, fecha, cuenta_empresa_id, monto_cuenta, operacion, otro }. Con 409 y «parecido»: ya hay un abono igual; se repite con otro = true. */
+export function registrarPagoIngreso(quien, id, datos) {
+  return request({ url: `${base(quien)}/${id}/pagos`, method: 'post', data: datos })
+}
+
+export function anularPagoIngreso(quien, id, pago, motivo) {
+  return request({ url: `${base(quien)}/${id}/pagos/${pago}/anular`, method: 'post', data: { motivo } })
+}

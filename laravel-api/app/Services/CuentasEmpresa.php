@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\DB;
  * gerente y el administrador corporativo; Tesorería las ve y registra lo que
  * entra y sale. Lo que pasa de una a otra: TransferenciasCuenta.
  * Saldo = saldo inicial + lo que se movió desde esa fecha: lo escrito a mano
- * (movimientos_cuenta) y los pagos a proveedores (pagos_proveedor). Lo
+ * o cobrado a un cliente (movimientos_cuenta) y los pagos a proveedores (pagos_proveedor). Lo
  * anterior a esa fecha ya está dentro del saldo inicial y no se cuenta.
  */
 class CuentasEmpresa
@@ -70,12 +70,13 @@ class CuentasEmpresa
         $todos = fn () => DB::query()->fromSub(self::movimientos($c->empresa_id, $c->id), 'm');
         $saldo = $anterior = round((float) $c->saldo_inicial + (float) $todos()->where('fecha', '<', $desde)->sum('importe'), 2);
         $filas = $todos()->whereBetween('fecha', [$desde, $hasta])->orderBy('fecha')->orderBy('creado')->orderByRaw("clase = 'pago'")->orderBy('ref')->get();
+        $clientes = DB::table('ingresos as i')->join('clientes as c', 'c.id', '=', 'i.cliente_id')->whereIntegerInRaw('i.id', $filas->pluck('ingreso_id')->filter()->unique())->pluck('c.razon_social', 'i.id');
         $comprobantes = Comprobante::with(['proveedor:id,razon_social', 'orden.tipoOrden:id,nombre', 'orden.items'])->findMany($filas->pluck('comprobante_id')->filter()->unique())->keyBy('id');
-        $filas = $filas->map(function ($m) use (&$saldo, $comprobantes) {
+        $filas = $filas->map(function ($m) use (&$saldo, $comprobantes, $clientes) {
             $saldo = round($saldo + (float) $m->importe, 2);
             $k = $comprobantes->get($m->comprobante_id);
 
-            return ['clave' => $m->clase.$m->ref, 'clase' => $m->clase, 'id' => $m->ref, 'fecha' => $m->fecha, 'fecha_valor' => $m->fecha_valor ?? $m->fecha, 'origen' => $m->origen, 'referencia' => $m->referencia, 'comision' => (bool) $m->de_transferencia, 'detalle' => $k ? self::concepto($k, $m->detalle) : $m->detalle, 'proveedor' => $k?->proveedor->razon_social, 'operacion' => $m->operacion, 'por' => $m->por,
+            return ['clave' => $m->clase.$m->ref, 'clase' => $m->clase, 'id' => $m->ref, 'fecha' => $m->fecha, 'fecha_valor' => $m->fecha_valor ?? $m->fecha, 'origen' => $m->origen, 'referencia' => $m->referencia, 'comision' => (bool) $m->de_transferencia, 'detalle' => $k ? self::concepto($k, $m->detalle) : $m->detalle, 'proveedor' => $k?->proveedor->razon_social ?? $clientes[$m->ingreso_id] ?? null, 'cobro' => $m->ingreso_id !== null, 'operacion' => $m->operacion, 'por' => $m->por,
                 'entra' => $m->importe > 0 ? (float) $m->importe : null, 'sale' => $m->importe > 0 ? null : -(float) $m->importe, 'saldo' => $saldo];
         });
 
@@ -130,6 +131,7 @@ class CuentasEmpresa
         DB::transaction(function () use ($quien, $id, $motivo) {
             $m = MovimientoCuenta::where('empresa_id', $quien->empresa_id)->lockForUpdate()->find($id) ?? abort(404, 'Ese movimiento no existe.');
             abort_if($m->anulado_en !== null, 409, 'Ese movimiento ya está anulado.');
+            abort_if($m->ingreso_id !== null, 409, 'Es el pago de un cliente: se anula desde «Ingresos».');
             abort_if($m->transferencia_id !== null, 409, 'Esta comisión se anula junto con su transferencia.');
             $m->tipo === 'transferencia' ? TransferenciasCuenta::exigir($quien) : abort_unless(self::edita($quien), 403, 'Los ingresos y egresos los anula Tesorería.');
             MovimientoCuenta::where('id', $m->id)->orWhere('transferencia_id', $m->id)->get()->each(fn ($x) => $x->forceFill(['anulado_en' => now(), 'anulado_motivo' => $motivo, 'anulado_nombre' => TransferenciasCuenta::firma($quien)['registrado_nombre']])->save());
@@ -168,13 +170,13 @@ class CuentasEmpresa
         $mano = fn (string $cuenta) => DB::table('movimientos_cuenta as x')->join('cuentas_empresa as c', 'c.id', '=', "x.$cuenta")->leftJoin('cuentas_empresa as o', 'o.id', '=', $cuenta === 'destino_id' ? 'x.cuenta_empresa_id' : 'x.destino_id')
             ->where('x.empresa_id', $empresaId)->whereNull('x.anulado_en')->whereColumn('x.fecha', '>=', 'c.saldo_fecha')->when($cuentaId, fn ($q) => $q->where('c.id', $cuentaId));
         $columnas = 'c.id as cuenta_id, x.id as ref, x.fecha, x.fecha_valor, x.origen, x.referencia, x.operacion, x.registrado_nombre as por, x.created_at as creado';
-        $sin = 'null::bigint as comprobante_id, x.transferencia_id is not null as de_transferencia';
+        $sin = 'null::bigint as comprobante_id, x.ingreso_id, x.transferencia_id is not null as de_transferencia';
 
         return $mano('cuenta_empresa_id')->selectRaw("$columnas, $sin, x.tipo as clase, x.concepto || CASE WHEN o.id IS NULL THEN '' ELSE ' (A '||o.banco||' '||o.numero||')' END as detalle, CASE WHEN x.tipo = 'ingreso' THEN x.monto ELSE -x.monto END as importe")
             ->unionAll($mano('destino_id')->selectRaw("$columnas, $sin, 'recibida' as clase, x.concepto || ' (DE '||o.banco||' '||o.numero||')' as detalle, x.monto_destino as importe"))
             ->unionAll(DB::table('pagos_proveedor as x')->join('cuentas_empresa as c', 'c.id', '=', 'x.cuenta_empresa_id')
                 ->where('x.empresa_id', $empresaId)->whereNull('x.anulado_en')->whereColumn('x.fecha', '>=', 'c.saldo_fecha')->when($cuentaId, fn ($q) => $q->where('c.id', $cuentaId))
-                ->selectRaw("$columnas, x.comprobante_id, false as de_transferencia, 'pago' as clase, CASE WHEN x.tipo = 'detraccion' THEN 'DETRACCIÓN' ELSE 'PAGO' END as detalle, -x.monto_cuenta as importe"));
+                ->selectRaw("$columnas, x.comprobante_id, null::bigint as ingreso_id, false as de_transferencia, 'pago' as clase, CASE WHEN x.tipo = 'detraccion' THEN 'DETRACCIÓN' ELSE 'PAGO' END as detalle, -x.monto_cuenta as importe"));
     }
 
     /** Desde cuándo se muestran los movimientos si no se elige: los últimos 90 días. */

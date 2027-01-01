@@ -7,6 +7,7 @@ import { descargarArchivo } from '@/utils/descargarArchivo'
 import { fechaCorta } from '@/utils/requerimiento'
 import { dinero } from '@/utils/orden'
 import QuienRegistraIngresos from './QuienRegistraIngresos.vue'
+import PagosIngreso from './PagosIngreso.vue'
 
 /**
  * «Ingresos»: las ventas de la empresa, con el modelo del usuario. Se escribe
@@ -14,7 +15,7 @@ import QuienRegistraIngresos from './QuienRegistraIngresos.vue'
  */
 const props = defineProps({ quien: { type: String, required: true } }) // 'empleado' | 'staff'
 
-const COLOR = { pendiente: 'warning', vencido: 'danger', anulado: 'info' }
+const COLOR = { pendiente: 'warning', vencido: 'danger', parcial: 'primary', pagado: 'success', anulado: 'info' }
 const datos = ref(null)
 const cargando = ref(true)
 const fechas = ref(null)
@@ -131,6 +132,14 @@ async function anular(row) {
   cargar(datos.value.pagina)
 }
 
+// ---------- Pagos del cliente ----------
+const pagosVisible = ref(false)
+const pagosDe = ref(null)
+function abrirPagos(row) {
+  pagosDe.value = row.id
+  pagosVisible.value = true
+}
+
 /** Fila TOTAL: una línea por moneda, de todo lo encontrado. */
 const suma = (campo) => (datos.value?.totales || []).map((t) => `${t.moneda} ${dinero(t[campo])}`)
 
@@ -163,8 +172,8 @@ onMounted(() => cargar())
         <el-button data-atajo="anterior" @click="atajo('anterior')">Mes anterior</el-button>
         <el-button data-atajo="año" @click="atajo('año')">Este año</el-button>
       </el-button-group>
-      <el-select v-model="filtro.estado" clearable placeholder="Todos los estados" class="!w-44" data-filtro="estado" @change="cargar()">
-        <el-option v-for="(t, k) in datos?.estados || {}" :key="k" :value="k" :label="t" />
+      <el-select v-model="filtro.estado" clearable placeholder="Todos los estados" class="!w-52" data-filtro="estado" @change="cargar()">
+        <el-option v-for="(t, k) in datos?.filtros || {}" :key="k" :value="k" :label="t" />
       </el-select>
       <el-button v-if="hayFiltros" link type="primary" data-limpiar @click="limpiar">Limpiar filtros</el-button>
     </div>
@@ -172,41 +181,48 @@ onMounted(() => cargar())
     <section v-loading="cargando" class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
       <el-table :data="datos?.data || []" row-key="id" class="tabla-excel" size="small" border :empty-text="cargando ? ' ' : hayFiltros ? 'No hay ingresos con estos filtros.' : 'Todavía no hay ingresos.'" data-tabla-ingresos>
         <el-table-column label="ÍTEM" width="48" align="center" prop="item" />
-        <el-table-column label="DESCRIPCIÓN" min-width="128">
+        <el-table-column label="DESCRIPCIÓN" min-width="108">
           <template #default="{ row }"><div class="leading-tight">{{ row.descripcion }}</div><div class="text-[11px] leading-tight text-gray-500">{{ row.tipo_texto }}</div></template>
         </el-table-column>
         <el-table-column label="CLIENTE" align="center">
           <el-table-column label="RUC" width="96" prop="documento" />
-          <el-table-column label="RAZÓN SOCIAL" min-width="100"><template #default="{ row }"><div class="leading-tight">{{ row.cliente }}</div></template></el-table-column>
+          <el-table-column label="RAZÓN SOCIAL" min-width="88"><template #default="{ row }"><div class="leading-tight">{{ row.cliente }}</div></template></el-table-column>
         </el-table-column>
-        <el-table-column label="FACTURA" width="80"><template #default="{ row }">{{ row.factura || '—' }}</template></el-table-column>
+        <el-table-column label="FACTURA" width="76"><template #default="{ row }">{{ row.factura || '—' }}</template></el-table-column>
         <el-table-column label="FECHA DE EMISIÓN" width="80"><template #default="{ row }">{{ fechaCorta(row.fecha_emision) }}</template></el-table-column>
-        <el-table-column label="FECHA DE VENCIMIENTO" width="96"><template #default="{ row }"><span :class="row.estado === 'vencido' ? 'text-red-600' : ''">{{ row.fecha_vencimiento ? fechaCorta(row.fecha_vencimiento) : '—' }}</span></template></el-table-column>
+        <el-table-column label="FECHA DE VENCIMIENTO" width="96"><template #default="{ row }"><span :class="row.atrasado ? 'text-red-600' : ''">{{ row.fecha_vencimiento ? fechaCorta(row.fecha_vencimiento) : '—' }}</span></template></el-table-column>
         <el-table-column label="MONTO" align="center">
-          <el-table-column v-for="[c, t] in [['total', 'TOTAL DE FACTURA'], ['corriente', 'CORRIENTE'], ['detraccion', 'DETRACCIÓN']]" :key="c" :label="t" width="94" align="right">
-            <template #default="{ row }"><component :is="c === 'total' ? 'b' : 'span'" v-if="row[c] !== null">{{ row.moneda }} {{ dinero(row[c]) }}</component><template v-else>—</template></template>
+          <el-table-column v-for="[c, t] in [['total', 'TOTAL DE FACTURA'], ['corriente', 'CORRIENTE'], ['detraccion', 'DETRACCIÓN']]" :key="c" :label="t" :width="c === 'total' ? 99 : 92" align="right">
+            <template #default="{ row }"><component :is="c === 'total' ? 'b' : 'span'" v-if="row[c] !== null">{{ row.moneda }} {{ dinero(row[c]) }}</component><template v-else>—</template>
+              <div v-if="row.pagos && c !== 'total' && row[c]" class="text-[11px] leading-tight" :class="row[`falta_${c}`] > 0 ? 'text-amber-600' : 'text-green-600'">{{ row[`falta_${c}`] > 0 ? `falta ${dinero(row[`falta_${c}`])}` : 'pagado' }}</div></template>
           </el-table-column>
         </el-table-column>
-        <el-table-column label="ESTADO" width="96" align="center">
-          <template #default="{ row }"><el-tag size="small" :type="COLOR[row.estado]" :title="row.anulado_motivo ? `${row.anulado_motivo} (${row.anulado_nombre})` : ''">{{ datos.estados[row.estado] }}</el-tag></template>
+        <el-table-column label="ESTADO Y FECHA DE PAGO" width="113" align="center">
+          <template #default="{ row }"><el-tag size="small" :type="COLOR[row.estado]" :title="row.anulado_motivo ? `${row.anulado_motivo} (${row.anulado_nombre})` : ''">{{ datos.estados[row.estado] }}</el-tag><div v-if="row.fecha_pago" class="text-[11px] leading-tight text-gray-500">{{ fechaCorta(row.fecha_pago) }}</div></template>
         </el-table-column>
-        <el-table-column v-if="realiza" label="" width="72" align="center">
+        <el-table-column label="PAGO" width="90" align="center">
           <template #default="{ row }">
             <div v-if="row.estado !== 'anulado'" class="flex flex-col items-center leading-tight">
-              <el-link type="primary" class="!text-xs" :data-modificar="row.id" @click="abrir(row)">Modificar</el-link>
-              <el-link type="danger" class="!text-xs" :data-anular="row.id" @click="anular(row)">Anular</el-link>
+              <el-link v-if="row.pagos || realiza" type="success" class="!text-xs !font-semibold" :data-pagar="row.id" @click="abrirPagos(row)">{{ realiza && row.falta > 0 ? 'Registrar pago' : 'Ver pagos' }}</el-link>
+              <!-- Con pagos ya no se cambia: primero se anulan sus pagos. -->
+              <template v-if="realiza && !row.pagos">
+                <el-link type="primary" class="!text-xs" :data-modificar="row.id" @click="abrir(row)">Modificar</el-link>
+                <el-link type="danger" class="!text-xs" :data-anular="row.id" @click="anular(row)">Anular</el-link>
+              </template>
             </div>
           </template>
         </el-table-column>
       </el-table>
       <div v-if="datos?.total" class="flex flex-wrap items-center justify-end gap-x-6 gap-y-1 bg-gray-100 px-4 py-2 text-sm dark:bg-gray-800" data-totales>
         <b class="mr-auto">TOTAL ({{ datos.total }} {{ datos.total === 1 ? 'ingreso' : 'ingresos' }})</b>
-        <span v-for="[c, t] in [['total', 'Total de factura'], ['corriente', 'Corriente'], ['detraccion', 'Detracción']]" :key="c">{{ t }}: <b :data-suma="c">{{ suma(c).join(' + ') }}</b></span>
+        <span v-for="[c, t] in [['total', 'Total de factura'], ['corriente', 'Corriente'], ['detraccion', 'Detracción'], ['cobrado', 'Cobrado'], ['falta', 'Falta cobrar']]" :key="c">{{ t }}: <b :data-suma="c">{{ suma(c).join(' + ') }}</b></span>
       </div>
       <div v-if="(datos?.total || 0) > datos?.por_pagina" class="flex justify-end px-4 py-3">
         <el-pagination :current-page="datos.pagina" :page-size="datos.por_pagina" :total="datos.total" layout="total, prev, pager, next, jumper" data-paginas @current-change="cargar" />
       </div>
     </section>
+
+    <PagosIngreso v-model="pagosVisible" :quien="quien" :ingreso-id="pagosDe" :realiza="realiza" :hoy="datos?.hoy" @cambio="cargar(datos.pagina)" />
 
     <el-dialog v-model="visible" :title="id ? 'Modificar ingreso' : 'Insertar ítem'" width="min(680px, 94vw)" top="6vh" :close-on-click-modal="false">
       <el-form label-position="top" @submit.prevent>

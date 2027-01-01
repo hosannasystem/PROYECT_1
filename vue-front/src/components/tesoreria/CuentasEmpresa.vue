@@ -15,7 +15,7 @@ import PasarEntreCuentas from './PasarEntreCuentas.vue'
  * modelo del usuario, que también se baja y se sube en Excel. Las crean el gerente y el administrador corporativo;
  * Tesorería anota ingresos y egresos. Entre cuentas pasa dinero quien
  * configure el gerente. Los pagos a proveedores
- * entran solos desde «Pagar a proveedores».
+ * entran solos desde «Pagar a proveedores» y los de clientes, desde «Ingresos».
  */
 const props = defineProps({ quien: { type: String, required: true } }) // 'empleado' | 'staff'
 
@@ -212,7 +212,7 @@ async function configurar(por) {
   cargar()
 }
 const esTransferencia = (row) => ['transferencia', 'recibida'].includes(row.clase)
-const seAnula = (row) => row.clase !== 'pago' && !row.comision && (esTransferencia(row) ? transfiere.value : edita.value)
+const seAnula = (row) => row.clase !== 'pago' && !row.comision && !row.cobro && (esTransferencia(row) ? transfiere.value : edita.value)
 async function anular(row) {
   let motivo
   try {
@@ -240,7 +240,7 @@ onMounted(cargar)
       <div>
         <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Cuentas de la empresa</h2>
         <p class="text-sm text-gray-500 dark:text-gray-400">
-          Elige una cuenta para ver sus abonos (lo que entró) y sus cargos (lo que salió). Los pagos a proveedores se suman solos al saldo usado.
+          Elige una cuenta para ver sus abonos (lo que entró) y sus cargos (lo que salió). Los pagos a proveedores y los pagos de clientes entran solos.
         </p>
       </div>
       <el-button v-if="administra" type="primary" :icon="Plus" data-nueva-cuenta @click="abrirCuenta(null)">Nueva cuenta</el-button>
