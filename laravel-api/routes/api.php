@@ -976,6 +976,9 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::post('/', [IngresosController::class, 'store']);
         Route::put('/{ingreso}', [IngresosController::class, 'update'])->whereNumber('ingreso');
         Route::post('/{ingreso}/anular', [IngresosController::class, 'anular'])->whereNumber('ingreso');
+        Route::get('/{ingreso}/pagos', [IngresosController::class, 'pagos'])->whereNumber('ingreso');
+        Route::post('/{ingreso}/pagos', [IngresosController::class, 'pagar'])->whereNumber('ingreso');
+        Route::post('/{ingreso}/pagos/{pago}/anular', [IngresosController::class, 'anularPago'])->whereNumber(['ingreso', 'pago']);
     });
     // «Reporte de pagos»: también Contabilidad (lo revisa el controlador).
     Route::middleware($mw)->prefix("$actor/reporte-pagos")->group(function () {

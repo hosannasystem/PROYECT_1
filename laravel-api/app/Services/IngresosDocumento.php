@@ -17,11 +17,11 @@ class IngresosDocumento
     {
         $libro = new Spreadsheet;
         $t = fn (string $titulo, int $ancho, string $clase = 'texto') => ['titulo' => $titulo, 'ancho' => $ancho, 'clase' => $clase];
-        $montos = [$t('TOTAL DE FACTURA', 9, 'dinero'), $t('CORRIENTE', 9, 'dinero'), $t('DETRACCIÓN', 9, 'dinero')];
-        $suma = fn (array $x) => [$x['total'], $x['corriente'], $x['detraccion']];
+        $montos = [$t('TOTAL DE FACTURA', 9, 'dinero'), $t('CORRIENTE', 9, 'dinero'), $t('DETRACCIÓN', 9, 'dinero'), $t('COBRADO', 9, 'dinero'), $t('FALTA COBRAR', 9, 'dinero')];
+        $suma = fn (array $x) => [$x['total'], $x['corriente'], $x['detraccion'], $x['cobrado'], $x['falta']];
         $hojas = [
-            'INGRESOS' => [[$t('ÍTEM', 6, 'numero'), $t('TIPO', 13), $t('DESCRIPCIÓN', 28), $t('RUC O DNI', 8), $t('RAZÓN SOCIAL', 22), $t('FACTURA', 8), $t('FECHA DE EMISIÓN', 7, 'fecha'), $t('FECHA DE VENCIMIENTO', 8, 'fecha'), $t('MONEDA', 5), ...$montos, $t('ESTADO', 7), $t('MOTIVO DE ANULACIÓN', 14), $t('REGISTRÓ', 14)],
-                $d['data']->map(fn ($x) => [$x['item'], $x['tipo_texto'], $x['descripcion'], $x['documento'], $x['cliente'], $x['factura'], $x['fecha_emision'], $x['fecha_vencimiento'], $x['moneda'], ...$suma($x), Ingresos::ESTADOS[$x['estado']], $x['anulado_motivo'], $x['registrado']])->all(),
+            'INGRESOS' => [[$t('ÍTEM', 6, 'numero'), $t('TIPO', 13), $t('DESCRIPCIÓN', 28), $t('RUC O DNI', 8), $t('RAZÓN SOCIAL', 22), $t('FACTURA', 8), $t('FECHA DE EMISIÓN', 7, 'fecha'), $t('FECHA DE VENCIMIENTO', 8, 'fecha'), $t('MONEDA', 5), ...$montos, $t('ESTADO', 8), $t('FECHA DEL ÚLTIMO PAGO', 7, 'fecha'), $t('MOTIVO DE ANULACIÓN', 14), $t('REGISTRÓ', 14)],
+                $d['data']->map(fn ($x) => [$x['item'], $x['tipo_texto'], $x['descripcion'], $x['documento'], $x['cliente'], $x['factura'], $x['fecha_emision'], $x['fecha_vencimiento'], $x['moneda'], ...$suma($x), Ingresos::ESTADOS[$x['estado']], $x['fecha_pago'], $x['anulado_motivo'], $x['registrado']])->all(),
                 $d['totales']->map(fn ($x) => ['TOTAL', null, null, null, null, null, null, null, $x['moneda'], ...$suma($x)])->all()],
         ];
         if ($d['clientes']->isNotEmpty()) {
