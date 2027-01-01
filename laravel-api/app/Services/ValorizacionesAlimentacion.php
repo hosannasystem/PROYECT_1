@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AlimentacionFlujo;
 use App\Models\CuentaEmpleado;
+use App\Models\Orden;
 use App\Models\PedidoAlimentacion;
 use App\Models\PedidoAlimentacionDia;
 use App\Models\Proveedor;
@@ -29,7 +30,9 @@ use Illuminate\Validation\ValidationException;
  *   ni cambian su conformidad. Devuelta u observada las suelta; al enviarla otra
  *   vez se calcula de nuevo.
  * - Aprobada, el proveedor la ve en su portal y la aprueba o la observa.
- * - El gerente puede anular una aprobada.
+ * - Con la aprobación del proveedor, Logística genera la orden de servicio
+ *   (OrdenDesdeAlimentacion).
+ * - El gerente puede anular una aprobada, si no tiene orden vigente.
  */
 class ValorizacionesAlimentacion
 {
@@ -94,7 +97,7 @@ class ValorizacionesAlimentacion
         $obras = Proyecto::where('empresa_id', $u->empresa_id)->orderBy('codigo')->get();
         $mias = $obras->filter(fn ($p) => self::elabora($u, $p));
 
-        return ['data' => $base()->with(['proyecto', 'proveedor:id,ruc,razon_social'])->orderByDesc('mes')->orderByDesc('id')->forPage($pagina, self::POR_PAGINA)->get()->map(fn ($v) => self::fila($u, $v))->values(),
+        return ['data' => $base()->with(['proyecto', 'proveedor:id,ruc,razon_social', 'ordenes.tipoOrden'])->orderByDesc('mes')->orderByDesc('id')->forPage($pagina, self::POR_PAGINA)->get()->map(fn ($v) => self::fila($u, $v))->values(),
             'total' => $total, 'pagina' => $pagina, 'por_pagina' => self::POR_PAGINA, 'estados' => Val::ESTADOS, 'pendientes' => self::pendientes($u), 'elabora' => $mias->isNotEmpty(), 'por_valorizar' => self::porValorizar($mias),
             'proyectos' => $obras->map->only(['id', 'codigo', 'nombre'])->values(), 'sin_flujo' => $obras->filter(fn ($p) => AlimentacionFlujo::valorizacionDe($p) === null && PedidoAlimentacion::where('proyecto_id', $p->id)->exists())->pluck('codigo')->values()];
     }
@@ -108,8 +111,9 @@ class ValorizacionesAlimentacion
     {
         return ['id' => $v->id, 'numero' => $v->numero_texto, 'proyecto' => $v->proyecto->codigo, 'proyecto_nombre' => $v->proyecto->nombre, 'proveedor' => $v->proveedor->razon_social, 'ruc' => $v->proveedor->ruc, 'mes' => $v->mes_texto, 'desde' => $v->desde->toDateString(), 'hasta' => $v->hasta->toDateString(),
             'estado' => $v->estado, 'platos' => $v->hoja['platos'], 'total' => $v->total, 'motivo' => $v->motivo, 'version' => $v->version, 'proveedor_aprobo_en' => $v->proveedor_aprobo_en?->toIso8601String(),
+            'orden' => ($o = $v->ordenes->firstWhere('estado', '<>', Orden::ANULADA)) ? ['numero' => $o->numeroConTipo(), 'estado' => Orden::ESTADOS[$o->estado]] : null,
             'falta' => $v->estado === 'enviada' ? Papel::NOMBRES[AlimentacionFlujo::VALORIZACION[$v->opcion]['aprueba']] : null,
-            'aprueba' => $v->estado === 'enviada' && self::leToca($u, $v), 'corrige' => in_array($v->estado, Val::POR_CORREGIR, true) && self::leToca($u, $v), 'anula' => $v->estado === 'aprobada' && $u instanceof User && $u->esGerente()];
+            'aprueba' => $v->estado === 'enviada' && self::leToca($u, $v), 'corrige' => in_array($v->estado, Val::POR_CORREGIR, true) && self::leToca($u, $v), 'anula' => $v->estado === 'aprobada' && ! $o && $u instanceof User && $u->esGerente()];
     }
 
     /** La abierta: la que se corrige sale calculada con lo de hoy. */
@@ -281,13 +285,15 @@ class ValorizacionesAlimentacion
         DB::transaction(fn () => self::soltar(self::porDecidir($u, $id, $version), 'devuelta', 'Devuelta', self::nombre($u), $motivo));
     }
 
-    /** El gerente anula una aprobada; quien la elabora descarta una devuelta u observada. */
+    /** El gerente anula una aprobada que no tenga orden vigente; quien la elabora descarta una devuelta u observada. */
     public static function anular(User|CuentaEmpleado $u, int $id, int $version, string $motivo): void
     {
         DB::transaction(function () use ($u, $id, $version, $motivo) {
             $v = self::bloqueada($u, $id, $version);
             abort_if(in_array($v->estado, ['enviada', 'anulada'], true), 409, $v->estado === 'anulada' ? 'Ya estaba anulada.' : 'Está por aprobar: primero deben devolverla.');
             abort_unless($v->estado === 'aprobada' ? $u instanceof User && $u->esGerente() : self::leToca($u, $v), 403, $v->estado === 'aprobada' ? 'La anula el gerente.' : 'La descarta quien la elabora.');
+            $orden = $v->ordenVigente();
+            abort_if($orden !== null, 409, 'Ya tiene la orden '.$orden?->numeroConTipo().'. Primero Logística debe anular esa orden.');
             self::soltar($v, 'anulada', 'Anulada', self::nombre($u), $motivo);
         });
     }
@@ -326,10 +332,12 @@ class ValorizacionesAlimentacion
     /** Las que le aprobaron; la observada la ve hasta que se la corrijan. */
     public static function delProveedor(Proveedor $prov): array
     {
-        $todas = Val::where('proveedor_id', $prov->id)->whereNotNull('aprobada_en')->with('proyecto')->orderByDesc('mes')->orderByDesc('id')->get();
+        $todas = Val::where('proveedor_id', $prov->id)->whereNotNull('aprobada_en')->with(['proyecto', 'ordenes.tipoOrden'])->orderByDesc('mes')->orderByDesc('id')->get();
 
         return ['data' => $todas->map(fn (Val $v) => ['id' => $v->id, 'numero' => $v->numero_texto, 'obra' => "{$v->proyecto->codigo} — {$v->proyecto->nombre}", 'mes' => $v->mes_texto, 'desde' => $v->desde->toDateString(), 'hasta' => $v->hasta->toDateString(), 'platos' => $v->hoja['platos'], 'total' => $v->total, 'hoja' => $v->hoja, 'version' => $v->version,
-            'situacion' => $s = self::situacion($v), 'motivo' => in_array($s, ['observada', 'anulada'], true) ? $v->motivo : null, 'aprobo_en' => $v->proveedor_aprobo_en?->toIso8601String()])->values(),
+            'situacion' => $s = self::situacion($v), 'motivo' => in_array($s, ['observada', 'anulada'], true) ? $v->motivo : null, 'aprobo_en' => $v->proveedor_aprobo_en?->toIso8601String(),
+            // Cuando se la envían: con ella factura.
+            'orden' => $v->ordenes->firstWhere('estado', Orden::ENVIADA)?->numeroConTipo()])->values(),
             'por_responder' => $todas->filter(fn ($v) => self::situacion($v) === 'por_responder')->count()];
     }
 

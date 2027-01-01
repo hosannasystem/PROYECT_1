@@ -28,3 +28,8 @@ export function guardarHorasApu(proyectoId, filas) {
 export function verGastoPartida(quien, proyectoId, partidaId) {
   return request({ url: `${base(quien)}/${proyectoId}/partidas/${partidaId}`, method: 'get' })
 }
+
+/** A qué gasto general van las órdenes de alimentación del personal. Solo el administrador corporativo. */
+export function guardarGastoAlimentacion(proyectoId, gastoId) {
+  return request({ url: `${base('empleado')}/${proyectoId}/alimentacion`, method: 'put', data: { gasto_id: gastoId } })
+}

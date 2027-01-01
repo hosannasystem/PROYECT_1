@@ -479,7 +479,7 @@ onMounted(cargar)
           </el-form-item>
         </div>
 
-        <el-alert v-if="deValorizacion" type="info" :closable="false" show-icon title="Las horas, la tarifa y los descuentos son los de la valorización que aprobó el proveedor: no se cambian aquí." data-montos-fijos />
+        <el-alert v-if="deValorizacion" type="info" :closable="false" :title="`${orden.valorizacion.de === 'alimentacion' ? 'Los platos y los precios' : 'Las horas, la tarifa y los descuentos'} son los de la valorización que aprobó el proveedor: no se cambian aquí.`" show-icon data-montos-fijos />
         <el-alert v-else-if="!filas.length" type="info" :closable="false" :title="recepcion ? 'Esta guía ya no tiene productos conformes sin orden.' : 'Este proveedor ya no tiene productos atendidos libres para una orden.'" />
         <table v-else class="w-full text-sm" data-productos-form>
           <thead class="bg-[#002060] text-white text-xs">

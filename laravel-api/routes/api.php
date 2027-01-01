@@ -717,6 +717,8 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
     Route::get('/preparar/{envio}', [OrdenController::class, 'preparar'])->whereNumber('envio');
     Route::get('/preparar-valorizacion/{valorizacion}', [OrdenController::class, 'prepararValorizacion'])->whereNumber('valorizacion');
     Route::post('/valorizacion/{valorizacion}', [OrdenController::class, 'storeValorizacion'])->whereNumber('valorizacion');
+    Route::get('/preparar-alimentacion/{valorizacion}', [OrdenController::class, 'prepararAlimentacion'])->whereNumber('valorizacion');
+    Route::post('/alimentacion/{valorizacion}', [OrdenController::class, 'storeAlimentacion'])->whereNumber('valorizacion');
     Route::get('/preparar-recibido/{envioAlmacen}', [OrdenController::class, 'prepararRecibido'])->whereNumber('envioAlmacen');
     Route::get('/', [OrdenController::class, 'index']);
     Route::post('/', [OrdenController::class, 'store']);
@@ -1246,6 +1248,7 @@ foreach (['empleado' => ['actor:empleado'], 'staff' => ['actor:staff', 'permissi
 
 Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/control-gasto')->group(function () {
     Route::put('/{proyecto}/horas', [ControlGastoController::class, 'guardarHoras'])->whereNumber('proyecto');
+    Route::put('/{proyecto}/alimentacion', [ControlGastoController::class, 'guardarAlimentacion'])->whereNumber('proyecto');
     Route::get('/opciones', [ControlGastoController::class, 'opciones']);
     Route::get('/{proyecto}', [ControlGastoController::class, 'show'])->whereNumber('proyecto');
     Route::get('/{proyecto}/partidas/{partida}', [ControlGastoController::class, 'partida'])->whereNumber(['proyecto', 'partida']);

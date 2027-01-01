@@ -77,8 +77,8 @@ class EnvioAlmacenController extends Controller
         ]);
         $empresaId = $this->cuenta($request)->empresa_id;
         $buscar = trim((string) $request->query('buscar'));
-        // Las hechas con lo recibido, o con una valorización de equipos, no tienen nada por mandar.
-        $base = Orden::where('empresa_id', $empresaId)->where('estado', Orden::ENVIADA)->whereNull('envio_almacen_id')->whereNull('valorizacion_proveedor_id')
+        // Las hechas con lo recibido, o con una valorización, no tienen nada por mandar.
+        $base = Orden::where('empresa_id', $empresaId)->where('estado', Orden::ENVIADA)->whereNull('envio_almacen_id')->whereNull('valorizacion_proveedor_id')->whereNull('valorizacion_alimentacion_id')
             ->when($buscar !== '', function ($q) use ($buscar) {
                 $like = '%'.str_replace(['%', '_'], ['\%', '\_'], mb_strtoupper($buscar)).'%';
                 if (preg_match('/^0*(\d{1,5})(?:-(\d{4}))?$/', $buscar, $m)) {
@@ -706,7 +706,7 @@ class EnvioAlmacenController extends Controller
 
     private function sinMaterial(Orden $orden): void
     {
-        abort_if($orden->valorizacion_proveedor_id !== null, 409, 'Esta orden es de una valorización de equipos: no lleva material.');
+        abort_if($orden->deValorizacion(), 409, 'Esta orden es de una valorización: no lleva material.');
     }
 
     private function verificarEnvio(Request $request, EnvioAlmacen $envio): void

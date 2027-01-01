@@ -6,6 +6,7 @@ use App\Models\Comprobante;
 use App\Models\CuentaBancariaProveedor;
 use App\Models\CuentaEmpleado;
 use App\Models\CuentaEmpresa;
+use App\Models\Orden;
 use App\Models\PagoProveedor;
 use App\Models\ProgramacionPago;
 use Illuminate\Database\Query\Builder;
@@ -115,12 +116,12 @@ class PagosTesoreria
         $descripcion = "trim(case when o.valorizacion_proveedor_id is null then i.descripcion else regexp_replace(i.descripcion, '^\S+ — ', '') end)";
         $campos = [
             $numero('k.correlativo', 5)." || '-' || k.anio", "k.serie || '-' || k.numero", $numero('o.correlativo', 5)." || '-' || o.anio", $numero('p.correlativo', 5)." || '-' || p.anio",
-            'v.razon_social', 'v.ruc', 'y.codigo', "'VALORIZACIÓN ' || ".$numero('z.numero', 2), $numero('r.correlativo', 4)." || '-' || ".$numero('r.codigo_area', 4)." || '-' || r.anio",
-            "coalesce(k.glosa, (select upper(t.nombre) || ' DE ' || string_agg($descripcion, ', ' order by i.item) from orden_items i where i.orden_id = o.id))",
+            'v.razon_social', 'v.ruc', 'y.codigo', "'VALORIZACIÓN ' || ".$numero('z.numero', 2), "'ALIMENTACIÓN ' || ".$numero('za.numero', 2), $numero('r.correlativo', 4)." || '-' || ".$numero('r.codigo_area', 4)." || '-' || r.anio",
+            "coalesce(k.glosa, case when o.valorizacion_alimentacion_id is not null then upper(t.nombre) || ' DE ".Orden::ALIMENTACION."' end, (select upper(t.nombre) || ' DE ' || string_agg($descripcion, ', ' order by i.item) from orden_items i where i.orden_id = o.id))",
             "(select string_agg(x.operacion, ' | ') from pagos_proveedor x where x.comprobante_id = k.id and x.anulado_en is null)",
         ];
         $q->join('ordenes as o', 'o.id', '=', 'k.orden_id')->join('proveedores as v', 'v.id', '=', 'k.proveedor_id')->leftJoin('tipos_orden as t', 't.id', '=', 'o.tipo_orden_id')->leftJoin('proyectos as y', 'y.id', '=', 'o.proyecto_id')
-            ->leftJoin('requerimientos as r', 'r.id', '=', 'o.requerimiento_id')->leftJoin('valorizaciones_proveedor as z', 'z.id', '=', 'o.valorizacion_proveedor_id')
+            ->leftJoin('requerimientos as r', 'r.id', '=', 'o.requerimiento_id')->leftJoin('valorizaciones_proveedor as z', 'z.id', '=', 'o.valorizacion_proveedor_id')->leftJoin('valorizaciones_alimentacion as za', 'za.id', '=', 'o.valorizacion_alimentacion_id')
             ->whereRaw("concat_ws(' | ', ".implode(', ', $campos).') ilike ?', ['%'.addcslashes($texto, '%_\\').'%']);
     }
 

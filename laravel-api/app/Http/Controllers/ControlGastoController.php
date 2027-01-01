@@ -8,6 +8,7 @@ use App\Models\Proyecto;
 use App\Models\User;
 use App\Services\AprobacionPrecios;
 use App\Services\ControlGasto;
+use App\Services\ValorizacionesAlimentacion;
 use Illuminate\Http\Request;
 
 /**
@@ -65,6 +66,16 @@ class ControlGastoController extends Controller
         $control->guardarHoras($quien, $datos['filas']);
 
         return response()->json($control->horas());
+    }
+
+    /** A qué gasto general va la alimentación: lo elige el administrador corporativo. */
+    public function guardarAlimentacion(Request $request, Proyecto $proyecto)
+    {
+        $control = $this->control($request, $proyecto);
+        $gasto = $request->validate(['gasto_id' => ['required', 'integer']], ['gasto_id.*' => 'Elige un gasto general de la lista.'])['gasto_id'];
+        $control->elegirAlimentacion((int) $gasto, ValorizacionesAlimentacion::nombre($request->user()));
+
+        return response()->json(['message' => 'Guardado: la alimentación va a ese gasto general.']);
     }
 
     private function conApus(Request $request, Proyecto $proyecto): ControlGasto

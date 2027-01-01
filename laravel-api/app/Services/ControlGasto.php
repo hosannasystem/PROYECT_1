@@ -40,6 +40,7 @@ use Illuminate\Support\Facades\DB;
  *   fila del recurso del que es detalle, y dice su nombre.
  * - Los equipos alquilados que se valorizan cuestan lo de su orden de servicio (AlquileresValorizados), repartido
  *   entre las partidas que los usaron; sus horas de esas fechas ya no cuestan aparte.
+ * - La alimentación del personal cuesta lo de las órdenes de sus valorizaciones (AlimentacionGasto), en los gastos generales.
  * - El presupuesto no lleva IGV: a las órdenes con IGV incluido se les quita.
  * - Lo que se pide junto para varias partidas se divide entre ellas según lo
  *   que le toca a cada una.
@@ -73,6 +74,9 @@ class ControlGasto
     /** Las órdenes de las valorizaciones de equipos (se leen una sola vez). */
     private ?array $alquileres = null;
 
+    /** Las órdenes de las valorizaciones de alimentación y el gasto general al que van (se leen una sola vez). */
+    private ?array $alimentacion = null;
+
     /** El recurso del APU de cada equipo alquilado, según la pestaña «Horas». */
     private ?Collection $recursoDeAlquilado = null;
 
@@ -98,7 +102,7 @@ class ControlGasto
             'fuera' => ['utilidad' => $this->utilidad($fuera), 'compras' => $fuera->sortByDesc('fecha')->values()],
             'moneda' => $this->presupuesto->moneda,
             'tym' => $this->presupuesto->esTym(),
-            'gastos_generales' => $this->porMonto($this->presupuesto->gastos()->get(), 'presupuesto_gasto_id', $this->personal()),
+            'gastos_generales' => $this->porMonto($this->presupuesto->gastos()->get(), 'presupuesto_gasto_id', $this->personal(), $this->alimentacion()['ordenes']),
             'sin_partida' => $this->saldo('0.00', $sinPartida) + ['compras' => $sinPartida->sortByDesc('orden_id')->values()->map(fn ($l) => $this->lineaVista($l))],
         ];
         // Los alquilados que ningún reporte diario aprobado tiene en una partida: cuentan en el total de la obra.
@@ -189,19 +193,21 @@ class ControlGasto
      *
      * @param  Collection<int, PresupuestoPartida|PresupuestoGasto>  $todas
      * @param  ?Collection<int, array<string, mixed>>  $personal  lo pagado por línea; en 0, lo que no tiene línea
+     * @param  ?Collection<int, object>  $comidas  las órdenes de alimentación, con o sin línea
      */
-    private function porMonto(Collection $todas, string $columna, ?Collection $personal = null): array
+    private function porMonto(Collection $todas, string $columna, ?Collection $personal = null, ?Collection $comidas = null): array
     {
+        $comidas ??= collect();
         $titulos = $todas->where('nivel', 1)->pluck('descripcion', 'item');
         $todas = $todas->where('es_titulo', false)->values();
-        $lineas = $this->lineas(fn ($q) => $q->whereIn("c.$columna", $todas->pluck('id')))->groupBy($columna);
+        $lineas = $this->lineas(fn ($q) => $q->whereIn("c.$columna", $todas->pluck('id')))->concat($comidas->whereNotNull($columna))->groupBy($columna);
         // Lo que ya no se valoriza solo se ve si tiene pedidos, sin nada presupuestado.
         $todas = $todas->filter(fn ($g) => ($g->valoriza ?? true) || isset($lineas[$g->id]));
         $vista = fn ($g) => $g->only(['id', 'item', 'descripcion', 'unidad']) + ['grupo' => $g->nivel > 1 ? $titulos->get(strtok($g->item, '.')) : null, 'valoriza' => (bool) ($g->valoriza ?? true)]
             + ($g instanceof PresupuestoGasto ? ['duracion' => $g->duracion] : []);
 
         $personal ??= collect();
-        [$compra, $aparte] = $todas->partition(fn ($g) => $g->se_compra || $personal->has($g->id));
+        [$compra, $aparte] = $todas->partition(fn ($g) => $g->se_compra || $personal->has($g->id) || $comidas->contains($columna, $g->id));
         $this->vistas[$columna] = $lineas->only($compra->pluck('id')->all())->flatten(1);
         [$reembolsa, $propias] = $compra->map(function ($g) use ($lineas, $vista, $personal) {
             $suyas = $lineas[$g->id] ?? collect();
@@ -217,7 +223,15 @@ class ControlGasto
             $r['total'][$c] = bcadd($r['total'][$c], $sinLinea[$c], 2);
         }
 
+        // Las de alimentación sin línea también suman en el total.
+        $sueltas = $comidas->whereNull($columna)->values();
+        $suyo = $this->saldo('0.00', $sueltas);
+        foreach (['gastado', 'en_tramite', 'saldo', 'sin_cambio'] as $c) {
+            $r['total'][$c] = $c === 'sin_cambio' ? $r['total'][$c] + $suyo[$c] : bcadd($r['total'][$c], $suyo[$c], 2);
+        }
+
         return $r + [
+            'alimentacion' => $comidas->isEmpty() ? null : $this->alimentacion()['linea'] + ['sin_linea' => $sueltas->isEmpty() ? null : $suyo + ['compras' => $sueltas->map(fn ($l) => $this->lineaVista($l))->values()]],
             'personal_sin_linea' => $sinLinea,
             'reembolsables' => $this->conTotal($reembolsa),
             'no_se_compran' => $aparte->values()->map(fn ($g) => $vista($g) + ['presupuestado' => $g->parcial]),
@@ -346,6 +360,7 @@ class ControlGasto
 
         $lineas($this->lineasFuera()->filter(fn ($l) => $l->presupuesto_partida_id === null && $l->presupuesto_gasto_id === null), fn () => 'fuera');
         $lineas($this->vistas['presupuesto_gasto_id'], fn () => 'gastos_generales');
+        $lineas($this->alimentacion()['ordenes']->whereNull('presupuesto_gasto_id'), fn () => 'gastos_generales');
         $lineas($this->alquileres()['sueltas'], fn () => $r['tym'] ? 'costo_directo' : 'equipo');
         foreach ([...$r['gastos_generales']['filas'], ['id' => null, 'personal' => $r['gastos_generales']['personal_sin_linea']['personal'] ?? null]] as $f) {
             foreach ($f['personal']['meses'] ?? [] as $x) {
@@ -707,6 +722,19 @@ class ControlGasto
             'saldo' => bcsub($presupuestado, bcadd($gastado, $tramite, 2), 2),
             // Órdenes que no se pudieron pasar a la moneda del presupuesto.
             'sin_cambio' => $lineas->filter(fn ($l) => ($l->orden_id !== null || $l->recibido !== null) && $l->monto === null)->count()];
+    }
+
+    /** @return array{linea: array, ordenes: Collection<int, object>} */
+    private function alimentacion(): array
+    {
+        return $this->alimentacion ??= ['linea' => $linea = AlimentacionGasto::linea($this->presupuesto), 'ordenes' => AlimentacionGasto::ordenes($this->proyecto, $linea['gasto_id'], $this->monto(...))];
+    }
+
+    /** A qué gasto general va la alimentación del personal. */
+    public function elegirAlimentacion(int $gastoId, string $quien): void
+    {
+        AlimentacionGasto::elegir($this->presupuesto, $gastoId, $quien);
+        $this->alimentacion = null;
     }
 
     /** Las órdenes de servicio de las valorizaciones de equipos, por partida y sin partida. */

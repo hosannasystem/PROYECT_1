@@ -77,10 +77,10 @@ const llevaGerente = computed(() => ['gerente', 'ambos'].includes(modo.value) ||
         <div v-if="o.proyecto" class="font-semibold text-center">{{ o.proyecto.nombre }}</div>
         <div v-else class="font-semibold text-center">{{ o.requerimiento?.area }}</div>
         <template v-if="o.valorizacion">
-          <div class="sub">VALORIZACIÓN DE EQUIPOS</div>
+          <div class="sub">VALORIZACIÓN DE {{ o.valorizacion.de === 'alimentacion' ? 'ALIMENTACIÓN' : 'EQUIPOS' }}</div>
           <div data-orden-valorizacion>N.º {{ String(o.valorizacion.numero).padStart(2, '0') }} · del {{ fechaCorta(o.valorizacion.desde) }} al {{ fechaCorta(o.valorizacion.hasta) }}</div>
-          <div class="sub">CONTRATO DE ALQUILER</div>
-          <div>{{ o.valorizacion.contrato }}</div>
+          <div class="sub">{{ o.valorizacion.de === 'alimentacion' ? 'MES' : 'CONTRATO DE ALQUILER' }}</div>
+          <div>{{ o.valorizacion.mes || o.valorizacion.contrato }}</div>
         </template>
         <template v-else>
           <div class="sub">NÚMERO DE REQUERIMIENTO</div>

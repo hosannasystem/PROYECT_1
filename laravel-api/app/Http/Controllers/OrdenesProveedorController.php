@@ -45,7 +45,7 @@ class OrdenesProveedorController extends Controller
                 }
             })
             ->with(['tipoOrden:id,nombre,abreviatura', 'moneda:id,codigo,simbolo', 'proyecto:id,codigo,nombre',
-                'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero'])
+                'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero', 'valorizacionAlimentacion:id,numero'])
             ->orderByDesc('enviada_proveedor_en')->orderByDesc('id')
             ->paginate((int) ($filtros['por_pagina'] ?? 20));
 

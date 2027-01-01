@@ -144,7 +144,7 @@ function abrir(p) {
           <el-radio-button value="horas">Horas (HH y HM)</el-radio-button>
           <el-radio-button value="fuera">Fuera de presupuesto<template v-if="datos.fuera.compras.length"> ({{ datos.fuera.compras.length }})</template></el-radio-button>
         </el-radio-group>
-        <ControlGastosGenerales v-if="vista === 'gastos'" :datos="datos.gastos_generales" :moneda="datos.moneda" />
+        <ControlGastosGenerales v-if="vista === 'gastos'" :datos="datos.gastos_generales" :moneda="datos.moneda" :proyecto-id="proyectoId" :puede-editar="quien === 'empleado'" @cambio="recargar" />
         <FueraGasto v-else-if="vista === 'fuera'" :datos="datos.fuera" :moneda="datos.moneda" :puede-decidir="quien === 'empleado'" />
         <HorasApu v-else-if="vista === 'horas' && !datos.tym" :quien="quien" :proyecto-id="proyectoId" :puede-editar="quien === 'empleado'" @cambio="recargar" />
         <HorasTym v-else-if="vista === 'horas'" :quien="quien" :proyecto-id="proyectoId" :puede-editar="quien === 'empleado'" />

@@ -12,6 +12,7 @@ use App\Services\FueraPresupuesto;
 use App\Services\OrdenFormato;
 use App\Services\OrdenPdf;
 use App\Services\RequerimientoPdf;
+use App\Services\ValorizacionAlimentacionDocumento;
 use App\Services\ValorizacionProveedorDocumento;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -65,7 +66,7 @@ class AprobacionOrdenController extends Controller
 
         $pagina = $consulta
             ->with(['tipoOrden:id,nombre,abreviatura', 'proveedor:id,codigo,ruc,razon_social', 'moneda:id,codigo,simbolo',
-                'proyecto:id,codigo,nombre', 'requerimiento:id,correlativo,codigo_area,anio,fecha', 'valorizacion:id,numero', 'aprobaciones'])
+                'proyecto:id,codigo,nombre', 'requerimiento:id,correlativo,codigo_area,anio,fecha', 'valorizacion:id,numero', 'valorizacionAlimentacion:id,numero', 'aprobaciones'])
             ->orderByDesc('enviada_aprobacion_en')->orderByDesc('id')
             ->paginate((int) ($request->query('por_pagina') ?: 20));
 
@@ -114,6 +115,10 @@ class AprobacionOrdenController extends Controller
     public function requerimientoPdf(Request $request, Orden $orden, RequerimientoPdf $pdf, ValorizacionProveedorDocumento $valorizacion)
     {
         $this->verificar($orden, $this->quien($request));
+
+        if ($orden->valorizacion_alimentacion_id) {
+            return ValorizacionAlimentacionDocumento::pdf($orden->valorizacionAlimentacion);
+        }
 
         return $orden->valorizacion_proveedor_id ? $valorizacion->pdf($orden->valorizacion) : $pdf->generar($orden->requerimiento);
     }

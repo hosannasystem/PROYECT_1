@@ -78,7 +78,7 @@ watch(pestana, (v) => {
   cargar()
 })
 
-const generar = (fila) => router.push(fila.valorizacion ? { name: 'empleado-orden-valorizacion', params: { valorizacion: fila.valorizacion.id } } : fila.recepcion ? { name: 'empleado-orden-recibida', params: { recibido: fila.recepcion.envio_almacen_id } } : { name: 'empleado-orden-nueva', params: { envio: fila.envio_id } })
+const generar = (fila) => router.push(fila.valorizacion ? { name: fila.valorizacion.de === 'alimentacion' ? 'empleado-orden-alimentacion' : 'empleado-orden-valorizacion', params: { valorizacion: fila.valorizacion.id } } : fila.recepcion ? { name: 'empleado-orden-recibida', params: { recibido: fila.recepcion.envio_almacen_id } } : { name: 'empleado-orden-nueva', params: { envio: fila.envio_id } })
 const abrir = (fila) => router.push({ name: 'empleado-orden', params: { id: fila.id } })
 
 async function mandarAprobar(fila) {
@@ -175,7 +175,7 @@ onMounted(cargar)
               <div v-if="row.recepcion.por_regularizar.length" class="text-xs text-amber-600">Falta quedar conforme: {{ row.recepcion.por_regularizar.length }}</div>
             </template>
             <template v-else-if="row.valorizacion">
-              <el-tag size="small" type="success" :data-valorizacion="row.valorizacion.id">Alquiler de equipos</el-tag>
+              <el-tag size="small" type="success" :data-valorizacion="row.valorizacion.id">{{ row.valorizacion.de === 'alimentacion' ? 'Alimentación' : 'Alquiler de equipos' }}</el-tag>
               <div class="text-xs">{{ fechaCorta(row.valorizacion.desde) }} al {{ fechaCorta(row.valorizacion.hasta) }}</div>
               <div class="text-xs font-semibold">{{ row.valorizacion.simbolo }} {{ dinero(row.valorizacion.pagar) }}</div>
             </template>
@@ -185,7 +185,7 @@ onMounted(cargar)
         <el-table-column label="PRODUCTOS PARA LA ORDEN" width="110" align="center" prop="productos" />
         <el-table-column label="GENERAR ORDEN" width="150" align="center">
           <template #default="{ row }">
-            <el-button type="primary" size="small" :data-generar="row.valorizacion ? `valorizacion-${row.valorizacion.id}` : row.recepcion ? `guia-${row.recepcion.guia}` : row.envio_id" @click="generar(row)">Clic para generar</el-button>
+            <el-button type="primary" size="small" :data-generar="row.valorizacion ? `${row.valorizacion.de || 'valorizacion'}-${row.valorizacion.id}` : row.recepcion ? `guia-${row.recepcion.guia}` : row.envio_id" @click="generar(row)">Clic para generar</el-button>
           </template>
         </el-table-column>
       </el-table>

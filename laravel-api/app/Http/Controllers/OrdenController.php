@@ -19,6 +19,7 @@ use App\Mail\OrdenProveedorMail;
 use App\Services\AprobacionOrdenes;
 use App\Services\CorreoEmpresa;
 use App\Services\OrdenDesdeRecepcion;
+use App\Services\OrdenDesdeAlimentacion;
 use App\Services\OrdenDesdeValorizacion;
 use App\Services\OrdenPdf;
 use App\Services\FueraPresupuesto;
@@ -42,7 +43,7 @@ use Illuminate\Validation\ValidationException;
  *
  * Si el requerimiento genera la orden «después de recibir», sale una orden
  * por guía con lo que el almacén recibió conforme (OrdenDesdeRecepcion).
- * La valorización de equipos que el proveedor aprobó genera su orden de
+ * La valorización de equipos (o de alimentación) que el proveedor aprobó genera su orden de
  * servicio con los montos ya fijos (OrdenDesdeValorizacion).
  */
 class OrdenController extends Controller
@@ -88,7 +89,7 @@ class OrdenController extends Controller
         $pagina = (clone $base)
             ->when($request->query('estado'), fn ($q, $e) => $q->where('estado', $e))
             ->with(['tipoOrden:id,nombre,abreviatura', 'proveedor:id,codigo,ruc,razon_social', 'moneda:id,codigo,simbolo',
-                'proyecto:id,codigo', 'requerimiento:id,correlativo,codigo_area,anio,fecha', 'valorizacion:id,numero', 'aprobaciones', 'envioAlmacen:id,guia_serie,guia_numero'])
+                'proyecto:id,codigo', 'requerimiento:id,correlativo,codigo_area,anio,fecha', 'valorizacion:id,numero', 'valorizacionAlimentacion:id,numero', 'aprobaciones', 'envioAlmacen:id,guia_serie,guia_numero'])
             ->orderByDesc('id')
             ->paginate((int) ($request->query('por_pagina') ?: 20));
 
@@ -135,6 +136,22 @@ class OrdenController extends Controller
     {
         $cuenta = $this->cuenta($request);
         $orden = OrdenDesdeValorizacion::generar($cuenta->empresa_id, $valorizacion, $this->condicionPago($request, $cuenta->empresa_id), $this->empleadoLogistica($cuenta));
+
+        return response()->json(['message' => 'Orden '.$orden->numero.' generada.', 'data' => OrdenFormato::detalle($orden->fresh())], 201);
+    }
+
+    /** La orden de una valorización de alimentación, como quedaría. */
+    public function prepararAlimentacion(Request $request, int $valorizacion)
+    {
+        $cuenta = $this->cuenta($request);
+
+        return response()->json(['data' => OrdenDesdeAlimentacion::preparar($cuenta->empresa_id, $valorizacion, $this->empleadoLogistica($cuenta))]);
+    }
+
+    public function storeAlimentacion(Request $request, int $valorizacion)
+    {
+        $cuenta = $this->cuenta($request);
+        $orden = OrdenDesdeAlimentacion::generar($cuenta->empresa_id, $valorizacion, $this->condicionPago($request, $cuenta->empresa_id), $this->empleadoLogistica($cuenta));
 
         return response()->json(['message' => 'Orden '.$orden->numero.' generada.', 'data' => OrdenFormato::detalle($orden->fresh())], 201);
     }
@@ -264,7 +281,7 @@ class OrdenController extends Controller
         $this->verificarEmpresa($request, $orden);
         $detalle = OrdenFormato::detalle($orden) + ['por_decidir' => FueraPresupuesto::detienen($orden)];
         // Para editar: los productos libres del mismo proveedor y requerimiento.
-        if ($orden->editable() && ! $orden->valorizacion_proveedor_id) {
+        if ($orden->editable() && ! $orden->deValorizacion()) {
             $envio = $orden->envio;
             $enOrden = $orden->items->pluck('requerimiento_item_asignacion_id')->all();
             $libres = $this->asignacionesLibres($envio, null, $orden->envioAlmacen)->reject(fn ($a) => in_array($a->id, $enOrden, true))->values();
@@ -291,7 +308,7 @@ class OrdenController extends Controller
     public function update(Request $request, Orden $orden)
     {
         $this->verificarEmpresa($request, $orden);
-        if ($orden->valorizacion_proveedor_id) {
+        if ($orden->deValorizacion()) {
             return $this->updateValorizacion($request, $orden);
         }
         $data = $this->validar($request, $orden->empresa_id, false);
@@ -376,7 +393,7 @@ class OrdenController extends Controller
             abort_if($o->enviosAlmacen()->where('estado', '<>', \App\Models\EnvioAlmacen::ANULADO)->exists(), 409,
                 'Esta orden tiene envíos a almacén: anúlalos o bórralos primero en «Envío a almacén».');
             // Lo ya recibido no la detiene, pero sí lo que el proveedor ya facturó con ella.
-            abort_if(($o->envio_almacen_id || $o->valorizacion_proveedor_id) && $o->comprobantes()->where('estado', '<>', Comprobante::ANULADO)->exists(), 409,
+            abort_if(($o->envio_almacen_id || $o->deValorizacion()) && $o->comprobantes()->where('estado', '<>', Comprobante::ANULADO)->exists(), 409,
                 'El proveedor ya registró un comprobante de esta orden: primero debe anularlo.');
             $o->anular($motivo);
         });
@@ -611,7 +628,7 @@ class OrdenController extends Controller
                 tor.nombre as tipo_orden, tor.abreviatura as tipo_orden_abreviatura, count(*) as productos, max(a.atendido_en) as atendido_en')
             ->get();
 
-        return array_merge(OrdenDesdeRecepcion::pendientes($empresaId, $buscar), OrdenDesdeValorizacion::pendientes($empresaId, $buscar), $filas->map(fn ($f) => [
+        return array_merge(OrdenDesdeRecepcion::pendientes($empresaId, $buscar), OrdenDesdeValorizacion::pendientes($empresaId, $buscar), OrdenDesdeAlimentacion::pendientes($empresaId, $buscar), $filas->map(fn ($f) => [
             'envio_id' => $f->envio_id,
             'recepcion' => null,
             'requerimiento_id' => $f->requerimiento_id,
@@ -651,7 +668,7 @@ class OrdenController extends Controller
             'total' => (float) $o->total,
             'aprobacion' => OrdenFormato::estadoAprobacion($o),
             'guia_recibida' => $o->envioAlmacen?->guia,
-            'de_valorizacion' => $o->valorizacion_proveedor_id !== null,
+            'de_valorizacion' => $o->deValorizacion(),
             'motivo_rechazo' => $o->estado === Orden::RECHAZADA ? $o->motivo_rechazo : null,
             'enviada_proveedor_en' => $o->enviada_proveedor_en?->toIso8601String(),
             'vista_proveedor_en' => $o->vista_proveedor_en?->toIso8601String(),

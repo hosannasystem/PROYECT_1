@@ -6,6 +6,7 @@ use App\Models\Comprobante;
 use App\Services\OrdenPdf;
 use App\Services\PagosProveedores;
 use App\Services\RequerimientoPdf;
+use App\Services\ValorizacionAlimentacionDocumento;
 use App\Services\ValorizacionProveedorDocumento;
 use Illuminate\Http\Request;
 
@@ -44,10 +45,14 @@ class ProgramarPagosController extends Controller
         return $pdf->generar($this->comprobante($request, $comprobante)->orden);
     }
 
-    /** El requerimiento o la valorización de equipos de la que salió la orden. */
+    /** El requerimiento o la valorización de la que salió la orden. */
     public function origenPdf(Request $request, int $comprobante, RequerimientoPdf $requerimiento, ValorizacionProveedorDocumento $valorizacion)
     {
         $orden = $this->comprobante($request, $comprobante)->orden;
+
+        if ($orden->valorizacion_alimentacion_id) {
+            return ValorizacionAlimentacionDocumento::pdf($orden->valorizacionAlimentacion);
+        }
 
         return $orden->valorizacion_proveedor_id ? $valorizacion->pdf($orden->valorizacion) : $requerimiento->generar($orden->requerimiento);
     }

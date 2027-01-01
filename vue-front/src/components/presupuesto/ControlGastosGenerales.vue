@@ -1,8 +1,12 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { ElMessage } from 'element-plus'
 import TablaMontos from './TablaMontos.vue'
 import { numeroS10, simboloMoneda } from '@/utils/presupuesto'
+import ComprasGasto from './ComprasGasto.vue'
 import { mesTexto } from '@/utils/horasObra'
+import { guardarGastoAlimentacion } from '@/api/controlGasto'
+import { errorDe } from '@/utils/trasladoAlmacen'
 
 /**
  * Control del gasto por monto: presupuestado, gastado, en trámite y saldo de
@@ -10,10 +14,26 @@ import { mesTexto } from '@/utils/horasObra'
  * Aparte, sin entrar en el saldo: lo «Reembolsable» de TYM (el cliente paga el
  * gasto real) y lo que no se compra (sueldos).
  */
-const props = defineProps({ datos: { type: Object, required: true }, moneda: { type: String, default: 'PEN' }, directo: { type: Boolean, default: false } })
+const props = defineProps({ datos: { type: Object, required: true }, moneda: { type: String, default: 'PEN' }, directo: { type: Boolean, default: false }, proyectoId: { type: Number, default: null }, puedeEditar: { type: Boolean, default: false } })
+const emit = defineEmits(['cambio'])
 const nombre = computed(() => (props.directo ? 'Partida' : 'Gasto general'))
 const reembolsables = computed(() => props.datos.reembolsables)
 const dinero = (v) => `${simboloMoneda(props.moneda)} ${numeroS10(v)}`
+/** Las órdenes de las valorizaciones de alimentación: a qué gasto general van. */
+const comida = computed(() => props.datos.alimentacion)
+const lineaComida = computed(() => comida.value?.lineas.find((l) => l.id === comida.value.gasto_id))
+const guardando = ref(false)
+async function elegirLinea(id) {
+  guardando.value = true
+  try {
+    ElMessage.success((await guardarGastoAlimentacion(props.proyectoId, id)).message)
+    emit('cambio')
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudo guardar.'))
+  } finally {
+    guardando.value = false
+  }
+}
 const sinLinea = computed(() => props.datos.personal_sin_linea)
 const conPersonal = computed(() => !!sinLinea.value || [...props.datos.filas, ...reembolsables.value.filas].some((f) => f.personal))
 /** Líneas con una orden y también personal: podrían ser la misma persona. */
@@ -27,7 +47,7 @@ const tarjetas = computed(() => [
 </script>
 
 <template>
-  <el-empty v-if="!datos.filas.length && !sinLinea && !datos.no_se_compran.length && !reembolsables.filas.length" :description="`Esta obra todavía no tiene ${directo ? 'costo directo' : 'gastos generales'} en su presupuesto`" />
+  <el-empty v-if="!datos.filas.length && !sinLinea && !comida && !datos.no_se_compran.length && !reembolsables.filas.length" :description="`Esta obra todavía no tiene ${directo ? 'costo directo' : 'gastos generales'} en su presupuesto`" />
   <div v-else :data-control-gastos="directo ? 'directo' : 'generales'">
     <div class="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
       <div v-for="t in tarjetas" :key="t.clave" class="rounded-xl bg-white p-3 shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
@@ -39,6 +59,14 @@ const tarjetas = computed(() => [
     <el-alert v-if="dobles.length" class="!mb-3" type="warning" show-icon :closable="false" :title="`Con orden y también con personal de la planilla: ${dobles.join('; ')}. Revisa que no sea la misma persona contada dos veces.`" data-aviso-doble />
     <p class="mb-2 text-xs text-gray-500">Abre la flecha de una fila para ver sus requerimientos y órdenes{{ conPersonal ? ', y lo pagado en la planilla' : '' }}.</p>
     <TablaMontos v-if="datos.filas.length" :filas="datos.filas" :moneda="moneda" :nombre="nombre" data-tabla-control-gastos />
+    <section v-if="comida" class="mt-4 rounded-lg border p-3 text-sm" :class="comida.sin_linea ? 'border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/30' : 'border-gray-200 dark:border-gray-700'" data-alimentacion>
+      <div class="flex flex-wrap items-center gap-2">
+        <span><b>Alimentación del personal:</b> las órdenes de sus valorizaciones van a</span>
+        <el-select v-if="puedeEditar" :model-value="comida.gasto_id ?? undefined" filterable size="small" :loading="guardando" :disabled="guardando" placeholder="Elige el gasto general" class="!w-96 max-w-full" data-linea-alimentacion @change="elegirLinea"><el-option v-for="l in comida.lineas" :key="l.id" :value="l.id" :label="`${l.item} ${l.descripcion}`" /></el-select>
+        <b v-else>{{ lineaComida ? `${lineaComida.item} ${lineaComida.descripcion}` : 'ninguna línea todavía' }}</b>
+      </div>
+      <template v-if="comida.sin_linea"><p class="my-1 text-gray-600 dark:text-gray-300">Falta elegir a qué gasto general va{{ puedeEditar ? '' : ': lo hace el administrador corporativo' }}. Mientras tanto está sumada en los totales de arriba, sin línea.</p><ComprasGasto :compras="comida.sin_linea.compras" :moneda="moneda" /></template>
+    </section>
     <section v-if="sinLinea" class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950/30" data-personal-sin-linea>
       <div class="flex flex-wrap items-baseline justify-between gap-2"><b>Personal sin línea en el presupuesto</b><b class="text-red-600">{{ dinero(sinLinea.gastado) }}</b></div>
       <p class="text-gray-600 dark:text-gray-300">
