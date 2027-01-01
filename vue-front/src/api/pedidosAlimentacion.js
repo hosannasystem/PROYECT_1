@@ -36,11 +36,21 @@ export function guardarResponsable(proyectoId, empleadoId) {
   return request({ url: `/staff/responsables-alimentacion/${proyectoId}`, method: 'put', data: { empleado_id: empleadoId } })
 }
 
-// «Rol de comidas»: lo escribe el proveedor; lo aprueba u observa el administrador de la obra (o el corporativo).
+// «Rol de alimentación»: lo escribe el proveedor; lo aprueba u observa quien eligió el gerente para la obra (A a D).
+
+/** opcion null, solo en un adicional: la de su proyecto principal. */
+export function guardarQuienApruebaRol(proyectoId, opcion) {
+  return request({ url: `/staff/responsables-alimentacion/${proyectoId}/rol`, method: 'put', data: { opcion } })
+}
+
+/** Solo el gerente: { total } de roles que esperan su aprobación. */
+export function rolesPendientes() {
+  return request({ url: `${base('staff')}/pendientes`, method: 'get' })
+}
 
 /** enviadoEn: el envío que se tiene a la vista; motivo null = aprobar. */
-export function decidirRol(id, enviadoEn, motivo) {
-  return request({ url: `${base('empleado')}/${id}/rol/${motivo === null ? 'aprobar' : 'observar'}`, method: 'post', data: { enviado_en: enviadoEn, motivo } })
+export function decidirRol(quien, id, enviadoEn, motivo) {
+  return request({ url: `${base(quien)}/${id}/rol/${motivo === null ? 'aprobar' : 'observar'}`, method: 'post', data: { enviado_en: enviadoEn, motivo } })
 }
 
 /** params: { vista: 'por_llenar' | 'todos', pagina } → { data, total, resumen: { por_llenar, todos } } */

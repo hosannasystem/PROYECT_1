@@ -75,7 +75,7 @@ const NAV = [
       { to: '/staff/requerimientos', label: 'Requerimientos', icon: Files, permission: 'requerimientos.ver' },
       { to: '/staff/precios-proveedor', label: 'Precios de proveedor', icon: Sell, permission: 'precios.aprobar' },
       { to: '/staff/ordenes', label: 'Órdenes', icon: DocumentCopy, permission: 'ordenes.aprobar' },
-      { to: '/staff/pedidos-alimentacion', label: 'Pedidos de alimentación', icon: ForkSpoon, permission: 'proyectos.administrar' },
+      { to: '/staff/pedidos-alimentacion', label: 'Pedidos de alimentación', icon: ForkSpoon, permission: 'proyectos.administrar', numero: 'roles' },
       { to: '/staff/proveedores', label: 'Relación de proveedores', icon: Suitcase, permission: 'proveedores.ver' },
       { to: '/staff/materiales', label: 'Catálogo de materiales', icon: Goods, permission: 'materiales.ver' },
     ],
@@ -101,7 +101,7 @@ const NAV = [
       { to: '/staff/aprobacion-ordenes', label: 'Aprobación de órdenes', icon: DocumentChecked, permission: 'aprobaciones.administrar' },
       { to: '/staff/aprobacion-equipos', label: 'Aprobación de equipos', icon: Van, permission: 'aprobaciones.administrar' },
       { to: '/staff/flujo-valorizacion-proveedor', label: 'Valorización a proveedores', icon: Money, permission: 'aprobaciones.administrar' },
-      { to: '/staff/responsables-alimentacion', label: 'Responsable de alimentación', icon: ForkSpoon, permission: 'aprobaciones.administrar' },
+      { to: '/staff/responsables-alimentacion', label: 'Responsables de alimentación', icon: ForkSpoon, permission: 'aprobaciones.administrar' },
     ],
   },
   {

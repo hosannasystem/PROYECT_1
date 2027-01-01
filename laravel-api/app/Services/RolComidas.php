@@ -2,8 +2,8 @@
 
 namespace App\Services;
 
+use App\Models\AlimentacionFlujo;
 use App\Models\CuentaEmpleado;
-use App\Models\Empleado;
 use App\Models\PedidoAlimentacion;
 use App\Models\Proveedor;
 use App\Models\Proyecto;
@@ -14,11 +14,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * «Rol de comidas» de un pedido de alimentación: el proveedor escribe qué
- * dará en cada comida que le pidieron y lo envía; lo aprueba o lo observa el
- * administrador de la obra (en un adicional sin administrador, el de su obra
- * principal) y, si no hay, el administrador corporativo. Observado, el
- * proveedor lo corrige y lo envía otra vez.
+ * «Rol de alimentación» de un pedido: el proveedor escribe qué dará en cada
+ * comida que le pidieron y lo envía; lo aprueba o lo observa quien eligió el
+ * gerente para esa obra (AlimentacionFlujo, A a D). Observado, el proveedor
+ * lo corrige y lo envía otra vez.
  */
 class RolComidas
 {
@@ -29,37 +28,32 @@ class RolComidas
 
     // ───────────────────────── Quién aprueba ─────────────────────────
 
-    /** Los que aprueban el rol en esa obra. @return Collection<int, Empleado> */
-    public static function aprobadores(Proyecto $p): Collection
+    /** El nombre de quien entró, si aprueba el rol en esa obra. */
+    private static function aprobador(User|CuentaEmpleado $u, Proyecto $p): ?string
     {
-        foreach (array_filter([$p->id, $p->proyecto_padre_id]) as $id) {
-            if (($de = AprobacionOrdenes::administradoresDeObra($p->empresa_id, $id)->get())->isNotEmpty()) {
-                return $de;
-            }
-        }
-
-        return AprobacionPrecios::administradoresCorporativos($p->empresa_id)->get();
+        return AlimentacionFlujo::apruebanRol($p)->firstWhere('actor', AlimentacionFlujo::clave($u))['nombre'] ?? null;
     }
 
-    private static function aprobador(CuentaEmpleado $c, Proyecto $p): ?Empleado
+    /** Las obras donde aprueba el rol (las que puede ver por eso). */
+    public static function obrasQueAprueba(CuentaEmpleado $c): Collection
     {
-        return self::aprobadores($p)->firstWhere('cuenta_empleado_id', $c->id);
+        return Proyecto::where('empresa_id', $c->empresa_id)->get()->filter(fn ($p) => self::aprobador($c, $p) !== null)->pluck('id')->values();
     }
 
     /** Cuántos roles esperan su aprobación (el número del menú). */
-    public static function pendientes(CuentaEmpleado $c): int
+    public static function pendientes(User|CuentaEmpleado $u): int
     {
-        $n = PedidoAlimentacion::where('empresa_id', $c->empresa_id)->whereNull('anulado_en')->where('rol_estado', 'enviado')->selectRaw('proyecto_id, count(*) as n')->groupBy('proyecto_id')->pluck('n', 'proyecto_id');
+        $n = PedidoAlimentacion::where('empresa_id', $u->empresa_id)->whereNull('anulado_en')->where('rol_estado', 'enviado')->selectRaw('proyecto_id, count(*) as n')->groupBy('proyecto_id')->pluck('n', 'proyecto_id');
 
-        return (int) Proyecto::whereIn('id', $n->keys())->get()->filter(fn ($p) => self::aprobador($c, $p) !== null)->sum(fn ($p) => $n[$p->id]);
+        return (int) Proyecto::whereIn('id', $n->keys())->get()->filter(fn ($p) => self::aprobador($u, $p) !== null)->sum(fn ($p) => $n[$p->id]);
     }
 
     /** El rol de un pedido. Con $aprobadores (de su obra) dice además quién lo revisa. */
     public static function datos(PedidoAlimentacion $p, User|CuentaEmpleado|null $u = null, ?Collection $aprobadores = null): array
     {
         return ['estado' => $p->rol_estado, 'platos' => self::porDia($p), 'enviado_en' => $p->rol_enviado_en?->toIso8601String(), 'revisado_nombre' => $p->rol_revisado_nombre, 'revisado_en' => $p->rol_revisado_en?->toIso8601String(), 'motivo' => $p->rol_motivo]
-            + ($aprobadores === null ? [] : ['aprueban' => $aprobadores->pluck('nombre_completo')->map(fn ($n) => mb_strtoupper($n))->unique()->values(),
-                'decide' => $u instanceof CuentaEmpleado && $p->anulado_en === null && in_array($p->rol_estado, ['enviado', 'aprobado'], true) && $aprobadores->contains('cuenta_empleado_id', $u->id)]);
+            + ($aprobadores === null ? [] : ['aprueban' => $aprobadores->pluck('nombre')->map(fn ($n) => mb_strtoupper($n))->unique()->values(),
+                'decide' => $u !== null && $p->anulado_en === null && in_array($p->rol_estado, ['enviado', 'aprobado'], true) && $aprobadores->contains('actor', AlimentacionFlujo::clave($u))]);
     }
 
     /** Cada día del pedido con lo que dará; null donde no se pidió esa comida. */
@@ -84,15 +78,15 @@ class RolComidas
     // ───────────────────────── Aprobar ─────────────────────────
 
     /** @param ?string $enviadoEn el envío que tenía a la vista; $motivo null = aprobar */
-    public static function decidir(CuentaEmpleado $c, int $id, string $enviadoEn, ?string $motivo): void
+    public static function decidir(User|CuentaEmpleado $c, int $id, string $enviadoEn, ?string $motivo): void
     {
         DB::transaction(function () use ($c, $id, $enviadoEn, $motivo) {
             $p = PedidoAlimentacion::lockForUpdate()->find(PedidosAlimentacion::uno($c, $id)->id);
-            $quien = self::aprobador($c, $p->proyecto) ?? abort(403, 'El rol lo aprueba el administrador de la obra.');
+            $quien = self::aprobador($c, $p->proyecto) ?? abort(403, 'En esa obra el rol lo aprueba '.AlimentacionFlujo::ROL[AlimentacionFlujo::rolDe($p->proyecto)].'.');
             abort_if($p->anulado_en !== null, 409, 'Ese pedido está anulado.');
             // Un rol ya aprobado todavía se puede observar.
             abort_unless(in_array($p->rol_estado, $motivo === null ? ['enviado'] : ['enviado', 'aprobado'], true) && $p->rol_enviado_en->equalTo(Carbon::parse($enviadoEn)), 409, 'El rol cambió mientras lo veías. Ábrelo otra vez.');
-            $p->forceFill(['rol_estado' => $motivo === null ? 'aprobado' : 'observado', 'rol_motivo' => $motivo, 'rol_revisado_nombre' => mb_strtoupper($quien->nombre_completo), 'rol_revisado_en' => now()])->save();
+            $p->forceFill(['rol_estado' => $motivo === null ? 'aprobado' : 'observado', 'rol_motivo' => $motivo, 'rol_revisado_nombre' => mb_strtoupper($quien), 'rol_revisado_en' => now()])->save();
         });
     }
 
@@ -103,7 +97,7 @@ class RolComidas
     {
         if ($p->proveedor_id !== $proveedorAntes) {
             if ($p->rol_estado !== 'por_llenar') {
-                throw ValidationException::withMessages(['proveedor_id' => ['Ese proveedor ya envió su rol de comidas. Para cambiar de proveedor, anula este pedido y haz otro.']]);
+                throw ValidationException::withMessages(['proveedor_id' => ['Ese proveedor ya envió su rol de alimentación. Para cambiar de proveedor, anula este pedido y haz otro.']]);
             }
             $p->forceFill(['rol_platos' => null])->save();
 

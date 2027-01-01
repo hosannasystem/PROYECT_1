@@ -6,6 +6,7 @@ import { listarPedidos, anularPedido, pdfPedido } from '@/api/pedidosAlimentacio
 import { fechaCorta } from '@/utils/requerimiento'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { ESTADO_ROL, estadoConformidad } from '@/utils/rolComidas'
+import { useRolesPendientes } from '@/composables/useRolesPendientes'
 import { useAuthStore } from '@/stores/AuthStore'
 import FormPedidoAlimentacion from './FormPedidoAlimentacion.vue'
 import VerRol from './VerRol.vue'
@@ -82,9 +83,11 @@ function verConformidad(row) {
   confVisible.value = true
 }
 const authStore = useAuthStore()
+const { refrescar: refrescarRoles } = useRolesPendientes()
 function alDecidir() {
   cargar(datos.value.pagina)
-  authStore.fetchUser().catch(() => {}) // el número del menú
+  if (props.quien === 'staff') refrescarRoles()
+  else authStore.fetchUser().catch(() => {}) // el número del menú
 }
 async function verPdf(row) {
   try {
@@ -140,7 +143,7 @@ onMounted(() => {
         <el-table-column label="PROVEEDOR" min-width="130"><template #default="{ row }"><div class="leading-tight">{{ row.proveedor }}</div><div class="text-[11px] leading-tight text-gray-500">{{ row.ruc }}</div></template></el-table-column>
         <el-table-column label="PERIODO" width="104"><template #default="{ row }"><div class="leading-tight">{{ fechaCorta(row.desde) }} al {{ fechaCorta(row.hasta) }}</div><div class="text-[11px] leading-tight text-gray-500">Semana {{ row.semana }} de {{ row.mes.toLowerCase() }}</div></template></el-table-column>
         <el-table-column label="PLATOS PEDIDOS" width="112"><template #default="{ row }"><div v-for="(t, c) in COMIDAS" v-show="row.totales[c]" :key="c" class="flex justify-between text-[11px] leading-tight"><span>{{ t[0] + t.slice(1).toLowerCase() }}</span><b>{{ row.totales[c] }}</b></div></template></el-table-column>
-        <el-table-column v-if="!filtro.anulados" label="ROL DE COMIDAS" width="112" align="center">
+        <el-table-column v-if="!filtro.anulados" label="ROL DE ALIMENTACIÓN" width="112" align="center">
           <template #default="{ row }"><el-tag size="small" class="cursor-pointer" :type="ESTADO_ROL[row.rol.estado][2]" :data-rol-de="row.numero" @click="verRol(row)">{{ ESTADO_ROL[row.rol.estado][0] }}</el-tag><div><el-link type="primary" class="!text-[11px]" @click="verRol(row)">{{ row.rol.decide && row.rol.estado === 'enviado' ? 'Revisar' : 'Ver rol' }}</el-link></div></template>
         </el-table-column>
         <el-table-column v-if="!filtro.anulados" label="CONFORMIDAD" width="118" align="center">
@@ -160,7 +163,7 @@ onMounted(() => {
       <div v-if="(datos?.total || 0) > (datos?.por_pagina || 50)" class="flex justify-end px-4 py-3"><el-pagination :current-page="datos.pagina" :page-size="datos.por_pagina" :total="datos.total" layout="total, prev, pager, next" @current-change="cargar" /></div>
     </section>
 
-    <VerRol v-model="rolVisible" :pedido="conRol" @decidido="alDecidir" />
+    <VerRol v-model="rolVisible" :quien="quien" :pedido="conRol" @decidido="alDecidir" />
     <Conformidad v-model="confVisible" :pedido="conRol" :editar="!!conRol?.da_conformidad" @guardado="alDecidir" />
     <FormPedidoAlimentacion v-if="datos" v-model="formVisible" :pedido="elegido" :hoy="datos.hoy" :limite="datos.limite" :max-dias="datos.max_dias" @guardado="cargar(elegido ? datos.pagina : 1)" />
   </div>

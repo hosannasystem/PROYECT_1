@@ -8,6 +8,7 @@ import { useStorage } from '@vueuse/core'
 import { useMenuStaff } from '@/composables/useMenuStaff'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 import { useValorizacionesPendientes } from '@/composables/useValorizacionesPendientes'
+import { useRolesPendientes } from '@/composables/useRolesPendientes'
 import PerfilDialog from '@/components/PerfilDialog.vue'
 
 const appStore = useAppStore()
@@ -72,11 +73,15 @@ function alternarColapsado() {
 const { porAprobar, refrescar: refrescarPorAprobar } = usePorAprobar()
 onMounted(() => {
   if (puedeVer({ permission: 'requerimientos.aprobar' })) refrescarPorAprobar('staff')
-  if (puedeVer({ permission: 'proyectos.administrar' }) && empresa.value) refrescarValorizaciones()
+  if (puedeVer({ permission: 'proyectos.administrar' }) && empresa.value) {
+    refrescarValorizaciones()
+    refrescarRoles()
+  }
 })
 // Valorizaciones de equipos por aprobar u observadas por el proveedor.
 const { valorizaciones, refrescar: refrescarValorizaciones } = useValorizacionesPendientes()
-const numeroDe = (item) => (item.badge ? porAprobar.pendientes : item.numero === 'valorizaciones' ? valorizaciones.total : 0)
+const { roles, refrescar: refrescarRoles } = useRolesPendientes()
+const numeroDe = (item) => (item.badge ? porAprobar.pendientes : { valorizaciones: valorizaciones.total, roles: roles.total }[item.numero] || 0)
 const numeroDeCarpeta = (carpeta) => carpeta.items.reduce((s, i) => s + numeroDe(i), 0)
 </script>
 

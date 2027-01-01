@@ -248,7 +248,7 @@ Route::middleware(['auth:sanctum', 'actor:proveedor'])->prefix('proveedor')->gro
     Route::get('/mis-datos', [MisDatosProveedorController::class, 'ver']);
     Route::put('/mis-datos', [MisDatosProveedorController::class, 'guardarDatos']);
     Route::put('/mis-cuentas', [MisDatosProveedorController::class, 'guardarCuentas']);
-    // «Pedidos de alimentación»: escribe el rol de comidas y lo envía para aprobación.
+    // «Pedidos de alimentación»: escribe el rol de alimentación y lo envía para aprobación.
     Route::get('/alimentacion', [RolComidasController::class, 'index']);
     Route::put('/alimentacion/{pedido}/rol', [RolComidasController::class, 'guardar'])->whereNumber('pedido');
     Route::get('/alimentacion/{pedido}/pdf', [RolComidasController::class, 'pdf'])->whereNumber('pedido');
@@ -574,8 +574,9 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:aprobaciones.admin
     // Valorización a proveedores: quién la elabora y quién la aprueba en cada proyecto (A a E).
     Route::get('/staff/flujo-valorizacion-proveedor', [ValorizacionProveedorFlujoController::class, 'index']);
     Route::put('/staff/flujo-valorizacion-proveedor/{proyecto}', [ValorizacionProveedorFlujoController::class, 'guardar'])->whereNumber('proyecto');
-    // Responsable de alimentación: quién pide la comida del personal de cada obra.
+    // Responsable de alimentación: quién pide la comida del personal de cada obra y quién aprueba el rol.
     Route::get('/staff/responsables-alimentacion', [ResponsablesAlimentacionController::class, 'index']);
+    Route::put('/staff/responsables-alimentacion/{proyecto}/rol', [ResponsablesAlimentacionController::class, 'guardarRol'])->whereNumber('proyecto');
     Route::put('/staff/responsables-alimentacion/{proyecto}', [ResponsablesAlimentacionController::class, 'guardar'])->whereNumber('proyecto');
     Route::get('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'index']);
     Route::post('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'store']);
@@ -978,6 +979,7 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
     Route::middleware($mw)->prefix("$actor/pedidos-alimentacion")->group(function () {
         Route::get('/', [PedidosAlimentacionController::class, 'index']);
         Route::get('/opciones', [PedidosAlimentacionController::class, 'opciones']);
+        Route::get('/pendientes', [PedidosAlimentacionController::class, 'pendientes']);
         Route::post('/', [PedidosAlimentacionController::class, 'store']);
         Route::put('/{pedido}', [PedidosAlimentacionController::class, 'update'])->whereNumber('pedido');
         Route::post('/{pedido}/anular', [PedidosAlimentacionController::class, 'anular'])->whereNumber('pedido');

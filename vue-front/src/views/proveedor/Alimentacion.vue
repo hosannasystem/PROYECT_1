@@ -9,7 +9,7 @@ import { abrirPdf } from '@/utils/abrirPdf'
 import { fechaCorta, fechaHora } from '@/utils/requerimiento'
 import { ESTADO_ROL, estadoConformidad } from '@/utils/rolComidas'
 
-/** «Pedidos de alimentación» del proveedor: ve cuántos platos le piden, escribe el rol de comidas y lo envía para aprobación. */
+/** «Pedidos de alimentación» del proveedor: ve cuántos platos le piden, escribe el rol de alimentación y lo envía para aprobación. */
 const COMIDAS = { desayuno: 'DESAYUNO', almuerzo: 'ALMUERZO', cena: 'CENA' }
 const vista = ref('todos')
 const datos = ref(null)
@@ -94,7 +94,7 @@ onMounted(() => cargar())
         <el-table-column label="OBRA" min-width="140" prop="obra" />
         <el-table-column label="PERIODO" width="104"><template #default="{ row }">{{ fechaCorta(row.desde) }} al {{ fechaCorta(row.hasta) }}<div class="text-[11px] leading-tight text-gray-500">Semana {{ row.semana }} de {{ row.mes.toLowerCase() }}</div></template></el-table-column>
         <el-table-column v-for="(t, c) in COMIDAS" :key="c" :label="t" width="82" align="center"><template #default="{ row }">{{ row.totales[c] || '—' }}</template></el-table-column>
-        <el-table-column label="ROL DE COMIDAS" min-width="150">
+        <el-table-column label="ROL DE ALIMENTACIÓN" min-width="150">
           <template #default="{ row }">
             <el-tag v-if="row.anulado_motivo" size="small" type="info">Pedido anulado</el-tag>
             <el-tag v-else size="small" :type="ESTADO_ROL[row.rol.estado][2]" :data-estado="row.numero">{{ ESTADO_ROL[row.rol.estado][1] }}</el-tag>
@@ -115,13 +115,13 @@ onMounted(() => cargar())
     </section>
 
     <Conformidad v-model="confVisible" :pedido="conConformidad" />
-    <el-dialog v-model="visible" :title="abierto ? `Rol de comidas · pedido ${abierto.numero}` : ''" width="min(900px, 96vw)" top="5vh" :close-on-click-modal="false" :before-close="cerrar">
+    <el-dialog v-model="visible" :title="abierto ? `Rol de alimentación · pedido ${abierto.numero}` : ''" width="min(900px, 96vw)" top="5vh" :close-on-click-modal="false" :before-close="cerrar">
       <template v-if="abierto">
-        <p class="mb-2 text-sm">{{ abierto.obra }} · {{ fechaCorta(abierto.desde) }} al {{ fechaCorta(abierto.hasta) }}</p>
+        <p class="mb-2 text-sm">{{ abierto.obra }}</p>
         <el-alert v-if="abierto.rol.estado === 'observado'" class="mb-3" type="error" show-icon :closable="false" :title="`Te lo observaron: ${abierto.rol.motivo}`" data-motivo />
         <p v-if="abierto.rol.estado === 'aprobado'" class="mb-2 text-sm text-green-700">Aprobado por {{ abierto.rol.revisado_nombre }}, {{ fechaHora(abierto.rol.revisado_en).texto }}.</p>
         <div v-for="(t, c) in COMIDAS" v-show="abierto.observaciones[c]" :key="c" class="mb-1 text-sm"><b>Te piden en {{ t.toLowerCase() }}:</b> {{ abierto.observaciones[c] }}</div>
-        <CuadroRol :platos="platos" :dias="abierto.dias" :editar="abierto.escribe" />
+        <CuadroRol :platos="platos" :dias="abierto.dias" :editar="abierto.escribe" :pedido="abierto" />
       </template>
       <template #footer>
         <span v-if="abierto?.escribe && faltan" class="mr-3 text-sm text-amber-600" data-faltan>{{ faltan === 1 ? 'Falta escribir 1 comida' : `Falta escribir ${faltan} comidas` }}</span>

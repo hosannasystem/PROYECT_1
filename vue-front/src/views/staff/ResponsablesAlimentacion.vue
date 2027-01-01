@@ -3,12 +3,14 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search, WarningFilled } from '@element-plus/icons-vue'
 import StaffLayout from '@/layouts/StaffLayout.vue'
-import { listarResponsables, guardarResponsable } from '@/api/pedidosAlimentacion'
+import { listarResponsables, guardarResponsable, guardarQuienApruebaRol } from '@/api/pedidosAlimentacion'
 import { nombreProyecto } from '@/utils/presupuesto'
 import { coincideTexto } from '@/utils/texto'
 import { errorDe } from '@/utils/trasladoAlmacen'
 
-/** «Responsable de alimentación»: el gerente designa, por obra, a quien pide la comida de todo el personal. Se guarda al elegir. */
+/** «Responsables de alimentación»: el gerente designa, por obra, a quien pide la comida de todo el personal y elige quién aprueba el rol del proveedor. Se guarda al elegir. */
+const PRINCIPAL = 'principal' // valor del select para «la del proyecto principal»
+const opcionesRol = ref([])
 const proyectos = ref([])
 const cargando = ref(true)
 const guardando = ref(null) // id del proyecto que se guarda
@@ -22,7 +24,9 @@ const opciones = (p) => (p.empleado_id && !p.empleados.some((e) => e.id === p.em
 
 onMounted(async () => {
   try {
-    proyectos.value = (await listarResponsables()).proyectos
+    const r = await listarResponsables()
+    proyectos.value = r.proyectos
+    opcionesRol.value = r.opciones_rol
   } catch (e) {
     ElMessage.error(errorDe(e, 'No se pudo cargar.'))
   } finally {
@@ -40,20 +44,32 @@ async function cambiar(p, id) {
     guardando.value = null
   }
 }
+async function cambiarRol(p, valor) {
+  guardando.value = `rol-${p.id}`
+  try {
+    proyectos.value = (await guardarQuienApruebaRol(p.id, valor === PRINCIPAL ? null : valor)).proyectos
+    ElMessage.success(valor === PRINCIPAL ? `${p.codigo}: usa la opción de ${p.padre_codigo}.` : `${p.codigo}: opción ${valor} guardada.`)
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudo guardar.'))
+  } finally {
+    guardando.value = null
+  }
+}
+const rolElegido = (p) => p.rol ?? (p.es_adicional ? PRINCIPAL : undefined)
 </script>
 
 <template>
   <StaffLayout>
     <div class="mb-4">
-      <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Responsable de alimentación</h2>
-      <p class="text-sm text-gray-500 dark:text-gray-400">Elige, en cada obra, a la persona que pide los desayunos, almuerzos y cenas de <b>todo el personal</b>. Puede ser de Recursos Humanos, el residente u otra.</p>
+      <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Responsables de alimentación</h2>
+      <p class="text-sm text-gray-500 dark:text-gray-400">Elige, en cada obra, <b>quién pide</b> los desayunos, almuerzos y cenas de todo el personal, y <b>quién aprueba el rol</b> que envía el proveedor.</p>
     </div>
 
     <div v-loading="cargando">
       <el-alert v-if="faltan.length" class="mb-3" type="warning" show-icon :closable="false" :title="`Nadie puede pedir alimentación en: ${faltan.join(', ')}. Elige a una persona.`" data-alerta />
       <el-input v-model="buscar" :prefix-icon="Search" clearable placeholder="Buscar obra" class="!w-full sm:!w-80 mb-3" data-buscar />
-      <el-table :data="visibles" border size="small" :empty-text="cargando ? ' ' : 'No hay obras.'" class="max-w-4xl" data-tabla>
-        <el-table-column label="Obra" min-width="260">
+      <el-table :data="visibles" border size="small" :empty-text="cargando ? ' ' : 'No hay obras.'" data-tabla>
+        <el-table-column label="Obra" min-width="220">
           <template #default="{ row }">
             <div :class="row.es_adicional ? 'pl-4' : ''">
               <b>{{ row.codigo }}</b> — {{ row.nombre }}
@@ -61,13 +77,25 @@ async function cambiar(p, id) {
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="Responsable" min-width="360">
+        <el-table-column label="Quién pide y da la conformidad" min-width="300">
           <template #default="{ row }">
             <el-select :model-value="row.empleado_id ?? undefined" filterable clearable :loading="guardando === row.id" :disabled="guardando !== null" :placeholder="row.empleados.length ? 'Elige a la persona' : 'No hay empleados con acceso en esta obra'" class="w-full" :data-responsable="row.codigo" @change="(v) => cambiar(row, v)">
               <el-option v-for="e in opciones(row)" :key="e.id" :value="e.id" :label="e.texto" :disabled="e.no" />
             </el-select>
             <div v-if="row.empleado_id && !row.puede" class="mt-1 text-xs text-amber-600 dark:text-amber-400"><el-icon class="align-middle"><WarningFilled /></el-icon> Ya no tiene acceso. Elige a otra persona.</div>
             <div v-if="row.actualizado_nombre" class="mt-1 text-[11px] text-gray-400">Cambiado por {{ row.actualizado_nombre }} · {{ fechaHora(row.actualizado_en) }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="Quién aprueba el rol" min-width="300">
+          <template #default="{ row }">
+            <el-select :model-value="rolElegido(row)" :loading="guardando === `rol-${row.id}`" :disabled="guardando !== null" :placeholder="`Elige de la A a la D (por ahora: ${row.rol_texto})`" class="w-full" :data-aprueba-rol="row.codigo" @change="(v) => cambiarRol(row, v)">
+              <el-option v-if="row.es_adicional" :value="PRINCIPAL" :label="`La misma de ${row.padre_codigo}`" />
+              <el-option v-for="o in opcionesRol" :key="o.valor" :value="o.valor" :label="`${o.valor}: ${o.texto}`" />
+            </el-select>
+            <div class="mt-1 text-xs" :data-personas-rol="row.codigo">
+              <span v-if="row.rol_personas.length" class="text-gray-500">Hoy: {{ row.rol_personas.join(', ') }}</span>
+              <span v-else class="text-amber-600 dark:text-amber-400"><el-icon class="align-middle"><WarningFilled /></el-icon> {{ row.rol_texto }}: nadie con acceso al sistema</span>
+            </div>
           </template>
         </el-table-column>
       </el-table>

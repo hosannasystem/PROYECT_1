@@ -26,6 +26,12 @@ class PedidosAlimentacionController extends Controller
             'desde' => $d['desde'] ?? null, 'hasta' => $d['hasta'] ?? null, 'rol' => $d['rol'] ?? null, 'sin_conformidad' => (bool) ($d['sin_conformidad'] ?? false), 'anulados' => (bool) ($d['anulados'] ?? false)], (int) ($d['pagina'] ?? 1)));
     }
 
+    /** Los roles de alimentación que esperan al gerente (el número de su menú). */
+    public function pendientes(Request $request): JsonResponse
+    {
+        return response()->json(['total' => RolComidas::pendientes($this->quien($request))]);
+    }
+
     public function opciones(Request $request): JsonResponse
     {
         return response()->json(PedidosAlimentacion::opciones($this->empleado($request)));
@@ -65,7 +71,7 @@ class PedidosAlimentacionController extends Controller
         return response()->json(['message' => 'Conformidad guardada.']);
     }
 
-    /** El rol de comidas que envió el proveedor: lo aprueba o lo observa el administrador de la obra (o el corporativo). */
+    /** El rol de comidas que envió el proveedor: lo aprueba o lo observa quien eligió el gerente para esa obra. */
     public function aprobarRol(Request $request, int $pedido): JsonResponse
     {
         return $this->decidirRol($request, $pedido, null);
@@ -80,9 +86,7 @@ class PedidosAlimentacionController extends Controller
 
     private function decidirRol(Request $request, int $pedido, ?string $motivo): JsonResponse
     {
-        $u = $this->quien($request);
-        abort_unless($u instanceof CuentaEmpleado, 403, 'El rol lo aprueba el administrador de la obra.');
-        RolComidas::decidir($u, $pedido, $request->validate(['enviado_en' => ['required', 'date']])['enviado_en'], $motivo);
+        RolComidas::decidir($this->quien($request), $pedido, $request->validate(['enviado_en' => ['required', 'date']])['enviado_en'], $motivo);
 
         return response()->json(['message' => $motivo === null ? 'Rol aprobado.' : 'Rol observado: el proveedor lo corregirá.']);
     }

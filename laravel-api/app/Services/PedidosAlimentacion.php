@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AlimentacionFlujo;
 use App\Models\Area;
 use App\Models\CuentaEmpleado;
 use App\Models\FaseProyecto;
@@ -23,7 +24,7 @@ use Illuminate\Validation\ValidationException;
  * persona que designa el gerente («Responsable de alimentación», una por
  * obra). Una obra no pide dos veces la misma comida del mismo día: se
  * corrige el pedido que ya se hizo, también si era del responsable anterior.
- * Además lo ven el residente y el administrador de esa obra, el
+ * Además lo ven quien aprueba su rol de alimentación, el residente y el administrador de esa obra, el
  * administrador corporativo y el gerente.
  */
 class PedidosAlimentacion
@@ -66,7 +67,7 @@ class PedidosAlimentacion
             ->merge($u->empleadosActivos()->whereNotNull('proyecto_id')->whereHas('area', fn ($q) => $q->where('tipo', Area::TIPO_PROYECTO)->where('nombre', AlcanceStock::AREA_RESIDENTE))->pluck('proyecto_id'));
 
         // El residente y el administrador ven también los adicionales de su obra.
-        return $suyas->merge(Proyecto::whereIn('proyecto_padre_id', $suyas)->pluck('id'))->merge(self::lugares($u)->pluck('proyecto_id'))->unique()->values();
+        return $suyas->merge(Proyecto::whereIn('proyecto_padre_id', $suyas)->pluck('id'))->merge(self::lugares($u)->pluck('proyecto_id'))->merge(RolComidas::obrasQueAprueba($u))->unique()->values();
     }
 
     public static function veAlgo(CuentaEmpleado $c): bool
@@ -115,7 +116,7 @@ class PedidosAlimentacion
         $pagina = max(1, min($pagina, (int) ceil($total / self::POR_PAGINA)));
         $mios = $u instanceof CuentaEmpleado ? self::lugares($u) : collect();
         $filas = $base()->with(['dias', 'proyecto', 'proveedor:id,codigo,ruc,razon_social', 'fase:id,codigo,nombre', 'requerimiento'])->orderByDesc('desde')->orderByDesc('id')->forPage($pagina, self::POR_PAGINA)->get();
-        $aprueban = $filas->pluck('proyecto')->unique('id')->mapWithKeys(fn ($o) => [$o->id => RolComidas::aprobadores($o)]);
+        $aprueban = $filas->pluck('proyecto')->unique('id')->mapWithKeys(fn ($o) => [$o->id => AlimentacionFlujo::apruebanRol($o)]);
 
         return ['data' => $filas->map(fn ($p) => self::fila($p, $mios) + ['rol' => RolComidas::datos($p, $u, $aprueban[$p->proyecto_id]), 'conformidad' => ConformidadComidas::datos($p)])->values(),
             'total' => $total, 'pagina' => $pagina, 'por_pagina' => self::POR_PAGINA, 'hoy' => self::hoy(), 'limite' => self::limite(), 'max_dias' => self::MAX_DIAS, 'pide' => $mios->isNotEmpty(),
