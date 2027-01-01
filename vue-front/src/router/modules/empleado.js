@@ -670,6 +670,12 @@ export default [
     meta: { actor: 'empleado', perfil: 've_cuentas_empresa' },
   },
   {
+    path: '/empleado/pedidos-alimentacion',
+    name: 'empleado-pedidos-alimentacion',
+    component: () => import('@/views/empleado/PedidosAlimentacion.vue'),
+    meta: { actor: 'empleado', perfil: 've_alimentacion' },
+  },
+  {
     path: '/empleado/clientes',
     name: 'empleado-clientes',
     component: () => import('@/views/empleado/Clientes.vue'),

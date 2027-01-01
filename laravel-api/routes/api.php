@@ -21,6 +21,7 @@ use App\Http\Controllers\ComprobantesRecibidosController;
 use App\Http\Controllers\ClientesController;
 use App\Http\Controllers\CuentasEmpresaController;
 use App\Http\Controllers\IngresosController;
+use App\Http\Controllers\PedidosAlimentacionController;
 use App\Http\Controllers\PrestamosController;
 use App\Http\Controllers\ReportePagosController;
 use App\Http\Controllers\PagosTesoreriaController;
@@ -963,6 +964,15 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::get('/tipo-cambio', [CuentasEmpresaController::class, 'tipoCambio']);
         Route::post('/transferencias', [CuentasEmpresaController::class, 'pasar']);
         Route::post('/movimientos/{movimiento}/anular', [CuentasEmpresaController::class, 'anular'])->whereNumber('movimiento');
+    });
+    // «Pedidos de alimentación»: pide el responsable de cada área de obra; los demás solo ven.
+    Route::middleware($mw)->prefix("$actor/pedidos-alimentacion")->group(function () {
+        Route::get('/', [PedidosAlimentacionController::class, 'index']);
+        Route::get('/opciones', [PedidosAlimentacionController::class, 'opciones']);
+        Route::post('/', [PedidosAlimentacionController::class, 'store']);
+        Route::put('/{pedido}', [PedidosAlimentacionController::class, 'update'])->whereNumber('pedido');
+        Route::post('/{pedido}/anular', [PedidosAlimentacionController::class, 'anular'])->whereNumber('pedido');
+        Route::get('/{pedido}/pdf', [PedidosAlimentacionController::class, 'pdf'])->whereNumber('pedido');
     });
     // «Clientes», «Ingresos» y «Préstamos»: quién los registra lo dice la configuración de ingresos (lo revisa el controlador).
     Route::middleware($mw)->prefix("$actor/clientes")->group(function () {

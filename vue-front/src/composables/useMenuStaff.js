@@ -1,6 +1,6 @@
 import { computed } from 'vue'
 import { useAuthStore } from '@/stores/AuthStore'
-import { Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Goods, Suitcase, Stamp, Switch, Checked, PriceTag, Files, Sell, Promotion, DocumentChecked, DocumentCopy, Finished, Histogram, Postcard, Wallet, Share, Printer, Setting, Calendar, DataLine, FirstAidKit, ChatLineSquare, Notebook, DataAnalysis, Collection } from '@element-plus/icons-vue'
+import { Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Goods, Suitcase, Stamp, Switch, Checked, PriceTag, Files, Sell, Promotion, DocumentChecked, DocumentCopy, Finished, Histogram, Postcard, Wallet, Share, Printer, Setting, Calendar, DataLine, FirstAidKit, ChatLineSquare, Notebook, DataAnalysis, Collection, ForkSpoon } from '@element-plus/icons-vue'
 
 // Menú del staff (menú lateral e Inicio) — sumar cada módulo nuevo en su carpeta (`items`), con su
 // `permission` si corresponde (string o array = OR). Lo que no lleva `items`
@@ -75,6 +75,7 @@ const NAV = [
       { to: '/staff/requerimientos', label: 'Requerimientos', icon: Files, permission: 'requerimientos.ver' },
       { to: '/staff/precios-proveedor', label: 'Precios de proveedor', icon: Sell, permission: 'precios.aprobar' },
       { to: '/staff/ordenes', label: 'Órdenes', icon: DocumentCopy, permission: 'ordenes.aprobar' },
+      { to: '/staff/pedidos-alimentacion', label: 'Pedidos de alimentación', icon: ForkSpoon, permission: 'proyectos.administrar' },
       { to: '/staff/proveedores', label: 'Relación de proveedores', icon: Suitcase, permission: 'proveedores.ver' },
       { to: '/staff/materiales', label: 'Catálogo de materiales', icon: Goods, permission: 'materiales.ver' },
     ],

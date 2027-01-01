@@ -1,0 +1,293 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Area;
+use App\Models\CuentaEmpleado;
+use App\Models\Empleado;
+use App\Models\FaseProyecto;
+use App\Models\PedidoAlimentacion;
+use App\Models\PedidoAlimentacionDia;
+use App\Models\Proveedor;
+use App\Models\Proyecto;
+use App\Models\Requerimiento;
+use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * «Pedido de alimentación». Lo hace el responsable de cada área de la obra
+ * (quien no es digitador), con los platos de cada día. Un área no pide dos
+ * veces la misma comida del mismo día: se corrige el pedido que ya hizo.
+ * Lo ven su área, el residente y el administrador de esa obra, el
+ * administrador corporativo y el gerente.
+ */
+class PedidosAlimentacion
+{
+    public const POR_PAGINA = 50;
+
+    /** Un pedido abarca hasta un mes. */
+    public const MAX_DIAS = 31;
+
+    /** Se pide o se corrige hasta estos días después. */
+    public const DIAS_ATRAS = 7;
+
+    public static function hoy(): string
+    {
+        return now(Requerimiento::ZONA)->toDateString();
+    }
+
+    /** El primer día que todavía se puede pedir o corregir. */
+    public static function limite(): string
+    {
+        return Carbon::parse(self::hoy())->subDays(self::DIAS_ATRAS)->toDateString();
+    }
+
+    // ───────────────────────── Quién ─────────────────────────
+
+    /** Las áreas de obra donde trabaja. Con $pide, solo donde puede pedir. */
+    public static function lugares(CuentaEmpleado $c, bool $pide = true): Collection
+    {
+        return $c->empleadosActivos()->whereNotNull('proyecto_id')->when($pide, fn ($q) => $q->where('digitador', false))->whereHas('area', fn ($q) => $q->where('tipo', Area::TIPO_PROYECTO))
+            ->with(['area:id,nombre,tipo', 'proyecto:id,codigo,nombre'])->orderBy('proyecto_id')->orderBy('id')->get();
+    }
+
+    /** Las obras de las que ve los pedidos de todas las áreas: null = todas. */
+    private static function obras(User|CuentaEmpleado $u): ?Collection
+    {
+        if ($u instanceof User || AprobacionPrecios::administradoresCorporativos($u->empresa_id)->where('cuenta_empleado_id', $u->id)->exists()) {
+            return null;
+        }
+
+        return AprobacionOrdenes::administradoresDeObra($u->empresa_id)->where('cuenta_empleado_id', $u->id)->pluck('proyecto_id')
+            ->merge($u->empleadosActivos()->whereNotNull('proyecto_id')->whereHas('area', fn ($q) => $q->where('tipo', Area::TIPO_PROYECTO)->where('nombre', AlcanceStock::AREA_RESIDENTE))->pluck('proyecto_id'))
+            ->filter()->unique()->values();
+    }
+
+    public static function veAlgo(CuentaEmpleado $c): bool
+    {
+        return self::lugares($c, false)->isNotEmpty() || ($obras = self::obras($c)) === null || $obras->isNotEmpty();
+    }
+
+    private static function visibles(User|CuentaEmpleado $u): Builder
+    {
+        $q = PedidoAlimentacion::where('pedidos_alimentacion.empresa_id', $u->empresa_id);
+        $obras = self::obras($u);
+        if ($obras === null) {
+            return $q;
+        }
+        $lugares = self::lugares($u, false);
+
+        return $q->where(function ($q) use ($obras, $lugares) {
+            $q->whereIn('pedidos_alimentacion.proyecto_id', $obras);
+            foreach ($lugares as $l) {
+                $q->orWhere(fn ($w) => $w->where('pedidos_alimentacion.area_id', $l->area_id)->where('pedidos_alimentacion.proyecto_id', $l->proyecto_id));
+            }
+        });
+    }
+
+    // ───────────────────────── Ver ─────────────────────────
+
+    /** Para el formulario. */
+    public static function opciones(CuentaEmpleado $c): array
+    {
+        $lugares = self::lugares($c);
+
+        return ['lugares' => $lugares->map(fn (Empleado $e) => ['empleado_id' => $e->id, 'area' => $e->area->nombre, 'proyecto_id' => $e->proyecto_id, 'proyecto' => "{$e->proyecto->codigo} — {$e->proyecto->nombre}"])->values(),
+            'proveedores' => Proveedor::where('empresa_id', $c->empresa_id)->where('estado', 'aprobado')->orderBy('razon_social')->get(['id', 'codigo', 'ruc', 'razon_social'])->makeHidden(['password']),
+            'fases' => FaseProyecto::where('empresa_id', $c->empresa_id)->where('activo', true)->orderBy('codigo')->get(['id', 'codigo', 'nombre']),
+            'requerimientos' => self::requerimientos($c->empresa_id)->whereIn('proyecto_id', $lugares->pluck('proyecto_id'))->orderByDesc('id')->limit(200)->get()->map(fn (Requerimiento $r) => ['id' => $r->id, 'proyecto_id' => $r->proyecto_id, 'numero' => $r->numero])->values()];
+    }
+
+    /** Los requerimientos de alimentación que siguen vigentes. */
+    private static function requerimientos(int $empresaId): Builder
+    {
+        return Requerimiento::where('empresa_id', $empresaId)->whereNotIn('estado', ['rechazado', 'anulado'])->whereHas('tipoRequerimiento', fn ($q) => $q->where('nombre', 'ilike', '%ALIMENT%'));
+    }
+
+    /** @param array{buscar: ?string, proyecto_id: ?int, desde: ?string, hasta: ?string, anulados: bool} $f */
+    public static function lista(User|CuentaEmpleado $u, array $f, int $pagina): array
+    {
+        $base = fn () => self::visibles($u)->when($f['anulados'], fn ($q) => $q->whereNotNull('anulado_en'), fn ($q) => $q->whereNull('anulado_en'))
+            ->when($f['proyecto_id'], fn ($q, $id) => $q->where('pedidos_alimentacion.proyecto_id', $id))
+            // Los que tocan esas fechas.
+            ->when($f['desde'], fn ($q, $d) => $q->where('hasta', '>=', $d))->when($f['hasta'], fn ($q, $d) => $q->where('desde', '<=', $d))
+            ->when($f['buscar'], fn ($q, $t) => $q->where(fn ($q) => $q->whereRaw("concat_ws(' | ', lpad(correlativo::text, 4, '0') || '-' || anio, solicitante_nombre, area_nombre) ilike ?", [$t = '%'.addcslashes($t, '%_\\').'%'])
+                ->orWhereHas('proveedor', fn ($q) => $q->where('razon_social', 'ilike', $t)->orWhere('ruc', 'ilike', $t))));
+        $total = $base()->count();
+        $pagina = max(1, min($pagina, (int) ceil($total / self::POR_PAGINA)));
+        $mios = $u instanceof CuentaEmpleado ? self::lugares($u) : collect();
+
+        return ['data' => $base()->with(['dias', 'proyecto:id,codigo,nombre', 'proveedor:id,codigo,ruc,razon_social', 'fase:id,codigo,nombre', 'requerimiento'])->orderByDesc('desde')->orderByDesc('id')->forPage($pagina, self::POR_PAGINA)->get()->map(fn ($p) => self::fila($p, $mios))->values(),
+            'total' => $total, 'pagina' => $pagina, 'por_pagina' => self::POR_PAGINA, 'hoy' => self::hoy(), 'limite' => self::limite(), 'max_dias' => self::MAX_DIAS, 'pide' => $mios->isNotEmpty(),
+            'proyectos' => Proyecto::whereIn('id', self::visibles($u)->distinct()->pluck('proyecto_id'))->orderBy('codigo')->get(['id', 'codigo', 'nombre'])];
+    }
+
+    public static function uno(User|CuentaEmpleado $u, int $id): PedidoAlimentacion
+    {
+        return self::visibles($u)->find($id) ?? abort(404, 'Ese pedido no existe o no es de tu área.');
+    }
+
+    private static function fila(PedidoAlimentacion $p, Collection $mios): array
+    {
+        $suyo = $p->anulado_en === null && $mios->contains(fn ($l) => $l->area_id === $p->area_id && $l->proyecto_id === $p->proyecto_id);
+
+        return ['id' => $p->id, 'numero' => $p->numero, 'creado' => $p->created_at->copy()->setTimezone(Requerimiento::ZONA)->format('Y-m-d'), 'proyecto_id' => $p->proyecto_id, 'proyecto' => $p->proyecto->codigo, 'proyecto_nombre' => $p->proyecto->nombre, 'area' => $p->area_nombre, 'solicitante' => $p->solicitante_nombre, 'actualizado' => $p->actualizado_nombre,
+            'proveedor_id' => $p->proveedor_id, 'proveedor' => $p->proveedor->razon_social, 'ruc' => $p->proveedor->ruc, 'proveedor_codigo' => $p->proveedor->codigo, 'requerimiento_id' => $p->requerimiento_id, 'requerimiento' => $p->requerimiento?->numero, 'fase_proyecto_id' => $p->fase_proyecto_id, 'fase' => $p->fase->codigo, 'fase_nombre' => $p->fase->nombre,
+            'desde' => $p->desde->toDateString(), 'hasta' => $p->hasta->toDateString(), 'semana' => $p->semana, 'mes' => $p->mes, 'observaciones' => ['desayuno' => $p->obs_desayuno, 'almuerzo' => $p->obs_almuerzo, 'cena' => $p->obs_cena],
+            'totales' => self::totales($p), 'dias' => self::porDia($p), 'anulado_motivo' => $p->anulado_motivo, 'anulado_nombre' => $p->anulado_nombre,
+            'modifica' => $suyo && $p->hasta->toDateString() >= self::limite(), 'anula' => $suyo];
+    }
+
+    /** comida => platos de todo el pedido */
+    public static function totales(PedidoAlimentacion $p): array
+    {
+        return array_map(fn ($c) => (int) $p->dias->where('comida', $c)->sum('cantidad'), array_combine($k = array_keys(PedidoAlimentacion::COMIDAS), $k));
+    }
+
+    /** Todos los días del periodo, también los que no llevan platos. */
+    public static function porDia(PedidoAlimentacion $p): array
+    {
+        $hay = $p->dias->groupBy(fn ($d) => $d->fecha->toDateString());
+
+        return collect($p->desde->daysUntil($p->hasta))->map(fn ($d) => ['fecha' => $f = $d->toDateString()] + array_map(fn ($c) => (int) ($hay[$f] ?? collect())->firstWhere('comida', $c)?->cantidad, array_combine($k = array_keys(PedidoAlimentacion::COMIDAS), $k)))->values()->all();
+    }
+
+    // ───────────────────────── Pedir ─────────────────────────
+
+    /** @param array $d lo ya validado por el controlador; «dias»: [{ fecha, desayuno, almuerzo, cena }] */
+    public static function guardar(CuentaEmpleado $c, ?int $id, array $d): PedidoAlimentacion
+    {
+        return DB::transaction(function () use ($c, $id, $d) {
+            $p = $id === null ? new PedidoAlimentacion : self::suyo($c, $id);
+            $lugar = $id === null ? self::lugares($c)->firstWhere('id', $d['empleado_id'] ?? null) ?? self::error('empleado_id', 'Elige el área y la obra que piden.')
+                : self::lugarDe($c, $p);
+            // Los pedidos de una obra se guardan de a uno: así el número y las comidas repetidas no se cruzan.
+            Proyecto::whereKey($lugar->proyecto_id)->lockForUpdate()->first();
+            $limite = self::limite();
+            $antes = $p->exists ? self::platos(self::porDia($p->load('dias'))) : [];
+            if ($p->exists && $p->hasta->toDateString() < $limite) {
+                abort(409, 'Ese pedido ya pasó: se corrige hasta '.self::DIAS_ATRAS.' días después.');
+            }
+            [$desde, $hasta] = [$d['desde'], $d['hasta']];
+            if (Carbon::parse($desde)->diffInDays(Carbon::parse($hasta)) >= self::MAX_DIAS) {
+                self::error('hasta', 'Un pedido va hasta '.self::MAX_DIAS.' días.');
+            }
+            $platos = self::platos($d['dias']);
+            foreach ($platos as $clave => $n) {
+                $fecha = explode('|', $clave)[0];
+                if ($fecha < $desde || $fecha > $hasta) {
+                    self::error('dias', 'Hay platos en un día que no es del periodo: '.self::dia($fecha).'.');
+                }
+            }
+            // Lo que ya pasó del límite queda como estaba.
+            foreach ($platos + $antes as $clave => $n) {
+                $fecha = explode('|', $clave)[0];
+                if ($fecha < $limite && ($platos[$clave] ?? 0) !== ($antes[$clave] ?? 0)) {
+                    self::error($p->exists ? 'dias' : 'desde', 'El '.self::dia($fecha).' ya pasó: se pide o se corrige hasta '.self::DIAS_ATRAS.' días después.');
+                }
+            }
+            if ($platos === []) {
+                self::error('dias', 'Escribe cuántos platos pides.');
+            }
+            self::sinRepetir($lugar, $p, $platos);
+
+            $empresa = $c->empresa_id;
+            $prov = Proveedor::where('empresa_id', $empresa)->find($d['proveedor_id']);
+            if ($prov === null || ($prov->estado !== 'aprobado' && $prov->id !== $p->proveedor_id)) {
+                self::error('proveedor_id', 'Elige un proveedor aprobado.');
+            }
+            $fase = FaseProyecto::where('empresa_id', $empresa)->find($d['fase_proyecto_id']);
+            if ($fase === null || (! $fase->activo && $fase->id !== $p->fase_proyecto_id)) {
+                self::error('fase_proyecto_id', 'Elige la fase.');
+            }
+            if ($d['requerimiento_id'] !== null && $d['requerimiento_id'] !== $p->requerimiento_id && ! self::requerimientos($empresa)->where('proyecto_id', $lugar->proyecto_id)->whereKey($d['requerimiento_id'])->exists()) {
+                self::error('requerimiento_id', 'Ese requerimiento de alimentación no es de esta obra.');
+            }
+
+            $nuevo = array_intersect_key($d, array_flip(['proveedor_id', 'fase_proyecto_id', 'requerimiento_id', 'desde', 'hasta', 'obs_desayuno', 'obs_almuerzo', 'obs_cena']));
+            if ($p->exists) {
+                $nuevo['actualizado_nombre'] = mb_strtoupper($lugar->nombre_completo);
+            } else {
+                $anio = (int) substr(self::hoy(), 0, 4);
+                $nuevo += ['empresa_id' => $empresa, 'proyecto_id' => $lugar->proyecto_id, 'area_id' => $lugar->area_id, 'empleado_id' => $lugar->id, 'solicitante_nombre' => mb_strtoupper($lugar->nombre_completo), 'area_nombre' => mb_strtoupper($lugar->area->nombre),
+                    'anio' => $anio, 'correlativo' => 1 + (int) PedidoAlimentacion::where('proyecto_id', $lugar->proyecto_id)->where('anio', $anio)->max('correlativo')];
+            }
+            $p->forceFill($nuevo)->save();
+            if ($platos != $antes) {
+                $p->dias()->delete();
+                PedidoAlimentacionDia::insert(collect($platos)->map(function ($n, $clave) use ($p) {
+                    [$fecha, $comida] = explode('|', $clave);
+
+                    return ['pedido_alimentacion_id' => $p->id, 'fecha' => $fecha, 'comida' => $comida, 'cantidad' => $n];
+                })->values()->all());
+            }
+
+            return $p;
+        });
+    }
+
+    public static function anular(CuentaEmpleado $c, int $id, string $motivo): void
+    {
+        DB::transaction(function () use ($c, $id, $motivo) {
+            $p = self::suyo($c, $id);
+            $p->forceFill(['anulado_en' => now(), 'anulado_motivo' => $motivo, 'anulado_nombre' => mb_strtoupper(self::lugarDe($c, $p)->nombre_completo)])->save();
+        });
+    }
+
+    /** «fecha|comida» => platos, sin los que están en cero. */
+    private static function platos(array $dias): array
+    {
+        $x = [];
+        foreach ($dias as $d) {
+            foreach (array_keys(PedidoAlimentacion::COMIDAS) as $c) {
+                if (($n = (int) ($d[$c] ?? 0)) > 0) {
+                    $x["{$d['fecha']}|$c"] = $n;
+                }
+            }
+        }
+
+        return $x;
+    }
+
+    private static function sinRepetir(Empleado $lugar, PedidoAlimentacion $p, array $platos): void
+    {
+        $fechas = array_values(array_unique(array_map(fn ($k) => explode('|', $k)[0], array_keys($platos))));
+        $otros = PedidoAlimentacionDia::query()->join('pedidos_alimentacion as p', 'p.id', '=', 'pedido_alimentacion_id')->where('p.proyecto_id', $lugar->proyecto_id)->where('p.area_id', $lugar->area_id)->whereNull('p.anulado_en')
+            ->when($p->exists, fn ($q) => $q->where('p.id', '<>', $p->id))->whereIn('fecha', $fechas)->orderBy('fecha')->orderBy('pedido_alimentacion_dias.id')->get(['fecha', 'comida', 'p.anio', 'p.correlativo']);
+        foreach ($otros as $o) {
+            if (isset($platos["{$o->fecha->toDateString()}|{$o->comida}"])) {
+                $numero = (new PedidoAlimentacion)->forceFill(['anio' => $o->anio, 'correlativo' => $o->correlativo])->numero;
+                self::error('dias', "Tu área ya pidió {$o->comida} para el {$o->fecha->format('d/m/Y')} en el pedido $numero. Modifica ese pedido.");
+            }
+        }
+    }
+
+    private static function suyo(CuentaEmpleado $c, int $id): PedidoAlimentacion
+    {
+        $p = self::uno($c, $id);
+        $p = PedidoAlimentacion::lockForUpdate()->find($p->id);
+        self::lugarDe($c, $p);
+        abort_if($p->anulado_en !== null, 409, 'Ese pedido está anulado.');
+
+        return $p;
+    }
+
+    private static function lugarDe(CuentaEmpleado $c, PedidoAlimentacion $p): Empleado
+    {
+        return self::lugares($c)->first(fn ($l) => $l->area_id === $p->area_id && $l->proyecto_id === $p->proyecto_id) ?? abort(403, 'Solo el responsable del área que hizo el pedido lo cambia.');
+    }
+
+    private static function dia(string $f): string
+    {
+        return Carbon::parse($f)->format('d/m/Y');
+    }
+
+    private static function error(string $campo, string $texto): never
+    {
+        throw ValidationException::withMessages([$campo => [$texto]]);
+    }
+}

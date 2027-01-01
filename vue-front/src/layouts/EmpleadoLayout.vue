@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { UserFilled, Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled, Wallet, CreditCard, Share, User, Clock, Setting, Calendar, View, Timer, DataLine, FirstAidKit, ChatLineSquare, VideoPause, Tools, Operation, DataAnalysis } from '@element-plus/icons-vue'
+import { UserFilled, Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled, Wallet, CreditCard, Share, User, Clock, Setting, Calendar, View, Timer, DataLine, FirstAidKit, ChatLineSquare, VideoPause, Tools, Operation, DataAnalysis, ForkSpoon } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 
@@ -207,6 +207,8 @@ const NAV = computed(() => {
   const vales = authStore.empleado?.pide_vales
     ? [{ to: '/empleado/vales-salida', label: 'Vales de salida', icon: Tickets }, { to: '/empleado/vales-entrada', label: 'Vales de entrada', icon: Download }, { to: '/empleado/herramientas-por-devolver', label: 'Herramientas por devolver', icon: Clock }]
     : []
+  // «Pedidos de alimentación»: piden las áreas de obra; residente y administradores ven.
+  if (authStore.empleado?.ve_alimentacion) vales.push({ to: '/empleado/pedidos-alimentacion', label: 'Pedidos de alimentación', icon: ForkSpoon })
   if (authStore.empleado?.autoriza_vales) vales.push({ to: '/empleado/autorizar-vales', label: 'Autorizar vales', icon: Stamp })
   return [{ to: '/empleado', label: 'Inicio', icon: House }, { to: '/empleado/mis-requerimientos', label: 'Mis requerimientos', icon: Document }, ...miTareo, ...guardados, ...vales, ...stockArea, ...aprobar, ...new Set(opciones)]
 })

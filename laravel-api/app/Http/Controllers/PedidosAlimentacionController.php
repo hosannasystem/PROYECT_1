@@ -1,0 +1,97 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\CuentaEmpleado;
+use App\Models\PedidoAlimentacion;
+use App\Models\User;
+use App\Services\PedidoAlimentacionPdf;
+use App\Services\PedidosAlimentacion;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+
+/** «Pedidos de alimentación»: la misma pantalla para empleados y gerente; PedidosAlimentacion dice quién pide y quién solo ve. */
+class PedidosAlimentacionController extends Controller
+{
+    public function index(Request $request): JsonResponse
+    {
+        $u = $this->quien($request);
+        $d = $request->validate(['buscar' => ['nullable', 'string', 'max:100'], 'proyecto_id' => ['nullable', 'integer'], 'desde' => ['nullable', 'date_format:Y-m-d'], 'hasta' => ['nullable', 'date_format:Y-m-d'],
+            'anulados' => ['nullable', 'boolean'], 'pagina' => ['nullable', 'integer', 'min:1']]);
+
+        return response()->json(PedidosAlimentacion::lista($u, ['buscar' => trim($d['buscar'] ?? '') ?: null, 'proyecto_id' => isset($d['proyecto_id']) ? (int) $d['proyecto_id'] : null,
+            'desde' => $d['desde'] ?? null, 'hasta' => $d['hasta'] ?? null, 'anulados' => (bool) ($d['anulados'] ?? false)], (int) ($d['pagina'] ?? 1)));
+    }
+
+    public function opciones(Request $request): JsonResponse
+    {
+        return response()->json(PedidosAlimentacion::opciones($this->empleado($request)));
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $p = PedidosAlimentacion::guardar($this->empleado($request), null, $this->datos($request));
+
+        return response()->json(['id' => $p->id, 'numero' => $p->numero, 'message' => "Listo: se hizo el pedido {$p->numero}."], 201);
+    }
+
+    public function update(Request $request, int $pedido): JsonResponse
+    {
+        $p = PedidosAlimentacion::guardar($this->empleado($request), $pedido, $this->datos($request));
+
+        return response()->json(['id' => $p->id, 'numero' => $p->numero, 'message' => "Se guardó el pedido {$p->numero}."]);
+    }
+
+    public function anular(Request $request, int $pedido): JsonResponse
+    {
+        $d = $request->validate(['motivo' => ['required', 'string', 'min:3', 'max:300']], ['motivo.*' => 'Escribe por qué se anula (de 3 a 300 letras).']);
+        PedidosAlimentacion::anular($this->empleado($request), $pedido, mb_strtoupper(trim($d['motivo'])));
+
+        return response()->json(['message' => 'El pedido quedó anulado.']);
+    }
+
+    public function pdf(Request $request, int $pedido): Response
+    {
+        $p = PedidosAlimentacion::uno($this->quien($request), $pedido);
+
+        return response(PedidoAlimentacionPdf::generar($p), 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => "inline; filename=\"pedido-alimentacion-{$p->numero}.pdf\""]);
+    }
+
+    private function datos(Request $request): array
+    {
+        $comidas = array_keys(PedidoAlimentacion::COMIDAS);
+        $d = $request->validate([
+            'empleado_id' => ['nullable', 'integer'], 'proveedor_id' => ['required', 'integer'], 'fase_proyecto_id' => ['required', 'integer'], 'requerimiento_id' => ['nullable', 'integer'],
+            'desde' => ['required', 'date_format:Y-m-d'], 'hasta' => ['required', 'date_format:Y-m-d', 'after_or_equal:desde'],
+            'dias' => ['required', 'array', 'max:'.PedidosAlimentacion::MAX_DIAS], 'dias.*.fecha' => ['required', 'date_format:Y-m-d', 'distinct'],
+        ] + array_fill_keys(array_map(fn ($c) => "dias.*.$c", $comidas), ['nullable', 'integer', 'min:0', 'max:999'])
+          + array_fill_keys(array_map(fn ($c) => "obs_$c", $comidas), ['nullable', 'string', 'max:300']), [
+              'proveedor_id.*' => 'Elige el proveedor.', 'fase_proyecto_id.*' => 'Elige la fase.', 'desde.*' => 'Elige desde qué día.', 'hasta.after_or_equal' => 'El último día no puede ser antes que el primero.', 'hasta.*' => 'Elige hasta qué día.',
+              'dias.required' => 'Escribe cuántos platos pides.', 'dias.max' => 'Un pedido va hasta '.PedidosAlimentacion::MAX_DIAS.' días.', 'dias.*.fecha.*' => 'Hay un día repetido o mal escrito.',
+              'dias.*.*.*' => 'Los platos van en números enteros, hasta 999.', 'obs_*.max' => 'La observación va hasta 300 letras.',
+          ]);
+        $d['requerimiento_id'] = isset($d['requerimiento_id']) ? (int) $d['requerimiento_id'] : null;
+        foreach ($comidas as $c) {
+            $d["obs_$c"] = ($t = trim($d["obs_$c"] ?? '')) === '' ? null : mb_strtoupper($t);
+        }
+
+        return $d;
+    }
+
+    private function quien(Request $request): User|CuentaEmpleado
+    {
+        $u = $request->user();
+        abort_unless($u instanceof User ? $u->empresa_id !== null : $u instanceof CuentaEmpleado && PedidosAlimentacion::veAlgo($u), 403);
+
+        return $u;
+    }
+
+    private function empleado(Request $request): CuentaEmpleado
+    {
+        $u = $request->user();
+        abort_unless($u instanceof CuentaEmpleado && PedidosAlimentacion::lugares($u)->isNotEmpty(), 403, 'Solo el responsable de un área de la obra hace pedidos.');
+
+        return $u;
+    }
+}

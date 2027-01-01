@@ -26,6 +26,7 @@ use App\Services\FueraPresupuesto;
 use App\Services\MantenimientosEquipos;
 use App\Services\MisHerramientas;
 use App\Services\OperadoresEquipos;
+use App\Services\PedidosAlimentacion;
 use App\Services\ReportesDiarios;
 use App\Services\ValorizacionesProveedor;
 use DomainException;
@@ -239,6 +240,8 @@ class CuentaEmpleado extends Authenticatable
             've_reportes' => $vePresupuesto || $vePlanillas,
             // «Fuera de presupuesto»: compras que esperan que decida de dónde salen.
             'fuera_por_decidir' => $corporativo ? FueraPresupuesto::pendientes($this->empresa_id) : 0,
+            // «Pedidos de alimentación»: las áreas de obra piden; residente y administradores ven.
+            've_alimentacion' => PedidosAlimentacion::veAlgo($this),
             // «Vales de salida»: trabaja en un área de proyecto cuyo proyecto tiene almacén.
             'pide_vales' => $empleados->contains(fn (Empleado $e) => ValeSalida::almacenesPara($e)->isNotEmpty()),
             // «Autorizar vales»: su área (no siendo digitador) autoriza vales de su proyecto en «Flujo de vales», o tiene vales por autorizar.

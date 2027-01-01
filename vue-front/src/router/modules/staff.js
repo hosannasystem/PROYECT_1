@@ -171,6 +171,12 @@ export default [
     meta: { actor: 'staff', permission: 'proyectos.administrar' },
   },
   {
+    path: '/staff/pedidos-alimentacion',
+    name: 'staff-pedidos-alimentacion',
+    component: () => import('@/views/staff/PedidosAlimentacion.vue'),
+    meta: { actor: 'staff', permission: 'proyectos.administrar' },
+  },
+  {
     path: '/staff/clientes',
     name: 'staff-clientes',
     component: () => import('@/views/staff/Clientes.vue'),
