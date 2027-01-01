@@ -12,7 +12,7 @@ class Ingreso extends Model
     use PerteneceAEmpresa;
 
     /** tipo => cómo se lee */
-    public const TIPOS = ['SUBALQUILER' => 'VENTA DE SUBALQUILER', 'ALQUILER' => 'VENTA DE ALQUILER', 'BIENES' => 'VENTA DE BIENES'];
+    public const TIPOS = ['SUBALQUILER' => 'SUBALQUILERES', 'ALQUILER' => 'ALQUILERES', 'BIENES' => 'VENTA DE BIENES'];
 
     protected $guarded = ['*'];
 
