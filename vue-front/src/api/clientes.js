@@ -1,6 +1,6 @@
 import request from '@/utils/request'
 
-/** «Clientes». quien: 'empleado' (Tesorería o administrador corporativo) | 'staff' (gerente). */
+/** «Clientes y prestamistas». quien: 'empleado' (Tesorería o administrador corporativo) | 'staff' (gerente). */
 const base = (quien) => (quien === 'staff' ? '/staff/clientes' : '/empleado/clientes')
 
 /** { data, tipos, realiza (puede registrar), ingresos_por (la configuración) } */

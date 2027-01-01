@@ -228,7 +228,7 @@ onMounted(() => cargar())
       <el-form label-position="top" @submit.prevent>
         <el-form-item label="Tipo de ingreso" :error="err('tipo')"><el-radio-group v-model="f.tipo" data-tipo><el-radio-button v-for="(t, k) in datos?.tipos || {}" :key="k" :value="k">{{ t }}</el-radio-button></el-radio-group></el-form-item>
         <el-form-item label="Cliente" :error="err('cliente_id')">
-          <el-select v-model="f.cliente_id" filterable class="w-full" placeholder="Escribe el RUC o la razón social" no-data-text="No hay clientes. Regístralo primero en «Clientes»." no-match-text="No está. Regístralo primero en «Clientes»." data-cliente>
+          <el-select v-model="f.cliente_id" filterable class="w-full" placeholder="Escribe el RUC o la razón social" no-data-text="No hay clientes. Regístralo primero en «Clientes y prestamistas»." no-match-text="No está. Regístralo primero en «Clientes y prestamistas»." data-cliente>
             <el-option v-for="c in clientes" :key="c.id" :value="c.id" :label="`${c.documento} · ${c.razon_social}`" />
           </el-select>
         </el-form-item>

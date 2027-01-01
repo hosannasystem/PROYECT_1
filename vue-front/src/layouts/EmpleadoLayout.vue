@@ -102,7 +102,7 @@ const NAV = computed(() => {
   if (authStore.empleado?.ve_cuentas_empresa) {
     const i = opciones.findIndex((o) => ['/empleado/pagar-proveedores', '/empleado/comprobantes-recibidos'].includes(o.to))
     opciones.splice(i >= 0 ? i + 1 : opciones.length, 0, { to: '/empleado/cuentas-empresa', label: 'Cuentas de la empresa', icon: CreditCard })
-    opciones.splice(opciones.findIndex((o) => o.to === '/empleado/cuentas-empresa') + 1, 0, { to: '/empleado/clientes', label: 'Clientes', icon: UserFilled }, { to: '/empleado/ingresos', label: 'Ingresos', icon: Money }, { to: '/empleado/prestamos', label: 'Préstamos', icon: Collection })
+    opciones.splice(opciones.findIndex((o) => o.to === '/empleado/cuentas-empresa') + 1, 0, { to: '/empleado/clientes', label: 'Clientes y prestamistas', icon: UserFilled }, { to: '/empleado/ingresos', label: 'Ingresos', icon: Money }, { to: '/empleado/prestamos', label: 'Préstamos', icon: Collection })
   }
   // «Reporte de pagos»: los mismos y Contabilidad.
   if (authStore.empleado?.ve_reporte_pagos) {

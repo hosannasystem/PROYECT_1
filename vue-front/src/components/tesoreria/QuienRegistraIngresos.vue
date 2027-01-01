@@ -26,8 +26,8 @@ async function configurar(por) {
 
 <template>
   <div v-if="por" class="flex flex-wrap items-center gap-2 text-sm" data-quien-ingresos>
-    <span class="text-gray-600 dark:text-gray-300">Registrar clientes, ingresos y préstamos lo realiza:</span>
-    <el-select v-if="quien === 'staff'" :model-value="por" size="small" class="!w-[26rem] max-w-full" aria-label="Quién registra clientes, ingresos y préstamos" data-configurar-ingresos @change="configurar">
+    <span class="text-gray-600 dark:text-gray-300">Registrar clientes, prestamistas, ingresos y préstamos lo realiza:</span>
+    <el-select v-if="quien === 'staff'" :model-value="por" size="small" class="!w-[26rem] max-w-full" aria-label="Quién registra clientes, prestamistas, ingresos y préstamos" data-configurar-ingresos @change="configurar">
       <el-option v-for="(t, k) in OPCIONES" :key="k" :value="k" :label="t" />
     </el-select>
     <b v-else>{{ OPCIONES[por].slice(3) }}</b>

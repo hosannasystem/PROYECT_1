@@ -134,7 +134,7 @@ const errorCuotas = computed(() => Object.entries(errores.value).find(([k]) => k
     <el-form v-loading="cargando" label-position="top" @submit.prevent>
       <div class="grid gap-x-4 sm:grid-cols-6">
         <el-form-item label="Quién presta (caja o socio)" :error="err('cliente_id')" class="sm:col-span-6">
-          <el-select v-model="f.cliente_id" filterable class="w-full" placeholder="Escribe el DNI, el RUC o el nombre" no-data-text="No hay cajas ni socios. Regístralos primero en «Clientes»." no-match-text="No está. Regístralo primero en «Clientes», como CAJA o SOCIO." data-presta>
+          <el-select v-model="f.cliente_id" filterable class="w-full" placeholder="Escribe el DNI, el RUC o el nombre" no-data-text="No hay cajas ni socios. Regístralos primero en «Clientes y prestamistas»." no-match-text="No está. Regístralo primero en «Clientes y prestamistas», como PRESTAMISTA – CAJA o PRESTAMISTA – SOCIO." data-presta>
             <el-option v-for="c in op.clientes" :key="c.id" :value="c.id" :label="`${c.documento} · ${c.razon_social} (${c.tipo})`" />
           </el-select>
         </el-form-item>
