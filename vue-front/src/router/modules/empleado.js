@@ -683,6 +683,12 @@ export default [
     meta: { actor: 'empleado', perfil: 've_cuentas_empresa' },
   },
   {
+    path: '/empleado/prestamos',
+    name: 'empleado-prestamos',
+    component: () => import('@/views/empleado/Prestamos.vue'),
+    meta: { actor: 'empleado', perfil: 've_cuentas_empresa' },
+  },
+  {
     path: '/empleado/reporte-pagos',
     name: 'empleado-reporte-pagos',
     component: () => import('@/views/empleado/ReportePagos.vue'),

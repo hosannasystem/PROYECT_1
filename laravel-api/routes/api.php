@@ -21,6 +21,7 @@ use App\Http\Controllers\ComprobantesRecibidosController;
 use App\Http\Controllers\ClientesController;
 use App\Http\Controllers\CuentasEmpresaController;
 use App\Http\Controllers\IngresosController;
+use App\Http\Controllers\PrestamosController;
 use App\Http\Controllers\ReportePagosController;
 use App\Http\Controllers\PagosTesoreriaController;
 use App\Http\Controllers\ProgramarPagosController;
@@ -963,7 +964,7 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::post('/transferencias', [CuentasEmpresaController::class, 'pasar']);
         Route::post('/movimientos/{movimiento}/anular', [CuentasEmpresaController::class, 'anular'])->whereNumber('movimiento');
     });
-    // «Clientes» e «Ingresos»: quién los registra lo dice la configuración de ingresos (lo revisa el controlador).
+    // «Clientes», «Ingresos» y «Préstamos»: quién los registra lo dice la configuración de ingresos (lo revisa el controlador).
     Route::middleware($mw)->prefix("$actor/clientes")->group(function () {
         Route::get('/', [ClientesController::class, 'index']);
         Route::post('/', [ClientesController::class, 'store']);
@@ -979,6 +980,17 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::get('/{ingreso}/pagos', [IngresosController::class, 'pagos'])->whereNumber('ingreso');
         Route::post('/{ingreso}/pagos', [IngresosController::class, 'pagar'])->whereNumber('ingreso');
         Route::post('/{ingreso}/pagos/{pago}/anular', [IngresosController::class, 'anularPago'])->whereNumber(['ingreso', 'pago']);
+    });
+    Route::middleware($mw)->prefix("$actor/prestamos")->group(function () {
+        Route::get('/', [PrestamosController::class, 'index']);
+        Route::get('/excel', [PrestamosController::class, 'excel']);
+        Route::get('/opciones', [PrestamosController::class, 'opciones']);
+        Route::post('/', [PrestamosController::class, 'store']);
+        Route::get('/{prestamo}', [PrestamosController::class, 'show'])->whereNumber('prestamo');
+        Route::put('/{prestamo}', [PrestamosController::class, 'update'])->whereNumber('prestamo');
+        Route::post('/{prestamo}/anular', [PrestamosController::class, 'anular'])->whereNumber('prestamo');
+        Route::post('/{prestamo}/cuotas/{numero}/pagar', [PrestamosController::class, 'pagar'])->whereNumber(['prestamo', 'numero']);
+        Route::post('/{prestamo}/cuotas/{numero}/anular', [PrestamosController::class, 'anularPago'])->whereNumber(['prestamo', 'numero']);
     });
     // «Reporte de pagos»: también Contabilidad (lo revisa el controlador).
     Route::middleware($mw)->prefix("$actor/reporte-pagos")->group(function () {
