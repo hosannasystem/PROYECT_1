@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 import { useDebounceFn } from '@vueuse/core'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
+import GlosaPago from '@/components/tesoreria/GlosaPago.vue'
 import { listarComprobantesRecibidos, pdfOrdenDeComprobante, revisarComprobante } from '@/api/comprobantes'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { fechaCorta, fechaHora } from '@/utils/requerimiento'
@@ -14,7 +15,7 @@ import { dinero } from '@/utils/orden'
  * desde «Mis comprobantes». El administrador corporativo los aprueba o rechaza antes de que Logística programe el pago. El PDF y el XML llegaron por
  * correo a los «Correos de recepción»; aquí se ve qué se envió, a quién y
  * cuándo. Logística, Contabilidad y el administrador corporativo ven todo;
- * el administrador de obra, solo los de sus proyectos.
+ * el administrador de obra, solo los de sus proyectos. Logística corrige aquí la glosa, también la de los ya pagados.
  */
 const filas = ref([])
 const total = ref(0)
@@ -27,6 +28,8 @@ const cargando = ref(true)
 
 const estado = ref('') // enviado | anulado | por_revisar
 const revisa = ref(false) // es administrador corporativo: aprueba o rechaza
+const editaGlosa = ref(false) // es Logística
+const glosando = ref(null)
 const ambito = ref('')
 const rango = ref(null)
 const buscar = ref('')
@@ -51,6 +54,7 @@ async function cargar() {
     totales.value = r.totales || []
     ve.value = r.ve
     revisa.value = r.revisa
+    editaGlosa.value = r.edita_glosa
   } catch (e) {
     ElMessage.error(e?.response?.data?.message || 'No se pudo cargar.')
   } finally {
@@ -201,7 +205,7 @@ onMounted(cargar)
             <div class="text-xs text-gray-500 font-mono whitespace-nowrap">{{ row.requerimiento_numero?.startsWith('VAL') ? '' : 'Req. ' }}{{ row.requerimiento_numero }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="GLOSA" min-width="130"><template #default="{ row }"><div class="text-xs leading-tight" :title="row.glosa_completa" data-glosa>{{ row.glosa || '—' }}</div></template></el-table-column>
+        <el-table-column label="GLOSA" min-width="130"><template #default="{ row }"><div class="text-xs leading-tight" :title="row.glosa_completa" data-glosa>{{ row.glosa || '—' }}</div><el-link v-if="editaGlosa && row.estado === 'enviado'" type="primary" class="!text-xs" :data-editar-glosa="row.serie_numero" @click="glosando = { ...row, comprobante: row.serie_numero, pagado: !!row.pago }">Editar</el-link></template></el-table-column>
         <el-table-column label="COMPROBANTE" min-width="125">
           <template #default="{ row }">
             <div class="font-medium">{{ row.tipo_comprobante }} {{ row.serie_numero }}</div>
@@ -263,6 +267,8 @@ onMounted(cargar)
     <div v-if="total > porPagina" class="mt-3 flex justify-end">
       <el-pagination v-model:current-page="pagina" :page-size="porPagina" :total="total" layout="prev, pager, next, total" @current-change="cargar" />
     </div>
+
+    <GlosaPago v-model="glosando" @guardado="cargar" />
   </EmpleadoLayout>
 </template>
 

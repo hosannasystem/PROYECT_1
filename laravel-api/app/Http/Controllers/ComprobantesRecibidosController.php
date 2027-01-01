@@ -72,6 +72,7 @@ class ComprobantesRecibidosController extends Controller
         return response()->json([
             'data' => collect($pagina->items())->map(fn (Comprobante $c) => self::fila($c) + ['puede_revisar' => $revisa && self::seRevisa($c)])->values(),
             'revisa' => $revisa,
+            'edita_glosa' => $request->user()->usaModulo('logistica'),
             'total' => $pagina->total(),
             'pagina' => $pagina->currentPage(),
             'por_pagina' => $pagina->perPage(),
@@ -130,6 +131,7 @@ class ComprobantesRecibidosController extends Controller
             'proyecto_nombre' => $c->orden?->proyecto?->nombre,
             'glosa' => $c->textoGlosa(),
             'glosa_completa' => $c->textoGlosa(null),
+            'glosa_orden' => $c->orden?->glosa(null),
             'correo_destinos' => array_values($c->correo_destinos ?? []),
             'correo_enviado_en' => $c->correo_enviado_en?->toIso8601String(),
             'revision' => $c->revision ? ['es' => $c->revision, 'motivo' => $c->revision_motivo, 'por' => $c->revisado_nombre, 'cuando' => $c->revisado_en->toIso8601String()] : null,

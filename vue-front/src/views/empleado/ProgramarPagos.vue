@@ -4,7 +4,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 import { useDebounceFn } from '@vueuse/core'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
-import { listarPagos, programarPago, quitarProgramacion, guardarGlosa, pdfDePago } from '@/api/programarPagos'
+import GlosaPago from '@/components/tesoreria/GlosaPago.vue'
+import { listarPagos, programarPago, quitarProgramacion, pdfDePago } from '@/api/programarPagos'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { fechaCorta, fechaHora } from '@/utils/requerimiento'
 import { dinero } from '@/utils/orden'
@@ -76,22 +77,8 @@ const cuantosDocumentos = (row) => row.guias_proveedor.length + row.guias_empres
 
 // ---------- Glosa ----------
 const glosando = ref(null)
-const glosa = ref('')
-function abrirGlosa(row) {
-  glosando.value = row
-  glosa.value = row.glosa_completa || ''
-}
-async function guardarLaGlosa() {
-  guardando.value = true
-  try {
-    ElMessage.success((await guardarGlosa(glosando.value.id, glosa.value)).message)
-    glosando.value = null
-    cargar()
-  } catch (e) {
-    ElMessage.error(Object.values(e?.response?.data?.errors || {})[0]?.[0] || e?.response?.data?.message || 'No se pudo guardar la glosa.')
-  } finally {
-    guardando.value = false
-  }
+const abrirGlosa = (row) => {
+  glosando.value = { ...row, comprobante: `${row.serie}-${row.numero}` }
 }
 
 // ---------- Programar ----------
@@ -325,17 +312,7 @@ onMounted(cargar)
       </template>
     </el-dialog>
 
-    <el-dialog :model-value="!!glosando" title="Glosa del pago" width="min(480px, 94vw)" @close="glosando = null">
-      <template v-if="glosando">
-        <p class="mb-2 text-sm text-gray-500">{{ glosando.proveedor }} · {{ glosando.serie }}-{{ glosando.numero }}. Escríbela como prefieras: también la verán el administrador, el gerente y Tesorería.</p>
-        <el-input v-model="glosa" type="textarea" :rows="3" maxlength="200" show-word-limit placeholder="Ejemplo: Servicio de alquiler de tractor" data-texto-glosa />
-        <el-link v-if="glosando.glosa_orden && glosa !== glosando.glosa_orden" type="primary" class="mt-2 !text-xs" data-glosa-orden @click="glosa = glosando.glosa_orden">Usar la de la orden: {{ glosando.glosa_orden }}</el-link>
-      </template>
-      <template #footer>
-        <el-button @click="glosando = null">Cancelar</el-button>
-        <el-button type="primary" :loading="guardando" data-guardar-glosa @click="guardarLaGlosa">Guardar</el-button>
-      </template>
-    </el-dialog>
+    <GlosaPago v-model="glosando" @guardado="cargar" />
   </EmpleadoLayout>
 </template>
 

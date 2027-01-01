@@ -91,13 +91,12 @@ class PagosProveedores
         return self::una($c->id);
     }
 
-    /** Logística escribe la glosa a su gusto; vacía (o igual a la de la orden) vuelve a salir la de la orden. */
+    /** Logística escribe la glosa a su gusto, también si ya se pagó (es solo el texto); vacía (o igual a la de la orden) vuelve a salir la de la orden. */
     public static function glosa(int $empresaId, int $id, string $texto): array
     {
         DB::transaction(function () use ($empresaId, $id, $texto) {
             $c = self::buscar($empresaId, $id, true);
             abort_unless($c->estado === Comprobante::ENVIADO, 409, 'El proveedor anuló este comprobante.');
-            abort_if($c->programacion?->pagado_en !== null, 409, 'Este comprobante ya está pagado: su glosa no se cambia.');
             $texto = trim(preg_replace('/\s+/u', ' ', $texto));
             // La de la orden puede ser más larga (muchos productos): esa no se guarda, sale sola.
             $propia = $texto !== '' && $texto !== trim(preg_replace('/\s+/u', ' ', (string) $c->orden->glosa(null)));
