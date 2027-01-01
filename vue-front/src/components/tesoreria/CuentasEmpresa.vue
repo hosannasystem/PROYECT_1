@@ -15,7 +15,7 @@ import PasarEntreCuentas from './PasarEntreCuentas.vue'
  * modelo del usuario, que también se baja y se sube en Excel. Las crean el gerente y el administrador corporativo;
  * Tesorería anota ingresos y egresos. Entre cuentas pasa dinero quien
  * configure el gerente. Los pagos a proveedores
- * entran solos desde «Pagar a proveedores» y los de clientes, desde «Ingresos»; los
+ * entran solos desde «Pagos por realizar» y los de clientes, desde «Ingresos»; los
  * préstamos y sus cuotas, desde «Préstamos».
  */
 const props = defineProps({ quien: { type: String, required: true } }) // 'empleado' | 'staff'
@@ -400,7 +400,7 @@ onMounted(cargar)
           <el-form-item label="Origen" :error="err('origen')"><el-input v-model="datos.origen" maxlength="60" data-origen-editar /></el-form-item>
           <el-form-item label="Referencia" :error="err('referencia')"><el-input v-model="datos.referencia" maxlength="60" data-referencia-editar /></el-form-item>
         </el-form>
-        <p class="text-xs text-gray-500">El monto, la fecha y el número de operación no se cambian aquí: si están mal, se anula {{ datosDe.clase === 'pago' ? 'el pago en «Pagar a proveedores»' : 'el movimiento' }} y se registra otra vez.</p>
+        <p class="text-xs text-gray-500">El monto, la fecha y el número de operación no se cambian aquí: si están mal, se anula {{ datosDe.clase === 'pago' ? 'el pago en «Pagos por realizar»' : 'el movimiento' }} y se registra otra vez.</p>
       </template>
       <template #footer>
         <el-button @click="datosVisible = false">Cancelar</el-button>

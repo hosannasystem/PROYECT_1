@@ -1,6 +1,6 @@
 import request from '@/utils/request'
 
-/** «Pagar a proveedores» (Tesorería). */
+/** «Pagos por realizar» (Tesorería). */
 const T = '/empleado/tesoreria/pagos'
 
 /** vista 'pendientes': { data, hoy, totales }; vista 'pagados' (con desde y hasta opcionales): { data, total, por_pagina, totales } */

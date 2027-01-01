@@ -985,6 +985,10 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::get('/', [PrestamosController::class, 'index']);
         Route::get('/excel', [PrestamosController::class, 'excel']);
         Route::get('/opciones', [PrestamosController::class, 'opciones']);
+        // «Deuda a prestamistas», en «Pagos por realizar».
+        Route::get('/cuotas', [PrestamosController::class, 'cuotas']);
+        Route::get('/cuotas/excel', [PrestamosController::class, 'cuotasExcel']);
+        Route::get('/cuotas/pdf', [PrestamosController::class, 'cuotasPdf']);
         Route::post('/', [PrestamosController::class, 'store']);
         Route::get('/{prestamo}', [PrestamosController::class, 'show'])->whereNumber('prestamo');
         Route::put('/{prestamo}', [PrestamosController::class, 'update'])->whereNumber('prestamo');
@@ -1009,7 +1013,7 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administ
     Route::put('staff/clientes/quien', [ClientesController::class, 'configurar']);
 });
 
-// «Pagar a proveedores»: Tesorería paga lo programado o lo reprograma.
+// «Pagos por realizar»: Tesorería paga lo programado o lo reprograma.
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:tesoreria'])->prefix('empleado/tesoreria/pagos')->group(function () {
     Route::get('/', [PagosTesoreriaController::class, 'index']);
     Route::get('/pdf', [PagosTesoreriaController::class, 'pdf']);

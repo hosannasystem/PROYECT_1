@@ -81,7 +81,7 @@ async function modelo() {
     <div v-if="!revision" class="space-y-4">
       <p class="text-sm text-gray-600 dark:text-gray-300">
         Llena el modelo con lo que salió (<b>cargo</b>) y lo que entró (<b>abono</b>). El sistema lo revisa antes de registrar y no repite lo que ya está.
-        Los pagos a proveedores no se suben aquí: se registran en «Pagar a proveedores».
+        Los pagos a proveedores no se suben aquí: se registran en «Pagos por realizar».
       </p>
       <div class="flex flex-wrap items-center gap-2 text-sm"><span>¿No tienes el archivo?</span><el-button size="small" :icon="Download" :loading="bajando" data-bajar-modelo @click="modelo">Bajar el modelo vacío</el-button></div>
       <el-upload ref="subida" drag :auto-upload="false" :show-file-list="false" accept=".xlsx,.xls" :disabled="revisando" :on-change="revisar" data-subida>

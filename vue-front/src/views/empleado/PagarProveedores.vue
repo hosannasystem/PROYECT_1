@@ -1,9 +1,11 @@
 <script setup>
 import { ref, computed, h, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, ArrowRight, Document, Download, Search } from '@element-plus/icons-vue'
 import { useDebounceFn } from '@vueuse/core'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
+import DeudaPrestamistas from '@/components/tesoreria/DeudaPrestamistas.vue'
 import { listarPagosTesoreria, descargarPorPagar, descargarPagados, cuentasDePago, reprogramarPago, registrarPago, anularPago } from '@/api/tesoreria'
 import { pdfDePago } from '@/api/programarPagos'
 import { abrirPdf } from '@/utils/abrirPdf'
@@ -12,12 +14,29 @@ import { fechaCorta, fechaHora } from '@/utils/requerimiento'
 import { dinero } from '@/utils/orden'
 
 /**
- * «Pagar a proveedores» (Tesorería): los pagos que programó Logística. El
+ * «Pagos por realizar» (Tesorería). Dos pestañas: «Proveedores» y «Deuda a
+ * prestamistas» (DeudaPrestamistas). Proveedores: los pagos que programó Logística. El
  * tesorero digita el número de operación al pagar; la detracción se paga
  * aparte, con su constancia. Si no puede pagar ese día, lo reprograma con un
  * comentario que ve Logística. Lo pendiente llega completo: aquí se filtra por
  * fecha, se junta por proveedor y se parte en páginas.
  */
+const ruta = useRoute()
+const router = useRouter()
+const seccion = computed({
+  get: () => (ruta.query.ver === 'prestamistas' ? 'prestamistas' : 'proveedores'),
+  set: (v) => router.replace({ query: v === 'prestamistas' ? { ver: v } : {} }),
+})
+// Cuánto falta pagar en cada pestaña, sin la búsqueda: [{ moneda, total }].
+const deuda = ref({ proveedores: null, prestamistas: null })
+const debe = (k) => (deuda.value[k]?.length ? deuda.value[k].map((x) => `${x.moneda} ${dinero(x.total)}`).join(' + ') : deuda.value[k] ? 'nada por pagar' : '')
+const deProveedores = (r) => { deuda.value.proveedores = r.totales.map((t) => ({ moneda: t.moneda, total: t.total.monto + t.detraccion.monto })).filter((t) => t.total > 0) }
+/** Después de pagar o anular con una búsqueda puesta, o en «Pagados». */
+async function contarProveedores() {
+  if (vista.value === 'pendientes' && !buscar.value.trim() && !tipo.value) return // ya lo trae cargar()
+  try { deProveedores(await listarPagosTesoreria({ vista: 'pendientes' })) } catch { /* queda el anterior */ }
+}
+
 const vista = ref('pendientes')
 const filas = ref([])
 const totales = ref([])
@@ -53,6 +72,7 @@ async function cargar() {
       sumasPagado.value = r.totales
     } else {
       totales.value = r.totales
+      if (!buscar.value.trim() && !tipo.value) deProveedores(r)
       hoy.value = r.hoy
     }
   } catch (e) {
@@ -231,6 +251,7 @@ async function guardarPago() {
     if (r.aviso) ElMessage({ type: 'warning', message: r.aviso, duration: 8000 })
     pagando.value = null
     cargar()
+    contarProveedores()
   } catch (e) {
     errores.value = e?.response?.data?.errors || {}
     ElMessage.error(primerError(e, 'No se pudo registrar el pago.'))
@@ -255,6 +276,7 @@ async function anular(row, tipo) {
     ElMessage.error(primerError(e, 'No se pudo anular.'))
   }
   cargar()
+  contarProveedores()
 }
 
 // ---------- Reprogramar ----------
@@ -283,9 +305,15 @@ onMounted(cargar)
 
 <template>
   <EmpleadoLayout>
+    <h2 class="mb-2 text-lg font-semibold text-brand-primary dark:text-white">Pagos por realizar</h2>
+    <el-radio-group v-model="seccion" class="mb-3" data-secciones>
+      <el-radio-button v-for="[k, texto] in [['proveedores', 'Proveedores'], ['prestamistas', 'Deuda a prestamistas']]" :key="k" :value="k" :data-seccion="k"><b>{{ texto }}</b><span v-if="debe(k)" class="ml-2 text-xs">{{ debe(k) }}</span></el-radio-button>
+    </el-radio-group>
+    <DeudaPrestamistas v-show="seccion === 'prestamistas'" quien="empleado" @deuda="deuda.prestamistas = $event" />
+
+    <div v-show="seccion === 'proveedores'">
     <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-64 flex-1">
-        <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Pagar a proveedores</h2>
         <p class="text-sm text-gray-500 dark:text-gray-400">
           Los pagos que programó Logística, primero los más antiguos. La detracción se paga aparte. Cuando ya no falta nada, el
           comprobante pasa a «Pagados».
@@ -396,6 +424,7 @@ onMounted(cargar)
     </section>
     <div v-if="cantidad > porPagina" class="mt-3 flex justify-end" data-paginas>
       <el-pagination v-model:current-page="pagina" :page-size="porPagina" :total="cantidad" layout="prev, pager, next, total" @current-change="pendientes || cargar()" />
+    </div>
     </div>
 
     <el-dialog :model-value="pagando !== null" :title="esDetraccion ? 'Pagar detracción' : 'Pagar al proveedor'" width="min(480px, 94vw)" data-dialogo-pago @update:model-value="pagando = null">

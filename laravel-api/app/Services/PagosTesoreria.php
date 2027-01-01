@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * «Pagar a proveedores» de Tesorería: los pagos que programó Logística
+ * «Pagos por realizar» de Tesorería: los pagos que programó Logística
  * (PagosProveedores). El tesorero puede ponerles otra fecha con un
  * comentario y registra lo pagado: al proveedor y, aparte, su detracción.
  * El comprobante queda pagado cuando ya no falta ninguna de las dos.
@@ -38,7 +38,7 @@ class PagosTesoreria
         })->values()];
     }
 
-    /** Los mismos filtros de la pantalla «Pagar a proveedores» => cómo se leen. */
+    /** Los mismos filtros de la pantalla «Pagos por realizar» => cómo se leen. */
     public const FILTROS = ['atrasados' => 'Atrasados', 'hoy' => 'Para hoy', 'semana' => 'Próximos 7 días', 'detraccion' => 'Detracciones por pagar'];
 
     /** Lo pendiente con el filtro elegido y sus sumas (por moneda, y por proveedor), para el Excel y el PDF. */

@@ -10,6 +10,7 @@ import { dinero } from '@/utils/orden'
 const props = defineProps({
   quien: { type: String, required: true }, // 'empleado' | 'staff'
   prestamoId: { type: Number, default: null },
+  pagarNumero: { type: Number, default: null }, // se abre ya pagando esta cuota
   realiza: { type: Boolean, default: false },
   hoy: { type: String, default: '' },
   dias: { type: Number, default: 7 }, // «por vencer»
@@ -37,11 +38,13 @@ async function cargar() {
     cargando.value = false
   }
 }
-watch(visible, (abierta) => {
+watch(visible, async (abierta) => {
   if (!abierta) return
   d.value = null
   cuota.value = null
-  cargar()
+  await cargar()
+  const k = props.realiza && d.value?.cuotas.find((x) => x.numero === props.pagarNumero)
+  if (visible.value && k && !k.pagada) abrirPago(k)
 })
 
 // ---------- Pagar ----------

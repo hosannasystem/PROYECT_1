@@ -238,7 +238,7 @@ onMounted(cargar)
             <span v-else class="text-gray-400">—</span>
           </template>
         </el-table-column>
-        <!-- Las llena Tesorería en «Pagar a proveedores». -->
+        <!-- Las llena Tesorería en «Pagos por realizar». -->
         <el-table-column label="TESORERÍA" align="center" class-name="tesoreria">
           <el-table-column label="FECHA DE REPROGRAMACIÓN" width="135" align="center">
             <template #default="{ row }">

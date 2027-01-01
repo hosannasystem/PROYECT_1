@@ -39,3 +39,13 @@ export function pagarCuota(quien, id, numero, datos) {
 export function anularPagoCuota(quien, id, numero, motivo) {
   return request({ url: `${base(quien)}/${id}/cuotas/${numero}/anular`, method: 'post', data: { motivo } })
 }
+
+/** «Deuda a prestamistas». filtro: { vista: 'pendientes' | 'pagadas', filtro, buscar, pagina } → { data, total, pagina, por_pagina, totales, resumen, deuda, hoy, dias, realiza } */
+export function listarCuotas(quien, filtro) {
+  return request({ url: `${base(quien)}/cuotas`, method: 'get', params: filtro })
+}
+
+/** formato: 'excel' | 'pdf' (solo lo que falta pagar) */
+export function descargarCuotas(quien, formato, filtro) {
+  return request({ url: `${base(quien)}/cuotas/${formato}`, method: 'get', params: filtro, responseType: 'blob', timeout: 120000 })
+}

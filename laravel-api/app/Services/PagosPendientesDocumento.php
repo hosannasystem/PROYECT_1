@@ -57,7 +57,7 @@ class PagosPendientesDocumento
     }
 
     /** «ATRASADO 3 DÍAS», «PARA HOY» o «EN 5 DÍAS», como en la pantalla. */
-    private static function cuando(string $fecha, string $hoy): string
+    public static function cuando(string $fecha, string $hoy): string
     {
         $dias = (int) Carbon::parse($hoy)->diffInDays(Carbon::parse($fecha));
         $texto = abs($dias).(abs($dias) === 1 ? ' DÍA' : ' DÍAS');

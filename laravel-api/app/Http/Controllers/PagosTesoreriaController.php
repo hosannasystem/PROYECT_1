@@ -13,7 +13,7 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
-/** «Pagar a proveedores» (Tesorería). */
+/** «Pagos por realizar» (Tesorería). */
 class PagosTesoreriaController extends Controller
 {
     /** De cuándo a cuándo se pagó: las dos fechas o ninguna. */

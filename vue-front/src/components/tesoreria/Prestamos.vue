@@ -135,7 +135,7 @@ onMounted(() => cargar())
     <section v-loading="cargando" class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
       <el-table :data="datos?.data || []" row-key="id" class="tabla-excel" size="small" border :empty-text="cargando ? ' ' : hayFiltros ? 'No hay préstamos con estos filtros.' : 'Todavía no hay préstamos.'" data-tabla-prestamos>
         <el-table-column label="ÍTEM" width="48" align="center" prop="item" />
-        <el-table-column label="DESCRIPCIÓN" min-width="95"><template #default="{ row }"><div class="leading-tight">{{ row.descripcion }}</div><div class="text-[11px] leading-tight text-gray-500">{{ fechaCorta(row.fecha) }}</div></template></el-table-column>
+        <el-table-column label="DESCRIPCIÓN" min-width="86"><template #default="{ row }"><div class="leading-tight">{{ row.descripcion }}</div><div class="text-[11px] leading-tight text-gray-500">{{ fechaCorta(row.fecha) }}</div></template></el-table-column>
         <el-table-column label="DNI O RUC" width="95" prop="documento" />
         <el-table-column label="RAZÓN SOCIAL" min-width="92"><template #default="{ row }"><div class="leading-tight">{{ row.cliente }}</div><div class="text-[11px] leading-tight text-gray-500">{{ row.quien === 'CAJA' ? 'Caja' : 'Otros prestamistas' }}</div></template></el-table-column>
         <el-table-column label="MONTO" width="92" align="right"><template #default="{ row }"><b>{{ dinero(row.monto) }}</b></template></el-table-column>
@@ -145,7 +145,7 @@ onMounted(() => cargar())
         <el-table-column label="CUOTAS PAGADAS" width="68" align="center"><template #default="{ row }">{{ row.pagadas }} de {{ row.cuotas }}</template></el-table-column>
         <el-table-column label="TOTAL DEUDA" width="94" align="right"><template #default="{ row }"><b>{{ dinero(row.deuda) }}</b><div v-if="row.pagado && row.falta" class="text-[11px] leading-tight text-amber-600">falta {{ dinero(row.falta) }}</div></template></el-table-column>
         <el-table-column label="PRÓXIMA CUOTA" width="84" align="right"><template #default="{ row }"><div v-if="row.vence && row.estado !== 'anulado'" class="leading-tight" :class="row.estado === 'vencido' ? 'text-red-600' : ''">{{ fechaCorta(row.vence) }}<div>{{ dinero(row.proxima_total) }}</div></div><template v-else>—</template></template></el-table-column>
-        <el-table-column label="ESTADO" width="112" align="center"><template #default="{ row }"><el-tag size="small" :type="COLOR[row.estado]" :title="row.anulado_motivo ? `${row.anulado_motivo} (${row.anulado_nombre})` : ''">{{ datos.estados[row.estado] }}</el-tag></template></el-table-column>
+        <el-table-column label="ESTADO" width="108" align="center"><template #default="{ row }"><el-tag size="small" :type="COLOR[row.estado]" :title="row.anulado_motivo ? `${row.anulado_motivo} (${row.anulado_nombre})` : ''">{{ datos.estados[row.estado] }}</el-tag></template></el-table-column>
         <el-table-column label="" width="74" align="center">
           <template #default="{ row }">
             <div v-if="row.estado !== 'anulado'" class="flex flex-col items-center leading-tight">
