@@ -162,6 +162,10 @@ async function anular(k) {
 
         <el-form v-if="cuota" label-position="top" class="mt-4" data-form-cuota @submit.prevent>
           <b class="mb-2 block">Pagar la cuota {{ cuota.numero }}: {{ p.moneda }} {{ dinero(cuota.total) }}</b>
+          <p v-if="p.transferir" class="mb-3 rounded-lg bg-indigo-50 px-3 py-2 text-sm dark:bg-gray-800" data-transferir>
+            Transferir a <b>{{ p.cliente }}</b>: {{ p.transferir.banco }} · {{ p.transferir.tipo === 'CORRIENTE' ? 'cuenta corriente' : 'cuenta de ahorros' }}<template v-if="p.transferir.numero"> n.º <b class="font-mono">{{ p.transferir.numero }}</b></template><template v-if="p.transferir.cci"> · CCI <b class="font-mono">{{ p.transferir.cci }}</b></template>
+          </p>
+          <p v-else class="mb-3 text-xs text-amber-600" data-sin-cuenta-prestamista>Este prestamista no tiene una cuenta registrada. Puedes agregarla en «Clientes y prestamistas».</p>
           <p v-if="!cuentas.length" class="text-sm text-amber-600">Primero crea una cuenta en «Cuentas de la empresa».</p>
           <template v-else>
             <div class="grid gap-x-4 sm:grid-cols-4">

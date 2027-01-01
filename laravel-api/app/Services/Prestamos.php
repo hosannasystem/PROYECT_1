@@ -273,7 +273,7 @@ class Prestamos
         $hoy = CuentasEmpresa::hoy();
         $pronto = Carbon::parse($hoy)->addDays(self::DIAS)->toDateString();
 
-        return $q->selectRaw('p.*, c.tipo as quien, c.documento, c.razon_social, m.simbolo, m.codigo, q.cuotas, q.pagadas, q.interes, q.deuda, q.pagado, q.vence, q.proxima, q.proxima_total')->get()->map(fn ($p, $n) => [
+        return $q->selectRaw('p.*, c.tipo as quien, c.documento, c.razon_social, c.cuenta_banco, c.cuenta_tipo, c.cuenta_numero, c.cuenta_cci, m.simbolo, m.codigo, q.cuotas, q.pagadas, q.interes, q.deuda, q.pagado, q.vence, q.proxima, q.proxima_total')->get()->map(fn ($p, $n) => [
             'item' => $antes + $n + 1, 'id' => $p->id, 'descripcion' => $p->descripcion, 'fin' => $p->fin, 'tiempo' => $p->tiempo, 'fecha' => $p->fecha, 'cliente_id' => $p->cliente_id, 'quien' => $p->quien, 'documento' => $p->documento, 'cliente' => $p->razon_social,
             'moneda_id' => $p->moneda_id, 'moneda' => $p->simbolo, 'moneda_codigo' => $p->codigo, 'monto' => (float) $p->monto, 'interes' => (float) $p->interes, 'deuda' => (float) $p->deuda, 'pagado' => (float) $p->pagado, 'falta' => round($p->deuda - $p->pagado, 2),
             'cuotas' => (int) $p->cuotas, 'pagadas' => (int) $p->pagadas, 'vence' => $p->vence, 'proxima' => $p->proxima, 'proxima_total' => $p->proxima_total === null ? null : (float) $p->proxima_total,
@@ -284,6 +284,7 @@ class Prestamos
                 $p->vence <= $pronto => 'por_vencer',
                 default => 'al_dia',
             }, 'anulado_motivo' => $p->anulado_motivo, 'anulado_nombre' => $p->anulado_nombre, 'registrado' => $p->registrado_nombre,
+            'transferir' => $p->cuenta_banco === null ? null : ['banco' => $p->cuenta_banco, 'tipo' => $p->cuenta_tipo, 'numero' => $p->cuenta_numero, 'cci' => $p->cuenta_cci],
         ]);
     }
 

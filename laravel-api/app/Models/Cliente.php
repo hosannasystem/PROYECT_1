@@ -12,6 +12,11 @@ class Cliente extends Model
 
     public const TIPOS = ['CLIENTE', 'CAJA', 'SOCIO'];
 
+    /** La cuenta del prestamista, para transferirle las cuotas. */
+    public const CUENTA = ['cuenta_banco', 'cuenta_tipo', 'cuenta_numero', 'cuenta_cci'];
+
+    public const TIPOS_CUENTA = ['CORRIENTE', 'AHORROS'];
+
     protected $guarded = ['*'];
 
     protected function casts(): array

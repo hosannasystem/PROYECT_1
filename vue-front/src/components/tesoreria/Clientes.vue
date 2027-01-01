@@ -13,6 +13,8 @@ const NOMBRES = { CLIENTE: 'Cliente', CAJA: 'Prestamista – Caja', SOCIO: 'Otro
 const COLORES = { CLIENTE: 'primary', CAJA: 'warning', SOCIO: 'success' }
 const clientes = ref([])
 const tipos = ref([])
+const tiposCuenta = ref([])
+const bancos = ref([])
 const realiza = ref(false)
 const por = ref(null)
 const cargando = ref(true)
@@ -36,6 +38,8 @@ async function cargar() {
     const r = await listarClientes(props.quien)
     clientes.value = r.data
     tipos.value = r.tipos
+    tiposCuenta.value = r.tipos_cuenta
+    bancos.value = r.bancos
     realiza.value = r.realiza
     por.value = r.ingresos_por
   } catch (e) {
@@ -53,9 +57,10 @@ const guardando = ref(false)
 const err = (k) => errores.value[k]?.[0]
 function abrir(c) {
   id.value = c?.id ?? null
+  const cuenta = { cuenta_banco: c?.cuenta_banco || '', cuenta_tipo: c?.cuenta_tipo || 'CORRIENTE', cuenta_numero: c?.cuenta_numero || '', cuenta_cci: c?.cuenta_cci || '' }
   f.value = c
-    ? { tipo: c.tipo, documento: c.documento, razon_social: c.razon_social, direccion: c.direccion || '', contacto: c.contacto || '', telefono: c.telefono || '', correo: c.correo || '', activo: c.activo }
-    : { tipo: 'CLIENTE', documento: '', razon_social: '', direccion: '', contacto: '', telefono: '', correo: '', activo: true }
+    ? { ...cuenta, tipo: c.tipo, documento: c.documento, razon_social: c.razon_social, direccion: c.direccion || '', contacto: c.contacto || '', telefono: c.telefono || '', correo: c.correo || '', activo: c.activo }
+    : { ...cuenta, tipo: 'CLIENTE', documento: '', razon_social: '', direccion: '', contacto: '', telefono: '', correo: '', activo: true }
   errores.value = {}
   visible.value = true
 }
@@ -101,7 +106,12 @@ onMounted(cargar)
         <el-table-column label="ÍTEM" width="52" align="center"><template #default="{ $index }">{{ (pagina - 1) * POR_PAGINA + $index + 1 }}</template></el-table-column>
         <el-table-column label="TIPO" width="142"><template #default="{ row }"><el-tag size="small" :type="COLORES[row.tipo]">{{ NOMBRES[row.tipo] }}</el-tag></template></el-table-column>
         <el-table-column label="RUC O DNI" width="106" prop="documento" />
-        <el-table-column label="RAZÓN SOCIAL" min-width="150" prop="razon_social" />
+        <el-table-column label="RAZÓN SOCIAL" min-width="150">
+          <template #default="{ row }">
+            <div class="leading-tight">{{ row.razon_social }}</div>
+            <div v-if="row.cuenta_banco" class="break-words text-[11px] leading-tight text-gray-500" :data-cuenta-de="row.documento">{{ row.cuenta_banco }} · {{ row.cuenta_tipo }}<div v-if="row.cuenta_numero">N.º {{ row.cuenta_numero }}</div><div v-if="row.cuenta_cci">CCI {{ row.cuenta_cci }}</div></div>
+          </template>
+        </el-table-column>
         <el-table-column label="DIRECCIÓN" min-width="115"><template #default="{ row }">{{ row.direccion || '—' }}</template></el-table-column>
         <el-table-column label="CONTACTO" min-width="105"><template #default="{ row }">{{ row.contacto || '—' }}</template></el-table-column>
         <el-table-column label="TELÉFONO" width="100"><template #default="{ row }">{{ row.telefono || '—' }}</template></el-table-column>
@@ -112,7 +122,7 @@ onMounted(cargar)
       <div v-if="encontrados.length > POR_PAGINA" class="flex justify-end px-4 py-3"><el-pagination v-model:current-page="pagina" :page-size="POR_PAGINA" :total="encontrados.length" layout="total, prev, pager, next" /></div>
     </section>
 
-    <el-dialog v-model="visible" :title="id ? 'Modificar' : 'Nuevo cliente o prestamista'" width="min(560px, 94vw)" :close-on-click-modal="false">
+    <el-dialog v-model="visible" :title="id ? 'Modificar' : 'Nuevo cliente o prestamista'" width="min(560px, 94vw)" top="4vh" :close-on-click-modal="false">
       <el-form label-position="top" @submit.prevent>
         <el-form-item label="Tipo" :error="err('tipo')"><el-radio-group v-model="f.tipo" data-tipo><el-radio-button v-for="t in tipos" :key="t" :value="t">{{ NOMBRES[t] }}</el-radio-button></el-radio-group></el-form-item>
         <div class="grid gap-x-4 sm:grid-cols-2">
@@ -122,6 +132,15 @@ onMounted(cargar)
           <el-form-item label="Dirección (opcional)" :error="err('direccion')" class="sm:col-span-2"><el-input v-model="f.direccion" maxlength="200" /></el-form-item>
           <el-form-item label="Contacto (opcional)" :error="err('contacto')"><el-input v-model="f.contacto" maxlength="150" /></el-form-item>
           <el-form-item label="Correo (opcional)" :error="err('correo')"><el-input v-model="f.correo" maxlength="150" data-correo /></el-form-item>
+          <template v-if="f.tipo !== 'CLIENTE'">
+            <div class="mb-2 border-t border-gray-200 pt-3 text-sm sm:col-span-2 dark:border-gray-700"><b>Cuenta para transferirle</b> <span class="text-gray-500">(opcional; sale al pagar sus cuotas)</span></div>
+            <el-form-item label="Banco" :error="err('cuenta_banco')">
+              <el-select v-model="f.cuenta_banco" filterable allow-create default-first-option clearable :value-on-clear="''" class="w-full" placeholder="Elige o escribe" data-cuenta-banco><el-option v-for="b in bancos" :key="b" :value="b" :label="b" /></el-select>
+            </el-form-item>
+            <el-form-item label="Tipo de cuenta" :error="err('cuenta_tipo')"><el-radio-group v-model="f.cuenta_tipo" data-cuenta-tipo><el-radio-button v-for="t in tiposCuenta" :key="t" :value="t">{{ t === 'CORRIENTE' ? 'Corriente' : 'Ahorros' }}</el-radio-button></el-radio-group></el-form-item>
+            <el-form-item label="N.º de cuenta" :error="err('cuenta_numero')"><el-input v-model="f.cuenta_numero" maxlength="40" data-cuenta-numero /></el-form-item>
+            <el-form-item label="CCI" :error="err('cuenta_cci')"><el-input v-model="f.cuenta_cci" maxlength="30" placeholder="20 números, para otro banco" data-cuenta-cci /></el-form-item>
+          </template>
           <el-form-item v-if="id" label="Estado"><el-switch v-model="f.activo" active-text="Activo" inactive-text="Inactivo" data-activo /></el-form-item>
         </div>
       </el-form>
