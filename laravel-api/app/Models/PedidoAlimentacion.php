@@ -21,9 +21,11 @@ class PedidoAlimentacion extends Model
 
     protected $guarded = ['*'];
 
+    protected $attributes = ['rol_estado' => 'por_llenar'];
+
     protected function casts(): array
     {
-        return ['anio' => 'integer', 'correlativo' => 'integer', 'desde' => 'date:Y-m-d', 'hasta' => 'date:Y-m-d', 'anulado_en' => 'datetime'];
+        return ['anio' => 'integer', 'correlativo' => 'integer', 'desde' => 'date:Y-m-d', 'hasta' => 'date:Y-m-d', 'anulado_en' => 'datetime', 'rol_platos' => 'array', 'rol_enviado_en' => 'datetime', 'rol_revisado_en' => 'datetime'];
     }
 
     public function dias(): HasMany

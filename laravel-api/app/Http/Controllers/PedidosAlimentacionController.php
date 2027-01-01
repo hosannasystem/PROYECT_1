@@ -7,6 +7,7 @@ use App\Models\PedidoAlimentacion;
 use App\Models\User;
 use App\Services\PedidoAlimentacionPdf;
 use App\Services\PedidosAlimentacion;
+use App\Services\RolComidas;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -18,10 +19,10 @@ class PedidosAlimentacionController extends Controller
     {
         $u = $this->quien($request);
         $d = $request->validate(['buscar' => ['nullable', 'string', 'max:100'], 'proyecto_id' => ['nullable', 'integer'], 'desde' => ['nullable', 'date_format:Y-m-d'], 'hasta' => ['nullable', 'date_format:Y-m-d'],
-            'anulados' => ['nullable', 'boolean'], 'pagina' => ['nullable', 'integer', 'min:1']]);
+            'rol' => ['nullable', 'in:por_llenar,enviado,aprobado,observado'], 'anulados' => ['nullable', 'boolean'], 'pagina' => ['nullable', 'integer', 'min:1']]);
 
         return response()->json(PedidosAlimentacion::lista($u, ['buscar' => trim($d['buscar'] ?? '') ?: null, 'proyecto_id' => isset($d['proyecto_id']) ? (int) $d['proyecto_id'] : null,
-            'desde' => $d['desde'] ?? null, 'hasta' => $d['hasta'] ?? null, 'anulados' => (bool) ($d['anulados'] ?? false)], (int) ($d['pagina'] ?? 1)));
+            'desde' => $d['desde'] ?? null, 'hasta' => $d['hasta'] ?? null, 'rol' => $d['rol'] ?? null, 'anulados' => (bool) ($d['anulados'] ?? false)], (int) ($d['pagina'] ?? 1)));
     }
 
     public function opciones(Request $request): JsonResponse
@@ -49,6 +50,28 @@ class PedidosAlimentacionController extends Controller
         PedidosAlimentacion::anular($this->empleado($request), $pedido, mb_strtoupper(trim($d['motivo'])));
 
         return response()->json(['message' => 'El pedido quedó anulado.']);
+    }
+
+    /** El rol de comidas que envió el proveedor: lo aprueba o lo observa el administrador de la obra (o el corporativo). */
+    public function aprobarRol(Request $request, int $pedido): JsonResponse
+    {
+        return $this->decidirRol($request, $pedido, null);
+    }
+
+    public function observarRol(Request $request, int $pedido): JsonResponse
+    {
+        $d = $request->validate(['motivo' => ['required', 'string', 'min:3', 'max:300']], ['motivo.*' => 'Escribe qué debe corregir (de 3 a 300 letras).']);
+
+        return $this->decidirRol($request, $pedido, mb_strtoupper(trim($d['motivo'])));
+    }
+
+    private function decidirRol(Request $request, int $pedido, ?string $motivo): JsonResponse
+    {
+        $u = $this->quien($request);
+        abort_unless($u instanceof CuentaEmpleado, 403, 'El rol lo aprueba el administrador de la obra.');
+        RolComidas::decidir($u, $pedido, $request->validate(['enviado_en' => ['required', 'date']])['enviado_en'], $motivo);
+
+        return response()->json(['message' => $motivo === null ? 'Rol aprobado.' : 'Rol observado: el proveedor lo corregirá.']);
     }
 
     public function pdf(Request $request, int $pedido): Response

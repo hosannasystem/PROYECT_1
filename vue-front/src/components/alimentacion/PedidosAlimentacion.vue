@@ -5,7 +5,10 @@ import { Plus, Search } from '@element-plus/icons-vue'
 import { listarPedidos, anularPedido, pdfPedido } from '@/api/pedidosAlimentacion'
 import { fechaCorta } from '@/utils/requerimiento'
 import { abrirPdf } from '@/utils/abrirPdf'
+import { ESTADO_ROL } from '@/utils/rolComidas'
+import { useAuthStore } from '@/stores/AuthStore'
 import FormPedidoAlimentacion from './FormPedidoAlimentacion.vue'
+import VerRol from './VerRol.vue'
 
 /** «Pedidos de alimentación»: los platos que se piden al proveedor para el personal de cada obra. */
 const props = defineProps({ quien: { type: String, required: true } }) // 'empleado' | 'staff'
@@ -13,9 +16,9 @@ const props = defineProps({ quien: { type: String, required: true } }) // 'emple
 const COMIDAS = { desayuno: 'DESAYUNO', almuerzo: 'ALMUERZO', cena: 'CENA' }
 const datos = ref(null)
 const cargando = ref(true)
-const sinFiltros = () => ({ buscar: '', proyecto_id: null, fechas: null, anulados: false })
+const sinFiltros = () => ({ buscar: '', proyecto_id: null, fechas: null, rol: null, anulados: false })
 const filtro = ref(sinFiltros())
-const hayFiltros = computed(() => !!(filtro.value.buscar || filtro.value.proyecto_id || filtro.value.fechas))
+const hayFiltros = computed(() => !!(filtro.value.buscar || filtro.value.proyecto_id || filtro.value.fechas || filtro.value.rol))
 const pide = computed(() => props.quien === 'empleado' && !!datos.value?.pide)
 const primerError = (e, otro) => Object.values(e?.response?.data?.errors || {})[0]?.[0] || e?.response?.data?.message || otro
 
@@ -25,9 +28,9 @@ async function cargar(pagina = 1) {
   clearTimeout(espera)
   const n = ++pedido
   cargando.value = true
-  const { buscar, proyecto_id, fechas, anulados } = filtro.value
+  const { buscar, proyecto_id, fechas, rol, anulados } = filtro.value
   try {
-    const r = await listarPedidos(props.quien, { buscar: buscar || undefined, proyecto_id: proyecto_id || undefined, desde: fechas?.[0], hasta: fechas?.[1], anulados: anulados ? 1 : undefined, pagina })
+    const r = await listarPedidos(props.quien, { buscar: buscar || undefined, proyecto_id: proyecto_id || undefined, desde: fechas?.[0], hasta: fechas?.[1], rol: rol || undefined, anulados: anulados ? 1 : undefined, pagina })
     if (n === pedido) datos.value = r
   } catch (e) {
     if (n === pedido) ElMessage.error(primerError(e, 'No se pudieron cargar los pedidos.'))
@@ -66,6 +69,17 @@ async function anular(row) {
     ElMessage.error(primerError(e, 'No se pudo anular.'))
   }
 }
+const conRol = ref(null)
+const rolVisible = ref(false)
+function verRol(row) {
+  conRol.value = row
+  rolVisible.value = true
+}
+const authStore = useAuthStore()
+function rolDecidido() {
+  cargar(datos.value.pagina)
+  authStore.fetchUser().catch(() => {}) // el número del menú
+}
 async function verPdf(row) {
   try {
     await abrirPdf(() => pdfPedido(props.quien, row.id), `pedido-alimentacion-${row.numero}.pdf`)
@@ -74,7 +88,10 @@ async function verPdf(row) {
   }
 }
 
-onMounted(() => cargar())
+onMounted(() => {
+  cargar()
+  if (props.quien === 'empleado') authStore.fetchUser().catch(() => {}) // el número del menú
+})
 </script>
 
 <template>
@@ -91,6 +108,7 @@ onMounted(() => cargar())
       <el-input v-model="filtro.buscar" clearable :prefix-icon="Search" placeholder="Buscar número, proveedor, área o persona" class="!w-96 max-w-full" data-buscar @input="buscar" />
       <el-select v-if="(datos?.proyectos.length || 0) > 1" v-model="filtro.proyecto_id" clearable placeholder="Todas las obras" class="!w-52" data-filtro="proyecto" @change="cargar()"><el-option v-for="p in datos.proyectos" :key="p.id" :value="p.id" :label="`${p.codigo} — ${p.nombre}`" /></el-select>
       <div><el-date-picker v-model="filtro.fechas" type="daterange" value-format="YYYY-MM-DD" format="DD/MM/YYYY" start-placeholder="Desde" end-placeholder="Hasta" class="!w-64" @change="cargar()" /></div>
+      <el-select v-model="filtro.rol" clearable placeholder="Todos los roles" class="!w-40" data-filtro="rol" @change="cargar()"><el-option v-for="(x, k) in ESTADO_ROL" :key="k" :value="k" :label="x[0]" /></el-select>
       <el-checkbox v-model="filtro.anulados" data-anulados @change="cargar()">Ver anulados</el-checkbox>
       <el-button v-if="hayFiltros" link type="primary" @click="limpiar">Quitar filtros</el-button>
       <span v-if="datos" class="text-sm text-gray-500" data-cantidad>{{ datos.total }} {{ datos.total === 1 ? 'pedido' : 'pedidos' }}</span>
@@ -114,8 +132,11 @@ onMounted(() => cargar())
         <el-table-column label="OBRA" width="66"><template #default="{ row }"><span :title="row.proyecto_nombre">{{ row.proyecto }}</span></template></el-table-column>
         <el-table-column label="SOLICITADO POR" min-width="130"><template #default="{ row }"><div class="leading-tight">{{ row.solicitante }}</div><div class="text-[11px] leading-tight text-gray-500">{{ row.area }}</div></template></el-table-column>
         <el-table-column label="PROVEEDOR" min-width="130"><template #default="{ row }"><div class="leading-tight">{{ row.proveedor }}</div><div class="text-[11px] leading-tight text-gray-500">{{ row.ruc }}</div></template></el-table-column>
-        <el-table-column label="PERIODO" width="150"><template #default="{ row }"><div class="leading-tight">{{ fechaCorta(row.desde) }} – {{ fechaCorta(row.hasta) }}</div><div class="text-[11px] leading-tight text-gray-500">Semana {{ row.semana }} de {{ row.mes.toLowerCase() }}</div></template></el-table-column>
+        <el-table-column label="PERIODO" width="104"><template #default="{ row }"><div class="leading-tight">{{ fechaCorta(row.desde) }} al {{ fechaCorta(row.hasta) }}</div><div class="text-[11px] leading-tight text-gray-500">Semana {{ row.semana }} de {{ row.mes.toLowerCase() }}</div></template></el-table-column>
         <el-table-column v-for="(t, c) in COMIDAS" :key="c" :label="t" width="78" align="center"><template #default="{ row }">{{ row.totales[c] || '—' }}</template></el-table-column>
+        <el-table-column v-if="!filtro.anulados" label="ROL DE COMIDAS" width="112" align="center">
+          <template #default="{ row }"><el-tag size="small" class="cursor-pointer" :type="ESTADO_ROL[row.rol.estado][2]" :data-rol-de="row.numero" @click="verRol(row)">{{ ESTADO_ROL[row.rol.estado][0] }}</el-tag><div><el-link type="primary" class="!text-[11px]" @click="verRol(row)">{{ row.rol.decide && row.rol.estado === 'enviado' ? 'Revisar' : 'Ver rol' }}</el-link></div></template>
+        </el-table-column>
         <el-table-column v-if="filtro.anulados" label="MOTIVO" min-width="130"><template #default="{ row }"><div class="leading-tight">{{ row.anulado_motivo }}</div><div class="text-[11px] leading-tight text-gray-500">{{ row.anulado_nombre }}</div></template></el-table-column>
         <el-table-column label="" :width="pide && !filtro.anulados ? 158 : 52" align="center">
           <template #default="{ row }">
@@ -130,6 +151,7 @@ onMounted(() => cargar())
       <div v-if="(datos?.total || 0) > (datos?.por_pagina || 50)" class="flex justify-end px-4 py-3"><el-pagination :current-page="datos.pagina" :page-size="datos.por_pagina" :total="datos.total" layout="total, prev, pager, next" @current-change="cargar" /></div>
     </section>
 
+    <VerRol v-model="rolVisible" :pedido="conRol" @decidido="rolDecidido" />
     <FormPedidoAlimentacion v-if="datos" v-model="formVisible" :pedido="elegido" :hoy="datos.hoy" :limite="datos.limite" :max-dias="datos.max_dias" @guardado="cargar(elegido ? datos.pagina : 1)" />
   </div>
 </template>

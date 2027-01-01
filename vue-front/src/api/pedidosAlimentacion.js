@@ -35,3 +35,24 @@ export function listarResponsables() {
 export function guardarResponsable(proyectoId, empleadoId) {
   return request({ url: `/staff/responsables-alimentacion/${proyectoId}`, method: 'put', data: { empleado_id: empleadoId } })
 }
+
+// «Rol de comidas»: lo escribe el proveedor; lo aprueba u observa el administrador de la obra (o el corporativo).
+
+/** enviadoEn: el envío que se tiene a la vista; motivo null = aprobar. */
+export function decidirRol(id, enviadoEn, motivo) {
+  return request({ url: `${base('empleado')}/${id}/rol/${motivo === null ? 'aprobar' : 'observar'}`, method: 'post', data: { enviado_en: enviadoEn, motivo } })
+}
+
+/** params: { vista: 'por_llenar' | 'todos', pagina } → { data, total, resumen: { por_llenar, todos } } */
+export function listarAlimentacionProveedor(params) {
+  return request({ url: '/proveedor/alimentacion', method: 'get', params })
+}
+
+/** platos: [{ fecha, desayuno, almuerzo, cena }]; enviar: true lo manda para aprobación, false solo lo guarda. */
+export function guardarRol(id, platos, enviar) {
+  return request({ url: `/proveedor/alimentacion/${id}/rol`, method: 'put', data: { platos, enviar } })
+}
+
+export function pdfAlimentacionProveedor(id) {
+  return request({ url: `/proveedor/alimentacion/${id}/pdf`, method: 'get', responseType: 'blob' })
+}

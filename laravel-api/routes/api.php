@@ -23,6 +23,7 @@ use App\Http\Controllers\CuentasEmpresaController;
 use App\Http\Controllers\IngresosController;
 use App\Http\Controllers\PedidosAlimentacionController;
 use App\Http\Controllers\ResponsablesAlimentacionController;
+use App\Http\Controllers\RolComidasController;
 use App\Http\Controllers\PrestamosController;
 use App\Http\Controllers\ReportePagosController;
 use App\Http\Controllers\PagosTesoreriaController;
@@ -247,6 +248,10 @@ Route::middleware(['auth:sanctum', 'actor:proveedor'])->prefix('proveedor')->gro
     Route::get('/mis-datos', [MisDatosProveedorController::class, 'ver']);
     Route::put('/mis-datos', [MisDatosProveedorController::class, 'guardarDatos']);
     Route::put('/mis-cuentas', [MisDatosProveedorController::class, 'guardarCuentas']);
+    // «Pedidos de alimentación»: escribe el rol de comidas y lo envía para aprobación.
+    Route::get('/alimentacion', [RolComidasController::class, 'index']);
+    Route::put('/alimentacion/{pedido}/rol', [RolComidasController::class, 'guardar'])->whereNumber('pedido');
+    Route::get('/alimentacion/{pedido}/pdf', [RolComidasController::class, 'pdf'])->whereNumber('pedido');
     // «Precios a cotizar» (Bloque D): listas que Logística le envió.
     Route::get('/cotizaciones', [PreciosCotizarController::class, 'index']);
     Route::get('/cotizaciones/{cotizacion}', [PreciosCotizarController::class, 'show'])->whereNumber('cotizacion');
@@ -977,6 +982,8 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::put('/{pedido}', [PedidosAlimentacionController::class, 'update'])->whereNumber('pedido');
         Route::post('/{pedido}/anular', [PedidosAlimentacionController::class, 'anular'])->whereNumber('pedido');
         Route::get('/{pedido}/pdf', [PedidosAlimentacionController::class, 'pdf'])->whereNumber('pedido');
+        Route::post('/{pedido}/rol/aprobar', [PedidosAlimentacionController::class, 'aprobarRol'])->whereNumber('pedido');
+        Route::post('/{pedido}/rol/observar', [PedidosAlimentacionController::class, 'observarRol'])->whereNumber('pedido');
     });
     // «Clientes», «Ingresos» y «Préstamos»: quién los registra lo dice la configuración de ingresos (lo revisa el controlador).
     Route::middleware($mw)->prefix("$actor/clientes")->group(function () {

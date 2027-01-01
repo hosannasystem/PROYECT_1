@@ -28,6 +28,7 @@ use App\Services\MisHerramientas;
 use App\Services\OperadoresEquipos;
 use App\Services\PedidosAlimentacion;
 use App\Services\ReportesDiarios;
+use App\Services\RolComidas;
 use App\Services\ValorizacionesProveedor;
 use DomainException;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -241,7 +242,9 @@ class CuentaEmpleado extends Authenticatable
             // «Fuera de presupuesto»: compras que esperan que decida de dónde salen.
             'fuera_por_decidir' => $corporativo ? FueraPresupuesto::pendientes($this->empresa_id) : 0,
             // «Pedidos de alimentación»: pide el responsable que designa el gerente; residente y administradores ven.
-            've_alimentacion' => PedidosAlimentacion::veAlgo($this),
+            've_alimentacion' => $veAlimentacion = PedidosAlimentacion::veAlgo($this),
+            // Los roles de comidas que esperan su aprobación.
+            'roles_comidas_pendientes' => $veAlimentacion ? RolComidas::pendientes($this) : 0,
             // «Vales de salida»: trabaja en un área de proyecto cuyo proyecto tiene almacén.
             'pide_vales' => $empleados->contains(fn (Empleado $e) => ValeSalida::almacenesPara($e)->isNotEmpty()),
             // «Autorizar vales»: su área (no siendo digitador) autoriza vales de su proyecto en «Flujo de vales», o tiene vales por autorizar.

@@ -100,11 +100,12 @@ class PedidosAlimentacion
         return Requerimiento::where('empresa_id', $empresaId)->whereNotIn('estado', ['rechazado', 'anulado'])->whereHas('tipoRequerimiento', fn ($q) => $q->where('nombre', 'ilike', '%ALIMENT%'));
     }
 
-    /** @param array{buscar: ?string, proyecto_id: ?int, desde: ?string, hasta: ?string, anulados: bool} $f */
+    /** @param array{buscar: ?string, proyecto_id: ?int, desde: ?string, hasta: ?string, rol: ?string, anulados: bool} $f */
     public static function lista(User|CuentaEmpleado $u, array $f, int $pagina): array
     {
         $base = fn () => self::visibles($u)->when($f['anulados'], fn ($q) => $q->whereNotNull('anulado_en'), fn ($q) => $q->whereNull('anulado_en'))
             ->when($f['proyecto_id'], fn ($q, $id) => $q->where('pedidos_alimentacion.proyecto_id', $id))
+            ->when($f['rol'], fn ($q, $r) => $q->where('rol_estado', $r))
             // Los que tocan esas fechas.
             ->when($f['desde'], fn ($q, $d) => $q->where('hasta', '>=', $d))->when($f['hasta'], fn ($q, $d) => $q->where('desde', '<=', $d))
             ->when($f['buscar'], fn ($q, $t) => $q->where(fn ($q) => $q->whereRaw("concat_ws(' | ', lpad(correlativo::text, 4, '0') || '-' || anio, solicitante_nombre, area_nombre) ilike ?", [$t = '%'.addcslashes($t, '%_\\').'%'])
@@ -112,8 +113,10 @@ class PedidosAlimentacion
         $total = $base()->count();
         $pagina = max(1, min($pagina, (int) ceil($total / self::POR_PAGINA)));
         $mios = $u instanceof CuentaEmpleado ? self::lugares($u) : collect();
+        $filas = $base()->with(['dias', 'proyecto', 'proveedor:id,codigo,ruc,razon_social', 'fase:id,codigo,nombre', 'requerimiento'])->orderByDesc('desde')->orderByDesc('id')->forPage($pagina, self::POR_PAGINA)->get();
+        $aprueban = $filas->pluck('proyecto')->unique('id')->mapWithKeys(fn ($o) => [$o->id => RolComidas::aprobadores($o)]);
 
-        return ['data' => $base()->with(['dias', 'proyecto:id,codigo,nombre', 'proveedor:id,codigo,ruc,razon_social', 'fase:id,codigo,nombre', 'requerimiento'])->orderByDesc('desde')->orderByDesc('id')->forPage($pagina, self::POR_PAGINA)->get()->map(fn ($p) => self::fila($p, $mios))->values(),
+        return ['data' => $filas->map(fn ($p) => self::fila($p, $mios) + ['rol' => RolComidas::datos($p, $u, $aprueban[$p->proyecto_id])])->values(),
             'total' => $total, 'pagina' => $pagina, 'por_pagina' => self::POR_PAGINA, 'hoy' => self::hoy(), 'limite' => self::limite(), 'max_dias' => self::MAX_DIAS, 'pide' => $mios->isNotEmpty(),
             'proyectos' => Proyecto::whereIn('id', self::visibles($u)->distinct()->pluck('proyecto_id'))->orderBy('codigo')->get(['id', 'codigo', 'nombre'])];
     }
@@ -209,6 +212,7 @@ class PedidosAlimentacion
                 $nuevo += ['empresa_id' => $empresa, 'proyecto_id' => $lugar->proyecto_id, 'area_id' => $quien->area_id, 'empleado_id' => $quien->id, 'solicitante_nombre' => $nombre, 'area_nombre' => mb_strtoupper($quien->area->nombre),
                     'anio' => $anio, 'correlativo' => 1 + (int) PedidoAlimentacion::where('proyecto_id', $lugar->proyecto_id)->where('anio', $anio)->max('correlativo')];
             }
+            $proveedorAntes = $p->proveedor_id;
             $p->forceFill($nuevo)->save();
             if ($platos != $antes) {
                 $p->dias()->delete();
@@ -217,6 +221,9 @@ class PedidosAlimentacion
 
                     return ['pedido_alimentacion_id' => $p->id, 'fecha' => $fecha, 'comida' => $comida, 'cantidad' => $n];
                 })->values()->all());
+            }
+            if ($proveedorAntes !== null) {
+                RolComidas::alCambiarPedido($p, $proveedorAntes, $nombre);
             }
 
             return $p;

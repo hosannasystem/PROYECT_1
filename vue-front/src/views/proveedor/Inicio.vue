@@ -1,10 +1,11 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { Postcard, CreditCard, CircleCheckFilled, Clock, PriceTag, Tickets, DocumentCopy, Ticket, Money } from '@element-plus/icons-vue'
+import { Postcard, CreditCard, CircleCheckFilled, Clock, PriceTag, Tickets, DocumentCopy, Ticket, Money, ForkSpoon } from '@element-plus/icons-vue'
 import { listarRequerimientosProveedor } from '@/api/requerimientosProveedor'
 import { listarOrdenesProveedor } from '@/api/ordenes'
 import { listarMisComprobantes } from '@/api/comprobantes'
 import { listarMisValorizaciones } from '@/api/misValorizaciones'
+import { listarAlimentacionProveedor } from '@/api/pedidosAlimentacion'
 import ProveedorLayout from '@/layouts/ProveedorLayout.vue'
 import { useAuthStore } from '@/stores/AuthStore'
 
@@ -18,6 +19,8 @@ const pendientes = ref(0)
 const ordenesNuevas = ref(0)
 // Valorizaciones de sus equipos que aún no responde.
 const porResponder = ref(0)
+// Pedidos de alimentación que esperan su rol de comidas (0 y sin pedidos: no se muestra el acceso).
+const comidas = ref({ por_llenar: 0, todos: 0 })
 // Comprobantes que la empresa rechazó: hay que anularlos y registrar otro.
 const rechazados = ref(0)
 
@@ -32,6 +35,9 @@ onMounted(() => {
     .catch(() => {})
   listarMisValorizaciones({ por_pagina: 5 })
     .then((r) => (porResponder.value = r.resumen.por_responder))
+    .catch(() => {})
+  listarAlimentacionProveedor({ vista: 'por_llenar' })
+    .then((r) => (comidas.value = r.resumen))
     .catch(() => {})
   listarMisComprobantes({ por_pagina: 5 })
     .then((r) => (rechazados.value = r.rechazados.length))
@@ -75,6 +81,14 @@ onMounted(() => {
           <div class="text-sm text-gray-500">Las órdenes de compra y de servicio que te envió Logística: míralas y descárgalas en PDF.</div>
         </div>
         <el-tag v-if="ordenesNuevas" type="danger" data-ordenes-nuevas>{{ ordenesNuevas }} {{ ordenesNuevas === 1 ? 'nueva' : 'nuevas' }}</el-tag>
+      </router-link>
+      <router-link v-if="comidas.todos" to="/proveedor/alimentacion" class="acceso sm:col-span-2" data-acceso-alimentacion>
+        <el-icon :size="26"><ForkSpoon /></el-icon>
+        <div class="flex-1">
+          <div class="font-semibold">Pedidos de alimentación</div>
+          <div class="text-sm text-gray-500">Los platos que te piden para las obras: escribe qué darás cada día y envíalo para aprobación.</div>
+        </div>
+        <el-tag v-if="comidas.por_llenar" type="warning">{{ comidas.por_llenar }} por escribir</el-tag>
       </router-link>
       <router-link to="/proveedor/valorizaciones" class="acceso sm:col-span-2" data-acceso-valorizaciones>
         <el-icon :size="26"><Money /></el-icon>

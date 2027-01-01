@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Postcard, CreditCard, PriceTag, Tickets, DocumentCopy, Ticket, Finished, Money } from '@element-plus/icons-vue'
+import { Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Postcard, CreditCard, PriceTag, Tickets, DocumentCopy, Ticket, Finished, Money, ForkSpoon } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 
 /**
@@ -31,6 +31,7 @@ const NAV = [
   { to: '/proveedor/requerimientos', label: 'Requerimientos por atender', icon: Tickets },
   { to: '/proveedor/precios-cotizar', label: 'Precios a cotizar', icon: PriceTag },
   { to: '/proveedor/ordenes', label: 'Mis órdenes', icon: DocumentCopy },
+  { to: '/proveedor/alimentacion', label: 'Pedidos de alimentación', icon: ForkSpoon },
   { to: '/proveedor/valorizaciones', label: 'Mis valorizaciones', icon: Money },
   { to: '/proveedor/comprobantes', label: 'Mis comprobantes', icon: Ticket },
   { to: '/proveedor/conformidad', label: 'Conformidad de almacén', icon: Finished },
