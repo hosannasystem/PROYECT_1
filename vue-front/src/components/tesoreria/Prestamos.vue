@@ -10,7 +10,7 @@ import QuienRegistraIngresos from './QuienRegistraIngresos.vue'
 import FormPrestamo from './FormPrestamo.vue'
 import CuotasPrestamo from './CuotasPrestamo.vue'
 
-/** «Préstamos»: lo que prestaron a la empresa las cajas y los socios, con el modelo del usuario, y el aviso de las cuotas que vencen. */
+/** «Préstamos»: lo que prestaron a la empresa las cajas y otros prestamistas, con el modelo del usuario, y el aviso de las cuotas que vencen. */
 const props = defineProps({ quien: { type: String, required: true } }) // 'empleado' | 'staff'
 
 const COLOR = { al_dia: 'primary', por_vencer: 'warning', vencido: 'danger', pagado: 'success', anulado: 'info' }
@@ -109,7 +109,7 @@ onMounted(() => cargar())
     <div class="mb-3 flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Préstamos</h2>
-        <p class="text-sm text-gray-500 dark:text-gray-400">Lo que las cajas y los socios le prestaron a la empresa, con sus cuotas.</p>
+        <p class="text-sm text-gray-500 dark:text-gray-400">Lo que las cajas y otros prestamistas le prestaron a la empresa, con sus cuotas.</p>
       </div>
       <div class="flex gap-2">
         <el-button :icon="Download" :loading="bajando" :disabled="!datos?.total || cargando" data-bajar @click="bajar">Excel</el-button>
@@ -137,7 +137,7 @@ onMounted(() => cargar())
         <el-table-column label="ÍTEM" width="48" align="center" prop="item" />
         <el-table-column label="DESCRIPCIÓN" min-width="95"><template #default="{ row }"><div class="leading-tight">{{ row.descripcion }}</div><div class="text-[11px] leading-tight text-gray-500">{{ fechaCorta(row.fecha) }}</div></template></el-table-column>
         <el-table-column label="DNI O RUC" width="95" prop="documento" />
-        <el-table-column label="RAZÓN SOCIAL" min-width="92"><template #default="{ row }"><div class="leading-tight">{{ row.cliente }}</div><div class="text-[11px] leading-tight text-gray-500">{{ row.quien }}</div></template></el-table-column>
+        <el-table-column label="RAZÓN SOCIAL" min-width="92"><template #default="{ row }"><div class="leading-tight">{{ row.cliente }}</div><div class="text-[11px] leading-tight text-gray-500">{{ row.quien === 'CAJA' ? 'Caja' : 'Otros prestamistas' }}</div></template></el-table-column>
         <el-table-column label="MONTO" width="92" align="right"><template #default="{ row }"><b>{{ dinero(row.monto) }}</b></template></el-table-column>
         <el-table-column label="DESCRIPCIÓN DE FIN" min-width="88"><template #default="{ row }"><div class="leading-tight">{{ row.fin }}</div></template></el-table-column>
         <el-table-column label="MONEDA" width="67" align="center" prop="moneda_codigo" />

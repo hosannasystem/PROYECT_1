@@ -88,7 +88,7 @@ class Prestamos
             abort_if($p->anulado_en !== null, 409, 'Este préstamo está anulado: no se modifica.');
             $quien = Cliente::where('empresa_id', $u->empresa_id)->whereIn('tipo', Prestamo::PRESTAN)->find($d['cliente_id']);
             if ($quien === null || (! $quien->activo && $quien->id !== $p->cliente_id)) {
-                self::error('cliente_id', 'Elige una caja o un socio activo.');
+                self::error('cliente_id', 'Elige un prestamista activo.');
             }
             $pagadas = $p->exists ? self::cuotas([$id])->where('pagada', true) : collect();
             if ($pagadas->isNotEmpty() && (int) $d['moneda_id'] !== $p->moneda_id) {

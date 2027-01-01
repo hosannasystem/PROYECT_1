@@ -56,7 +56,7 @@ class ClientesController extends Controller
             'telefono' => ['nullable', 'string', 'regex:/^\d{6,15}$/'],
             'correo' => ['nullable', 'string', 'email', 'max:150'],
             'activo' => ['required', 'boolean'],
-        ], ['tipo.*' => 'Elige si es cliente, prestamista – caja o prestamista – socio.', 'documento.required' => 'Escribe el RUC o el DNI.', 'documento.unique' => 'Ya hay un registro con ese RUC o DNI.', 'documento.*' => 'Escribe un DNI (8) o un RUC (11) válido.',
+        ], ['tipo.*' => 'Elige si es cliente, prestamista – caja u otros prestamistas.', 'documento.required' => 'Escribe el RUC o el DNI.', 'documento.unique' => 'Ya hay un registro con ese RUC o DNI.', 'documento.*' => 'Escribe un DNI (8) o un RUC (11) válido.',
             'razon_social.required' => 'Escribe la razón social o el nombre.', 'razon_social.*' => 'La razón social va hasta 200 letras.', 'direccion.*' => 'La dirección va hasta 200 letras.', 'contacto.*' => 'El contacto va hasta 150 letras.', 'telefono.*' => 'El teléfono lleva solo números, de 6 a 15.', 'correo.*' => 'Ese correo no es válido.', 'activo.*' => 'Elige el estado.']);
         $c->forceFill($d + ['direccion' => null, 'contacto' => null, 'telefono' => null, 'correo' => null, 'empresa_id' => $u->empresa_id, 'actualizado_nombre' => AccesoIngresos::nombre($u)])->save();
 

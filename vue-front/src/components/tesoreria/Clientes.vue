@@ -5,11 +5,11 @@ import { Plus, Search } from '@element-plus/icons-vue'
 import { listarClientes, guardarCliente } from '@/api/clientes'
 import QuienRegistraIngresos from './QuienRegistraIngresos.vue'
 
-/** «Clientes y prestamistas»: a quién le vende la empresa y quién le presta (cajas y socios). Se elige en Ingresos y Préstamos. */
+/** «Clientes y prestamistas»: a quién le vende la empresa y quién le presta (cajas y otros prestamistas). Se elige en Ingresos y Préstamos. */
 const props = defineProps({ quien: { type: String, required: true } }) // 'empleado' | 'staff'
 
 const POR_PAGINA = 50
-const NOMBRES = { CLIENTE: 'Cliente', CAJA: 'Prestamista – Caja', SOCIO: 'Prestamista – Socio' }
+const NOMBRES = { CLIENTE: 'Cliente', CAJA: 'Prestamista – Caja', SOCIO: 'Otros prestamistas' }
 const COLORES = { CLIENTE: 'primary', CAJA: 'warning', SOCIO: 'success' }
 const clientes = ref([])
 const tipos = ref([])
@@ -82,7 +82,7 @@ onMounted(cargar)
     <div class="mb-3 flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Clientes y prestamistas</h2>
-        <p class="text-sm text-gray-500 dark:text-gray-400">Clientes: a quién le vende la empresa. Prestamistas: las cajas y los socios que le prestan dinero.</p>
+        <p class="text-sm text-gray-500 dark:text-gray-400">Clientes: a quién le vende la empresa. Prestamistas: las cajas y otros (socios, personas o empresas) que le prestan dinero.</p>
       </div>
       <el-button v-if="realiza" type="primary" :icon="Plus" data-nuevo-cliente @click="abrir(null)">Nuevo registro</el-button>
     </div>

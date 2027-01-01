@@ -133,9 +133,9 @@ const errorCuotas = computed(() => Object.entries(errores.value).find(([k]) => k
   <el-dialog v-model="visible" :title="prestamoId ? 'Modificar préstamo' : 'Nuevo préstamo'" width="min(820px, 96vw)" top="4vh" :close-on-click-modal="false" data-form-prestamo>
     <el-form v-loading="cargando" label-position="top" @submit.prevent>
       <div class="grid gap-x-4 sm:grid-cols-6">
-        <el-form-item label="Quién presta (caja o socio)" :error="err('cliente_id')" class="sm:col-span-6">
-          <el-select v-model="f.cliente_id" filterable class="w-full" placeholder="Escribe el DNI, el RUC o el nombre" no-data-text="No hay cajas ni socios. Regístralos primero en «Clientes y prestamistas»." no-match-text="No está. Regístralo primero en «Clientes y prestamistas», como PRESTAMISTA – CAJA o PRESTAMISTA – SOCIO." data-presta>
-            <el-option v-for="c in op.clientes" :key="c.id" :value="c.id" :label="`${c.documento} · ${c.razon_social} (${c.tipo})`" />
+        <el-form-item label="Quién presta (caja u otro prestamista)" :error="err('cliente_id')" class="sm:col-span-6">
+          <el-select v-model="f.cliente_id" filterable class="w-full" placeholder="Escribe el DNI, el RUC o el nombre" no-data-text="No hay prestamistas. Regístralos primero en «Clientes y prestamistas»." no-match-text="No está. Regístralo primero en «Clientes y prestamistas», como PRESTAMISTA – CAJA u OTROS PRESTAMISTAS." data-presta>
+            <el-option v-for="c in op.clientes" :key="c.id" :value="c.id" :label="`${c.documento} · ${c.razon_social} (${c.tipo === 'CAJA' ? 'Caja' : 'Otros prestamistas'})`" />
           </el-select>
         </el-form-item>
         <el-form-item label="Descripción" :error="err('descripcion')" class="sm:col-span-3"><el-input v-model="f.descripcion" maxlength="300" placeholder="Ejemplo: Préstamo de Caja Huancayo" data-descripcion /></el-form-item>
