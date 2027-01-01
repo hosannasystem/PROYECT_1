@@ -56,3 +56,8 @@ export function guardarRol(id, platos, enviar) {
 export function pdfAlimentacionProveedor(id) {
   return request({ url: `/proveedor/alimentacion/${id}/pdf`, method: 'get', responseType: 'blob' })
 }
+
+/** «Conformidad»: filas [{ fecha, comida, cantidad, conforme (null = quitarla), comentario, valorizar }] */
+export function guardarConformidad(id, filas) {
+  return request({ url: `${base('empleado')}/${id}/conformidad`, method: 'put', data: { filas } })
+}

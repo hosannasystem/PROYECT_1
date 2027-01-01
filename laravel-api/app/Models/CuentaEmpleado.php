@@ -18,6 +18,7 @@ use App\Services\AlcanceStock;
 use App\Services\AprobacionOrdenes;
 use App\Services\AprobacionPartes;
 use App\Services\AprobacionPrecios;
+use App\Services\ConformidadComidas;
 use App\Services\CuentasEmpresa;
 use App\Services\ReportePagos;
 use App\Services\CierreValorizacion;
@@ -245,6 +246,8 @@ class CuentaEmpleado extends Authenticatable
             've_alimentacion' => $veAlimentacion = PedidosAlimentacion::veAlgo($this),
             // Los roles de comidas que esperan su aprobación.
             'roles_comidas_pendientes' => $veAlimentacion ? RolComidas::pendientes($this) : 0,
+            // Los pedidos de alimentación de su obra con comidas pasadas sin conformidad.
+            'conformidades_comida_pendientes' => $veAlimentacion ? ConformidadComidas::pendientes($this) : 0,
             // «Vales de salida»: trabaja en un área de proyecto cuyo proyecto tiene almacén.
             'pide_vales' => $empleados->contains(fn (Empleado $e) => ValeSalida::almacenesPara($e)->isNotEmpty()),
             // «Autorizar vales»: su área (no siendo digitador) autoriza vales de su proyecto en «Flujo de vales», o tiene vales por autorizar.

@@ -143,7 +143,7 @@ class RolComidas
     {
         return ['id' => $p->id, 'numero' => $p->numero, 'obra' => "{$p->proyecto->codigo} — {$p->proyecto->nombre}", 'solicitante' => $p->solicitante_nombre, 'desde' => $p->desde->toDateString(), 'hasta' => $p->hasta->toDateString(), 'semana' => $p->semana, 'mes' => $p->mes,
             'totales' => PedidosAlimentacion::totales($p), 'dias' => PedidosAlimentacion::porDia($p), 'observaciones' => ['desayuno' => $p->obs_desayuno, 'almuerzo' => $p->obs_almuerzo, 'cena' => $p->obs_cena],
-            'anulado_motivo' => $p->anulado_motivo, 'escribe' => $p->anulado_en === null && in_array($p->rol_estado, self::ABIERTOS, true), 'rol' => self::datos($p)];
+            'anulado_motivo' => $p->anulado_motivo, 'escribe' => $p->anulado_en === null && in_array($p->rol_estado, self::ABIERTOS, true), 'rol' => self::datos($p), 'conformidad' => ConformidadComidas::datos($p)];
     }
 
     /** @param array<string, ?string> $platos «fecha|comida» => qué dará */

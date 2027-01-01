@@ -2,6 +2,7 @@
     use Illuminate\Support\Carbon;
     $nombreDia = ['DOMINGO', 'LUNES', 'MARTES', 'MIÉRCOLES', 'JUEVES', 'VIERNES', 'SÁBADO'];
     $obs = ['desayuno' => $p->obs_desayuno, 'almuerzo' => $p->obs_almuerzo, 'cena' => $p->obs_cena];
+    $hayConf = array_filter($conf) !== [];
     $pedidas = array_filter($comidas, fn ($c) => $totales[$c] > 0 || $obs[$c], ARRAY_FILTER_USE_KEY);
 @endphp
 <!DOCTYPE html>
@@ -55,12 +56,31 @@
     <thead><tr><th style="width: 4%;">ÍTEM</th><th style="width: 13%;">DESCRIPCIÓN</th><th style="width: 8%;">UNIDAD</th><th style="width: 8%;">CANTIDAD</th><th>OBSERVACIÓN</th><th style="width: 10%;">CONFORMIDAD</th><th style="width: 20%;">COMENTARIO</th><th style="width: 9%;">VALORIZAR</th><th style="width: 5%;">FASE</th></tr></thead>
     <tbody>
     @foreach ($pedidas as $c => $texto)
-        <tr><td class="c">{{ $loop->iteration }}</td><td>{{ $texto }}</td><td class="c">PLATOS</td><td class="c"><b>{{ $totales[$c] }}</b></td><td>{{ $obs[$c] }}</td><td></td><td></td><td></td><td class="c">{{ $p->fase->codigo }}</td></tr>
+        <tr><td class="c">{{ $loop->iteration }}</td><td>{{ $texto }}</td><td class="c">PLATOS</td><td class="c"><b>{{ $totales[$c] }}</b></td><td>{{ $obs[$c] }}</td><td class="c"><b>{{ $conf[$c]['conformes'] ?? '' }}</b></td><td>{{ $conf[$c]['comentario'] ?? '' }}</td><td class="c">{{ $conf[$c]['valorizar'] ?? '' }}</td><td class="c">{{ $p->fase->codigo }}</td></tr>
     @endforeach
-        <tr class="total"><td colspan="3" class="c">TOTAL</td><td class="c">{{ array_sum($totales) }}</td><td colspan="5"></td></tr>
+        <tr class="total"><td colspan="3" class="c">TOTAL</td><td class="c">{{ array_sum($totales) }}</td><td></td>@if ($hayConf)<td class="c">{{ array_sum(array_column(array_filter($conf), 'conformes')) }}</td><td colspan="3">PLATOS POR VALORIZAR: {{ array_sum(array_column(array_filter($conf), 'por_valorizar')) }}</td>@else<td colspan="4"></td>@endif</tr>
     </tbody>
 </table>
 <h2>PLATOS POR DÍA</h2>
+@if ($hayConf)
+<table class="t">
+    <thead>
+        <tr><th rowspan="2">FECHA</th><th rowspan="2">DÍA</th>@foreach ($comidas as $texto)<th colspan="3">{{ $texto }}</th>@endforeach</tr>
+        <tr>@foreach ($comidas as $texto)<th style="width: 8.5%;">PEDIDO</th><th style="width: 9%;">CONFORME</th><th style="width: 9%;">VALORIZAR</th>@endforeach</tr>
+    </thead>
+    <tbody>
+    @foreach ($dias as $d)
+        <tr><td class="c">{{ Carbon::parse($d['fecha'])->format('d/m/Y') }}</td><td>{{ $nombreDia[Carbon::parse($d['fecha'])->dayOfWeek] }}</td>
+        @foreach ($comidas as $c => $texto)
+            @php $x = $celdas["{$d['fecha']}|$c"] ?? null; @endphp
+            <td class="c">{{ $x?->cantidad ?? '—' }}</td><td class="c">{{ $x ? $x->conforme ?? '' : '—' }}</td><td class="c">{{ $x ? ($x->conforme === null ? '' : ($x->valorizar ? 'SI' : 'NO')) : '—' }}</td>
+        @endforeach
+        </tr>
+    @endforeach
+        <tr class="total"><td colspan="2" class="c">TOTAL</td>@foreach ($comidas as $c => $texto)<td class="c">{{ $totales[$c] }}</td><td class="c">{{ $conf[$c]['conformes'] ?? '' }}</td><td class="c">{{ $conf[$c]['por_valorizar'] ?? '' }}</td>@endforeach</tr>
+    </tbody>
+</table>
+@else
 <table class="t" style="width: 60%;">
     <thead><tr><th>FECHA</th><th>DÍA</th>@foreach ($comidas as $texto)<th style="width: 18%;">{{ $texto }}</th>@endforeach</tr></thead>
     <tbody>
@@ -70,6 +90,7 @@
         <tr class="total"><td colspan="2" class="c">TOTAL</td>@foreach ($comidas as $c => $texto)<td class="c">{{ $totales[$c] }}</td>@endforeach</tr>
     </tbody>
 </table>
+@endif
 <table class="datos" style="margin-top: 12px; width: 60%; page-break-inside: avoid;">
     <tr><td class="r" style="width: 24%;">SOLICITADO POR</td><td>{{ $p->solicitante_nombre }}</td></tr>
     <tr><td class="r">ÁREA</td><td>{{ $p->area_nombre }}</td></tr>

@@ -100,12 +100,13 @@ class PedidosAlimentacion
         return Requerimiento::where('empresa_id', $empresaId)->whereNotIn('estado', ['rechazado', 'anulado'])->whereHas('tipoRequerimiento', fn ($q) => $q->where('nombre', 'ilike', '%ALIMENT%'));
     }
 
-    /** @param array{buscar: ?string, proyecto_id: ?int, desde: ?string, hasta: ?string, rol: ?string, anulados: bool} $f */
+    /** @param array{buscar: ?string, proyecto_id: ?int, desde: ?string, hasta: ?string, rol: ?string, sin_conformidad: bool, anulados: bool} $f */
     public static function lista(User|CuentaEmpleado $u, array $f, int $pagina): array
     {
         $base = fn () => self::visibles($u)->when($f['anulados'], fn ($q) => $q->whereNotNull('anulado_en'), fn ($q) => $q->whereNull('anulado_en'))
             ->when($f['proyecto_id'], fn ($q, $id) => $q->where('pedidos_alimentacion.proyecto_id', $id))
             ->when($f['rol'], fn ($q, $r) => $q->where('rol_estado', $r))
+            ->when($f['sin_conformidad'], fn ($q) => $q->whereHas('dias', ConformidadComidas::atrasada(...)))
             // Los que tocan esas fechas.
             ->when($f['desde'], fn ($q, $d) => $q->where('hasta', '>=', $d))->when($f['hasta'], fn ($q, $d) => $q->where('desde', '<=', $d))
             ->when($f['buscar'], fn ($q, $t) => $q->where(fn ($q) => $q->whereRaw("concat_ws(' | ', lpad(correlativo::text, 4, '0') || '-' || anio, solicitante_nombre, area_nombre) ilike ?", [$t = '%'.addcslashes($t, '%_\\').'%'])
@@ -116,7 +117,7 @@ class PedidosAlimentacion
         $filas = $base()->with(['dias', 'proyecto', 'proveedor:id,codigo,ruc,razon_social', 'fase:id,codigo,nombre', 'requerimiento'])->orderByDesc('desde')->orderByDesc('id')->forPage($pagina, self::POR_PAGINA)->get();
         $aprueban = $filas->pluck('proyecto')->unique('id')->mapWithKeys(fn ($o) => [$o->id => RolComidas::aprobadores($o)]);
 
-        return ['data' => $filas->map(fn ($p) => self::fila($p, $mios) + ['rol' => RolComidas::datos($p, $u, $aprueban[$p->proyecto_id])])->values(),
+        return ['data' => $filas->map(fn ($p) => self::fila($p, $mios) + ['rol' => RolComidas::datos($p, $u, $aprueban[$p->proyecto_id]), 'conformidad' => ConformidadComidas::datos($p)])->values(),
             'total' => $total, 'pagina' => $pagina, 'por_pagina' => self::POR_PAGINA, 'hoy' => self::hoy(), 'limite' => self::limite(), 'max_dias' => self::MAX_DIAS, 'pide' => $mios->isNotEmpty(),
             'proyectos' => Proyecto::whereIn('id', self::visibles($u)->distinct()->pluck('proyecto_id'))->orderBy('codigo')->get(['id', 'codigo', 'nombre'])];
     }
@@ -134,7 +135,7 @@ class PedidosAlimentacion
             'proveedor_id' => $p->proveedor_id, 'proveedor' => $p->proveedor->razon_social, 'ruc' => $p->proveedor->ruc, 'proveedor_codigo' => $p->proveedor->codigo, 'requerimiento_id' => $p->requerimiento_id, 'requerimiento' => $p->requerimiento?->numero, 'fase_proyecto_id' => $p->fase_proyecto_id, 'fase' => $p->fase->codigo, 'fase_nombre' => $p->fase->nombre,
             'desde' => $p->desde->toDateString(), 'hasta' => $p->hasta->toDateString(), 'semana' => $p->semana, 'mes' => $p->mes, 'observaciones' => ['desayuno' => $p->obs_desayuno, 'almuerzo' => $p->obs_almuerzo, 'cena' => $p->obs_cena],
             'totales' => self::totales($p), 'dias' => self::porDia($p), 'anulado_motivo' => $p->anulado_motivo, 'anulado_nombre' => $p->anulado_nombre,
-            'modifica' => $suyo && $p->hasta->toDateString() >= self::limite(), 'anula' => $suyo];
+            'da_conformidad' => $suyo, 'modifica' => $suyo && $p->hasta->toDateString() >= self::limite(), 'anula' => $suyo];
     }
 
     /** comida => platos de todo el pedido */
@@ -190,6 +191,7 @@ class PedidosAlimentacion
                 self::error('dias', 'Escribe cuántos platos pides.');
             }
             self::sinRepetir($lugar->proyecto_id, $p, $platos);
+            self::respetarConformidad($p, $platos, (int) $d['proveedor_id']);
 
             $empresa = $c->empresa_id;
             $prov = Proveedor::where('empresa_id', $empresa)->find($d['proveedor_id']);
@@ -214,13 +216,15 @@ class PedidosAlimentacion
             }
             $proveedorAntes = $p->proveedor_id;
             $p->forceFill($nuevo)->save();
-            if ($platos != $antes) {
-                $p->dias()->delete();
-                PedidoAlimentacionDia::insert(collect($platos)->map(function ($n, $clave) use ($p) {
-                    [$fecha, $comida] = explode('|', $clave);
-
-                    return ['pedido_alimentacion_id' => $p->id, 'fecha' => $fecha, 'comida' => $comida, 'cantidad' => $n];
-                })->values()->all());
+            // Solo lo que cambió: lo demás conserva su conformidad.
+            foreach ($platos + $antes as $clave => $n) {
+                [$fecha, $comida] = explode('|', $clave);
+                $n = $platos[$clave] ?? 0;
+                if ($n === ($antes[$clave] ?? 0)) {
+                    continue;
+                }
+                $n === 0 ? $p->dias()->where('fecha', $fecha)->where('comida', $comida)->delete()
+                    : PedidoAlimentacionDia::upsert([['pedido_alimentacion_id' => $p->id, 'fecha' => $fecha, 'comida' => $comida, 'cantidad' => $n]], ['pedido_alimentacion_id', 'fecha', 'comida'], ['cantidad']);
             }
             if ($proveedorAntes !== null) {
                 RolComidas::alCambiarPedido($p, $proveedorAntes, $nombre);
@@ -234,6 +238,7 @@ class PedidosAlimentacion
     {
         DB::transaction(function () use ($c, $id, $motivo) {
             $p = self::suyo($c, $id);
+            abort_if(ConformidadComidas::hay($p), 409, 'Ese pedido ya tiene conformidad. Quítala primero para anularlo.');
             $p->forceFill(['anulado_en' => now(), 'anulado_motivo' => $motivo, 'anulado_nombre' => mb_strtoupper(self::lugarDe($c, $p)->empleado->nombre_completo)])->save();
         });
     }
@@ -266,7 +271,24 @@ class PedidosAlimentacion
         }
     }
 
-    private static function suyo(CuentaEmpleado $c, int $id): PedidoAlimentacion
+    /** Una comida con conformidad ya no se cambia en el pedido, ni el proveedor. */
+    private static function respetarConformidad(PedidoAlimentacion $p, array $platos, int $proveedorId): void
+    {
+        if (! $p->exists) {
+            return;
+        }
+        $dadas = $p->dias()->whereNotNull('conforme')->get();
+        if ($dadas->isNotEmpty() && $proveedorId !== $p->proveedor_id) {
+            self::error('proveedor_id', 'Ese pedido ya tiene conformidad: no se cambia de proveedor.');
+        }
+        foreach ($dadas as $x) {
+            if (($platos["{$x->fecha->toDateString()}|{$x->comida}"] ?? 0) !== $x->cantidad) {
+                self::error('dias', ucfirst($x->comida)." del {$x->fecha->format('d/m/Y')} ya tiene conformidad. Quítala primero para cambiar los platos.");
+            }
+        }
+    }
+
+    public static function suyo(CuentaEmpleado $c, int $id): PedidoAlimentacion
     {
         $p = self::uno($c, $id);
         $p = PedidoAlimentacion::lockForUpdate()->find($p->id);
@@ -276,7 +298,7 @@ class PedidosAlimentacion
         return $p;
     }
 
-    private static function lugarDe(CuentaEmpleado $c, PedidoAlimentacion $p): ResponsableAlimentacion
+    public static function lugarDe(CuentaEmpleado $c, PedidoAlimentacion $p): ResponsableAlimentacion
     {
         return self::lugares($c)->firstWhere('proyecto_id', $p->proyecto_id) ?? abort(403, 'Solo el responsable de alimentación de la obra cambia el pedido.');
     }

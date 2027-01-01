@@ -3,10 +3,11 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import ProveedorLayout from '@/layouts/ProveedorLayout.vue'
 import CuadroRol from '@/components/alimentacion/CuadroRol.vue'
+import Conformidad from '@/components/alimentacion/Conformidad.vue'
 import { listarAlimentacionProveedor, guardarRol, pdfAlimentacionProveedor } from '@/api/pedidosAlimentacion'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { fechaCorta, fechaHora } from '@/utils/requerimiento'
-import { ESTADO_ROL } from '@/utils/rolComidas'
+import { ESTADO_ROL, estadoConformidad } from '@/utils/rolComidas'
 
 /** «Pedidos de alimentación» del proveedor: ve cuántos platos le piden, escribe el rol de comidas y lo envía para aprobación. */
 const COMIDAS = { desayuno: 'DESAYUNO', almuerzo: 'ALMUERZO', cena: 'CENA' }
@@ -59,6 +60,12 @@ async function cerrar(listo) {
   }
   listo()
 }
+const confVisible = ref(false)
+const conConformidad = ref(null)
+function verConformidad(p) {
+  conConformidad.value = p
+  confVisible.value = true
+}
 async function verPdf(p) {
   try {
     await abrirPdf(() => pdfAlimentacionProveedor(p.id), `pedido-alimentacion-${p.numero}.pdf`)
@@ -84,15 +91,18 @@ onMounted(() => cargar())
     <section v-loading="cargando" class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
       <el-table :data="datos?.data || []" row-key="id" class="tabla-excel" size="small" border :empty-text="cargando ? ' ' : vista === 'por_llenar' ? 'No tienes roles por escribir.' : 'Aún no tienes pedidos de alimentación.'" data-tabla>
         <el-table-column label="N.º" width="88"><template #default="{ row }"><b>{{ row.numero }}</b></template></el-table-column>
-        <el-table-column label="OBRA" min-width="170" prop="obra" />
-        <el-table-column label="PERIODO" width="165"><template #default="{ row }">{{ fechaCorta(row.desde) }} al {{ fechaCorta(row.hasta) }}<div class="text-[11px] leading-tight text-gray-500">Semana {{ row.semana }} de {{ row.mes.toLowerCase() }}</div></template></el-table-column>
+        <el-table-column label="OBRA" min-width="140" prop="obra" />
+        <el-table-column label="PERIODO" width="104"><template #default="{ row }">{{ fechaCorta(row.desde) }} al {{ fechaCorta(row.hasta) }}<div class="text-[11px] leading-tight text-gray-500">Semana {{ row.semana }} de {{ row.mes.toLowerCase() }}</div></template></el-table-column>
         <el-table-column v-for="(t, c) in COMIDAS" :key="c" :label="t" width="82" align="center"><template #default="{ row }">{{ row.totales[c] || '—' }}</template></el-table-column>
-        <el-table-column label="ROL DE COMIDAS" min-width="170">
+        <el-table-column label="ROL DE COMIDAS" min-width="150">
           <template #default="{ row }">
             <el-tag v-if="row.anulado_motivo" size="small" type="info">Pedido anulado</el-tag>
             <el-tag v-else size="small" :type="ESTADO_ROL[row.rol.estado][2]" :data-estado="row.numero">{{ ESTADO_ROL[row.rol.estado][1] }}</el-tag>
             <div v-if="row.anulado_motivo || row.rol.motivo" class="mt-0.5 text-xs leading-tight text-gray-500">{{ row.anulado_motivo || row.rol.motivo }}</div>
           </template>
+        </el-table-column>
+        <el-table-column label="CONFORMIDAD" width="118" align="center">
+          <template #default="{ row }"><template v-if="!row.anulado_motivo"><el-tag size="small" :type="estadoConformidad(row.conformidad)[1]">{{ estadoConformidad(row.conformidad)[0] }}</el-tag><div v-if="row.conformidad.dadas"><el-link type="primary" class="!text-[11px]" :data-ver-conformidad="row.numero" @click="verConformidad(row)">Ver</el-link></div></template><span v-else>—</span></template>
         </el-table-column>
         <el-table-column label="" width="180" align="center">
           <template #default="{ row }">
@@ -104,6 +114,7 @@ onMounted(() => cargar())
       <div v-if="(datos?.total || 0) > (datos?.por_pagina || 30)" class="flex justify-end px-4 py-3"><el-pagination :current-page="datos.pagina" :page-size="datos.por_pagina" :total="datos.total" layout="total, prev, pager, next" @current-change="cargar" /></div>
     </section>
 
+    <Conformidad v-model="confVisible" :pedido="conConformidad" />
     <el-dialog v-model="visible" :title="abierto ? `Rol de comidas · pedido ${abierto.numero}` : ''" width="min(900px, 96vw)" top="5vh" :close-on-click-modal="false" :before-close="cerrar">
       <template v-if="abierto">
         <p class="mb-2 text-sm">{{ abierto.obra }} · {{ fechaCorta(abierto.desde) }} al {{ fechaCorta(abierto.hasta) }}</p>

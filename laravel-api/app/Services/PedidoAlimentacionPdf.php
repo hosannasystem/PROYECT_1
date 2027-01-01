@@ -5,7 +5,7 @@ namespace App\Services;
 use App\Models\PedidoAlimentacion;
 use App\Models\Requerimiento;
 
-/** El «Pedido de alimentación» impreso, como el modelo de la empresa. La conformidad se llena a mano por ahora. */
+/** El «Pedido de alimentación» impreso, como el modelo de la empresa. Sin conformidad, esas columnas salen vacías. */
 class PedidoAlimentacionPdf
 {
     public static function generar(PedidoAlimentacion $p): string
@@ -18,6 +18,6 @@ class PedidoAlimentacionPdf
         $p->load(['dias', 'empresa', 'proyecto', 'proveedor', 'fase', 'requerimiento']);
 
         return view('documentos.pedido-alimentacion', ['p' => $p, 'empresa' => $p->empresa, 'logo' => ReporteListadoPdf::logoEnLinea($p->empresa), 'comidas' => PedidoAlimentacion::COMIDAS,
-            'totales' => PedidosAlimentacion::totales($p), 'dias' => PedidosAlimentacion::porDia($p), 'creado' => $p->created_at->copy()->setTimezone(Requerimiento::ZONA)])->render();
+            'totales' => PedidosAlimentacion::totales($p), 'dias' => PedidosAlimentacion::porDia($p), 'conf' => ConformidadComidas::resumen($p), 'celdas' => $p->dias->keyBy(fn ($d) => "{$d->fecha->toDateString()}|{$d->comida}"), 'creado' => $p->created_at->copy()->setTimezone(Requerimiento::ZONA)])->render();
     }
 }

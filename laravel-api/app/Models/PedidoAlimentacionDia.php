@@ -15,6 +15,6 @@ class PedidoAlimentacionDia extends Model
 
     protected function casts(): array
     {
-        return ['fecha' => 'date:Y-m-d', 'cantidad' => 'integer'];
+        return ['fecha' => 'date:Y-m-d', 'cantidad' => 'integer', 'conforme' => 'integer', 'valorizar' => 'boolean', 'conforme_en' => 'datetime'];
     }
 }

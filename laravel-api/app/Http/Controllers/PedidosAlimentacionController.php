@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\CuentaEmpleado;
 use App\Models\PedidoAlimentacion;
 use App\Models\User;
+use App\Services\ConformidadComidas;
 use App\Services\PedidoAlimentacionPdf;
 use App\Services\PedidosAlimentacion;
 use App\Services\RolComidas;
@@ -19,10 +20,10 @@ class PedidosAlimentacionController extends Controller
     {
         $u = $this->quien($request);
         $d = $request->validate(['buscar' => ['nullable', 'string', 'max:100'], 'proyecto_id' => ['nullable', 'integer'], 'desde' => ['nullable', 'date_format:Y-m-d'], 'hasta' => ['nullable', 'date_format:Y-m-d'],
-            'rol' => ['nullable', 'in:por_llenar,enviado,aprobado,observado'], 'anulados' => ['nullable', 'boolean'], 'pagina' => ['nullable', 'integer', 'min:1']]);
+            'rol' => ['nullable', 'in:por_llenar,enviado,aprobado,observado'], 'sin_conformidad' => ['nullable', 'boolean'], 'anulados' => ['nullable', 'boolean'], 'pagina' => ['nullable', 'integer', 'min:1']]);
 
         return response()->json(PedidosAlimentacion::lista($u, ['buscar' => trim($d['buscar'] ?? '') ?: null, 'proyecto_id' => isset($d['proyecto_id']) ? (int) $d['proyecto_id'] : null,
-            'desde' => $d['desde'] ?? null, 'hasta' => $d['hasta'] ?? null, 'rol' => $d['rol'] ?? null, 'anulados' => (bool) ($d['anulados'] ?? false)], (int) ($d['pagina'] ?? 1)));
+            'desde' => $d['desde'] ?? null, 'hasta' => $d['hasta'] ?? null, 'rol' => $d['rol'] ?? null, 'sin_conformidad' => (bool) ($d['sin_conformidad'] ?? false), 'anulados' => (bool) ($d['anulados'] ?? false)], (int) ($d['pagina'] ?? 1)));
     }
 
     public function opciones(Request $request): JsonResponse
@@ -50,6 +51,18 @@ class PedidosAlimentacionController extends Controller
         PedidosAlimentacion::anular($this->empleado($request), $pedido, mb_strtoupper(trim($d['motivo'])));
 
         return response()->json(['message' => 'El pedido quedó anulado.']);
+    }
+
+    /** Cuántos platos llegaron conformes, comida por comida: el responsable de alimentación de la obra. */
+    public function conformidad(Request $request, int $pedido): JsonResponse
+    {
+        $d = $request->validate(['filas' => ['required', 'array', 'max:'.PedidosAlimentacion::MAX_DIAS * count(PedidoAlimentacion::COMIDAS)], 'filas.*.fecha' => ['required', 'date_format:Y-m-d'], 'filas.*.comida' => ['required', 'in:'.implode(',', array_keys(PedidoAlimentacion::COMIDAS))],
+            'filas.*.cantidad' => ['required', 'integer'], 'filas.*.conforme' => ['present', 'nullable', 'integer', 'min:0', 'max:999'], 'filas.*.comentario' => ['nullable', 'string', 'max:200'], 'filas.*.valorizar' => ['required', 'boolean']],
+            ['filas.*.conforme.*' => 'Los platos conformes van en números enteros.', 'filas.*.comentario.max' => 'El comentario va hasta 200 letras.', 'filas.*' => 'Hay una comida mal escrita.']);
+        ConformidadComidas::guardar($this->empleado($request), $pedido, array_map(fn ($f) => ['fecha' => $f['fecha'], 'comida' => $f['comida'], 'cantidad' => (int) $f['cantidad'], 'conforme' => $f['conforme'] === null ? null : (int) $f['conforme'],
+            'comentario' => ($t = trim($f['comentario'] ?? '')) === '' ? null : mb_strtoupper($t), 'valorizar' => (bool) $f['valorizar']], $d['filas']));
+
+        return response()->json(['message' => 'Conformidad guardada.']);
     }
 
     /** El rol de comidas que envió el proveedor: lo aprueba o lo observa el administrador de la obra (o el corporativo). */

@@ -5,3 +5,10 @@ export const ESTADO_ROL = {
   aprobado: ['Aprobado', 'Aprobado', 'success'],
   observado: ['Observado', 'Observado', 'danger'],
 }
+
+/** Cómo va la conformidad de un pedido: [texto, color]. */
+export function estadoConformidad(c) {
+  if (c.dadas === c.total) return ['Completa', 'success']
+  if (!c.dadas && !c.filas.some((f) => f.llego)) return ['Aún no llega', 'info']
+  return [`${c.dadas} de ${c.total}`, c.atrasadas ? 'warning' : 'primary']
+}

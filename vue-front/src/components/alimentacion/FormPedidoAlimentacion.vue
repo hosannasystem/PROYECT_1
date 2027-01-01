@@ -30,6 +30,8 @@ const demasiados = computed(() => todos.value.length > props.maxDias)
 const fechas = computed(() => (demasiados.value ? [] : todos.value))
 const nombreDia = (fecha) => NOMBRE_DIA[new Date(`${fecha}T00:00:00Z`).getUTCDay()]
 const fijo = (fecha) => fecha < props.limite // ya no se cambia
+// Con conformidad tampoco se cambia.
+const conforme = (fecha, c) => !!props.pedido?.conformidad.filas.some((x) => x.fecha === fecha && x.comida === c && x.conforme !== null)
 const celda = (fecha) => (platos.value[fecha] ??= { desayuno: undefined, almuerzo: undefined, cena: undefined })
 const total = (c) => fechas.value.reduce((s, x) => s + (platos.value[x]?.[c] || 0), 0)
 const totalTodo = computed(() => Object.keys(COMIDAS).reduce((s, c) => s + total(c), 0))
@@ -78,7 +80,7 @@ async function abrir() {
 /** Pone en los demás días los platos del primer día que se puede cambiar. */
 function copiar() {
   const libres = fechas.value.filter((x) => !fijo(x))
-  libres.slice(1).forEach((x) => { platos.value[x] = { ...celda(libres[0]) } })
+  libres.slice(1).forEach((x) => Object.keys(COMIDAS).forEach((c) => { if (!conforme(x, c)) celda(x)[c] = celda(libres[0])[c] }))
 }
 async function guardar() {
   guardando.value = true
@@ -135,7 +137,7 @@ async function guardar() {
               <tr v-for="x in fechas" :key="x" :data-dia="x">
                 <td>{{ nombreDia(x) }} {{ fechaCorta(x) }}</td>
                 <td v-for="(t, c) in COMIDAS" :key="c" class="text-center">
-                  <el-input-number v-model="celda(x)[c]" :min="0" :max="999" :precision="0" :controls="false" :disabled="fijo(x)" placeholder="0" class="!w-20" :aria-label="`${t} ${fechaCorta(x)}`" :data-platos="`${x}-${c}`" />
+                  <el-input-number v-model="celda(x)[c]" :min="0" :max="999" :precision="0" :controls="false" :disabled="fijo(x) || conforme(x, c)" :title="conforme(x, c) ? 'Ya tiene conformidad' : undefined" placeholder="0" class="!w-20" :aria-label="`${t} ${fechaCorta(x)}`" :data-platos="`${x}-${c}`" />
                 </td>
               </tr>
             </tbody>

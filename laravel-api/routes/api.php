@@ -982,6 +982,7 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::put('/{pedido}', [PedidosAlimentacionController::class, 'update'])->whereNumber('pedido');
         Route::post('/{pedido}/anular', [PedidosAlimentacionController::class, 'anular'])->whereNumber('pedido');
         Route::get('/{pedido}/pdf', [PedidosAlimentacionController::class, 'pdf'])->whereNumber('pedido');
+        Route::put('/{pedido}/conformidad', [PedidosAlimentacionController::class, 'conformidad'])->whereNumber('pedido');
         Route::post('/{pedido}/rol/aprobar', [PedidosAlimentacionController::class, 'aprobarRol'])->whereNumber('pedido');
         Route::post('/{pedido}/rol/observar', [PedidosAlimentacionController::class, 'observarRol'])->whereNumber('pedido');
     });
