@@ -9,9 +9,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 
 /**
- * Quién aprueba el rol de alimentación de cada obra (hoja del usuario): lo
- * elige el gerente. Un adicional sin opción propia usa la de su proyecto
- * principal; si nadie eligió, aprueba el administrador corporativo.
+ * Quién aprueba el rol de alimentación y quién elabora y aprueba la
+ * valorización en cada obra (hojas del usuario): lo elige el gerente. Un adicional sin opción propia usa la de su proyecto
+ * principal; si nadie eligió, el rol lo aprueba el administrador corporativo.
  */
 class AlimentacionFlujo extends Model
 {
@@ -21,15 +21,29 @@ class AlimentacionFlujo extends Model
 
     public const ROL_SIN_ELEGIR = 'C';
 
+    /** Quién elabora y quién aprueba la valorización mensual (hoja del usuario). Sin elegir, no se valoriza. */
+    public const VALORIZACION = ['A' => ['elabora' => ValorizacionProveedorFlujo::LOGISTICO, 'aprueba' => ValorizacionProveedorFlujo::ADMINISTRADOR], 'B' => ['elabora' => ValorizacionProveedorFlujo::ADMINISTRADOR, 'aprueba' => ValorizacionProveedorFlujo::GERENTE]];
+
     protected $table = 'alimentacion_flujos';
 
     protected $guarded = ['*'];
 
     public static function rolDe(Proyecto $p): string
     {
-        $hay = self::whereIn('proyecto_id', array_filter([$p->id, $p->proyecto_padre_id]))->pluck('rol', 'proyecto_id');
+        return self::opcion($p, 'rol') ?? self::ROL_SIN_ELEGIR;
+    }
 
-        return $hay[$p->id] ?? $hay[$p->proyecto_padre_id] ?? self::ROL_SIN_ELEGIR;
+    public static function valorizacionDe(Proyecto $p): ?string
+    {
+        return self::opcion($p, 'valorizacion');
+    }
+
+    /** La de la obra o, en un adicional, la de su principal. */
+    private static function opcion(Proyecto $p, string $cual): ?string
+    {
+        $hay = self::whereIn('proyecto_id', array_filter([$p->id, $p->proyecto_padre_id]))->pluck($cual, 'proyecto_id');
+
+        return $hay[$p->id] ?? $hay[$p->proyecto_padre_id] ?? null;
     }
 
     /** Las personas que hoy aprueban el rol en esa obra, con acceso al sistema. @return Collection<int, array{actor: string, nombre: string}> */

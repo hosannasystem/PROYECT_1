@@ -40,7 +40,7 @@ class ConformidadComidas
         $hoy = PedidosAlimentacion::hoy();
         $orden = array_flip(array_keys(PedidoAlimentacion::COMIDAS));
         $filas = $p->dias->sortBy(fn ($d) => $d->fecha->toDateString().$orden[$d->comida])->map(fn ($d) => ['fecha' => $f = $d->fecha->toDateString(), 'comida' => $d->comida, 'plato' => $p->rol_platos["$f|{$d->comida}"] ?? null, 'cantidad' => $d->cantidad,
-            'conforme' => $d->conforme, 'comentario' => $d->comentario, 'valorizar' => $d->valorizar, 'nombre' => $d->conforme_nombre, 'en' => $d->conforme_en?->toIso8601String(), 'llego' => $f <= $hoy])->values();
+            'conforme' => $d->conforme, 'comentario' => $d->comentario, 'valorizar' => $d->valorizar, 'nombre' => $d->conforme_nombre, 'en' => $d->conforme_en?->toIso8601String(), 'llego' => $f <= $hoy, 'valorizada' => $d->valorizacion_alimentacion_id !== null])->values();
 
         return ['filas' => $filas, 'total' => $filas->count(), 'dadas' => $filas->whereNotNull('conforme')->count(), 'atrasadas' => $filas->whereNull('conforme')->where('fecha', '<', $hoy)->count(),
             'por_valorizar' => (int) $filas->whereNotNull('conforme')->where('valorizar', true)->sum('conforme')];
@@ -72,7 +72,7 @@ class ConformidadComidas
         DB::transaction(function () use ($c, $id, $filas) {
             $p = PedidosAlimentacion::suyo($c, $id);
             $quien = mb_strtoupper(PedidosAlimentacion::lugarDe($c, $p)->empleado->nombre_completo);
-            $dias = $p->dias()->get()->keyBy(fn (PedidoAlimentacionDia $d) => "{$d->fecha->toDateString()}|{$d->comida}");
+            $dias = $p->dias()->lockForUpdate()->get()->keyBy(fn (PedidoAlimentacionDia $d) => "{$d->fecha->toDateString()}|{$d->comida}");
             foreach ($filas as $f) {
                 $d = $dias["{$f['fecha']}|{$f['comida']}"] ?? null;
                 abort_if($d === null || $d->cantidad !== $f['cantidad'], 409, 'El pedido cambió mientras lo veías. Ábrelo otra vez.');
@@ -82,6 +82,7 @@ class ConformidadComidas
                 if ($nuevo === $d->only(['conforme', 'comentario', 'valorizar'])) {
                     continue;
                 }
+                abort_if($d->valorizacion_alimentacion_id !== null, 409, ucfirst($cual).' ya está en una valorización: su conformidad no se cambia.');
                 if ($f['conforme'] !== null) {
                     $f['fecha'] <= PedidosAlimentacion::hoy() || self::error("Todavía no llega el día: $cual.");
                     $f['conforme'] <= $d->cantidad || self::error("No pueden estar conformes más platos que los pedidos ({$d->cantidad}): $cual.");

@@ -209,6 +209,7 @@ const NAV = computed(() => {
     : []
   // «Pedidos de alimentación»: pide el responsable que designa el gerente; residente y administradores ven.
   if (authStore.empleado?.ve_alimentacion) vales.push({ to: '/empleado/pedidos-alimentacion', label: 'Pedidos de alimentación', icon: ForkSpoon, pendientes: authStore.empleado.roles_comidas_pendientes + authStore.empleado.conformidades_comida_pendientes })
+  if (authStore.empleado?.ve_valorizacion_alimentacion) vales.push({ to: '/empleado/valorizacion-alimentacion', label: 'Valorizar alimentación', icon: ForkSpoon, pendientes: authStore.empleado.valorizaciones_alimentacion_pendientes })
   if (authStore.empleado?.autoriza_vales) vales.push({ to: '/empleado/autorizar-vales', label: 'Autorizar vales', icon: Stamp })
   return [{ to: '/empleado', label: 'Inicio', icon: House }, { to: '/empleado/mis-requerimientos', label: 'Mis requerimientos', icon: Document }, ...miTareo, ...guardados, ...vales, ...stockArea, ...aprobar, ...new Set(opciones)]
 })

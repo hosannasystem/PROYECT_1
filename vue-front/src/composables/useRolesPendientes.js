@@ -1,8 +1,9 @@
 import { reactive } from 'vue'
 import { rolesPendientes } from '@/api/pedidosAlimentacion'
+import { valorizacionesPendientes } from '@/api/valorizacionAlimentacion'
 
-/** Cuántos roles de alimentación esperan al gerente (si él los aprueba), para el número de su menú. */
-const estado = reactive({ total: 0 })
+/** Cuántos roles y cuántas valorizaciones de alimentación esperan al gerente (si él los aprueba), para los números de su menú. */
+const estado = reactive({ total: 0, valorizaciones: 0 })
 
 export function useRolesPendientes() {
   async function refrescar() {
@@ -12,5 +13,12 @@ export function useRolesPendientes() {
       estado.total = 0
     }
   }
-  return { roles: estado, refrescar }
+  async function refrescarValorizaciones() {
+    try {
+      estado.valorizaciones = (await valorizacionesPendientes()).total
+    } catch {
+      estado.valorizaciones = 0
+    }
+  }
+  return { roles: estado, refrescar, refrescarValorizaciones }
 }

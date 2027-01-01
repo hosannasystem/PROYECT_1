@@ -90,6 +90,7 @@ use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\PreciosCotizarController;
 use App\Http\Controllers\PreciosProveedorController;
 use App\Http\Controllers\CronogramaController;
+use App\Http\Controllers\ValorizacionAlimentacionController;
 use App\Http\Controllers\ValorizacionController;
 use App\Http\Controllers\ValorizacionesDelProveedorController;
 use App\Http\Controllers\ValorizacionProveedorController;
@@ -252,6 +253,9 @@ Route::middleware(['auth:sanctum', 'actor:proveedor'])->prefix('proveedor')->gro
     Route::get('/alimentacion', [RolComidasController::class, 'index']);
     Route::put('/alimentacion/{pedido}/rol', [RolComidasController::class, 'guardar'])->whereNumber('pedido');
     Route::get('/alimentacion/{pedido}/pdf', [RolComidasController::class, 'pdf'])->whereNumber('pedido');
+    Route::get('/alimentacion/valorizaciones', [RolComidasController::class, 'valorizaciones']);
+    Route::post('/alimentacion/valorizaciones/{valorizacion}/responder', [RolComidasController::class, 'responder'])->whereNumber('valorizacion');
+    Route::get('/alimentacion/valorizaciones/{valorizacion}/pdf', [RolComidasController::class, 'valorizacionPdf'])->whereNumber('valorizacion');
     // «Precios a cotizar» (Bloque D): listas que Logística le envió.
     Route::get('/cotizaciones', [PreciosCotizarController::class, 'index']);
     Route::get('/cotizaciones/{cotizacion}', [PreciosCotizarController::class, 'show'])->whereNumber('cotizacion');
@@ -576,7 +580,7 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:aprobaciones.admin
     Route::put('/staff/flujo-valorizacion-proveedor/{proyecto}', [ValorizacionProveedorFlujoController::class, 'guardar'])->whereNumber('proyecto');
     // Responsable de alimentación: quién pide la comida del personal de cada obra y quién aprueba el rol.
     Route::get('/staff/responsables-alimentacion', [ResponsablesAlimentacionController::class, 'index']);
-    Route::put('/staff/responsables-alimentacion/{proyecto}/rol', [ResponsablesAlimentacionController::class, 'guardarRol'])->whereNumber('proyecto');
+    Route::put('/staff/responsables-alimentacion/{proyecto}/{cual}', [ResponsablesAlimentacionController::class, 'guardarFlujo'])->whereNumber('proyecto')->whereIn('cual', ['rol', 'valorizacion']);
     Route::put('/staff/responsables-alimentacion/{proyecto}', [ResponsablesAlimentacionController::class, 'guardar'])->whereNumber('proyecto');
     Route::get('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'index']);
     Route::post('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'store']);
@@ -987,6 +991,20 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::put('/{pedido}/conformidad', [PedidosAlimentacionController::class, 'conformidad'])->whereNumber('pedido');
         Route::post('/{pedido}/rol/aprobar', [PedidosAlimentacionController::class, 'aprobarRol'])->whereNumber('pedido');
         Route::post('/{pedido}/rol/observar', [PedidosAlimentacionController::class, 'observarRol'])->whereNumber('pedido');
+    });
+    // «Valorización de alimentación» y sus precios: quién elabora, aprueba y registra lo revisa el servicio.
+    Route::middleware($mw)->prefix("$actor/valorizacion-alimentacion")->group(function () {
+        Route::get('/', [ValorizacionAlimentacionController::class, 'index']);
+        Route::get('/pendientes', [ValorizacionAlimentacionController::class, 'pendientes']);
+        Route::get('/precios', [ValorizacionAlimentacionController::class, 'precios']);
+        Route::post('/precios', [ValorizacionAlimentacionController::class, 'guardarPrecio']);
+        Route::put('/precios/{precio}', [ValorizacionAlimentacionController::class, 'guardarPrecio'])->whereNumber('precio');
+        Route::delete('/precios/{precio}', [ValorizacionAlimentacionController::class, 'quitarPrecio'])->whereNumber('precio');
+        Route::post('/calcular', [ValorizacionAlimentacionController::class, 'calcular']);
+        Route::post('/', [ValorizacionAlimentacionController::class, 'enviar']);
+        Route::get('/{valorizacion}', [ValorizacionAlimentacionController::class, 'show'])->whereNumber('valorizacion');
+        Route::get('/{valorizacion}/{formato}', [ValorizacionAlimentacionController::class, 'documento'])->whereNumber('valorizacion')->whereIn('formato', ['pdf', 'excel']);
+        Route::post('/{valorizacion}/{accion}', [ValorizacionAlimentacionController::class, 'accion'])->whereNumber('valorizacion')->whereIn('accion', ['reenviar', 'aprobar', 'devolver', 'anular']);
     });
     // «Clientes», «Ingresos» y «Préstamos»: quién los registra lo dice la configuración de ingresos (lo revisa el controlador).
     Route::middleware($mw)->prefix("$actor/clientes")->group(function () {

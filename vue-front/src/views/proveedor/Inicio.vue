@@ -6,6 +6,7 @@ import { listarOrdenesProveedor } from '@/api/ordenes'
 import { listarMisComprobantes } from '@/api/comprobantes'
 import { listarMisValorizaciones } from '@/api/misValorizaciones'
 import { listarAlimentacionProveedor } from '@/api/pedidosAlimentacion'
+import { misValorizacionesAlimentacion } from '@/api/valorizacionAlimentacion'
 import ProveedorLayout from '@/layouts/ProveedorLayout.vue'
 import { useAuthStore } from '@/stores/AuthStore'
 
@@ -21,6 +22,8 @@ const ordenesNuevas = ref(0)
 const porResponder = ref(0)
 // Pedidos de alimentación que esperan su rol de comidas (0 y sin pedidos: no se muestra el acceso).
 const comidas = ref({ por_llenar: 0, todos: 0 })
+// Valorizaciones de alimentación que aún no responde.
+const comidasPorResponder = ref(0)
 // Comprobantes que la empresa rechazó: hay que anularlos y registrar otro.
 const rechazados = ref(0)
 
@@ -38,6 +41,9 @@ onMounted(() => {
     .catch(() => {})
   listarAlimentacionProveedor({ vista: 'por_llenar' })
     .then((r) => (comidas.value = r.resumen))
+    .catch(() => {})
+  misValorizacionesAlimentacion()
+    .then((r) => (comidasPorResponder.value = r.por_responder))
     .catch(() => {})
   listarMisComprobantes({ por_pagina: 5 })
     .then((r) => (rechazados.value = r.rechazados.length))
@@ -86,8 +92,9 @@ onMounted(() => {
         <el-icon :size="26"><ForkSpoon /></el-icon>
         <div class="flex-1">
           <div class="font-semibold">Pedidos de alimentación</div>
-          <div class="text-sm text-gray-500">Los platos que te piden para las obras: escribe qué darás cada día y envíalo para aprobación.</div>
+          <div class="text-sm text-gray-500">Los platos que te piden para las obras: escribe qué darás cada día y envíalo para aprobación. Ahí también están tus valorizaciones de cada mes.</div>
         </div>
+        <el-tag v-if="comidasPorResponder" type="danger" data-comidas-por-responder>{{ comidasPorResponder }} {{ comidasPorResponder === 1 ? 'valorización' : 'valorizaciones' }} por responder</el-tag>
         <el-tag v-if="comidas.por_llenar" type="warning">{{ comidas.por_llenar }} por escribir</el-tag>
       </router-link>
       <router-link to="/proveedor/valorizaciones" class="acceso sm:col-span-2" data-acceso-valorizaciones>

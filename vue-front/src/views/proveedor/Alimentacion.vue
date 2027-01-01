@@ -5,6 +5,8 @@ import ProveedorLayout from '@/layouts/ProveedorLayout.vue'
 import CuadroRol from '@/components/alimentacion/CuadroRol.vue'
 import Conformidad from '@/components/alimentacion/Conformidad.vue'
 import { listarAlimentacionProveedor, guardarRol, pdfAlimentacionProveedor } from '@/api/pedidosAlimentacion'
+import { misValorizacionesAlimentacion } from '@/api/valorizacionAlimentacion'
+import MisValorizaciones from '@/components/alimentacion/MisValorizaciones.vue'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { fechaCorta, fechaHora } from '@/utils/requerimiento'
 import { ESTADO_ROL, estadoConformidad } from '@/utils/rolComidas'
@@ -73,22 +75,39 @@ async function verPdf(p) {
     ElMessage.error('No se pudo abrir el PDF. Inténtalo otra vez.')
   }
 }
-onMounted(() => cargar())
+const valorizaciones = ref({ data: [], por_responder: 0 })
+const cargandoVal = ref(false)
+async function cargarValorizaciones() {
+  cargandoVal.value = true
+  try {
+    valorizaciones.value = await misValorizacionesAlimentacion()
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || 'No se pudieron cargar las valorizaciones.')
+  } finally {
+    cargandoVal.value = false
+  }
+}
+onMounted(() => {
+  cargar()
+  cargarValorizaciones()
+})
 </script>
 
 <template>
   <ProveedorLayout>
     <div class="mb-4">
       <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Pedidos de alimentación</h2>
-      <p class="text-sm text-gray-500 dark:text-gray-400">Los platos que te piden para cada obra. Escribe qué darás cada día y envíalo para aprobación.</p>
+      <p class="text-sm text-gray-500 dark:text-gray-400">Los platos que te piden para cada obra. Escribe qué darás cada día y envíalo para aprobación. En «Valorizaciones» revisas lo que te pagarán cada mes.</p>
     </div>
 
-    <el-radio-group v-model="vista" size="small" class="mb-3" @change="cargar()">
+    <el-radio-group v-model="vista" size="small" class="mb-3" @change="vista === 'valorizaciones' ? cargarValorizaciones() : cargar()">
       <el-radio-button value="todos">Todos ({{ datos?.resumen.todos ?? 0 }})</el-radio-button>
       <el-radio-button value="por_llenar" data-por-llenar>Por escribir ({{ datos?.resumen.por_llenar ?? 0 }})</el-radio-button>
+      <el-radio-button value="valorizaciones" data-valorizaciones>Valorizaciones ({{ valorizaciones.por_responder }} por responder)</el-radio-button>
     </el-radio-group>
 
-    <section v-loading="cargando" class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
+    <MisValorizaciones v-if="vista === 'valorizaciones'" :filas="valorizaciones.data" :cargando="cargandoVal" @respondida="cargarValorizaciones" />
+    <section v-else v-loading="cargando" class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
       <el-table :data="datos?.data || []" row-key="id" class="tabla-excel" size="small" border :empty-text="cargando ? ' ' : vista === 'por_llenar' ? 'No tienes roles por escribir.' : 'Aún no tienes pedidos de alimentación.'" data-tabla>
         <el-table-column label="N.º" width="88"><template #default="{ row }"><b>{{ row.numero }}</b></template></el-table-column>
         <el-table-column label="OBRA" min-width="140" prop="obra" />

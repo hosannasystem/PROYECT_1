@@ -6,11 +6,13 @@ use App\Models\PedidoAlimentacion;
 use App\Services\PedidoAlimentacionPdf;
 use App\Services\PedidosAlimentacion;
 use App\Services\RolComidas;
+use App\Services\ValorizacionAlimentacionDocumento;
+use App\Services\ValorizacionesAlimentacion;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
-/** «Pedidos de alimentación» en el portal del proveedor: escribe el rol de comidas de cada pedido y lo envía. */
+/** «Pedidos de alimentación» en el portal del proveedor: escribe el rol de cada pedido y responde sus valorizaciones. */
 class RolComidasController extends Controller
 {
     public function index(Request $request): JsonResponse
@@ -41,5 +43,26 @@ class RolComidasController extends Controller
         $p = RolComidas::unoDelProveedor($request->user(), $pedido);
 
         return response(PedidoAlimentacionPdf::generar($p), 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => "inline; filename=\"pedido-alimentacion-{$p->numero}.pdf\""]);
+    }
+
+    // ── Sus valorizaciones de alimentación ──
+
+    public function valorizaciones(Request $request): JsonResponse
+    {
+        return response()->json(ValorizacionesAlimentacion::delProveedor($request->user()));
+    }
+
+    public function responder(Request $request, int $valorizacion): JsonResponse
+    {
+        $d = $request->validate(['version' => ['required', 'integer'], 'respuesta' => ['required', 'in:aprobar,observar'], 'motivo' => ['nullable', 'required_if:respuesta,observar', 'string', 'min:3', 'max:300']], ['motivo.*' => 'Escribe qué observas (de 3 a 300 letras).']);
+        $observa = $d['respuesta'] === 'observar';
+        ValorizacionesAlimentacion::responder($request->user(), $valorizacion, (int) $d['version'], $observa ? mb_strtoupper(trim($d['motivo'])) : null);
+
+        return response()->json(['message' => $observa ? 'Observada: la corregirán y te la enviarán otra vez.' : 'Aprobaste la valorización.']);
+    }
+
+    public function valorizacionPdf(Request $request, int $valorizacion): Response
+    {
+        return ValorizacionAlimentacionDocumento::pdf(ValorizacionesAlimentacion::unaDelProveedor($request->user(), $valorizacion));
     }
 }

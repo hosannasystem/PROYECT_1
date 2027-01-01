@@ -76,12 +76,13 @@ onMounted(() => {
   if (puedeVer({ permission: 'proyectos.administrar' }) && empresa.value) {
     refrescarValorizaciones()
     refrescarRoles()
+    refrescarComida()
   }
 })
 // Valorizaciones de equipos por aprobar u observadas por el proveedor.
 const { valorizaciones, refrescar: refrescarValorizaciones } = useValorizacionesPendientes()
-const { roles, refrescar: refrescarRoles } = useRolesPendientes()
-const numeroDe = (item) => (item.badge ? porAprobar.pendientes : { valorizaciones: valorizaciones.total, roles: roles.total }[item.numero] || 0)
+const { roles, refrescar: refrescarRoles, refrescarValorizaciones: refrescarComida } = useRolesPendientes()
+const numeroDe = (item) => (item.badge ? porAprobar.pendientes : { valorizaciones: valorizaciones.total, roles: roles.total, valorizacionesComida: roles.valorizaciones }[item.numero] || 0)
 const numeroDeCarpeta = (carpeta) => carpeta.items.reduce((s, i) => s + numeroDe(i), 0)
 </script>
 

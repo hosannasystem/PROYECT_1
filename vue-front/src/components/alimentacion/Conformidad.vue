@@ -72,10 +72,10 @@ async function cerrar(listo) {
           <tbody>
             <tr v-for="(f, i) in filas" :key="f.fecha + f.comida" :class="{ 'bg-gray-50 text-gray-400 dark:bg-gray-800': !f.llego }" :data-fila="`${f.fecha}-${f.comida}`">
               <td v-if="grupo(i)" :rowspan="grupo(i)" class="leading-tight">{{ nombreDia(f.fecha) }}<div class="text-xs text-gray-500">{{ fechaCorta(f.fecha) }}</div></td>
-              <td class="leading-tight">{{ COMIDAS[f.comida] }}<div v-if="f.plato" class="text-xs text-gray-500">{{ f.plato }}</div></td>
+              <td class="leading-tight">{{ COMIDAS[f.comida] }}<div v-if="f.plato" class="text-xs text-gray-500">{{ f.plato }}</div><div v-if="f.valorizada" class="text-xs text-blue-700 dark:text-blue-400" data-valorizada>Ya está en una valorización</div></td>
               <td class="text-center">{{ f.cantidad }}</td>
               <template v-if="!f.llego"><td colspan="3" class="text-center text-xs">Todavía no llega el día</td></template>
-              <template v-else-if="editar">
+              <template v-else-if="editar && !f.valorizada">
                 <td class="text-center"><el-input-number v-model="f.conforme" :min="0" :max="f.cantidad" :precision="0" :controls="false" :value-on-clear="null" placeholder="—" size="small" class="!w-16" :aria-label="`Conformes ${COMIDAS[f.comida]} ${fechaCorta(f.fecha)}`" data-conforme @change="alCambiar(f)" /></td>
                 <td><el-input v-model="f.comentario" size="small" maxlength="200" :disabled="!dada(f)" :placeholder="faltaMotivo(f) ? 'Escribe por qué no se paga' : 'Opcional'" :class="{ falta: faltaMotivo(f) }" data-comentario /></td>
                 <td class="text-center"><el-switch v-model="f.valorizar" style="--el-switch-off-color: #dc2626" inline-prompt active-text="SI" inactive-text="NO" :disabled="!dada(f)" data-valorizar /></td>

@@ -30,6 +30,7 @@ use App\Services\OperadoresEquipos;
 use App\Services\PedidosAlimentacion;
 use App\Services\ReportesDiarios;
 use App\Services\RolComidas;
+use App\Services\ValorizacionesAlimentacion;
 use App\Services\ValorizacionesProveedor;
 use DomainException;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -248,6 +249,9 @@ class CuentaEmpleado extends Authenticatable
             'roles_comidas_pendientes' => $veAlimentacion ? RolComidas::pendientes($this) : 0,
             // Los pedidos de alimentación de su obra con comidas pasadas sin conformidad.
             'conformidades_comida_pendientes' => $veAlimentacion ? ConformidadComidas::pendientes($this) : 0,
+            // «Valorización de alimentación»: el logístico y el administrador corporativo.
+            've_valorizacion_alimentacion' => $veComida = ValorizacionesAlimentacion::ve($this),
+            'valorizaciones_alimentacion_pendientes' => $veComida ? ValorizacionesAlimentacion::pendientes($this) : 0,
             // «Vales de salida»: trabaja en un área de proyecto cuyo proyecto tiene almacén.
             'pide_vales' => $empleados->contains(fn (Empleado $e) => ValeSalida::almacenesPara($e)->isNotEmpty()),
             // «Autorizar vales»: su área (no siendo digitador) autoriza vales de su proyecto en «Flujo de vales», o tiene vales por autorizar.

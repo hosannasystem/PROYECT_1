@@ -38,9 +38,9 @@ export function guardarResponsable(proyectoId, empleadoId) {
 
 // «Rol de alimentación»: lo escribe el proveedor; lo aprueba u observa quien eligió el gerente para la obra (A a D).
 
-/** opcion null, solo en un adicional: la de su proyecto principal. */
-export function guardarQuienApruebaRol(proyectoId, opcion) {
-  return request({ url: `/staff/responsables-alimentacion/${proyectoId}/rol`, method: 'put', data: { opcion } })
+/** cual: 'rol' (A a D) | 'valorizacion' (A o B). opcion null, solo en un adicional: la de su proyecto principal. */
+export function guardarFlujoAlimentacion(proyectoId, cual, opcion) {
+  return request({ url: `/staff/responsables-alimentacion/${proyectoId}/${cual}`, method: 'put', data: { opcion } })
 }
 
 /** Solo el gerente: { total } de roles que esperan su aprobación. */
