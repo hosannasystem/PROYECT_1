@@ -183,6 +183,12 @@ export default [
     meta: { actor: 'staff', permission: 'proyectos.administrar' },
   },
   {
+    path: '/staff/prestamos',
+    name: 'staff-prestamos',
+    component: () => import('@/views/staff/Prestamos.vue'),
+    meta: { actor: 'staff', permission: 'proyectos.administrar' },
+  },
+  {
     path: '/staff/reporte-pagos',
     name: 'staff-reporte-pagos',
     component: () => import('@/views/staff/ReportePagos.vue'),

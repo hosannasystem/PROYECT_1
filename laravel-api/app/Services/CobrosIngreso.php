@@ -57,7 +57,7 @@ class CobrosIngreso
             $c = CuentaEmpresa::where('empresa_id', $u->empresa_id)->where('activo', true)->with('moneda')->lockForUpdate()->find($d['cuenta_empresa_id']) ?? self::error('cuenta_empresa_id', 'Elige una cuenta activa de la empresa.');
             $entra = $c->moneda_id === $i->moneda_id ? $d['monto'] : ($d['monto_cuenta'] ?? self::error('monto_cuenta', 'Escribe cuánto entró a la cuenta, porque es en otra moneda.'));
             if (! $otro) {
-                self::parecido($c, $d, $entra);
+                CuentasEmpresa::parecido($c, 'ingreso', $d['fecha'], (string) $entra, $d['operacion']);
             }
             $factura = $i->serie === null ? '' : " - FACTURA {$i->serie}-{$i->numero}";
             $antes = $detraccion ? 'DETRACCIÓN: ' : '';
@@ -77,16 +77,6 @@ class CobrosIngreso
             abort_if($m->anulado_en !== null, 409, 'Ese pago ya está anulado.');
             $m->forceFill(['anulado_en' => now(), 'anulado_motivo' => $motivo, 'anulado_nombre' => AccesoIngresos::nombre($u)])->save();
         });
-    }
-
-    /** Si el abono ya se anotó a mano o se subió del Excel del banco, registrarlo otra vez duplicaría el saldo. */
-    private static function parecido(CuentaEmpresa $c, array $d, string $entra): void
-    {
-        $m = MovimientoCuenta::where('cuenta_empresa_id', $c->id)->where('tipo', 'ingreso')->whereNull('anulado_en')->where('monto', $entra)
-            ->where(fn ($q) => $q->where('operacion', $d['operacion'])->orWhere(fn ($q) => $q->where('fecha', $d['fecha'])->whereNull('ingreso_id')))->first();
-        if ($m !== null) {
-            abort(response()->json(['parecido' => $m->ingreso_id === null ? 'suelto' : 'cobro', 'message' => "En {$c->banco} {$c->numero} ya hay un abono igual: {$m->fecha->format('d/m/Y')} · {$m->concepto} · {$c->moneda->simbolo} ".number_format((float) $m->monto, 2).' · operación '.($m->operacion ?? '—').'.'], 409));
-        }
     }
 
     private static function error(string $campo, string $texto): never
