@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-/** Los platos que un área de la obra pide a un proveedor, día por día. Las reglas: PedidosAlimentacion. */
+/** Los platos que se piden a un proveedor para el personal de una obra, día por día. Las reglas: PedidosAlimentacion. */
 class PedidoAlimentacion extends Model
 {
     use PerteneceAEmpresa;

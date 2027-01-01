@@ -62,7 +62,7 @@ class PedidosAlimentacionController extends Controller
     {
         $comidas = array_keys(PedidoAlimentacion::COMIDAS);
         $d = $request->validate([
-            'empleado_id' => ['nullable', 'integer'], 'proveedor_id' => ['required', 'integer'], 'fase_proyecto_id' => ['required', 'integer'], 'requerimiento_id' => ['nullable', 'integer'],
+            'proyecto_id' => ['nullable', 'integer'], 'proveedor_id' => ['required', 'integer'], 'fase_proyecto_id' => ['required', 'integer'], 'requerimiento_id' => ['nullable', 'integer'],
             'desde' => ['required', 'date_format:Y-m-d'], 'hasta' => ['required', 'date_format:Y-m-d', 'after_or_equal:desde'],
             'dias' => ['required', 'array', 'max:'.PedidosAlimentacion::MAX_DIAS], 'dias.*.fecha' => ['required', 'date_format:Y-m-d', 'distinct'],
         ] + array_fill_keys(array_map(fn ($c) => "dias.*.$c", $comidas), ['nullable', 'integer', 'min:0', 'max:999'])
@@ -90,7 +90,7 @@ class PedidosAlimentacionController extends Controller
     private function empleado(Request $request): CuentaEmpleado
     {
         $u = $request->user();
-        abort_unless($u instanceof CuentaEmpleado && PedidosAlimentacion::lugares($u)->isNotEmpty(), 403, 'Solo el responsable de un área de la obra hace pedidos.');
+        abort_unless($u instanceof CuentaEmpleado && PedidosAlimentacion::lugares($u)->isNotEmpty(), 403, 'Solo el responsable de alimentación, que designa el gerente, hace pedidos.');
 
         return $u;
     }

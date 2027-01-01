@@ -101,6 +101,7 @@ const NAV = [
       { to: '/staff/aprobacion-ordenes', label: 'Aprobación de órdenes', icon: DocumentChecked, permission: 'aprobaciones.administrar' },
       { to: '/staff/aprobacion-equipos', label: 'Aprobación de equipos', icon: Van, permission: 'aprobaciones.administrar' },
       { to: '/staff/flujo-valorizacion-proveedor', label: 'Valorización a proveedores', icon: Money, permission: 'aprobaciones.administrar' },
+      { to: '/staff/responsables-alimentacion', label: 'Responsable de alimentación', icon: ForkSpoon, permission: 'aprobaciones.administrar' },
     ],
   },
   {

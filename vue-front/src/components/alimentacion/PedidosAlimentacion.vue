@@ -7,7 +7,7 @@ import { fechaCorta } from '@/utils/requerimiento'
 import { abrirPdf } from '@/utils/abrirPdf'
 import FormPedidoAlimentacion from './FormPedidoAlimentacion.vue'
 
-/** «Pedidos de alimentación»: los platos que cada área de la obra pide al proveedor. */
+/** «Pedidos de alimentación»: los platos que se piden al proveedor para el personal de cada obra. */
 const props = defineProps({ quien: { type: String, required: true } }) // 'empleado' | 'staff'
 
 const COMIDAS = { desayuno: 'DESAYUNO', almuerzo: 'ALMUERZO', cena: 'CENA' }
@@ -54,7 +54,7 @@ function abrir(row) {
 async function anular(row) {
   let motivo
   try {
-    motivo = (await ElMessageBox.prompt(`Pedido ${row.numero} de ${row.area}, del ${fechaCorta(row.desde)} al ${fechaCorta(row.hasta)}. ¿Por qué lo anulas?`, 'Anular pedido', {
+    motivo = (await ElMessageBox.prompt(`Pedido ${row.numero} de ${row.proyecto}, del ${fechaCorta(row.desde)} al ${fechaCorta(row.hasta)}. ¿Por qué lo anulas?`, 'Anular pedido', {
       confirmButtonText: 'Anular', cancelButtonText: 'Cancelar', inputType: 'textarea', confirmButtonClass: 'el-button--danger',
       inputValidator: (v) => ((v || '').trim().length < 3 ? 'Escribe el motivo.' : v.trim().length > 300 ? 'Máximo 300 letras.' : true),
     })).value.trim()
@@ -82,7 +82,7 @@ onMounted(() => cargar())
     <div class="mb-3 flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Pedidos de alimentación</h2>
-        <p class="text-sm text-gray-500 dark:text-gray-400">Los desayunos, almuerzos y cenas que cada área de la obra pide al proveedor.</p>
+        <p class="text-sm text-gray-500 dark:text-gray-400">Los desayunos, almuerzos y cenas para todo el personal de la obra. Los pide la persona que designó el gerente.</p>
       </div>
       <el-button v-if="pide" type="primary" :icon="Plus" data-nuevo @click="abrir(null)">Nuevo pedido</el-button>
     </div>
@@ -112,7 +112,7 @@ onMounted(() => cargar())
         </el-table-column>
         <el-table-column label="N.º" width="84"><template #default="{ row }"><b>{{ row.numero }}</b></template></el-table-column>
         <el-table-column label="OBRA" width="66"><template #default="{ row }"><span :title="row.proyecto_nombre">{{ row.proyecto }}</span></template></el-table-column>
-        <el-table-column label="ÁREA Y SOLICITANTE" min-width="130"><template #default="{ row }"><div class="leading-tight">{{ row.area }}</div><div class="text-[11px] leading-tight text-gray-500">{{ row.solicitante }}</div></template></el-table-column>
+        <el-table-column label="SOLICITADO POR" min-width="130"><template #default="{ row }"><div class="leading-tight">{{ row.solicitante }}</div><div class="text-[11px] leading-tight text-gray-500">{{ row.area }}</div></template></el-table-column>
         <el-table-column label="PROVEEDOR" min-width="130"><template #default="{ row }"><div class="leading-tight">{{ row.proveedor }}</div><div class="text-[11px] leading-tight text-gray-500">{{ row.ruc }}</div></template></el-table-column>
         <el-table-column label="PERIODO" width="150"><template #default="{ row }"><div class="leading-tight">{{ fechaCorta(row.desde) }} – {{ fechaCorta(row.hasta) }}</div><div class="text-[11px] leading-tight text-gray-500">Semana {{ row.semana }} de {{ row.mes.toLowerCase() }}</div></template></el-table-column>
         <el-table-column v-for="(t, c) in COMIDAS" :key="c" :label="t" width="78" align="center"><template #default="{ row }">{{ row.totales[c] || '—' }}</template></el-table-column>

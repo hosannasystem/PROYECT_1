@@ -22,6 +22,7 @@ use App\Http\Controllers\ClientesController;
 use App\Http\Controllers\CuentasEmpresaController;
 use App\Http\Controllers\IngresosController;
 use App\Http\Controllers\PedidosAlimentacionController;
+use App\Http\Controllers\ResponsablesAlimentacionController;
 use App\Http\Controllers\PrestamosController;
 use App\Http\Controllers\ReportePagosController;
 use App\Http\Controllers\PagosTesoreriaController;
@@ -568,6 +569,9 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:aprobaciones.admin
     // Valorización a proveedores: quién la elabora y quién la aprueba en cada proyecto (A a E).
     Route::get('/staff/flujo-valorizacion-proveedor', [ValorizacionProveedorFlujoController::class, 'index']);
     Route::put('/staff/flujo-valorizacion-proveedor/{proyecto}', [ValorizacionProveedorFlujoController::class, 'guardar'])->whereNumber('proyecto');
+    // Responsable de alimentación: quién pide la comida del personal de cada obra.
+    Route::get('/staff/responsables-alimentacion', [ResponsablesAlimentacionController::class, 'index']);
+    Route::put('/staff/responsables-alimentacion/{proyecto}', [ResponsablesAlimentacionController::class, 'guardar'])->whereNumber('proyecto');
     Route::get('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'index']);
     Route::post('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'store']);
     Route::put('/staff/reemplazos-aprobacion/{reemplazo}', [ReemplazoAprobacionController::class, 'update']);
@@ -965,7 +969,7 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::post('/transferencias', [CuentasEmpresaController::class, 'pasar']);
         Route::post('/movimientos/{movimiento}/anular', [CuentasEmpresaController::class, 'anular'])->whereNumber('movimiento');
     });
-    // «Pedidos de alimentación»: pide el responsable de cada área de obra; los demás solo ven.
+    // «Pedidos de alimentación»: pide el responsable que designa el gerente en cada obra; los demás solo ven.
     Route::middleware($mw)->prefix("$actor/pedidos-alimentacion")->group(function () {
         Route::get('/', [PedidosAlimentacionController::class, 'index']);
         Route::get('/opciones', [PedidosAlimentacionController::class, 'opciones']);

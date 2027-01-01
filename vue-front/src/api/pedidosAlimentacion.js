@@ -1,6 +1,6 @@
 import request from '@/utils/request'
 
-/** «Pedidos de alimentación». quien: 'empleado' (las áreas de obra piden; residente y administradores ven) | 'staff' (gerente, solo ve). */
+/** «Pedidos de alimentación». quien: 'empleado' (pide el responsable que designa el gerente; residente y administradores ven) | 'staff' (gerente, solo ve). */
 const base = (quien) => `/${quien}/pedidos-alimentacion`
 
 /** params: { buscar, proyecto_id, desde, hasta, anulados, pagina } */
@@ -13,7 +13,7 @@ export function opcionesPedido() {
   return request({ url: `${base('empleado')}/opciones`, method: 'get' })
 }
 
-/** datos: { empleado_id (al crear), proveedor_id, fase_proyecto_id, requerimiento_id, desde, hasta, dias: [{ fecha, desayuno, almuerzo, cena }], obs_desayuno, obs_almuerzo, obs_cena } */
+/** datos: { proyecto_id (al crear), proveedor_id, fase_proyecto_id, requerimiento_id, desde, hasta, dias: [{ fecha, desayuno, almuerzo, cena }], obs_desayuno, obs_almuerzo, obs_cena } */
 export function guardarPedido(id, datos) {
   return request({ url: id ? `${base('empleado')}/${id}` : base('empleado'), method: id ? 'put' : 'post', data: datos })
 }
@@ -24,4 +24,14 @@ export function anularPedido(id, motivo) {
 
 export function pdfPedido(quien, id) {
   return request({ url: `${base(quien)}/${id}/pdf`, method: 'get', responseType: 'blob' })
+}
+
+/** Solo el gerente: a quién designa en cada obra. { proyectos } */
+export function listarResponsables() {
+  return request({ url: '/staff/responsables-alimentacion', method: 'get' })
+}
+
+/** empleadoId null: la obra queda sin responsable. */
+export function guardarResponsable(proyectoId, empleadoId) {
+  return request({ url: `/staff/responsables-alimentacion/${proyectoId}`, method: 'put', data: { empleado_id: empleadoId } })
 }

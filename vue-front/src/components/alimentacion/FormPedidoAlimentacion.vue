@@ -33,7 +33,7 @@ const fijo = (fecha) => fecha < props.limite // ya no se cambia
 const celda = (fecha) => (platos.value[fecha] ??= { desayuno: undefined, almuerzo: undefined, cena: undefined })
 const total = (c) => fechas.value.reduce((s, x) => s + (platos.value[x]?.[c] || 0), 0)
 const totalTodo = computed(() => Object.keys(COMIDAS).reduce((s, c) => s + total(c), 0))
-const proyectoId = computed(() => (props.pedido ? props.pedido.proyecto_id : opciones.value.lugares.find((l) => l.empleado_id === f.value.empleado_id)?.proyecto_id))
+const proyectoId = computed(() => (props.pedido ? props.pedido.proyecto_id : f.value.proyecto_id))
 const requerimientos = computed(() => {
   const r = opciones.value.requerimientos.filter((x) => x.proyecto_id === proyectoId.value)
   const p = props.pedido
@@ -57,13 +57,13 @@ async function abrir() {
   platos.value = Object.fromEntries((p?.dias || []).map((d) => [d.fecha, { desayuno: d.desayuno || undefined, almuerzo: d.almuerzo || undefined, cena: d.cena || undefined }]))
   f.value = p
     ? { proveedor_id: p.proveedor_id, fase_proyecto_id: p.fase_proyecto_id, requerimiento_id: p.requerimiento_id, fechas: [p.desde, p.hasta], obs_desayuno: p.observaciones.desayuno || '', obs_almuerzo: p.observaciones.almuerzo || '', obs_cena: p.observaciones.cena || '' }
-    : { empleado_id: null, proveedor_id: null, fase_proyecto_id: null, requerimiento_id: null, fechas: null, obs_desayuno: '', obs_almuerzo: '', obs_cena: '' }
+    : { proyecto_id: null, proveedor_id: null, fase_proyecto_id: null, requerimiento_id: null, fechas: null, obs_desayuno: '', obs_almuerzo: '', obs_cena: '' }
   cargando.value = true
   try {
     const o = await opcionesPedido()
     opciones.value = o
     if (!p) {
-      if (o.lugares.length === 1) f.value.empleado_id = o.lugares[0].empleado_id
+      if (o.lugares.length === 1) f.value.proyecto_id = o.lugares[0].proyecto_id
       if (o.proveedores.length === 1) f.value.proveedor_id = o.proveedores[0].id
       // Casi siempre se pide en plena ejecución de la obra.
       f.value.fase_proyecto_id = o.fases.find((x) => /EJECUCI/i.test(x.nombre))?.id ?? null
@@ -105,9 +105,9 @@ async function guardar() {
   <el-dialog v-model="visible" :title="pedido ? `Modificar pedido ${pedido.numero}` : 'Nuevo pedido de alimentación'" width="min(760px, 96vw)" top="4vh" :close-on-click-modal="false" @open="abrir">
     <el-form v-loading="cargando" label-position="top" @submit.prevent>
       <div class="grid gap-x-4 sm:grid-cols-2">
-        <el-form-item v-if="pedido" label="Área y obra"><span class="text-sm">{{ pedido.area }} · {{ pedido.proyecto }}</span></el-form-item>
-        <el-form-item v-else label="Área y obra que piden" :error="err('empleado_id')">
-          <el-select v-model="f.empleado_id" class="w-full" placeholder="Elige" data-lugar @change="f.requerimiento_id = null"><el-option v-for="l in opciones.lugares" :key="l.empleado_id" :value="l.empleado_id" :label="`${l.area} · ${l.proyecto}`" /></el-select>
+        <el-form-item v-if="pedido" label="Obra"><span class="text-sm">{{ pedido.proyecto }} — {{ pedido.proyecto_nombre }}</span></el-form-item>
+        <el-form-item v-else label="Obra (para todo su personal)" :error="err('proyecto_id')">
+          <el-select v-model="f.proyecto_id" class="w-full" placeholder="Elige" data-lugar @change="f.requerimiento_id = null"><el-option v-for="l in opciones.lugares" :key="l.proyecto_id" :value="l.proyecto_id" :label="l.proyecto" /></el-select>
         </el-form-item>
         <el-form-item label="Proveedor" :error="err('proveedor_id')">
           <el-select v-model="f.proveedor_id" filterable class="w-full" placeholder="Elige el proveedor" data-proveedor><el-option v-for="p in proveedores" :key="p.id" :value="p.id" :label="`${p.razon_social} · ${p.ruc}`" /></el-select>

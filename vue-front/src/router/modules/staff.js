@@ -419,6 +419,12 @@ export default [
     meta: { actor: 'staff', permission: 'aprobaciones.administrar' },
   },
   {
+    path: '/staff/responsables-alimentacion',
+    name: 'staff-responsables-alimentacion',
+    component: () => import('@/views/staff/ResponsablesAlimentacion.vue'),
+    meta: { actor: 'staff', permission: 'aprobaciones.administrar' },
+  },
+  {
     path: '/staff/usuarios',
     name: 'staff-usuarios',
     component: () => import('@/views/staff/Usuarios.vue'),
