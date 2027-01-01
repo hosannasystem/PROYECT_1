@@ -26,12 +26,12 @@ class IngresosController extends Controller
             'monedas' => Moneda::where('empresa_id', $u->empresa_id)->where('activo', true)->orderBy('id')->get(['id', 'codigo', 'simbolo'])]);
     }
 
-    /** Para elegir en el formulario. */
+    /** Para elegir en el formulario: solo clientes, sin los prestamistas. */
     public function clientes(Request $request)
     {
         $this->puedeVer($request);
 
-        return response()->json(['data' => Cliente::where('empresa_id', $request->user()->empresa_id)->where('activo', true)->orderBy('razon_social')->get(['id', 'tipo', 'documento', 'razon_social'])]);
+        return response()->json(['data' => Cliente::where('empresa_id', $request->user()->empresa_id)->where('tipo', 'CLIENTE')->where('activo', true)->orderBy('razon_social')->get(['id', 'tipo', 'documento', 'razon_social'])]);
     }
 
     public function excel(Request $request, IngresosDocumento $documento)

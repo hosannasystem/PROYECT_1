@@ -63,8 +63,8 @@ class Ingresos
             abort_if($i->anulado_en !== null, 409, 'Este ingreso está anulado: no se modifica.');
             self::sinPagos($i, 'modificarlo');
             $cliente = Cliente::where('empresa_id', $u->empresa_id)->find($d['cliente_id']);
-            if ($cliente === null || (! $cliente->activo && $cliente->id !== $i->cliente_id)) {
-                self::error('cliente_id', 'Elige un cliente activo.');
+            if ($cliente === null || ((! $cliente->activo || $cliente->tipo !== 'CLIENTE') && $cliente->id !== $i->cliente_id)) {
+                self::error('cliente_id', 'Elige un cliente activo. Los prestamistas no van en Ingresos.');
             }
             if ($d['serie'] !== null && Ingreso::where('empresa_id', $u->empresa_id)->where('serie', $d['serie'])->where('numero', $d['numero'])->whereNull('anulado_en')->when($id, fn ($q) => $q->whereKeyNot($id))->exists()) {
                 self::error('numero', "La factura {$d['serie']}-{$d['numero']} ya está registrada.");

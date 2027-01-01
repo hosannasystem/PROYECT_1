@@ -94,7 +94,7 @@ async function abrir(row) {
   visible.value = true
   try {
     const lista = (await clientesParaIngreso(props.quien)).data
-    // El suyo puede estar inactivo: igual se muestra.
+    // El suyo puede estar inactivo o ya no ser cliente: igual se muestra.
     clientes.value = row && !lista.some((c) => c.id === row.cliente_id) ? [{ id: row.cliente_id, documento: row.documento, razon_social: row.cliente }, ...lista] : lista
   } catch {
     ElMessage.error('No se pudieron cargar los clientes.')
