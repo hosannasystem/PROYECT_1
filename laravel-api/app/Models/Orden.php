@@ -11,8 +11,8 @@ use LogicException;
 /**
  * Orden de compra o de servicio. La elabora el logístico con los productos
  * que un proveedor ya atendió (OK) en un requerimiento, o con la valorización
- * de equipos o de alimentación que el proveedor aprobó (OrdenDesdeValorizacion
- * y OrdenDesdeAlimentacion).
+ * de equipos, de alimentación o de hospedaje que el proveedor aprobó
+ * (OrdenDesdeValorizacion, OrdenDesdeAlimentacion y OrdenDesdeHospedaje).
  *
  * Número = correlativo por tipo de orden y año, de 5 cifras (00001-2026).
  * Estados: borrador → por_aprobar → aprobada → enviada (al proveedor).
@@ -67,6 +67,8 @@ class Orden extends Model
 
     public const ALIMENTACION = 'ALIMENTACIÓN DEL PERSONAL';
 
+    public const HOSPEDAJE = 'HOSPEDAJE DEL PERSONAL';
+
     /** IGV del Perú. */
     public const IGV = 0.18;
 
@@ -93,6 +95,7 @@ class Orden extends Model
             'requerimiento_envio_id' => 'integer',
             'valorizacion_proveedor_id' => 'integer',
             'valorizacion_alimentacion_id' => 'integer',
+            'valorizacion_hospedaje_id' => 'integer',
             'ajustes' => 'array',
             'igv_pct' => 'float',
             'envio_almacen_id' => 'integer',
@@ -145,10 +148,16 @@ class Orden extends Model
         return $this->belongsTo(ValorizacionAlimentacion::class);
     }
 
+    /** La valorización de hospedaje de la que salió. */
+    public function valorizacionHospedaje(): BelongsTo
+    {
+        return $this->belongsTo(ValorizacionHospedaje::class);
+    }
+
     /** Con una valorización los montos son fijos: los aprobó el proveedor. */
     public function deValorizacion(): bool
     {
-        return $this->valorizacion_proveedor_id !== null || $this->valorizacion_alimentacion_id !== null;
+        return $this->valorizacion_proveedor_id !== null || $this->valorizacion_alimentacion_id !== null || $this->valorizacion_hospedaje_id !== null;
     }
 
     /**
@@ -156,12 +165,12 @@ class Orden extends Model
      * TRACTOR D8T» o «COMPRA DE YESO, ESMALTE VERDE». Con más de $max
      * productos dice cuántos faltan; con null van todos. La orden de una
      * valorización de equipos lleva el código delante: aquí se quita. La de
-     * alimentación dice solo eso (igual en PagosTesoreria::buscarPagados).
+     * alimentación o de hospedaje dice solo eso (igual en PagosTesoreria::buscarPagados).
      */
     public function glosa(?int $max = 2): ?string
     {
-        if ($this->valorizacion_alimentacion_id) {
-            return mb_strtoupper((string) $this->tipoOrden?->nombre).' DE '.self::ALIMENTACION;
+        if ($this->valorizacion_alimentacion_id || $this->valorizacion_hospedaje_id) {
+            return mb_strtoupper((string) $this->tipoOrden?->nombre).' DE '.($this->valorizacion_hospedaje_id ? self::HOSPEDAJE : self::ALIMENTACION);
         }
         $que = $this->items->map(fn (OrdenItem $i) => trim($this->valorizacion_proveedor_id ? preg_replace('/^\S+ — /u', '', $i->descripcion) : $i->descripcion))->filter()->unique()->values();
         if ($que->isEmpty()) {
@@ -174,10 +183,10 @@ class Orden extends Model
         return $tipo === '' || str_starts_with(mb_strtoupper($texto), $tipo) ? $texto : "$tipo DE $texto";
     }
 
-    /** De dónde sale: el número de su requerimiento, «VALORIZACIÓN 01» o «ALIMENTACIÓN 01». */
+    /** De dónde sale: el número de su requerimiento, «VALORIZACIÓN 01», «ALIMENTACIÓN 01» u «HOSPEDAJE 01». */
     public function origen(): ?string
     {
-        return $this->deValorizacion() ? ($this->valorizacion ?? $this->valorizacionAlimentacion)->nombreCorto() : $this->requerimiento?->numero;
+        return $this->deValorizacion() ? ($this->valorizacion ?? $this->valorizacionAlimentacion ?? $this->valorizacionHospedaje)->nombreCorto() : $this->requerimiento?->numero;
     }
 
     public function proveedor(): BelongsTo

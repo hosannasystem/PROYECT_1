@@ -1,5 +1,12 @@
 // Ayudas para las órdenes de compra y servicio.
 
+/** Las valorizaciones de las que sale una orden: cómo se llaman y qué viene fijo. */
+export const VALORIZACION_DE = {
+  equipos: ['equipos', 'Las horas, la tarifa y los descuentos'],
+  alimentacion: ['alimentación', 'Los platos y los precios'],
+  hospedaje: ['hospedaje', 'Las noches y los precios'],
+}
+
 export const ESTADO_TIPO = {
   borrador: 'info',
   por_aprobar: 'warning',

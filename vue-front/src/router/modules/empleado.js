@@ -558,6 +558,12 @@ export default [
     meta: { actor: 'empleado', modulo: 'logistica', menu: '/empleado/ordenes' },
   },
   {
+    path: '/empleado/ordenes/nueva-hospedaje/:valorizacion(\\d+)',
+    name: 'empleado-orden-hospedaje',
+    component: () => import('@/views/empleado/OrdenValorizacion.vue'),
+    meta: { actor: 'empleado', modulo: 'logistica', menu: '/empleado/ordenes' },
+  },
+  {
     path: '/empleado/ordenes/nueva-alimentacion/:valorizacion(\\d+)',
     name: 'empleado-orden-alimentacion',
     component: () => import('@/views/empleado/OrdenValorizacion.vue'),

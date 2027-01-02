@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { fechaCorta, fechaHora, cantidad } from '@/utils/requerimiento'
-import { ESTADO_TIPO, ESTADO_TEXTO, dinero, precio, cambioAcordado } from '@/utils/orden'
+import { ESTADO_TIPO, ESTADO_TEXTO, dinero, precio, cambioAcordado, VALORIZACION_DE } from '@/utils/orden'
 
 /**
  * Una orden de compra o servicio con el modelo del usuario: datos de la
@@ -77,10 +77,12 @@ const llevaGerente = computed(() => ['gerente', 'ambos'].includes(modo.value) ||
         <div v-if="o.proyecto" class="font-semibold text-center">{{ o.proyecto.nombre }}</div>
         <div v-else class="font-semibold text-center">{{ o.requerimiento?.area }}</div>
         <template v-if="o.valorizacion">
-          <div class="sub">VALORIZACIÓN DE {{ o.valorizacion.de === 'alimentacion' ? 'ALIMENTACIÓN' : 'EQUIPOS' }}</div>
+          <div class="sub">VALORIZACIÓN DE {{ VALORIZACION_DE[o.valorizacion.de][0].toUpperCase() }}</div>
           <div data-orden-valorizacion>N.º {{ String(o.valorizacion.numero).padStart(2, '0') }} · del {{ fechaCorta(o.valorizacion.desde) }} al {{ fechaCorta(o.valorizacion.hasta) }}</div>
-          <div class="sub">{{ o.valorizacion.de === 'alimentacion' ? 'MES' : 'CONTRATO DE ALQUILER' }}</div>
-          <div>{{ o.valorizacion.mes || o.valorizacion.contrato }}</div>
+          <template v-if="o.valorizacion.de !== 'hospedaje'">
+            <div class="sub">{{ o.valorizacion.de === 'alimentacion' ? 'MES' : 'CONTRATO DE ALQUILER' }}</div>
+            <div>{{ o.valorizacion.mes || o.valorizacion.contrato }}</div>
+          </template>
         </template>
         <template v-else>
           <div class="sub">NÚMERO DE REQUERIMIENTO</div>

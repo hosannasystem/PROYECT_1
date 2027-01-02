@@ -78,7 +78,7 @@ watch(pestana, (v) => {
   cargar()
 })
 
-const generar = (fila) => router.push(fila.valorizacion ? { name: fila.valorizacion.de === 'alimentacion' ? 'empleado-orden-alimentacion' : 'empleado-orden-valorizacion', params: { valorizacion: fila.valorizacion.id } } : fila.recepcion ? { name: 'empleado-orden-recibida', params: { recibido: fila.recepcion.envio_almacen_id } } : { name: 'empleado-orden-nueva', params: { envio: fila.envio_id } })
+const generar = (fila) => router.push(fila.valorizacion ? { name: `empleado-orden-${fila.valorizacion.de || 'valorizacion'}`, params: { valorizacion: fila.valorizacion.id } } : fila.recepcion ? { name: 'empleado-orden-recibida', params: { recibido: fila.recepcion.envio_almacen_id } } : { name: 'empleado-orden-nueva', params: { envio: fila.envio_id } })
 const abrir = (fila) => router.push({ name: 'empleado-orden', params: { id: fila.id } })
 
 async function mandarAprobar(fila) {
@@ -119,7 +119,7 @@ onMounted(cargar)
       <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Órdenes</h2>
       <p class="text-sm text-gray-500 dark:text-gray-400">
         Genera la orden de compra o de servicio con los productos que el proveedor ya atendió o, si el requerimiento lleva la
-        orden después, con lo que el almacén recibió conforme en cada guía. También la orden de servicio de los equipos alquilados, cuando el proveedor aprueba su valorización. El número y la fecha salen solos; luego la envías a aprobación.
+        orden después, con lo que el almacén recibió conforme en cada guía. También la orden de servicio de los equipos alquilados, la alimentación y el hospedaje, cuando el proveedor aprueba su valorización. El número y la fecha salen solos; luego la envías a aprobación.
       </p>
     </div>
 
@@ -175,7 +175,7 @@ onMounted(cargar)
               <div v-if="row.recepcion.por_regularizar.length" class="text-xs text-amber-600">Falta quedar conforme: {{ row.recepcion.por_regularizar.length }}</div>
             </template>
             <template v-else-if="row.valorizacion">
-              <el-tag size="small" type="success" :data-valorizacion="row.valorizacion.id">{{ row.valorizacion.de === 'alimentacion' ? 'Alimentación' : 'Alquiler de equipos' }}</el-tag>
+              <el-tag size="small" type="success" :data-valorizacion="row.valorizacion.id">{{ { alimentacion: 'Alimentación', hospedaje: 'Hospedaje' }[row.valorizacion.de] || 'Alquiler de equipos' }}</el-tag>
               <div class="text-xs">{{ fechaCorta(row.valorizacion.desde) }} al {{ fechaCorta(row.valorizacion.hasta) }}</div>
               <div class="text-xs font-semibold">{{ row.valorizacion.simbolo }} {{ dinero(row.valorizacion.pagar) }}</div>
             </template>

@@ -68,14 +68,14 @@ class ControlGastoController extends Controller
         return response()->json($control->horas());
     }
 
-    /** A qué gasto general va la alimentación: lo elige el administrador corporativo. */
-    public function guardarAlimentacion(Request $request, Proyecto $proyecto)
+    /** A qué gasto general va la alimentación o el hospedaje: lo elige el administrador corporativo. */
+    public function guardarServicio(Request $request, Proyecto $proyecto, string $servicio)
     {
         $control = $this->control($request, $proyecto);
         $gasto = $request->validate(['gasto_id' => ['required', 'integer']], ['gasto_id.*' => 'Elige un gasto general de la lista.'])['gasto_id'];
-        $control->elegirAlimentacion((int) $gasto, ValorizacionesAlimentacion::nombre($request->user()));
+        $control->elegirServicio($servicio, (int) $gasto, ValorizacionesAlimentacion::nombre($request->user()));
 
-        return response()->json(['message' => 'Guardado: la alimentación va a ese gasto general.']);
+        return response()->json(['message' => 'Guardado: '.($servicio === 'hospedaje' ? 'el hospedaje' : 'la alimentación').' va a ese gasto general.']);
     }
 
     private function conApus(Request $request, Proyecto $proyecto): ControlGasto

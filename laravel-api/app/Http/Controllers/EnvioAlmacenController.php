@@ -78,7 +78,7 @@ class EnvioAlmacenController extends Controller
         $empresaId = $this->cuenta($request)->empresa_id;
         $buscar = trim((string) $request->query('buscar'));
         // Las hechas con lo recibido, o con una valorización, no tienen nada por mandar.
-        $base = Orden::where('empresa_id', $empresaId)->where('estado', Orden::ENVIADA)->whereNull('envio_almacen_id')->whereNull('valorizacion_proveedor_id')->whereNull('valorizacion_alimentacion_id')
+        $base = Orden::where('empresa_id', $empresaId)->where('estado', Orden::ENVIADA)->whereNull('envio_almacen_id')->whereNull('valorizacion_proveedor_id')->whereNull('valorizacion_alimentacion_id')->whereNull('valorizacion_hospedaje_id')
             ->when($buscar !== '', function ($q) use ($buscar) {
                 $like = '%'.str_replace(['%', '_'], ['\%', '\_'], mb_strtoupper($buscar)).'%';
                 if (preg_match('/^0*(\d{1,5})(?:-(\d{4}))?$/', $buscar, $m)) {

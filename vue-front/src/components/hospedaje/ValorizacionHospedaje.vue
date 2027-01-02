@@ -163,7 +163,8 @@ async function documento(row, formato) {
             <el-tag size="small" :type="COLOR[row.estado]" :data-estado="row.numero">{{ datos.estados[row.estado] }}</el-tag>
             <div v-if="row.falta" class="mt-0.5 text-[11px] leading-tight text-gray-500">Le toca: {{ row.falta }}</div>
             <div v-else-if="row.motivo" class="mt-0.5 text-[11px] leading-tight text-gray-500">{{ row.motivo }}</div>
-            <div v-else-if="row.estado === 'aprobada'" class="mt-0.5 text-[11px] leading-tight" :class="row.proveedor_aprobo_en ? 'text-green-700' : 'text-gray-500'">{{ row.proveedor_aprobo_en ? 'El hotel la aprobó' : 'Falta que responda el hotel' }}</div>
+            <div v-else-if="row.orden" class="mt-0.5 text-[11px] leading-tight text-green-700" :data-orden="row.numero">Orden {{ row.orden.numero }} · {{ row.orden.estado }}</div>
+            <div v-else-if="row.estado === 'aprobada'" class="mt-0.5 text-[11px] leading-tight" :class="row.proveedor_aprobo_en ? 'text-green-700' : 'text-gray-500'">{{ row.proveedor_aprobo_en ? 'El hotel la aprobó: falta su orden' : 'Falta que responda el hotel' }}</div>
           </template>
         </el-table-column>
         <el-table-column label="" width="170" align="center">
