@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Cotizacion;
 use App\Models\CuentaEmpleado;
 use App\Models\HospedajeFlujo;
+use App\Models\Orden;
 use App\Models\PedidoHospedaje;
 use App\Models\PedidoHospedajeNoche;
 use App\Models\Proveedor;
@@ -30,8 +31,10 @@ use Illuminate\Validation\ValidationException;
  *   ni cambian su conformidad. Devuelta u observada las suelta; al enviarla otra
  *   vez se calcula de nuevo.
  * - Aprobada, el hotel la ve en su portal y la aprueba o la observa.
- * - El gerente puede anular la última aprobada: las siguientes ya la suman en
- *   su acumulado.
+ * - Con la aprobación del hotel, Logística genera la orden de servicio
+ *   (OrdenDesdeHospedaje).
+ * - El gerente puede anular la última aprobada, si no tiene orden vigente: las
+ *   siguientes ya la suman en su acumulado.
  */
 class ValorizacionesHospedaje
 {
@@ -90,7 +93,7 @@ class ValorizacionesHospedaje
         $obras = Proyecto::where('empresa_id', $u->empresa_id)->orderBy('codigo')->get();
         $mias = $obras->filter(fn ($p) => self::elabora($u, $p));
 
-        return ['data' => $base()->with(['proyecto', 'proveedor:id,ruc,razon_social'])->orderByDesc('hasta')->orderByDesc('id')->forPage($pagina, self::POR_PAGINA)->get()->map(fn ($v) => self::fila($u, $v))->values(),
+        return ['data' => $base()->with(['proyecto', 'proveedor:id,ruc,razon_social', 'ordenes.tipoOrden'])->orderByDesc('hasta')->orderByDesc('id')->forPage($pagina, self::POR_PAGINA)->get()->map(fn ($v) => self::fila($u, $v))->values(),
             'total' => $total, 'pagina' => $pagina, 'por_pagina' => self::POR_PAGINA, 'estados' => Val::ESTADOS, 'pendientes' => self::pendientes($u), 'por_valorizar' => self::porValorizar($mias), 'max_noches' => self::MAX_NOCHES, 'hoy' => PedidosAlimentacion::hoy(),
             'proyectos' => $obras->map->only(['id', 'codigo', 'nombre'])->values(), 'sin_flujo' => $obras->filter(fn ($p) => HospedajeFlujo::valorizacionDe($p) === null && PedidoHospedaje::where('proyecto_id', $p->id)->whereNull('anulado_en')->exists())->pluck('codigo')->values()];
     }
@@ -104,8 +107,9 @@ class ValorizacionesHospedaje
     {
         return ['id' => $v->id, 'numero' => $v->numero_texto, 'proyecto' => $v->proyecto->codigo, 'proyecto_nombre' => $v->proyecto->nombre, 'proveedor' => $v->proveedor->razon_social, 'ruc' => $v->proveedor->ruc, 'desde' => $v->desde->toDateString(), 'hasta' => $v->hasta->toDateString(),
             'estado' => $v->estado, 'noches' => $v->hoja['noches_pagadas'], 'simbolo' => $v->hoja['simbolo'], 'total' => $v->total, 'motivo' => $v->motivo, 'version' => $v->version, 'proveedor_aprobo_en' => $v->proveedor_aprobo_en?->toIso8601String(),
+            'orden' => ($o = $v->ordenes->firstWhere('estado', '<>', Orden::ANULADA)) ? ['numero' => $o->numeroConTipo(), 'estado' => Orden::ESTADOS[$o->estado]] : null,
             'falta' => $v->estado === 'enviada' ? Papel::NOMBRES[HospedajeFlujo::VALORIZACION[$v->opcion]['aprueba']] : null,
-            'aprueba' => $v->estado === 'enviada' && self::leToca($u, $v), 'corrige' => in_array($v->estado, Val::POR_CORREGIR, true) && self::leToca($u, $v), 'anula' => $v->estado === 'aprobada' && $u instanceof User && $u->esGerente() && ! self::tieneSiguiente($v)];
+            'aprueba' => $v->estado === 'enviada' && self::leToca($u, $v), 'corrige' => in_array($v->estado, Val::POR_CORREGIR, true) && self::leToca($u, $v), 'anula' => $v->estado === 'aprobada' && ! $o && $u instanceof User && $u->esGerente() && ! self::tieneSiguiente($v)];
     }
 
     /** ¿Hay otra posterior que ya la suma en su acumulado? */
@@ -380,6 +384,8 @@ class ValorizacionesHospedaje
             abort_if(in_array($v->estado, ['enviada', 'anulada'], true), 409, $v->estado === 'anulada' ? 'Ya estaba anulada.' : 'Está por aprobar: primero deben devolverla.');
             abort_unless($v->estado === 'aprobada' ? $u instanceof User && $u->esGerente() : self::leToca($u, $v), 403, $v->estado === 'aprobada' ? 'La anula el gerente.' : 'La descarta quien la elabora.');
             abort_if(self::tieneSiguiente($v), 409, 'Hay una valorización posterior que ya la suma en su acumulado. Anula primero la última.');
+            $orden = $v->ordenVigente();
+            abort_if($orden !== null, 409, 'Ya tiene la orden '.$orden?->numeroConTipo().'. Primero Logística debe anular esa orden.');
             self::soltar($v, 'anulada', 'Anulada', ValorizacionesAlimentacion::nombre($u), $motivo);
         });
     }
@@ -418,10 +424,12 @@ class ValorizacionesHospedaje
     /** Las que le aprobaron; la observada la ve hasta que se la corrijan. */
     public static function delProveedor(Proveedor $prov): array
     {
-        $todas = Val::where('proveedor_id', $prov->id)->whereNotNull('aprobada_en')->with('proyecto')->orderByDesc('hasta')->orderByDesc('id')->get();
+        $todas = Val::where('proveedor_id', $prov->id)->whereNotNull('aprobada_en')->with(['proyecto', 'ordenes.tipoOrden'])->orderByDesc('hasta')->orderByDesc('id')->get();
 
         return ['data' => $todas->map(fn (Val $v) => ['id' => $v->id, 'numero' => $v->numero_texto, 'obra' => "{$v->proyecto->codigo} — {$v->proyecto->nombre}", 'desde' => $v->desde->toDateString(), 'hasta' => $v->hasta->toDateString(), 'noches' => $v->hoja['noches_pagadas'], 'simbolo' => $v->hoja['simbolo'], 'total' => $v->total, 'hoja' => $v->hoja, 'version' => $v->version,
-            'situacion' => $s = self::situacion($v), 'motivo' => in_array($s, ['observada', 'anulada'], true) ? $v->motivo : null, 'aprobo_en' => $v->proveedor_aprobo_en?->toIso8601String()])->values(),
+            'situacion' => $s = self::situacion($v), 'motivo' => in_array($s, ['observada', 'anulada'], true) ? $v->motivo : null, 'aprobo_en' => $v->proveedor_aprobo_en?->toIso8601String(),
+            // Cuando se la envían: con ella factura.
+            'orden' => $v->ordenes->firstWhere('estado', Orden::ENVIADA)?->numeroConTipo()])->values(),
             'por_responder' => $todas->filter(fn ($v) => self::situacion($v) === 'por_responder')->count()];
     }
 

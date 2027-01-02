@@ -7,6 +7,7 @@ use App\Services\OrdenPdf;
 use App\Services\PagosProveedores;
 use App\Services\RequerimientoPdf;
 use App\Services\ValorizacionAlimentacionDocumento;
+use App\Services\ValorizacionHospedajeDocumento;
 use App\Services\ValorizacionProveedorDocumento;
 use Illuminate\Http\Request;
 
@@ -52,6 +53,9 @@ class ProgramarPagosController extends Controller
 
         if ($orden->valorizacion_alimentacion_id) {
             return ValorizacionAlimentacionDocumento::pdf($orden->valorizacionAlimentacion);
+        }
+        if ($orden->valorizacion_hospedaje_id) {
+            return ValorizacionHospedajeDocumento::en('pdf', $orden->valorizacionHospedaje);
         }
 
         return $orden->valorizacion_proveedor_id ? $valorizacion->pdf($orden->valorizacion) : $requerimiento->generar($orden->requerimiento);

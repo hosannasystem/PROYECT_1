@@ -29,11 +29,12 @@ class OrdenFormato
             'envioAlmacen',
             'valorizacion',
             'valorizacionAlimentacion',
+            'valorizacionHospedaje',
             'items.envioAlmacenItem',
         ]);
         $e = $o->envioAlmacen;
         $v = $o->valorizacion;
-        $a = $o->valorizacionAlimentacion;
+        $a = $o->valorizacionAlimentacion ?? $o->valorizacionHospedaje;
         $zona = Requerimiento::ZONA;
         $creado = $o->created_at?->copy()->setTimezone($zona);
 
@@ -69,7 +70,7 @@ class OrdenFormato
             ] : null,
             'requerimiento_envio_id' => $o->requerimiento_envio_id,
             // La valorización de la que salió; en la de equipos, con lo que suma o descuenta aparte de las horas.
-            'valorizacion' => $a ? ['de' => 'alimentacion', 'id' => $a->id, 'numero' => $a->numero, 'nombre' => $a->nombreCorto(), 'mes' => $a->mes_texto, 'desde' => $a->desde->toDateString(), 'hasta' => $a->hasta->toDateString()] : ($v ? ['de' => 'equipos', 'id' => $v->id, 'numero' => $v->numero, 'nombre' => $v->nombreCorto(), 'contrato' => $v->hoja['contrato']['numero'], 'desde' => $v->hoja['desde'], 'hasta' => $v->hoja['hasta']] : null),
+            'valorizacion' => $a ? ['de' => $o->valorizacion_hospedaje_id ? 'hospedaje' : 'alimentacion', 'id' => $a->id, 'numero' => $a->numero, 'nombre' => $a->nombreCorto(), 'mes' => $o->valorizacion_hospedaje_id ? null : $a->mes_texto, 'desde' => $a->desde->toDateString(), 'hasta' => $a->hasta->toDateString()] : ($v ? ['de' => 'equipos', 'id' => $v->id, 'numero' => $v->numero, 'nombre' => $v->nombreCorto(), 'contrato' => $v->hoja['contrato']['numero'], 'desde' => $v->hoja['desde'], 'hasta' => $v->hoja['hasta']] : null),
             'ajustes' => $o->ajustes ?? [],
             'igv_pct' => $o->igv_pct ?? Orden::IGV * 100,
             // La guía recibida con la que se hizo, si la orden es «después de recibir».

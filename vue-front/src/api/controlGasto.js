@@ -29,7 +29,7 @@ export function verGastoPartida(quien, proyectoId, partidaId) {
   return request({ url: `${base(quien)}/${proyectoId}/partidas/${partidaId}`, method: 'get' })
 }
 
-/** A qué gasto general van las órdenes de alimentación del personal. Solo el administrador corporativo. */
-export function guardarGastoAlimentacion(proyectoId, gastoId) {
-  return request({ url: `${base('empleado')}/${proyectoId}/alimentacion`, method: 'put', data: { gasto_id: gastoId } })
+/** A qué gasto general van las órdenes de ese servicio al personal ('alimentacion' | 'hospedaje'). Solo el administrador corporativo. */
+export function guardarGastoServicio(proyectoId, servicio, gastoId) {
+  return request({ url: `${base('empleado')}/${proyectoId}/${servicio}`, method: 'put', data: { gasto_id: gastoId } })
 }

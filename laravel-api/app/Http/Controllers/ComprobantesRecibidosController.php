@@ -64,7 +64,7 @@ class ComprobantesRecibidosController extends Controller
         $pagina = $base
             ->when($f['estado'] ?? null, fn ($q, $e) => $q->where('estado', $e))
             ->when($f['revision'] ?? null, fn ($q) => $pendientes($q))
-            ->with(['orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero', 'valorizacionAlimentacion:id,numero', 'proyecto:id,codigo,nombre', 'items']),
+            ->with(['orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero', 'valorizacionAlimentacion:id,numero', 'valorizacionHospedaje:id,numero', 'proyecto:id,codigo,nombre', 'items']),
                 'moneda:id,codigo,simbolo', 'proveedor:id,codigo,ruc,razon_social', 'programacion', 'pagos'])
             ->orderByDesc('enviado_en')->orderByDesc('id')
             ->paginate((int) ($f['por_pagina'] ?? 20));

@@ -46,7 +46,7 @@ class PagosProveedores
     {
         return Comprobante::where('empresa_id', $empresaId)->where('estado', Comprobante::ENVIADO)
             ->with(['proveedor:id,codigo,ruc,razon_social', 'moneda:id,codigo,simbolo', 'programacion', 'pagos.cuentaEmpresa',
-                'orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio,area_nombre', 'valorizacion:id,numero', 'valorizacionAlimentacion:id,numero', 'proyecto:id,codigo,nombre', 'envioAlmacen', 'enviosAlmacen', 'items'])]);
+                'orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio,area_nombre', 'valorizacion:id,numero', 'valorizacionAlimentacion:id,numero', 'valorizacionHospedaje:id,numero', 'proyecto:id,codigo,nombre', 'envioAlmacen', 'enviosAlmacen', 'items'])]);
     }
 
     public static function filas(Collection $todas, int $empresaId, string $buscar): Collection
@@ -154,7 +154,9 @@ class PagosProveedores
             'id' => $c->id,
             'situacion' => $situacion, 'situacion_texto' => self::SITUACIONES[$situacion],
             'origen' => $o->origen(), 'requerimiento' => $o->requerimiento?->numero, 'valorizacion' => $o->deValorizacion() ? $o->origen() : null,
-            'area' => $o->requerimiento?->area_nombre ?? match (true) { $o->valorizacion_proveedor_id !== null => 'EQUIPOS ALQUILADOS', $o->valorizacion_alimentacion_id !== null => Orden::ALIMENTACION, default => null },
+            'area' => $o->requerimiento?->area_nombre ?? match (true) {
+                $o->valorizacion_proveedor_id !== null => 'EQUIPOS ALQUILADOS', $o->valorizacion_alimentacion_id !== null => Orden::ALIMENTACION, $o->valorizacion_hospedaje_id !== null => Orden::HOSPEDAJE, default => null
+            },
             'proyecto' => $o->proyecto?->codigo,
             'glosa' => $c->textoGlosa(),
             'glosa_completa' => $c->textoGlosa(null),

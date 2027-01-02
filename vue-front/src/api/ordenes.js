@@ -66,7 +66,7 @@ export function prepararOrdenRecibida(envioAlmacenId) {
   return request({ url: `/empleado/ordenes/preparar-recibido/${envioAlmacenId}`, method: 'get' })
 }
 
-/** La orden de servicio de una valorización, como quedaría: { data: orden }. de: 'valorizacion' (equipos) | 'alimentacion' */
+/** La orden de servicio de una valorización, como quedaría: { data: orden }. de: 'valorizacion' (equipos) | 'alimentacion' | 'hospedaje' */
 export function prepararOrdenValorizacion(valorizacionId, de = 'valorizacion') {
   return request({ url: `/empleado/ordenes/preparar-${de}/${valorizacionId}`, method: 'get' })
 }

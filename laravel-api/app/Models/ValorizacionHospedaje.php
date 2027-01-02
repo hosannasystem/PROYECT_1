@@ -45,6 +45,23 @@ class ValorizacionHospedaje extends Model
         return $this->hasMany(PedidoHospedajeNoche::class);
     }
 
+    /** Órdenes de servicio que se generaron con ella (a lo más una vigente). */
+    public function ordenes(): HasMany
+    {
+        return $this->hasMany(Orden::class);
+    }
+
+    public function ordenVigente(): ?Orden
+    {
+        return $this->ordenes()->where('estado', '<>', Orden::ANULADA)->with('tipoOrden')->first();
+    }
+
+    /** «HOSPEDAJE 01», donde las demás órdenes dicen el número de requerimiento. */
+    public function nombreCorto(): string
+    {
+        return 'HOSPEDAJE '.$this->numero_texto;
+    }
+
     public function getNumeroTextoAttribute(): string
     {
         return str_pad((string) $this->numero, 2, '0', STR_PAD_LEFT);

@@ -64,7 +64,7 @@ class ComprobantesProveedorController extends Controller
             ->when($buscar !== '', fn ($q) => $q->where(fn ($w) => $w->where(fn ($o) => $this->porNumeroOrden($o, $buscar))
                 ->orWhereHas('comprobantes', fn ($c) => $this->porSerieNumero($c, $buscar))))
             ->with(['comprobantes' => fn ($q) => $q->with(['moneda:id,codigo,simbolo', 'pagos', 'programacion'])->orderByDesc('id')])
-            ->with(['tipoOrden:id,nombre,abreviatura', 'moneda:id,codigo,simbolo', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero', 'valorizacionAlimentacion:id,numero', 'proyecto:id,nombre', 'envioAlmacen:id,guia_serie,guia_numero,guia_fecha,estado', 'enviosAlmacen'])
+            ->with(['tipoOrden:id,nombre,abreviatura', 'moneda:id,codigo,simbolo', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero', 'valorizacionAlimentacion:id,numero', 'valorizacionHospedaje:id,numero', 'proyecto:id,nombre', 'envioAlmacen:id,guia_serie,guia_numero,guia_fecha,estado', 'enviosAlmacen'])
             ->withSum(['comprobantes as facturado' => fn ($q) => $q->where('estado', '<>', Comprobante::ANULADO)], 'monto')
             ->withCount(['comprobantes as comprobantes_vigentes' => fn ($q) => $q->where('estado', '<>', Comprobante::ANULADO)])
             ->orderByDesc('enviada_proveedor_en')->orderByDesc('id')->limit(self::MAX_ORDENES)->get();
@@ -86,6 +86,7 @@ class ComprobantesProveedorController extends Controller
             'requerimiento_id' => $o->requerimiento_id,
             'valorizacion_id' => $o->valorizacion_proveedor_id,
             'alimentacion_id' => $o->valorizacion_alimentacion_id,
+            'hospedaje_id' => $o->valorizacion_hospedaje_id,
             // Para orientar la fecha de vencimiento.
             'condicion_pago' => $o->condicion_pago,
             'dias_credito' => (int) ($dias[$o->condicion_pago_id] ?? 0),
@@ -136,7 +137,7 @@ class ComprobantesProveedorController extends Controller
             ->when($f['orden_id'] ?? null, fn ($q, $id) => $q->where('orden_id', $id))
             ->when($buscar !== '', fn ($q) => $q->where(fn ($w) => $w->where(fn ($s) => $this->porSerieNumero($s, $buscar))
                 ->orWhereHas('orden', fn ($o) => $this->porNumeroOrden($o, $buscar))))
-            ->with(['orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero', 'valorizacionAlimentacion:id,numero']), 'moneda:id,codigo,simbolo', 'pagos', 'programacion'])
+            ->with(['orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero', 'valorizacionAlimentacion:id,numero', 'valorizacionHospedaje:id,numero']), 'moneda:id,codigo,simbolo', 'pagos', 'programacion'])
             ->orderByDesc('id')
             ->paginate((int) ($f['por_pagina'] ?? 20));
 
@@ -323,7 +324,7 @@ class ComprobantesProveedorController extends Controller
     /** Una fila (también la usa la pantalla interna de comprobantes recibidos). */
     public static function fila(Comprobante $c): array
     {
-        $c->loadMissing(['orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero', 'valorizacionAlimentacion:id,numero']), 'moneda:id,codigo,simbolo']);
+        $c->loadMissing(['orden' => fn ($q) => $q->with(['tipoOrden:id,nombre,abreviatura', 'requerimiento:id,correlativo,codigo_area,anio', 'valorizacion:id,numero', 'valorizacionAlimentacion:id,numero', 'valorizacionHospedaje:id,numero']), 'moneda:id,codigo,simbolo']);
 
         return [
             'id' => $c->id,

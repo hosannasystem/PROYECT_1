@@ -102,10 +102,12 @@
                 <div class="barra">{{ $o['proyecto'] ? 'NOMBRE DEL PROYECTO' : 'REQUERIMIENTO CORPORATIVO' }}</div>
                 <div class="centro" style="font-weight: bold; margin-top: 2px;">{{ $o['proyecto']['nombre'] ?? ($o['requerimiento']['area'] ?? '') }}</div>
                 @if ($o['valorizacion'])
-                    <div class="sub">VALORIZACIÓN DE {{ mb_strtoupper($o['valorizacion']['de'] === 'alimentacion' ? 'alimentación' : 'equipos') }}</div>
+                    <div class="sub">VALORIZACIÓN DE {{ ['alimentacion' => 'ALIMENTACIÓN', 'hospedaje' => 'HOSPEDAJE'][$o['valorizacion']['de']] ?? 'EQUIPOS' }}</div>
                     <div>N° {{ str_pad($o['valorizacion']['numero'], 2, '0', STR_PAD_LEFT) }} · del {{ date('d/m/Y', strtotime($o['valorizacion']['desde'])) }} al {{ date('d/m/Y', strtotime($o['valorizacion']['hasta'])) }}</div>
-                    <div class="sub">{{ $o['valorizacion']['de'] === 'alimentacion' ? 'MES' : 'CONTRATO DE ALQUILER' }}</div>
-                    <div>{{ $o['valorizacion']['mes'] ?? $o['valorizacion']['contrato'] }}</div>
+                    @if ($o['valorizacion']['de'] !== 'hospedaje')
+                        <div class="sub">{{ $o['valorizacion']['de'] === 'alimentacion' ? 'MES' : 'CONTRATO DE ALQUILER' }}</div>
+                        <div>{{ $o['valorizacion']['mes'] ?? $o['valorizacion']['contrato'] }}</div>
+                    @endif
                 @else
                     <div class="sub">NÚMERO DE REQUERIMIENTO</div>
                     <div>{{ $o['requerimiento']['numero'] ?? '' }}</div>

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\OrdenProveedorMail;
 use App\Models\Comprobante;
 use App\Models\CondicionPago;
 use App\Models\CuentaEmpleado;
@@ -10,20 +11,21 @@ use App\Models\EnvioAlmacen;
 use App\Models\Moneda;
 use App\Models\Orden;
 use App\Models\OrdenItem;
+use App\Models\Proveedor;
 use App\Models\Requerimiento;
 use App\Models\RequerimientoEnvio;
 use App\Models\RequerimientoItemAsignacion as Asignacion;
 use App\Models\TerminoOrden;
 use App\Models\TipoRequerimiento;
-use App\Mail\OrdenProveedorMail;
 use App\Services\AprobacionOrdenes;
 use App\Services\CorreoEmpresa;
-use App\Services\OrdenDesdeRecepcion;
-use App\Services\OrdenDesdeAlimentacion;
-use App\Services\OrdenDesdeValorizacion;
-use App\Services\OrdenPdf;
 use App\Services\FueraPresupuesto;
+use App\Services\OrdenDesdeAlimentacion;
+use App\Services\OrdenDesdeHospedaje;
+use App\Services\OrdenDesdeRecepcion;
+use App\Services\OrdenDesdeValorizacion;
 use App\Services\OrdenFormato;
+use App\Services\OrdenPdf;
 use App\Services\PreciosSugeridos;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -89,7 +91,7 @@ class OrdenController extends Controller
         $pagina = (clone $base)
             ->when($request->query('estado'), fn ($q, $e) => $q->where('estado', $e))
             ->with(['tipoOrden:id,nombre,abreviatura', 'proveedor:id,codigo,ruc,razon_social', 'moneda:id,codigo,simbolo',
-                'proyecto:id,codigo', 'requerimiento:id,correlativo,codigo_area,anio,fecha', 'valorizacion:id,numero', 'valorizacionAlimentacion:id,numero', 'aprobaciones', 'envioAlmacen:id,guia_serie,guia_numero'])
+                'proyecto:id,codigo', 'requerimiento:id,correlativo,codigo_area,anio,fecha', 'valorizacion:id,numero', 'valorizacionAlimentacion:id,numero', 'valorizacionHospedaje:id,numero', 'aprobaciones', 'envioAlmacen:id,guia_serie,guia_numero'])
             ->orderByDesc('id')
             ->paginate((int) ($request->query('por_pagina') ?: 20));
 
@@ -152,6 +154,22 @@ class OrdenController extends Controller
     {
         $cuenta = $this->cuenta($request);
         $orden = OrdenDesdeAlimentacion::generar($cuenta->empresa_id, $valorizacion, $this->condicionPago($request, $cuenta->empresa_id), $this->empleadoLogistica($cuenta));
+
+        return response()->json(['message' => 'Orden '.$orden->numero.' generada.', 'data' => OrdenFormato::detalle($orden->fresh())], 201);
+    }
+
+    /** La orden de una valorización de hospedaje, como quedaría. */
+    public function prepararHospedaje(Request $request, int $valorizacion)
+    {
+        $cuenta = $this->cuenta($request);
+
+        return response()->json(['data' => OrdenDesdeHospedaje::preparar($cuenta->empresa_id, $valorizacion, $this->empleadoLogistica($cuenta))]);
+    }
+
+    public function storeHospedaje(Request $request, int $valorizacion)
+    {
+        $cuenta = $this->cuenta($request);
+        $orden = OrdenDesdeHospedaje::generar($cuenta->empresa_id, $valorizacion, $this->condicionPago($request, $cuenta->empresa_id), $this->empleadoLogistica($cuenta));
 
         return response()->json(['message' => 'Orden '.$orden->numero.' generada.', 'data' => OrdenFormato::detalle($orden->fresh())], 201);
     }
@@ -390,7 +408,7 @@ class OrdenController extends Controller
             $o = Orden::whereKey($orden->id)->lockForUpdate()->first();
             abort_if($o->estado === Orden::ANULADA, 409, 'La orden ya está anulada.');
             // Si ya se mandó material al almacén, primero se anulan esos envíos (Bloque F).
-            abort_if($o->enviosAlmacen()->where('estado', '<>', \App\Models\EnvioAlmacen::ANULADO)->exists(), 409,
+            abort_if($o->enviosAlmacen()->where('estado', '<>', EnvioAlmacen::ANULADO)->exists(), 409,
                 'Esta orden tiene envíos a almacén: anúlalos o bórralos primero en «Envío a almacén».');
             // Lo ya recibido no la detiene, pero sí lo que el proveedor ya facturó con ella.
             abort_if(($o->envio_almacen_id || $o->deValorizacion()) && $o->comprobantes()->where('estado', '<>', Comprobante::ANULADO)->exists(), 409,
@@ -628,7 +646,7 @@ class OrdenController extends Controller
                 tor.nombre as tipo_orden, tor.abreviatura as tipo_orden_abreviatura, count(*) as productos, max(a.atendido_en) as atendido_en')
             ->get();
 
-        return array_merge(OrdenDesdeRecepcion::pendientes($empresaId, $buscar), OrdenDesdeValorizacion::pendientes($empresaId, $buscar), OrdenDesdeAlimentacion::pendientes($empresaId, $buscar), $filas->map(fn ($f) => [
+        return array_merge(OrdenDesdeRecepcion::pendientes($empresaId, $buscar), OrdenDesdeValorizacion::pendientes($empresaId, $buscar), OrdenDesdeAlimentacion::pendientes($empresaId, $buscar), OrdenDesdeHospedaje::pendientes($empresaId, $buscar), $filas->map(fn ($f) => [
             'envio_id' => $f->envio_id,
             'recepcion' => null,
             'requerimiento_id' => $f->requerimiento_id,
@@ -639,7 +657,7 @@ class OrdenController extends Controller
             'proyecto' => $f->proyecto_codigo,
             'area' => $f->area_nombre,
             'proveedor' => ['id' => $f->proveedor_id, 'ruc' => $f->ruc, 'razon_social' => $f->razon_social,
-                'codigo' => \App\Models\Proveedor::formatoCodigo((int) $f->proveedor_codigo)],
+                'codigo' => Proveedor::formatoCodigo((int) $f->proveedor_codigo)],
             'tipo_orden' => $f->tipo_orden,
             'tipo_orden_abreviatura' => $f->tipo_orden_abreviatura,
             'productos' => (int) $f->productos,

@@ -11,6 +11,7 @@ import {
 import { pdfOrden } from '@/api/ordenes'
 import { pdfRequerimientoProveedor } from '@/api/requerimientosProveedor'
 import { pdfMiValorizacionAlimentacion } from '@/api/valorizacionAlimentacion'
+import { documentoValorizacion } from '@/api/valorizacionHospedaje'
 import { pdfMiValorizacion } from '@/api/misValorizaciones'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { fechaCorta, fechaHora } from '@/utils/requerimiento'
@@ -89,6 +90,7 @@ const documentos = (o) => [
   o.requerimiento_id && { tipo: 'requerimiento', texto: 'Requerimiento', pdf: () => pdfRequerimientoProveedor(o.requerimiento_id), archivo: `requerimiento-${o.requerimiento_numero}.pdf` },
   o.valorizacion_id && { tipo: 'valorizacion', texto: 'Valorización', pdf: () => pdfMiValorizacion(o.valorizacion_id), archivo: `${o.requerimiento_numero}.pdf` },
   o.alimentacion_id && { tipo: 'valorizacion', texto: 'Valorización', pdf: () => pdfMiValorizacionAlimentacion(o.alimentacion_id), archivo: `${o.requerimiento_numero}.pdf` },
+  o.hospedaje_id && { tipo: 'valorizacion', texto: 'Valorización', pdf: () => documentoValorizacion('proveedor', o.hospedaje_id, 'pdf'), archivo: `${o.requerimiento_numero}.pdf` },
   { tipo: 'orden', texto: 'Orden', pdf: () => pdfOrden('proveedor', o.id), archivo: `orden-${o.tipo_orden_abreviatura || ''}-${o.numero}.pdf` },
 ].filter(Boolean)
 async function descargar(doc) {

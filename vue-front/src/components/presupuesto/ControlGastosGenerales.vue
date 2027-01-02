@@ -5,7 +5,7 @@ import TablaMontos from './TablaMontos.vue'
 import { numeroS10, simboloMoneda } from '@/utils/presupuesto'
 import ComprasGasto from './ComprasGasto.vue'
 import { mesTexto } from '@/utils/horasObra'
-import { guardarGastoAlimentacion } from '@/api/controlGasto'
+import { guardarGastoServicio } from '@/api/controlGasto'
 import { errorDe } from '@/utils/trasladoAlmacen'
 
 /**
@@ -19,14 +19,14 @@ const emit = defineEmits(['cambio'])
 const nombre = computed(() => (props.directo ? 'Partida' : 'Gasto general'))
 const reembolsables = computed(() => props.datos.reembolsables)
 const dinero = (v) => `${simboloMoneda(props.moneda)} ${numeroS10(v)}`
-/** Las órdenes de las valorizaciones de alimentación: a qué gasto general van. */
-const comida = computed(() => props.datos.alimentacion)
-const lineaComida = computed(() => comida.value?.lineas.find((l) => l.id === comida.value.gasto_id))
+/** Las órdenes de las valorizaciones de alimentación y de hospedaje: a qué gasto general van. */
+const servicios = computed(() => props.datos.servicios || [])
+const lineaDe = (s) => s.lineas.find((l) => l.id === s.gasto_id)
 const guardando = ref(false)
-async function elegirLinea(id) {
+async function elegirLinea(servicio, id) {
   guardando.value = true
   try {
-    ElMessage.success((await guardarGastoAlimentacion(props.proyectoId, id)).message)
+    ElMessage.success((await guardarGastoServicio(props.proyectoId, servicio, id)).message)
     emit('cambio')
   } catch (e) {
     ElMessage.error(errorDe(e, 'No se pudo guardar.'))
@@ -47,7 +47,7 @@ const tarjetas = computed(() => [
 </script>
 
 <template>
-  <el-empty v-if="!datos.filas.length && !sinLinea && !comida && !datos.no_se_compran.length && !reembolsables.filas.length" :description="`Esta obra todavía no tiene ${directo ? 'costo directo' : 'gastos generales'} en su presupuesto`" />
+  <el-empty v-if="!datos.filas.length && !sinLinea && !servicios.length && !datos.no_se_compran.length && !reembolsables.filas.length" :description="`Esta obra todavía no tiene ${directo ? 'costo directo' : 'gastos generales'} en su presupuesto`" />
   <div v-else :data-control-gastos="directo ? 'directo' : 'generales'">
     <div class="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
       <div v-for="t in tarjetas" :key="t.clave" class="rounded-xl bg-white p-3 shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
@@ -59,13 +59,13 @@ const tarjetas = computed(() => [
     <el-alert v-if="dobles.length" class="!mb-3" type="warning" show-icon :closable="false" :title="`Con orden y también con personal de la planilla: ${dobles.join('; ')}. Revisa que no sea la misma persona contada dos veces.`" data-aviso-doble />
     <p class="mb-2 text-xs text-gray-500">Abre la flecha de una fila para ver sus requerimientos y órdenes{{ conPersonal ? ', y lo pagado en la planilla' : '' }}.</p>
     <TablaMontos v-if="datos.filas.length" :filas="datos.filas" :moneda="moneda" :nombre="nombre" data-tabla-control-gastos />
-    <section v-if="comida" class="mt-4 rounded-lg border p-3 text-sm" :class="comida.sin_linea ? 'border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/30' : 'border-gray-200 dark:border-gray-700'" data-alimentacion>
+    <section v-for="s in servicios" :key="s.de" class="mt-4 rounded-lg border p-3 text-sm" :class="s.sin_linea ? 'border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/30' : 'border-gray-200 dark:border-gray-700'" :data-servicio="s.de">
       <div class="flex flex-wrap items-center gap-2">
-        <span><b>Alimentación del personal:</b> las órdenes de sus valorizaciones van a</span>
-        <el-select v-if="puedeEditar" :model-value="comida.gasto_id ?? undefined" filterable size="small" :loading="guardando" :disabled="guardando" placeholder="Elige el gasto general" class="!w-96 max-w-full" data-linea-alimentacion @change="elegirLinea"><el-option v-for="l in comida.lineas" :key="l.id" :value="l.id" :label="`${l.item} ${l.descripcion}`" /></el-select>
-        <b v-else>{{ lineaComida ? `${lineaComida.item} ${lineaComida.descripcion}` : 'ninguna línea todavía' }}</b>
+        <span><b>{{ s.de === 'hospedaje' ? 'Hospedaje' : 'Alimentación' }} del personal:</b> las órdenes de sus valorizaciones van a</span>
+        <el-select v-if="puedeEditar" :model-value="s.gasto_id ?? undefined" filterable size="small" :loading="guardando" :disabled="guardando" placeholder="Elige el gasto general" class="!w-96 max-w-full" :data-linea="s.de" @change="(id) => elegirLinea(s.de, id)"><el-option v-for="l in s.lineas" :key="l.id" :value="l.id" :label="`${l.item} ${l.descripcion}`" /></el-select>
+        <b v-else>{{ lineaDe(s) ? `${lineaDe(s).item} ${lineaDe(s).descripcion}` : 'ninguna línea todavía' }}</b>
       </div>
-      <template v-if="comida.sin_linea"><p class="my-1 text-gray-600 dark:text-gray-300">Falta elegir a qué gasto general va{{ puedeEditar ? '' : ': lo hace el administrador corporativo' }}. Mientras tanto está sumada en los totales de arriba, sin línea.</p><ComprasGasto :compras="comida.sin_linea.compras" :moneda="moneda" /></template>
+      <template v-if="s.sin_linea"><p class="my-1 text-gray-600 dark:text-gray-300">Falta elegir a qué gasto general va{{ puedeEditar ? '' : ': lo hace el administrador corporativo' }}. Mientras tanto cuenta en los totales de arriba, sin línea.</p><ComprasGasto :compras="s.sin_linea.compras" :moneda="moneda" /></template>
     </section>
     <section v-if="sinLinea" class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950/30" data-personal-sin-linea>
       <div class="flex flex-wrap items-baseline justify-between gap-2"><b>Personal sin línea en el presupuesto</b><b class="text-red-600">{{ dinero(sinLinea.gastado) }}</b></div>
