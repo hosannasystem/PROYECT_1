@@ -1,6 +1,6 @@
 import { computed } from 'vue'
 import { useAuthStore } from '@/stores/AuthStore'
-import { Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Goods, Suitcase, Stamp, Switch, Checked, PriceTag, Files, Sell, Promotion, DocumentChecked, DocumentCopy, Finished, Histogram, Postcard, Wallet, Share, Printer, Setting, Calendar, DataLine, FirstAidKit, ChatLineSquare, Notebook, DataAnalysis, Collection, ForkSpoon } from '@element-plus/icons-vue'
+import { Lock, House, OfficeBuilding, User, UserFilled, Avatar, Folder, FolderAdd, Grid, Box, Shop, Van, Tickets, Document, Coin, Message, Flag, Money, Memo, ShoppingCart, Goods, Suitcase, Stamp, Switch, Checked, PriceTag, Files, Sell, Promotion, DocumentChecked, DocumentCopy, Finished, Histogram, Postcard, Wallet, Share, Printer, Setting, Calendar, DataLine, FirstAidKit, ChatLineSquare, Notebook, DataAnalysis, Collection, ForkSpoon, HomeFilled } from '@element-plus/icons-vue'
 
 // Menú del staff (menú lateral e Inicio) — sumar cada módulo nuevo en su carpeta (`items`), con su
 // `permission` si corresponde (string o array = OR). Lo que no lleva `items`
@@ -77,6 +77,7 @@ const NAV = [
       { to: '/staff/ordenes', label: 'Órdenes', icon: DocumentCopy, permission: 'ordenes.aprobar' },
       { to: '/staff/pedidos-alimentacion', label: 'Pedidos de alimentación', icon: ForkSpoon, permission: 'proyectos.administrar', numero: 'roles' },
       { to: '/staff/valorizacion-alimentacion', label: 'Valorizar alimentación', icon: ForkSpoon, permission: 'proyectos.administrar', numero: 'valorizacionesComida' },
+      { to: '/staff/pedidos-hospedaje', label: 'Pedidos de hospedaje', icon: HomeFilled, permission: 'proyectos.administrar' },
       { to: '/staff/proveedores', label: 'Relación de proveedores', icon: Suitcase, permission: 'proveedores.ver' },
       { to: '/staff/materiales', label: 'Catálogo de materiales', icon: Goods, permission: 'materiales.ver' },
     ],
@@ -103,6 +104,7 @@ const NAV = [
       { to: '/staff/aprobacion-equipos', label: 'Aprobación de equipos', icon: Van, permission: 'aprobaciones.administrar' },
       { to: '/staff/flujo-valorizacion-proveedor', label: 'Valorización a proveedores', icon: Money, permission: 'aprobaciones.administrar' },
       { to: '/staff/responsables-alimentacion', label: 'Responsables de alimentación', icon: ForkSpoon, permission: 'aprobaciones.administrar' },
+      { to: '/staff/responsables-hospedaje', label: 'Responsables de hospedaje', icon: HomeFilled, permission: 'aprobaciones.administrar' },
     ],
   },
   {

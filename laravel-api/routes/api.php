@@ -22,7 +22,9 @@ use App\Http\Controllers\ClientesController;
 use App\Http\Controllers\CuentasEmpresaController;
 use App\Http\Controllers\IngresosController;
 use App\Http\Controllers\PedidosAlimentacionController;
+use App\Http\Controllers\PedidosHospedajeController;
 use App\Http\Controllers\ResponsablesAlimentacionController;
+use App\Http\Controllers\ResponsablesHospedajeController;
 use App\Http\Controllers\RolComidasController;
 use App\Http\Controllers\PrestamosController;
 use App\Http\Controllers\ReportePagosController;
@@ -582,6 +584,9 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:aprobaciones.admin
     Route::get('/staff/responsables-alimentacion', [ResponsablesAlimentacionController::class, 'index']);
     Route::put('/staff/responsables-alimentacion/{proyecto}/{cual}', [ResponsablesAlimentacionController::class, 'guardarFlujo'])->whereNumber('proyecto')->whereIn('cual', ['rol', 'valorizacion']);
     Route::put('/staff/responsables-alimentacion/{proyecto}', [ResponsablesAlimentacionController::class, 'guardar'])->whereNumber('proyecto');
+    // Responsable de hospedaje: quién pide las habitaciones del personal de cada obra.
+    Route::get('/staff/responsables-hospedaje', [ResponsablesHospedajeController::class, 'index']);
+    Route::put('/staff/responsables-hospedaje/{proyecto}', [ResponsablesHospedajeController::class, 'guardar'])->whereNumber('proyecto');
     Route::get('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'index']);
     Route::post('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'store']);
     Route::put('/staff/reemplazos-aprobacion/{reemplazo}', [ReemplazoAprobacionController::class, 'update']);
@@ -993,6 +998,15 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::put('/{pedido}/conformidad', [PedidosAlimentacionController::class, 'conformidad'])->whereNumber('pedido');
         Route::post('/{pedido}/rol/aprobar', [PedidosAlimentacionController::class, 'aprobarRol'])->whereNumber('pedido');
         Route::post('/{pedido}/rol/observar', [PedidosAlimentacionController::class, 'observarRol'])->whereNumber('pedido');
+    });
+    // «Pedidos de hospedaje»: pide el responsable que designa el gerente en cada obra; los demás solo ven.
+    Route::middleware($mw)->prefix("$actor/pedidos-hospedaje")->group(function () {
+        Route::get('/', [PedidosHospedajeController::class, 'index']);
+        Route::get('/opciones', [PedidosHospedajeController::class, 'opciones']);
+        Route::post('/', [PedidosHospedajeController::class, 'store']);
+        Route::put('/{pedido}', [PedidosHospedajeController::class, 'update'])->whereNumber('pedido');
+        Route::post('/{pedido}/anular', [PedidosHospedajeController::class, 'anular'])->whereNumber('pedido');
+        Route::get('/{pedido}/pdf', [PedidosHospedajeController::class, 'pdf'])->whereNumber('pedido');
     });
     // «Valorización de alimentación» y sus precios: quién elabora, aprueba y registra lo revisa el servicio.
     Route::middleware($mw)->prefix("$actor/valorizacion-alimentacion")->group(function () {

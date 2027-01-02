@@ -53,10 +53,10 @@ class PedidoAlimentacion extends Model
         return $this->belongsTo(FaseProyecto::class, 'fase_proyecto_id');
     }
 
-    /** «0001-2026», por obra y año. */
+    /** «A-0001-2026», por obra y año. La A es de alimentación. */
     public function getNumeroAttribute(): string
     {
-        return str_pad((string) $this->correlativo, 4, '0', STR_PAD_LEFT).'-'.$this->anio;
+        return 'A-'.str_pad((string) $this->correlativo, 4, '0', STR_PAD_LEFT).'-'.$this->anio;
     }
 
     /** La semana del mes en que empieza: del 1 al 7 es la 1, del 8 al 14 la 2… */
