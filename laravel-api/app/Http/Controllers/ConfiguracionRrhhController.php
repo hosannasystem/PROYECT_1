@@ -80,6 +80,14 @@ class ConfiguracionRrhhController extends Controller
         return response()->json(RrhhConfiguracion::datos($empresa) + ['puede_editar' => true, 'message' => 'Categorías guardadas.']);
     }
 
+    public function guardarCargos(Request $request)
+    {
+        $empresa = $request->user()->empresa_id;
+        RrhhConfiguracion::guardarCargos($empresa, $request->input('cargos'), $this->quien($request));
+
+        return response()->json(RrhhConfiguracion::datos($empresa) + ['puede_editar' => true, 'message' => 'Cargos guardados.']);
+    }
+
     public function guardarIndicadores(Request $request)
     {
         $empresa = $request->user()->empresa_id;

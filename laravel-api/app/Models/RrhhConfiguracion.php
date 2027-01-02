@@ -113,6 +113,7 @@ class RrhhConfiguracion extends Model
             'cuentas_rooster' => collect(RrhhLeyendaRooster::CUENTAS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values()->all(),
             'leyenda_estado' => self::leyendaEstado($empresaId),
             'categorias' => self::categorias($empresaId),
+            'cargos' => self::cargos($empresaId),
             'indicadores' => self::indicadores($empresaId),
             'puntajes' => RrhhIndicador::leyenda(),
             'roosters' => self::roosters($empresaId),
@@ -675,6 +676,8 @@ class RrhhConfiguracion extends Model
 
     public const MAX_CATEGORIAS = 40;
 
+    public const MAX_CARGOS = 100;
+
     public const MAX_ROOSTERS = 20;
 
     public const MAX_FERIADOS = 100;
@@ -685,6 +688,12 @@ class RrhhConfiguracion extends Model
     {
         return RrhhCategoria::where('empresa_id', $empresaId)->when($soloActivas, fn ($q) => $q->where('activo', true))
             ->orderBy('orden')->orderBy('id')->get()->map(fn ($c) => $c->paraLista())->all();
+    }
+
+    /** Cargos que se eligen en «Trabajadores de obra». */
+    public static function cargos(int $empresaId): array
+    {
+        return RrhhCargo::where('empresa_id', $empresaId)->orderBy('orden')->orderBy('id')->get()->map(fn ($c) => $c->paraLista())->all();
     }
 
     /** Indicadores de conducta del personal de obra. */
@@ -813,6 +822,47 @@ class RrhhConfiguracion extends Model
         });
         DB::transaction(function () use ($empresaId, $existentes, $limpias, $quien) {
             self::sincronizarLista(RrhhCategoria::class, $existentes, $limpias, ['nombre'], ['empresa_id' => $empresaId]);
+            self::marcar($empresaId, $quien);
+        });
+    }
+
+    /**
+     * Los trabajadores guardan el nombre del cargo: si aquí se corrige, se
+     * corrige en los suyos. El usado que no viene queda desactivado, así que
+     * su nombre sigue ocupado. «PEON» y «PEÓN» cuentan como repetidos.
+     *
+     * @param  array<int, mixed>  $filas  [{id?, nombre, activo?}]
+     */
+    public static function guardarCargos(int $empresaId, $filas, ?string $quien): void
+    {
+        $existentes = RrhhCargo::where('empresa_id', $empresaId)->get()->keyBy('id');
+        $vienen = is_array($filas) ? array_map(fn ($f) => is_array($f) ? (int) ($f['id'] ?? 0) : 0, $filas) : [];
+        $ocupados = $existentes->filter(fn ($x) => ! in_array($x->id, $vienen, true) && $x->enUso())->map(fn ($x) => RrhhCargo::clave($x->nombre))->all();
+        $vistos = [];
+        $limpias = self::leerLista('cargos', $filas, $existentes, self::MAX_CARGOS, 'cargos', function ($f, $n, $i, &$err) use (&$vistos, $ocupados) {
+            $nombre = self::nombreLimpio(is_scalar($f['nombre'] ?? '') ? $f['nombre'] ?? '' : '');
+            $clave = RrhhCargo::clave($nombre);
+            if ($nombre === '') {
+                $err["cargos.$i.nombre"] = "Cargo $n: escribe el nombre (o quítalo).";
+            } elseif (mb_strlen($nombre) > 100) {
+                $err["cargos.$i.nombre"] = "Cargo $n: el nombre es muy largo (hasta 100).";
+            } elseif (isset($vistos[$clave])) {
+                $err["cargos.$i.nombre"] = "Cargo $n: «{$nombre}» está repetido.";
+            } elseif (in_array($clave, $ocupados, true)) {
+                $err["cargos.$i.nombre"] = "Cargo $n: «{$nombre}» ya existe y lo tienen trabajadores: recarga la página y usa el que ya está.";
+            }
+            $vistos[$clave] = true;
+
+            return ['nombre' => $nombre];
+        });
+        DB::transaction(function () use ($empresaId, $existentes, $limpias, $quien) {
+            // Se anota antes quién tiene cada cargo: así se pueden intercambiar dos nombres.
+            $cambios = collect($limpias)->filter(fn ($f) => $f['id'] && $existentes[$f['id']]->nombre !== $f['nombre'])
+                ->map(fn ($f) => [Trabajador::where('empresa_id', $empresaId)->where('cargo', $existentes[$f['id']]->nombre)->pluck('id'), $f['nombre']]);
+            self::sincronizarLista(RrhhCargo::class, $existentes, $limpias, ['nombre'], ['empresa_id' => $empresaId]);
+            foreach ($cambios as [$ids, $nombre]) {
+                Trabajador::whereIn('id', $ids)->update(['cargo' => $nombre]);
+            }
             self::marcar($empresaId, $quien);
         });
     }

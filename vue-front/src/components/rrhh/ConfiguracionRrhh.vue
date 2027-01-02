@@ -2,7 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Check, Plus, Delete, Top, Bottom } from '@element-plus/icons-vue'
-import { verConfiguracionRrhh, guardarMensajesRrhh, guardarRequisitosRrhh, guardarFormatosRrhh, guardarCategoriasRrhh, guardarRoostersRrhh, guardarPlazoRrhh } from '@/api/rrhhConfiguracion'
+import { verConfiguracionRrhh, guardarMensajesRrhh, guardarRequisitosRrhh, guardarFormatosRrhh, guardarCargosRrhh, guardarCategoriasRrhh, guardarRoostersRrhh, guardarPlazoRrhh } from '@/api/rrhhConfiguracion'
 import { errorDe } from '@/utils/trasladoAlmacen'
 import LeyendaTareo from '@/components/rrhh/LeyendaTareo.vue'
 import LeyendaRooster from '@/components/rrhh/LeyendaRooster.vue'
@@ -18,6 +18,7 @@ import IndicadoresTrabajador from '@/components/rrhh/IndicadoresTrabajador.vue'
  * - Formatos impresos: código, versión y fecha de aprobación.
  * - Leyenda de tareo: ítems con que se marca cada día y sus horas por régimen.
  * - Leyenda del rooster: letras del rooster, su color y cómo cuentan.
+ * - Cargos: los que se eligen en «Trabajadores de obra».
  * - Horario de trabajo (turnos por proyecto), Rooster, Categorías (construcción
  *   civil) y Plazo y feriados (para justificar faltas): los usa el tareo.
  * - Estado de personal: leyenda con que operadores y conductores dicen por qué están parados.
@@ -38,6 +39,7 @@ const leyenda = ref({ leyenda: [], horas_mes: { comun: 240, rcc: 300 } })
 const leyendaRooster = ref({ leyenda_rooster: [], cuentas_rooster: [] })
 const leyendaEstado = ref([])
 const info = ref({})
+const cargos = ref([])
 const categorias = ref([])
 const indicadores = ref({ indicadores: [], puntajes: [] })
 const roosters = ref([])
@@ -55,6 +57,7 @@ function aplicar(d) {
   leyendaRooster.value = { leyenda_rooster: d.leyenda_rooster || [], cuentas_rooster: d.cuentas_rooster || [] }
   leyendaEstado.value = d.leyenda_estado || []
   indicadores.value = { indicadores: d.indicadores || [], puntajes: d.puntajes || [] }
+  cargos.value = (d.cargos || []).map((c) => ({ ...c }))
   categorias.value = (d.categorias || []).map((c) => ({ ...c }))
   roosters.value = (d.roosters || []).map((r) => ({ ...r }))
   plazo.value = d.plazo_justificacion ?? 3
@@ -80,6 +83,7 @@ async function guardar(que) {
     let r
     if (que === 'mensajes') r = await guardarMensajesRrhh(mensajes.value)
     else if (que === 'requisitos') r = await guardarRequisitosRrhh(requisitos.value)
+    else if (que === 'cargos') r = await guardarCargosRrhh(cargos.value)
     else if (que === 'categorias') r = await guardarCategoriasRrhh(categorias.value)
     else if (que === 'roosters') r = await guardarRoostersRrhh(roosters.value)
     else if (que === 'plazo') r = await guardarPlazoRrhh(plazo.value, feriados.value)
@@ -124,7 +128,7 @@ const activos = computed(() => requisitos.value.filter((r) => r.activo).length)
     <div class="mb-4">
       <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Configuración de RRHH</h2>
       <p class="text-sm text-gray-500 dark:text-gray-400">
-        Mensajes que el trabajador lee y acepta al entrar, requisitos de ingreso, datos de los formatos impresos y lo que usan el tareo y el rooster (leyendas, horario, ciclos de rooster, categorías, plazo y feriados), la leyenda de estado de personal y los indicadores para evaluar al personal.
+        Mensajes que el trabajador lee y acepta al entrar, cargos del personal, requisitos de ingreso, datos de los formatos impresos y lo que usan el tareo y el rooster (leyendas, horario, ciclos de rooster, categorías, plazo y feriados), la leyenda de estado de personal y los indicadores para evaluar al personal.
         <span v-if="!puedeEditar && !cargando" class="text-amber-600" data-solo-ver>Solo puedes verla: la edita Recursos Humanos.</span>
       </p>
       <p v-if="info.nombre" class="text-xs text-gray-400 mt-1" data-actualizado>Último cambio: {{ info.nombre }} · {{ fechaHora(info.en) }}</p>
@@ -172,6 +176,47 @@ const activos = computed(() => requisitos.value.filter((r) => r.activo).length)
             <div class="text-center">
               <el-button type="warning" disabled>Acepto haber leído los mensajes</el-button>
             </div>
+          </div>
+        </div>
+      </el-tab-pane>
+
+      <!-- ───────── Cargos ───────── -->
+      <el-tab-pane label="Cargos" name="cargos">
+        <el-alert type="info" :closable="false" show-icon class="!mb-4 max-w-2xl">
+          Cargos del personal de obra (operario, peón, soldador…). Se eligen en <b>«Trabajadores de obra»</b> y al aprobar un registro.
+          Si corriges un nombre, también cambia en los trabajadores que lo tienen.
+        </el-alert>
+        <div class="max-w-2xl">
+          <el-table :data="cargos" border size="small" empty-text="Todavía no hay cargos." data-tabla="cargos">
+            <el-table-column label="N.°" width="60" align="center">
+              <template #default="{ $index }">{{ $index + 1 }}</template>
+            </el-table-column>
+            <el-table-column label="Cargo">
+              <template #default="{ row, $index }">
+                <el-input v-if="puedeEditar" v-model="row.nombre" maxlength="100" placeholder="Ejemplo: SOLDADOR" data-campo="nombre" />
+                <span v-else :class="{ 'text-gray-400 line-through': !row.activo }">{{ row.nombre }}</span>
+                <div v-if="err(`cargos.${$index}.nombre`)" class="text-xs text-red-500 mt-1">{{ err(`cargos.${$index}.nombre`) }}</div>
+              </template>
+            </el-table-column>
+            <el-table-column label="Activo" width="90" align="center">
+              <template #default="{ row }">
+                <el-switch v-if="puedeEditar" v-model="row.activo" data-campo="activo" />
+                <el-tag v-else :type="row.activo ? 'success' : 'info'" size="small">{{ row.activo ? 'Sí' : 'No' }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column v-if="puedeEditar" label="" width="130" align="center">
+              <template #default="{ $index }">
+                <el-button size="small" :icon="Top" :disabled="$index === 0" title="Subir" @click="mover(cargos, $index, -1)" />
+                <el-button size="small" :icon="Bottom" :disabled="$index === cargos.length - 1" title="Bajar" @click="mover(cargos, $index, 1)" />
+                <el-button size="small" type="danger" plain :icon="Delete" title="Quitar" data-boton="quitar-cargo" @click="cargos.splice($index, 1)" />
+              </template>
+            </el-table-column>
+          </el-table>
+          <div class="text-xs text-gray-400 mt-1">Un cargo que ya tienen trabajadores no se borra: queda inactivo y no se puede elegir para otros.</div>
+          <div v-if="err('cargos')" class="text-sm text-red-500 mt-2">{{ err('cargos') }}</div>
+          <div v-if="puedeEditar" class="flex gap-2 mt-4">
+            <el-button :icon="Plus" data-boton="agregar-cargo" @click="cargos.push({ id: null, nombre: '', activo: true })">Agregar cargo</el-button>
+            <el-button type="primary" :icon="Check" :loading="guardando === 'cargos'" data-boton="guardar-cargos" @click="guardar('cargos')">Guardar cargos</el-button>
           </div>
         </div>
       </el-tab-pane>
