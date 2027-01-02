@@ -209,7 +209,12 @@ class PresupuestosCorporativos
                 $poner($x, $id, $j + 1);
             }
         }
-        PresupuestoCorporativoPartida::where('presupuesto_corporativo_id', $p->id)->whereNotIn('id', array_keys($quedan))->delete();
+        // Lo que ya se pidió se queda: se corrige, pero no se quita.
+        $quitar = $hay->reject(fn ($x) => isset($quedan[$x->id]));
+        if ($usadas = PedidoCorporativo::usadas($quitar->modelKeys())->map(fn ($id) => $hay[$id]->nombre)->implode(', ')) {
+            throw ValidationException::withMessages(['grupos' => ["No se puede quitar lo que ya tiene requerimientos: {$usadas}. Cancela y vuelve a editar."]]);
+        }
+        PresupuestoCorporativoPartida::whereKey($quitar->modelKeys())->delete();
     }
 
     /** Revisa los grupos y sus partidas; al cerrar no puede faltar nada. */

@@ -36,6 +36,8 @@ const valorEn = (o, campo) => {
 }
 const err = (campo) => (errores.value[campo] && valorEn(f.value, campo) === valorEn(mandado, campo) ? errores.value[campo][0] : '')
 const unidadDe = (id) => props.unidades.find((u) => u.id === id)?.abreviatura || ''
+/** Lo que ya tiene requerimientos se corrige, pero no se quita. */
+const usada = (x) => !!x.id && !!p.value?.usadas?.includes(x.id)
 const sinGuardar = () => editando.value && JSON.stringify(f.value) !== limpio
 
 function poner(data) {
@@ -196,7 +198,7 @@ async function dejarDeEditar() {
                   <div v-if="err(`grupos.${i}.nombre`) || err(`grupos.${i}.partidas`)" class="malo">{{ err(`grupos.${i}.nombre`) || err(`grupos.${i}.partidas`) }}</div>
                 </td>
                 <td class="text-right" data-grupo-total>{{ soles(totalGrupo(g)) }}</td>
-                <td v-if="editando" class="text-center"><el-button link type="danger" :icon="Delete" title="Quitar el grupo" aria-label="Quitar el grupo" @click="quitarGrupo(i)" /></td>
+                <td v-if="editando" class="text-center"><el-button v-if="!g.partidas.some(usada)" link type="danger" :icon="Delete" title="Quitar el grupo" aria-label="Quitar el grupo" @click="quitarGrupo(i)" /></td>
               </tr>
               <tr v-for="(x, j) in g.partidas" :key="x._key" :data-partida="`${i + 1}.${j + 1}`">
                 <td>{{ i + 1 }}.{{ j + 1 }}</td>
@@ -219,13 +221,14 @@ async function dejarDeEditar() {
                   <td class="text-right">{{ x.precio === undefined ? '' : soles(x.precio) }}</td>
                 </template>
                 <td class="text-right" data-partida-total>{{ soles(multiplicar(x.cantidad, x.precio)) }}</td>
-                <td v-if="editando" class="text-center"><el-button link type="danger" :icon="Delete" title="Quitar la partida" aria-label="Quitar la partida" @click="quitarPartida(g, j)" /></td>
+                <td v-if="editando" class="text-center"><el-button v-if="!usada(x)" link type="danger" :icon="Delete" title="Quitar la partida" aria-label="Quitar la partida" @click="quitarPartida(g, j)" /></td>
               </tr>
               <tr v-if="editando"><td></td><td colspan="6"><el-button size="small" link type="primary" :icon="Plus" data-agregar-item @click="g.partidas.push(partidaNueva())">Agregar ítem</el-button></td></tr>
             </tbody>
             <tbody v-if="!f.grupos.length"><tr><td colspan="7" class="py-4 text-center text-gray-500">Todavía no tiene grupos.</td></tr></tbody>
           </table>
         </div>
+        <p v-if="editando && p?.usadas?.length" class="mt-1 text-xs text-gray-500" data-aviso-usadas>Las partidas sin el botón de quitar ya tienen requerimientos: puedes corregirlas, pero no quitarlas.</p>
         <div v-if="err('grupos')" class="malo">{{ err('grupos') }}</div>
         <el-button v-if="editando" class="mt-2" :icon="Plus" data-agregar-grupo @click="f.grupos.push(grupoNuevo())">Agregar grupo</el-button>
 

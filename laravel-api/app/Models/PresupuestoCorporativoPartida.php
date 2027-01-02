@@ -24,6 +24,22 @@ class PresupuestoCorporativoPartida extends Model
         return $this->hasMany(self::class, 'grupo_id')->orderBy('orden');
     }
 
+    public function grupo(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'grupo_id');
+    }
+
+    public function presupuesto(): BelongsTo
+    {
+        return $this->belongsTo(PresupuestoCorporativo::class, 'presupuesto_corporativo_id');
+    }
+
+    /** «1.2»: el orden de su grupo y el suyo. */
+    public function getItemAttribute(): string
+    {
+        return ($this->grupo ? $this->grupo->orden.'.' : '').$this->orden;
+    }
+
     public function unidad(): BelongsTo
     {
         return $this->belongsTo(UnidadMedida::class, 'unidad_medida_id');

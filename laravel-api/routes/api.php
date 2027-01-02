@@ -624,6 +624,7 @@ foreach (['empleado' => ['actor:empleado'], 'staff' => ['actor:staff', 'permissi
         Route::get('/partidas', [MisRequerimientosController::class, 'partidas']);
         Route::get('/gastos', [MisRequerimientosController::class, 'gastos']);
         Route::get('/centros', [MisRequerimientosController::class, 'centros']);
+        Route::get('/corporativos', [MisRequerimientosController::class, 'corporativos']);
         Route::get('/partidas/{partida}', [MisRequerimientosController::class, 'insumos'])->whereNumber('partida');
         Route::get('/', [MisRequerimientosController::class, 'index']);
         Route::post('/', [MisRequerimientosController::class, 'store']);

@@ -72,6 +72,11 @@ export function gastosParaPedir(empleadoId, proyectoId) {
 }
 
 /** Centros de costo adicionales: lo que no está en el presupuesto. { data: [{ id, item, descripcion, unidad, centro_costo, grupo, proyecto, proyecto_nombre }] } */
+/** Las partidas de los presupuestos corporativos aprobados, para la oficina central. */
+export function corporativosParaPedir(empleadoId) {
+  return request({ url: `${base()}/corporativos`, method: 'get', params: { empleado_id: empleadoId } })
+}
+
 export function centrosParaPedir(empleadoId, proyectoId) {
   return request({ url: `${base()}/centros`, method: 'get', params: { empleado_id: empleadoId, proyecto_id: proyectoId || undefined } })
 }

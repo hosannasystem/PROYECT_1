@@ -210,7 +210,7 @@ class RequerimientosProveedorController extends Controller
     {
         $req->load('empresa:id,razon_social,ruc,direccion,correo,telefono');
         $asignaciones = Asignacion::where('requerimiento_envio_id', $envio->id)->where('estado', '<>', Asignacion::RETIRADO)
-            ->with(['item' => fn ($q) => $q->with(['unidadMedida:id,nombre,abreviatura', 'fase:id,nombre,codigo', 'partida.presupuesto.proyecto', 'repartos.partida.presupuesto.proyecto', 'gasto.presupuesto.proyecto', 'centroAdicional.presupuesto.proyecto'])])
+            ->with(['item' => fn ($q) => $q->with(['unidadMedida:id,nombre,abreviatura', 'fase:id,nombre,codigo', 'partida.presupuesto.proyecto', 'repartos.partida.presupuesto.proyecto', 'gasto.presupuesto.proyecto', 'centroAdicional.presupuesto.proyecto', 'partidaCorporativa.grupo', 'partidaCorporativa.presupuesto'])])
             ->get()->sortBy(fn ($a) => $a->item->item)->values();
 
         return [
