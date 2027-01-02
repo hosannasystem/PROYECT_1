@@ -4,7 +4,7 @@ import request from '@/utils/request'
 const base = (quien) => (quien === 'staff' ? '/staff/ingreso-trabajadores' : '/empleado/ingreso-trabajadores')
 const E = '/empleado/ingreso-trabajadores'
 
-/** → { enlaces, cuentas, pendientes, puede_editar } */
+/** → { enlaces, cuentas, pendientes, faltan, puede_editar } */
 export function listarIngreso(quien, proyectoId) {
   return request({ url: base(quien), method: 'get', params: { proyecto_id: proyectoId } })
 }
@@ -17,6 +17,11 @@ export function crearEnlaceTrabajador(proyectoId, nombre, regimen) {
 /** datos: { nombre?, activo? } */
 export function actualizarEnlaceTrabajador(id, datos) {
   return request({ url: `${E}/enlaces/${id}`, method: 'patch', data: datos })
+}
+
+/** El link de un trabajador de la lista (lleva su nombre; el régimen solo se usa si él no tiene uno). */
+export function crearLinkDeTrabajador(proyectoId, trabajadorId, regimen) {
+  return request({ url: `${E}/enlaces`, method: 'post', data: { proyecto_id: proyectoId, trabajador_id: trabajadorId, regimen } })
 }
 
 export function eliminarEnlaceTrabajador(id) {

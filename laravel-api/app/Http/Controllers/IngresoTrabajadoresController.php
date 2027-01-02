@@ -11,6 +11,7 @@ use App\Models\Proyecto;
 use App\Models\Trabajador;
 use App\Services\AccesoTrabajadores;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -35,6 +36,8 @@ class IngresoTrabajadoresController extends Controller
             'enlaces' => $enlaces->map(fn ($e) => $this->paraEnlace($e))->values(),
             'cuentas' => $cuentas->map(fn ($c) => $c->paraLista())->values(),
             'pendientes' => $cuentas->where('estado', 'pendiente')->count(),
+            // Los de la lista que aún no tienen cuenta: les falta su link o registrarse con él.
+            'faltan' => EnlaceTrabajador::faltan($lista),
             'puede_editar' => AccesoTrabajadores::de($request->user())->puedeEditar($lista),
         ]);
     }
@@ -42,10 +45,16 @@ class IngresoTrabajadoresController extends Controller
     public function crearEnlace(Request $request)
     {
         $lista = AccesoTrabajadores::lista($request->user(), (int) $request->input('proyecto_id'), true);
-        $nombre = $this->nombreEnlace($request->input('nombre'));
-        $e = EnlaceTrabajador::crear($lista, $nombre, $request->user(), $this->quien($request, $lista)?->nombre_completo, $this->regimen($request->input('regimen')));
+        // En una transacción: dos clics seguidos no crean dos links del mismo trabajador.
+        [$e, $t] = DB::transaction(function () use ($request, $lista) {
+            $t = $request->filled('trabajador_id') ? $this->faltaLink($lista, $request->input('trabajador_id')) : null;
+            $nombre = $this->nombreEnlace($t ? mb_substr($t->nombre_completo, 0, 100) : $request->input('nombre'));
+            $regimen = $this->regimen($t?->regimen ?? $request->input('regimen'));
 
-        return response()->json(['message' => 'Link creado: cópialo y envíalo a los trabajadores.', 'data' => $this->paraEnlace($e->loadCount('cuentas'))], 201);
+            return [EnlaceTrabajador::crear($lista, $nombre, $request->user(), $this->quien($request, $lista)?->nombre_completo, $regimen, $t?->id), $t];
+        });
+
+        return response()->json(['message' => $t ? "Link de {$t->nombre_completo} creado: cópialo y envíaselo." : 'Link creado: cópialo y envíalo a los trabajadores.', 'data' => $this->paraEnlace($e->loadCount('cuentas'))], 201);
     }
 
     public function actualizarEnlace(Request $request, EnlaceTrabajador $enlace)
@@ -127,6 +136,25 @@ class IngresoTrabajadoresController extends Controller
                 'password_temporal' => $clave,
             ],
         ]);
+    }
+
+    /** El trabajador de la lista al que se le crea su link: que de verdad le falte. */
+    private function faltaLink(Proyecto $lista, $id): Trabajador
+    {
+        $t = is_numeric($id) ? Trabajador::where('proyecto_id', $lista->id)->where('activo', true)->lockForUpdate()->find((int) $id) : null;
+        $falta = $t ? EnlaceTrabajador::faltan($lista)->firstWhere('trabajador_id', $t->id)['falta'] ?? null : null;
+        $error = match (true) {
+            ! $t => 'Ese trabajador no está en la lista de este proyecto o está inactivo.',
+            $falta === 'dni' => 'Ponle primero su DNI en «Trabajadores de obra».',
+            $falta === null => "{$t->nombre_completo} ya tiene su cuenta o su registro por revisar.",
+            $falta !== 'link' => "{$t->nombre_completo} ya tiene su link: cópialo y envíaselo.",
+            default => null,
+        };
+        if ($error) {
+            throw ValidationException::withMessages(['trabajador_id' => [$error]]);
+        }
+
+        return $t;
     }
 
     /** Lista (proyecto) de algo de la empresa del usuario, revisando que la pueda manejar. */
