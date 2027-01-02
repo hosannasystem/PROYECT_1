@@ -34,12 +34,12 @@ class RequerimientoBorrador extends Model
     ];
 
     /** Lo que se guarda de cada ítem (tal como lo dejó el digitador). */
-    public const CAMPOS_ITEM = ['material_id', 'descripcion', 'unidad_medida_id', 'cantidad', 'centro_costo', 'observaciones', 'fase_proyecto_id', 'presupuesto_partida_id', 'presupuesto_gasto_id', 'insumo_clave', 'compra_clave', 'recurso_clave', 'centro_adicional_id'];
+    public const CAMPOS_ITEM = ['material_id', 'descripcion', 'unidad_medida_id', 'cantidad', 'centro_costo', 'observaciones', 'fase_proyecto_id', 'presupuesto_partida_id', 'presupuesto_gasto_id', 'insumo_clave', 'compra_clave', 'recurso_clave', 'centro_adicional_id', 'corporativo_partida_id'];
 
     /** Lo que se guarda de cada partida de un ítem que se pide para varias («partes»). */
     public const CAMPOS_PARTE = ['cantidad', 'centro_costo', 'presupuesto_partida_id', 'insumo_clave', 'compra_clave', 'recurso_clave'];
 
-    private const ENTEROS = ['material_id', 'unidad_medida_id', 'fase_proyecto_id', 'presupuesto_partida_id', 'presupuesto_gasto_id', 'centro_adicional_id'];
+    private const ENTEROS = ['material_id', 'unidad_medida_id', 'fase_proyecto_id', 'presupuesto_partida_id', 'presupuesto_gasto_id', 'centro_adicional_id', 'corporativo_partida_id'];
 
     protected $table = 'requerimiento_borradores';
 

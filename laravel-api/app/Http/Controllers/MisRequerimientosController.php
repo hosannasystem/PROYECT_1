@@ -19,6 +19,7 @@ use App\Services\AprobacionPrecios;
 use App\Services\AprobacionRequerimientos;
 use App\Services\BuscadorMateriales;
 use App\Services\CentrosAdicionales;
+use App\Services\PedidoCorporativo;
 use App\Services\PedidoPorGasto;
 use App\Services\PedidoPorPartida;
 use App\Services\QuienPide;
@@ -37,7 +38,8 @@ use Illuminate\Validation\ValidationException;
  *   los niveles de aprobación copiados del flujo que configuró el gerente.
  * - Ver los suyos y anularlos mientras sigan pendientes de aprobación.
  * - El gerente (actor «staff») también pide, para una obra, lo que dejó para él
- *   en «Quién puede pedir»: su lugar es el área «Gerente general», sin empleado.
+ *   en «Quién puede pedir» y, para la oficina central, lo de sus presupuestos
+ *   corporativos: su lugar es el área «Gerente general», sin empleado.
  */
 class MisRequerimientosController extends Controller
 {
@@ -62,11 +64,13 @@ class MisRequerimientosController extends Controller
                 // DIGITADOR: solo guarda; lo envía uno de sus jefes (misma área y lugar).
                 'digitador' => (bool) $e->digitador,
                 // Producción y Residente cargan a una partida; si el presupuesto es TYM, también los administradores.
-                'usa_partidas' => PedidoPorPartida::leToca($e),
+                'usa_partidas' => ! ($oficina = $e->gerente && $obra === null) && PedidoPorPartida::leToca($e),
                 // Con APUs, además eligen los materiales de la partida.
-                'elige_insumos' => PedidoPorPartida::eligeInsumos($e),
+                'elige_insumos' => ! $oficina && PedidoPorPartida::eligeInsumos($e),
                 // Residente, administrador de obra y administrador corporativo cargan a un gasto general.
-                'usa_gastos' => PedidoPorGasto::leToca($e),
+                'usa_gastos' => ! $oficina && PedidoPorGasto::leToca($e),
+                // Para la oficina central, las partidas de los presupuestos corporativos.
+                'usa_corporativos' => PedidoCorporativo::usa($e),
                 'obliga_cargo' => PedidoPorGasto::obliga($e, false),
                 'centros_de_otras' => CentrosAdicionales::soloDeOtras($e),
                 'obliga_cargo_restringido' => PedidoPorGasto::obliga($e, true),
@@ -129,6 +133,12 @@ class MisRequerimientosController extends Controller
     public function centros(Request $request)
     {
         return response()->json(['data' => CentrosAdicionales::paraPedir($this->lugar($request))]);
+    }
+
+    /** Las partidas de los presupuestos corporativos, para la oficina central (sin precios). */
+    public function corporativos(Request $request)
+    {
+        return response()->json(['data' => PedidoCorporativo::partidas($this->lugar($request))]);
     }
 
     /** Los insumos de una partida (o su complemento): previsto, ya pedido y lo que queda; y sus subcontratos, equipos y herramientas. Solo cantidades. */
@@ -221,6 +231,7 @@ class MisRequerimientosController extends Controller
             'items.*.presupuesto_partida_id' => ['nullable', 'integer'],
             'items.*.presupuesto_gasto_id' => ['nullable', 'integer'],
             'items.*.centro_adicional_id' => ['nullable', 'integer'],
+            'items.*.corporativo_partida_id' => ['nullable', 'integer'],
             'items.*.insumo_clave' => ['nullable', 'string', 'max:330'],
             'items.*.compra_clave' => ['nullable', 'string', 'max:330'],
             'items.*.recurso_clave' => ['nullable', 'string', 'max:345'],
@@ -261,8 +272,8 @@ class MisRequerimientosController extends Controller
             throw ValidationException::withMessages(['empleado_id' => ['En este lugar eres DIGITADOR: guarda el requerimiento y el jefe de tu área lo enviará.']]);
         }
         $empleado = $this->paraObra($empleado, isset($data['proyecto_id']) ? (int) $data['proyecto_id'] : null);
-        if ($empleado->gerente && $empleado->obraDelPedido() === null) {
-            throw ValidationException::withMessages(['proyecto_id' => ['Elige para qué proyecto es.']]);
+        if ($empleado->gerente && $empleado->obraDelPedido() === null && ! PedidoCorporativo::usa($empleado)) {
+            throw ValidationException::withMessages(['proyecto_id' => ['Elige para qué proyecto es. Para la oficina central, primero aprueba un presupuesto corporativo.']]);
         }
         $borrador = null;
         if (! empty($data['borrador_id'])) {
@@ -333,7 +344,7 @@ class MisRequerimientosController extends Controller
                     ]);
                 }
 
-                foreach (PedidoPorPartida::anotarExcesos($items) as $i => $item) {
+                foreach (PedidoCorporativo::anotar(PedidoPorPartida::anotarExcesos($items)) as $i => $item) {
                     $repartos = Arr::pull($item, 'repartos', []);
                     $req->items()->create(['item' => $i + 1] + $item)->repartos()->createMany($repartos);
                 }
@@ -387,6 +398,7 @@ class MisRequerimientosController extends Controller
      * - de un subcontrato, equipo o herramienta del APU: solo se anota a cuál va
      *   (se controla por monto); sin unidad, va con la del APU;
      * - para varias partidas (`partes`): cada una se revisa igual y queda en `repartos`;
+     * - para la oficina central puede ir a una partida de un presupuesto corporativo;
      * - con $obligaCargo, cada uno se carga a una partida, a un gasto general o,
      *   si no está en el presupuesto, a un centro de costo adicional.
      */
@@ -402,6 +414,7 @@ class MisRequerimientosController extends Controller
         $usaPartidas = PedidoPorPartida::usa($lugar);
         $gastos = PedidoPorGasto::validos($lugar, collect($items)->pluck('presupuesto_gasto_id')->filter()->unique()->values());
         $centros = CentrosAdicionales::validos($lugar, collect($items)->pluck('centro_adicional_id')->filter()->unique()->values());
+        $corporativas = PedidoCorporativo::validos($lugar, collect($items)->pluck('corporativo_partida_id')->filter()->unique()->values());
         $partidas = $recursos = $tym = $numeros = [];
         foreach (collect($items)->flatMap(fn ($x) => [$x, ...($x['partes'] ?? [])])->pluck('presupuesto_partida_id')->filter()->unique() as $id) {
             $p = $usaPartidas ? PedidoPorPartida::partida($lugar, (int) $id) : null;
@@ -449,7 +462,16 @@ class MisRequerimientosController extends Controller
             $partes = $item['partes'] ?? [];
             $gasto = (int) ($item['presupuesto_gasto_id'] ?? 0);
             $centro = (int) ($item['centro_adicional_id'] ?? 0);
-            if ($centro && ($gasto || $partes || ! empty($item['presupuesto_partida_id']))) {
+            $corporativa = (int) ($item['corporativo_partida_id'] ?? 0);
+            if ($corporativa && ($centro || $gasto || $partes || ! empty($item['presupuesto_partida_id']))) {
+                $errores["items.$i.cargo"] = ['Elige una partida del presupuesto corporativo u otra cosa, no las dos.'];
+            } elseif ($corporativa && ! $corporativas->contains($corporativa)) {
+                $errores["items.$i.cargo"] = ['Esa partida ya no se puede elegir: su presupuesto no está aprobado o no es para este pedido.'];
+            } elseif ($corporativa) {
+                $fila['corporativo_partida_id'] = $corporativa;
+            } elseif ($lugar->gerente && $lugar->obraDelPedido() === null) {
+                $errores["items.$i.cargo"] = ['Elige a qué partida del presupuesto corporativo va.'];
+            } elseif ($centro && ($gasto || $partes || ! empty($item['presupuesto_partida_id']))) {
                 $errores["items.$i.cargo"] = ['Elige un centro de costo adicional o algo del presupuesto, no los dos.'];
             } elseif ($centro && ! $centros->has($centro)) {
                 $errores["items.$i.cargo"] = ['Ese centro de costo ya no se puede elegir desde este lugar: elige otro.'];

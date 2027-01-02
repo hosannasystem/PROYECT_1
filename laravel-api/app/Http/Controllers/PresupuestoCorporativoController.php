@@ -7,6 +7,7 @@ use App\Models\PresupuestoCorporativo;
 use App\Models\Requerimiento;
 use App\Models\UnidadMedida;
 use App\Models\User;
+use App\Services\PedidoCorporativo;
 use App\Services\PresupuestoCorporativoExcel;
 use App\Services\PresupuestosCorporativos;
 use App\Services\ReporteListadoPdf;
@@ -126,7 +127,11 @@ class PresupuestoCorporativoController extends Controller
 
     private function respuesta(PresupuestoCorporativo $p, CuentaEmpleado|User $actor, int $codigo = 200)
     {
-        return response()->json(['data' => $p->load('grupos.partidas.unidad:id,nombre,abreviatura')->toArray() + [
+        $p->load('grupos.partidas.unidad:id,nombre,abreviatura');
+
+        return response()->json(['data' => $p->toArray() + [
+            // Las partidas que ya tienen requerimientos no se quitan.
+            'usadas' => PedidoCorporativo::usadas($p->grupos->flatMap->partidas->pluck('id')),
             'puedo_editar' => PresupuestosCorporativos::puedeEditar($p, $actor),
             'puedo_eliminar' => PresupuestosCorporativos::puedeEliminar($p, $actor),
             'puedo_decidir' => $p->estado === PresupuestoCorporativo::POR_APROBAR && PresupuestosCorporativos::aprueba($actor),
