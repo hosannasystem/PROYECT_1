@@ -17,6 +17,9 @@ class UnidadMedida extends Model
 
     protected $table = 'unidades_medida';
 
+    /** La de la mano de obra de los presupuestos corporativos. */
+    public const PERSONA = 'PERSONA';
+
     /** Las que trae cada empresa nueva: nombre => abreviatura. Se pueden cambiar. */
     public const INICIALES = [
         'UNIDAD' => 'UND',
@@ -37,6 +40,7 @@ class UnidadMedida extends Model
         'PAR' => 'PAR',
         'PLANCHA' => 'PLN',
         'VARILLA' => 'VAR',
+        self::PERSONA => 'PER',
     ];
 
     /** empresa_id no va aquí: lo fija el sistema. */

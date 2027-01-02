@@ -27,7 +27,7 @@ let mandado = null // lo último que se quiso guardar
 let clave = 0
 
 const ACCIONES = { enviado: 'Enviado al gerente', aprobado: 'Aprobado', devuelto: 'Devuelto', reabierto: 'Reabierto' }
-const partidaNueva = () => ({ _key: ++clave, id: null, nombre: '', unidad_medida_id: null, cantidad: undefined, precio: undefined })
+const partidaNueva = () => ({ _key: ++clave, id: null, nombre: '', tipo_personal: null, unidad_medida_id: null, cantidad: undefined, precio: undefined })
 const grupoNuevo = () => ({ _key: ++clave, id: null, nombre: '', partidas: [partidaNueva()] })
 const totalGrupo = (g) => g.partidas.reduce((s, x) => s + Math.round(multiplicar(x.cantidad, x.precio) * 100), 0) / 100
 const total = computed(() => Math.round(f.value.grupos.reduce((s, g) => s + totalGrupo(g), 0) * 100) / 100)
@@ -50,7 +50,7 @@ function poner(data) {
         codigo: data.codigo, nombre: data.nombre,
         grupos: data.grupos.map((g) => ({
           _key: ++clave, id: g.id, nombre: g.nombre,
-          partidas: g.partidas.map((x) => ({ _key: ++clave, id: x.id, nombre: x.nombre, unidad_medida_id: x.unidad_medida_id, unidad: x.unidad, cantidad: x.cantidad ?? undefined, precio: x.precio ?? undefined })),
+          partidas: g.partidas.map((x) => ({ _key: ++clave, id: x.id, nombre: x.nombre, tipo_personal: x.tipo_personal, unidad_medida_id: x.unidad_medida_id, unidad: x.unidad, cantidad: x.cantidad ?? undefined, precio: x.precio ?? undefined })),
         })),
       }
     : { codigo: '', nombre: '', grupos: [grupoNuevo()] }
@@ -106,7 +106,7 @@ async function guardar(cerrar) {
   ))) return
   const datos = {
     codigo: f.value.codigo, nombre: f.value.nombre, version: p.value?.version, cerrar,
-    grupos: f.value.grupos.map((g) => ({ id: g.id, nombre: g.nombre, partidas: g.partidas.map(({ id, nombre, unidad_medida_id, cantidad, precio }) => ({ id, nombre, unidad_medida_id, cantidad, precio })) })),
+    grupos: f.value.grupos.map((g) => ({ id: g.id, nombre: g.nombre, partidas: g.partidas.map((x) => ({ id: x.id, nombre: x.nombre, tipo_personal: llevaTipo(x) ? x.tipo_personal : null, unidad_medida_id: x.unidad_medida_id, cantidad: x.cantidad, precio: x.precio })) })),
   }
   await hacer(() => guardarCorporativo(p.value?.id, datos), (d) => ({ borrador: `Borrador ${d.codigo} guardado.`, por_aprobar: `Presupuesto ${d.codigo} enviado. Lo aprueba el gerente general.`, aprobado: `Presupuesto ${d.codigo} guardado y aprobado.` })[d.estado])
 }
@@ -137,6 +137,17 @@ async function quitarGrupo(i) {
   if (g.partidas.some((x) => x.nombre) && !(await preguntar(`Se quitará «${g.nombre || 'sin nombre'}» con sus ${g.partidas.length} partidas.`, '¿Quitar el grupo?', 'Quitar'))) return
   f.value.grupos.splice(i, 1)
   errores.value = {}
+}
+// La mano de obra va por persona y dice de qué tipo es; las demás partidas no.
+const TIPOS = ['MAESTRO', 'OFICIAL', 'PEÓN']
+const persona = computed(() => props.unidades.find((u) => u.nombre === 'PERSONA')?.id)
+const esManoDeObra = (x) => /^\s*mano\s+de\s+obra(\s|$|[^\p{L}\p{N}])/iu.test(x.nombre)
+const llevaTipo = (x) => !!persona.value && x.unidad_medida_id === persona.value && esManoDeObra(x)
+const hayTipo = computed(() => f.value.grupos.some((g) => g.partidas.some(llevaTipo)))
+const unidadesPara = (x) => (esManoDeObra(x) ? props.unidades : props.unidades.filter((u) => u.id !== persona.value))
+function alCambiarNombre(x) {
+  if (esManoDeObra(x)) x.unidad_medida_id = x.unidad_medida_id || persona.value || null
+  else if (x.unidad_medida_id === persona.value) x.unidad_medida_id = null
 }
 function quitarPartida(g, j) {
   g.partidas.splice(j, 1)
@@ -196,7 +207,7 @@ async function dejarDeEditar() {
         <div v-else class="mt-3 max-h-[54vh] overflow-auto rounded border border-gray-300 dark:border-gray-700">
           <table class="tabla w-full min-w-[760px] text-sm">
             <thead>
-              <tr><th class="w-14">ÍTEM</th><th>NOMBRE DE PARTIDAS</th><th class="w-28">UNIDAD</th><th class="w-28 !text-right">CANTIDAD</th><th class="w-32 !text-right">PRECIO (CON IGV)</th><th class="w-32 !text-right">PRECIO TOTAL</th><th v-if="editando" class="w-10"></th></tr>
+              <tr><th class="w-14">ÍTEM</th><th>NOMBRE DE PARTIDAS</th><th :class="editando && hayTipo ? 'w-56' : 'w-28'">UNIDAD</th><th class="w-28 !text-right">CANTIDAD</th><th class="w-32 !text-right">PRECIO (CON IGV)</th><th class="w-32 !text-right">PRECIO TOTAL</th><th v-if="editando" class="w-10"></th></tr>
             </thead>
             <tbody v-for="(g, i) in f.grupos" :key="g._key" :data-grupo="i + 1">
               <tr class="grupo">
@@ -212,19 +223,25 @@ async function dejarDeEditar() {
               <tr v-for="(x, j) in g.partidas" :key="x._key" :data-partida="`${i + 1}.${j + 1}`">
                 <td>{{ i + 1 }}.{{ j + 1 }}</td>
                 <template v-if="editando">
-                  <td><el-input v-model="x.nombre" maxlength="200" placeholder="Ejemplo: MANO DE OBRA" data-partida-nombre /><div v-if="err(`grupos.${i}.partidas.${j}.nombre`)" class="malo">{{ err(`grupos.${i}.partidas.${j}.nombre`) }}</div></td>
+                  <td><el-input v-model="x.nombre" maxlength="200" placeholder="Ejemplo: MANO DE OBRA" data-partida-nombre @change="alCambiarNombre(x)" /><div v-if="err(`grupos.${i}.partidas.${j}.nombre`)" class="malo">{{ err(`grupos.${i}.partidas.${j}.nombre`) }}</div></td>
                   <td>
+                    <div class="flex gap-1">
                     <el-select v-model="x.unidad_medida_id" filterable clearable placeholder="Elige" data-unidad>
                       <el-option v-if="x.unidad && !unidadDe(x.unidad.id)" :value="x.unidad.id" :label="x.unidad.abreviatura" />
-                      <el-option v-for="u in unidades" :key="u.id" :value="u.id" :label="u.abreviatura">{{ u.abreviatura }} — {{ u.nombre }}</el-option>
+                      <el-option v-for="u in unidadesPara(x)" :key="u.id" :value="u.id" :label="u.abreviatura">{{ u.abreviatura }} — {{ u.nombre }}</el-option>
                     </el-select>
+                    <el-select v-if="llevaTipo(x)" v-model="x.tipo_personal" placeholder="Tipo" class="!w-[120px] shrink-0" data-tipo>
+                      <el-option v-for="t in TIPOS" :key="t" :value="t" :label="t" />
+                    </el-select>
+                    </div>
+                    <div v-if="err(`grupos.${i}.partidas.${j}.tipo_personal`)" class="malo text-right">{{ err(`grupos.${i}.partidas.${j}.tipo_personal`) }}</div>
                     <div v-if="err(`grupos.${i}.partidas.${j}.unidad_medida_id`)" class="malo">{{ err(`grupos.${i}.partidas.${j}.unidad_medida_id`) }}</div>
                   </td>
                   <td><el-input-number v-model="x.cantidad" :controls="false" :min="0" :max="999999" class="!w-full" data-cantidad /><div v-if="err(`grupos.${i}.partidas.${j}.cantidad`)" class="malo">{{ err(`grupos.${i}.partidas.${j}.cantidad`) }}</div></td>
                   <td><el-input-number v-model="x.precio" :controls="false" :min="0" :max="9999999.99" class="!w-full" data-precio /><div v-if="err(`grupos.${i}.partidas.${j}.precio`)" class="malo">{{ err(`grupos.${i}.partidas.${j}.precio`) }}</div></td>
                 </template>
                 <template v-else>
-                  <td>{{ x.nombre }}</td>
+                  <td>{{ x.nombre }}{{ x.tipo_personal ? ` - ${x.tipo_personal}` : '' }}</td>
                   <td>{{ x.unidad?.abreviatura }}</td>
                   <td class="text-right">{{ x.cantidad?.toLocaleString('en-US', { maximumFractionDigits: 3 }) }}</td>
                   <td class="text-right">{{ x.precio === undefined ? '' : soles(x.precio) }}</td>

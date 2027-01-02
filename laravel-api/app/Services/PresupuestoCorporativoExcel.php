@@ -38,7 +38,7 @@ class PresupuestoCorporativoExcel
             foreach ($g->partidas as $j => $x) {
                 $f++;
                 $texto("A$f", ($i + 1).'.'.($j + 1));
-                $texto("B$f", $x->nombre);
+                $texto("B$f", $x->descripcion);
                 $texto("C$f", $x->unidad?->abreviatura);
                 $h->setCellValue("D$f", $x->cantidad)->setCellValue("E$f", $x->precio)->setCellValue("F$f", "=ROUND(D$f*E$f,2)");
             }
