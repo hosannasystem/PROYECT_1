@@ -131,7 +131,7 @@ onMounted(async () => {
           <el-option value="sin" label="Con material sin partida" />
           <el-option value="otra" label="En otra partida u otro fin" />
         </el-select>
-        <el-date-picker v-model="L.fechas" type="daterange" value-format="YYYY-MM-DD" format="DD/MM/YYYY" range-separator="a" start-placeholder="Desde" end-placeholder="Hasta" style="width: 250px" data-filtro-fechas />
+        <el-date-picker v-model="L.fechas" type="daterange" single-panel value-format="YYYY-MM-DD" format="DD/MM/YYYY" range-separator="a" start-placeholder="Desde" end-placeholder="Hasta" style="width: 250px" data-filtro-fechas />
         <el-input v-model="L.buscar" :prefix-icon="Search" clearable :placeholder="pestana === 'salidas' ? 'N.° de vale, área, material, responsable…' : 'N.° de vale (entrada o salida), responsable…'" style="width: 270px" data-buscar-vale />
         <div class="flex-1" />
         <el-button :icon="Download" :loading="L.descargando" :data-excel="pestana" @click="descargar(pestana)">Excel</el-button>

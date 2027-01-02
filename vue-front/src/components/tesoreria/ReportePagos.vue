@@ -102,7 +102,7 @@ onMounted(() => cargar())
 
     <div class="mb-3 flex flex-wrap items-center gap-2">
       <el-input v-model="filtro.buscar" clearable :maxlength="100" :prefix-icon="Search" placeholder="Buscar por RUC, proveedor, comprobante u operación" class="!w-[26rem] max-w-full" data-buscar @input="buscar" @keyup.enter="cargar()" />
-      <el-date-picker v-model="fechas" type="daterange" value-format="YYYY-MM-DD" format="DD/MM/YYYY" range-separator="a" start-placeholder="Desde" end-placeholder="Hasta" :clearable="false" class="!w-64 !grow-0" @change="cargar()" />
+      <el-date-picker v-model="fechas" type="daterange" single-panel value-format="YYYY-MM-DD" format="DD/MM/YYYY" range-separator="a" start-placeholder="Desde" end-placeholder="Hasta" :clearable="false" class="!w-64 !grow-0" @change="cargar()" />
       <el-button-group>
         <el-button data-atajo="mes" @click="atajo(0)">Este mes</el-button>
         <el-button data-atajo="anterior" @click="atajo(1)">Mes anterior</el-button>

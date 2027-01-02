@@ -169,7 +169,7 @@ defineExpose({ cargar })
       <el-select v-model="filtros.tipo_requerimiento_id" clearable placeholder="Tipo" class="!w-40">
         <el-option v-for="t in op.tipos" :key="t.id" :label="t.nombre" :value="t.id" />
       </el-select>
-      <div class="w-64"><el-date-picker v-model="filtros.fechas" type="daterange" value-format="YYYY-MM-DD" format="DD/MM/YYYY" start-placeholder="Desde" end-placeholder="Hasta" range-separator="a" style="width: 100%" /></div>
+      <div class="w-64"><el-date-picker v-model="filtros.fechas" type="daterange" single-panel value-format="YYYY-MM-DD" format="DD/MM/YYYY" start-placeholder="Desde" end-placeholder="Hasta" range-separator="a" style="width: 100%" /></div>
     </div>
 
     <div class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 overflow-hidden">

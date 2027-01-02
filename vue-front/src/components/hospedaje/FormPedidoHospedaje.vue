@@ -120,7 +120,7 @@ async function guardar() {
           <el-select v-model="f.proveedor_id" filterable :disabled="empezo" class="w-full" placeholder="Elige el proveedor" data-proveedor><el-option v-for="p in proveedores" :key="p.id" :value="p.id" :label="`${p.razon_social} · ${p.ruc}`" /></el-select>
         </el-form-item>
         <el-form-item :label="noches ? `Primera y última noche (${noches} ${noches === 1 ? 'noche' : 'noches'})` : 'Primera y última noche'" :error="demasiadas ? `Un pedido va hasta ${maxNoches} noches.` : err('desde', 'hasta')">
-          <el-date-picker v-model="f.fechas" type="daterange" value-format="YYYY-MM-DD" format="DD/MM/YYYY" start-placeholder="Primera" end-placeholder="Última" class="!w-full" data-fechas />
+          <el-date-picker v-model="f.fechas" type="daterange" single-panel value-format="YYYY-MM-DD" format="DD/MM/YYYY" start-placeholder="Primera" end-placeholder="Última" class="!w-full" data-fechas />
         </el-form-item>
         <el-form-item label="Fase" :error="err('fase_proyecto_id')">
           <el-select v-model="f.fase_proyecto_id" class="w-full" placeholder="Elige" data-fase><el-option v-for="x in fases" :key="x.id" :value="x.id" :label="`${x.codigo} — ${x.nombre}`" /></el-select>

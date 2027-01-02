@@ -132,7 +132,7 @@ const aLaDerecha = (c) => (['numero', 'minutos'].includes(c.clase) ? 'text-right
         <el-option v-for="e in delReporte" :key="e.id" :value="e.id" :label="`${e.codigo} — ${e.nombre}${e.activo ? '' : ' (ya no está activo)'}`" />
       </el-select>
       <div v-if="conFechas" class="w-full sm:w-72" data-campo="fechas">
-        <el-date-picker v-model="fechas" type="daterange" format="DD/MM/YYYY" value-format="YYYY-MM-DD" start-placeholder="Desde" end-placeholder="Hasta" :clearable="reporte === 'historial'" unlink-panels class="!w-full" @change="cargar" />
+        <el-date-picker v-model="fechas" type="daterange" single-panel format="DD/MM/YYYY" value-format="YYYY-MM-DD" start-placeholder="Desde" end-placeholder="Hasta" :clearable="reporte === 'historial'" unlink-panels class="!w-full" @change="cargar" />
       </div>
       <template v-if="hayDatos">
         <el-button type="success" plain :loading="bajando === 'pdf'" :disabled="!!bajando" data-boton="pdf" @click="descargar('pdf')">Descargar en PDF</el-button>

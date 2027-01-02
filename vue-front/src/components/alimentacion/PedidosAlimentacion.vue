@@ -116,7 +116,7 @@ onMounted(() => {
     <div class="mb-3 flex flex-wrap items-center gap-2">
       <el-input v-model="filtro.buscar" clearable :prefix-icon="Search" placeholder="Buscar número, proveedor, área o persona" class="!w-96 max-w-full" data-buscar @input="buscar" />
       <el-select v-if="(datos?.proyectos.length || 0) > 1" v-model="filtro.proyecto_id" clearable placeholder="Todas las obras" class="!w-52" data-filtro="proyecto" @change="cargar()"><el-option v-for="p in datos.proyectos" :key="p.id" :value="p.id" :label="`${p.codigo} — ${p.nombre}`" /></el-select>
-      <div><el-date-picker v-model="filtro.fechas" type="daterange" value-format="YYYY-MM-DD" format="DD/MM/YYYY" start-placeholder="Desde" end-placeholder="Hasta" class="!w-64" @change="cargar()" /></div>
+      <div><el-date-picker v-model="filtro.fechas" type="daterange" single-panel value-format="YYYY-MM-DD" format="DD/MM/YYYY" start-placeholder="Desde" end-placeholder="Hasta" class="!w-64" @change="cargar()" /></div>
       <el-select v-model="filtro.rol" clearable placeholder="Todos los roles" class="!w-40" data-filtro="rol" @change="cargar()"><el-option v-for="(x, k) in ESTADO_ROL" :key="k" :value="k" :label="x[0]" /></el-select>
       <el-checkbox v-model="filtro.sin_conformidad" data-sin-conformidad @change="cargar()">Falta conformidad</el-checkbox>
       <el-checkbox v-model="filtro.anulados" data-anulados @change="cargar()">Ver anulados</el-checkbox>

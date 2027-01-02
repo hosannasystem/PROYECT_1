@@ -146,7 +146,7 @@ async function verCambios(a) {
 
       <div class="flex flex-wrap items-center gap-2 mb-3" data-filtros>
         <el-input v-model="filtros.buscar" clearable maxlength="200" :prefix-icon="Search" placeholder="Nombre o DNI" class="!w-56" data-filtro="buscar" />
-        <div class="w-64"><el-date-picker v-model="filtros.fechas" type="daterange" value-format="YYYY-MM-DD" format="DD/MM/YYYY" range-separator="a" start-placeholder="Desde" end-placeholder="Hasta" style="width: 100%" data-filtro="fechas" /></div>
+        <div class="w-64"><el-date-picker v-model="filtros.fechas" type="daterange" single-panel value-format="YYYY-MM-DD" format="DD/MM/YYYY" range-separator="a" start-placeholder="Desde" end-placeholder="Hasta" style="width: 100%" data-filtro="fechas" /></div>
         <el-select v-model="filtros.indicador_id" clearable placeholder="Indicador" class="!w-48" data-filtro="indicador">
           <el-option v-for="i in op.indicadores" :key="i.id" :value="i.id" :label="i.activo ? i.nombre : `${i.nombre} (inactivo)`" />
         </el-select>

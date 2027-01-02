@@ -344,7 +344,7 @@ onMounted(cargar)
         <el-radio-button v-for="([texto], k) in FILTROS" :key="k" :value="k" :data-filtro="k || 'todos'">{{ texto }} ({{ cuantos[k] }})</el-radio-button>
       </el-radio-group>
       <el-checkbox v-if="pendientes" v-model="agrupar" size="small" border data-agrupar>Agrupar por proveedor</el-checkbox>
-      <el-date-picker v-else v-model="fechas" type="daterange" size="small" value-format="YYYY-MM-DD" format="DD/MM/YYYY" range-separator="a" start-placeholder="Pagado desde" end-placeholder="hasta" :shortcuts="ATAJOS" unlink-panels class="!w-64 !grow-0" @change="desdeElInicio" />
+      <el-date-picker v-else v-model="fechas" type="daterange" single-panel size="small" value-format="YYYY-MM-DD" format="DD/MM/YYYY" range-separator="a" start-placeholder="Pagado desde" end-placeholder="hasta" :shortcuts="ATAJOS" unlink-panels class="!w-64 !grow-0" @change="desdeElInicio" />
       <el-select v-model="tipo" clearable size="small" placeholder="Todos los comprobantes" class="!w-52" :value-on-clear="''" data-tipo-comprobante @change="desdeElInicio">
         <el-option value="" label="Todos los comprobantes" />
         <el-option v-for="t in tipos" :key="t" :value="t" :label="t" />

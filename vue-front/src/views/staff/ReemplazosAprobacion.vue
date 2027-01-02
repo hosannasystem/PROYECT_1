@@ -191,7 +191,7 @@ onMounted(cargar)
         <el-form-item label="Días de ausencia (desde – hasta)" :error="errores.fechas">
           <el-date-picker
             v-model="form.fechas"
-            type="daterange"
+            type="daterange" single-panel
             value-format="YYYY-MM-DD"
             format="DD/MM/YYYY"
             start-placeholder="Desde"

@@ -129,7 +129,7 @@ onMounted(cargar)
         <el-option value="proyecto" label="Solo de proyectos" />
         <el-option value="corporativo" label="Solo corporativos" />
       </el-select>
-      <el-date-picker v-model="rango" type="daterange" size="small" value-format="YYYY-MM-DD" format="DD/MM/YYYY" class="!w-64"
+      <el-date-picker v-model="rango" type="daterange" single-panel size="small" value-format="YYYY-MM-DD" format="DD/MM/YYYY" class="!w-64"
         range-separator="a" start-placeholder="Enviado desde" end-placeholder="hasta" data-rango @change="filtrar" />
       <el-input v-model="buscar" :prefix-icon="Search" clearable size="small" class="!w-80" data-buscar
         placeholder="Comprobante, n.º de orden, proveedor, RUC o proyecto" @input="buscarLuego" @clear="filtrar" />

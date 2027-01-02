@@ -114,7 +114,7 @@ async function empezar(e) {
         <el-tab-pane name="todos" label="Todos">
           <div class="flex flex-wrap gap-2 mb-3">
             <el-select v-model="proyectoId" class="!w-full sm:!w-80" data-proyecto @change="cargarProyecto"><el-option v-for="p in op.proyectos" :key="p.id" :value="p.id" :label="`${p.codigo} — ${p.nombre}`" /></el-select>
-            <el-date-picker v-model="rango" type="daterange" format="DD/MM/YYYY" value-format="YYYY-MM-DD" :clearable="false" start-placeholder="Desde" end-placeholder="Hasta" class="!w-full sm:!w-72" />
+            <el-date-picker v-model="rango" type="daterange" single-panel format="DD/MM/YYYY" value-format="YYYY-MM-DD" :clearable="false" start-placeholder="Desde" end-placeholder="Hasta" class="!w-full sm:!w-72" />
             <el-select v-model="situacion" clearable placeholder="Todas las situaciones" class="!w-full sm:!w-52" data-filtro="situacion">
               <el-option v-for="[v, t] in [['sin_terminar', 'Sin terminar'], ['por_aceptar', 'Por aceptar'], ['observado', 'Observado'], ['por_aprobar', 'Por aprobar'], ['aprobado', 'Aprobado']]" :key="v" :value="v" :label="t" />
             </el-select>

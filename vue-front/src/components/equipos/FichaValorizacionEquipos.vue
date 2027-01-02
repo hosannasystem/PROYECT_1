@@ -170,7 +170,7 @@ const CAJA = 'rounded-xl border border-gray-200 dark:border-gray-700 bg-white da
       </div>
       <div v-if="editar" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div class="sm:col-span-2">Periodo valorizado
-          <el-date-picker v-model="periodo" type="daterange" format="DD/MM/YYYY" value-format="YYYY-MM-DD" start-placeholder="Desde" end-placeholder="Hasta" :clearable="false" unlink-panels class="!w-full" data-campo="periodo" />
+          <el-date-picker v-model="periodo" type="daterange" single-panel format="DD/MM/YYYY" value-format="YYYY-MM-DD" start-placeholder="Desde" end-placeholder="Hasta" :clearable="false" unlink-panels class="!w-full" data-campo="periodo" />
           <p v-if="errores.desde || errores.hasta" class="text-xs text-red-600" data-error>{{ errores.desde || errores.hasta }}</p>
         </div>
         <div>Fecha

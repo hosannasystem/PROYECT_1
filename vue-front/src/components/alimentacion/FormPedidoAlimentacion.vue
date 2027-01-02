@@ -115,7 +115,7 @@ async function guardar() {
           <el-select v-model="f.proveedor_id" filterable class="w-full" placeholder="Elige el proveedor" data-proveedor><el-option v-for="p in proveedores" :key="p.id" :value="p.id" :label="`${p.razon_social} · ${p.ruc}`" /></el-select>
         </el-form-item>
         <el-form-item label="Desde qué día hasta qué día" :error="demasiados ? `Un pedido va hasta ${maxDias} días.` : err('desde', 'hasta')">
-          <el-date-picker v-model="f.fechas" type="daterange" value-format="YYYY-MM-DD" format="DD/MM/YYYY" start-placeholder="Desde" end-placeholder="Hasta" class="!w-full" data-fechas />
+          <el-date-picker v-model="f.fechas" type="daterange" single-panel value-format="YYYY-MM-DD" format="DD/MM/YYYY" start-placeholder="Desde" end-placeholder="Hasta" class="!w-full" data-fechas />
         </el-form-item>
         <el-form-item label="Fase" :error="err('fase_proyecto_id')">
           <el-select v-model="f.fase_proyecto_id" class="w-full" placeholder="Elige" data-fase><el-option v-for="x in fases" :key="x.id" :value="x.id" :label="`${x.codigo} — ${x.nombre}`" /></el-select>
