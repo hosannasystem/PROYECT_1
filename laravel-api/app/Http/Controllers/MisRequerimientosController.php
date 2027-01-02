@@ -7,6 +7,7 @@ use App\Models\Empleado;
 use App\Models\FaseProyecto;
 use App\Models\FlujoAprobacion;
 use App\Models\Material;
+use App\Models\Proyecto;
 use App\Models\Requerimiento;
 use App\Models\RequerimientoAprobacion;
 use App\Models\RequerimientoBorrador;
@@ -42,14 +43,14 @@ class MisRequerimientosController extends Controller
         $cuenta = $this->cuenta($request);
         $empresaId = $cuenta->empresa_id;
 
-        $lugares = $this->lugares($cuenta)->map(function (Empleado $e) use ($empresaId) {
-            $flujo = FlujoAprobacion::paraRequerimiento($empresaId, $e->proyecto_id);
+        $datos = function (Empleado $e, ?Proyecto $obra) use ($empresaId) {
+            $flujo = FlujoAprobacion::paraRequerimiento($empresaId, $obra?->id);
 
             return [
                 'empleado_id' => $e->id,
                 'area' => $e->area?->nombre,
                 'codigo_area' => $e->area?->codigo,
-                'proyecto' => $e->proyecto ? ['id' => $e->proyecto->id, 'codigo' => $e->proyecto->codigo, 'nombre' => $e->proyecto->nombre] : null,
+                'proyecto' => $obra?->only(['id', 'codigo', 'nombre']),
                 // Quién aprobará (para mostrarlo antes de enviar).
                 'aprobadores' => $flujo ? $flujo->niveles()->with('area:id,nombre')->get()->map(fn ($n) => $n->area->nombre)->all() : [],
                 // DIGITADOR: solo guarda; lo envía uno de sus jefes (misma área y lugar).
@@ -69,7 +70,17 @@ class MisRequerimientosController extends Controller
                 'pide_restringidos' => PedidoPorGasto::esAdministradorCorporativo($e),
                 'jefes' => $e->digitador ? RequerimientoBorrador::jefesDe($e)->pluck('nombre_completo')->values() : [],
             ];
-        })->values();
+        };
+        // El administrador corporativo elige si pide para la oficina central o para una obra: lo que cambia con cada una.
+        $obras = Proyecto::where('empresa_id', $empresaId)->where('estado', '<>', 'terminado')->orderBy('codigo')->get(['id', 'codigo', 'nombre']);
+        $lugares = $this->lugares($cuenta)->map(fn (Empleado $e) => $datos($e, $e->proyecto) + [
+            'obras' => $e->digitador || ! PedidoPorGasto::esAdministradorCorporativo($e) ? [] : $obras->map(function (Proyecto $o) use ($e, $datos) {
+                $para = clone $e;
+                $para->paraProyectoId = $o->id;
+
+                return $datos($para, $o);
+            })->all(),
+        ])->values();
 
         return response()->json([
             'lugares' => $lugares,
@@ -126,9 +137,26 @@ class MisRequerimientosController extends Controller
 
     private function lugar(Request $request): Empleado
     {
-        $request->validate(['empleado_id' => ['required', 'integer']]);
+        $request->validate(['empleado_id' => ['required', 'integer'], 'proyecto_id' => ['nullable', 'integer']]);
         $lugar = $this->lugares($this->cuenta($request))->firstWhere('id', (int) $request->query('empleado_id'));
         abort_unless($lugar, 404, 'Ese lugar de trabajo no es tuyo o ya no está activo.');
+
+        return $this->paraObra($lugar, $request->integer('proyecto_id') ?: null);
+    }
+
+    /** El administrador corporativo puede pedir para una obra; los demás, solo para la suya. */
+    private function paraObra(Empleado $lugar, ?int $obra): Empleado
+    {
+        if ($obra === null || $obra === $lugar->proyecto_id) {
+            return $lugar;
+        }
+        if (! PedidoPorGasto::esAdministradorCorporativo($lugar)) {
+            throw ValidationException::withMessages(['proyecto_id' => ['Desde este lugar no se pide para otra obra.']]);
+        }
+        if (! Proyecto::where('empresa_id', $lugar->empresa_id)->where('estado', '<>', 'terminado')->whereKey($obra)->exists()) {
+            throw ValidationException::withMessages(['proyecto_id' => ['Esa obra no existe o ya terminó: elige otra.']]);
+        }
+        $lugar->paraProyectoId = $obra;
 
         return $lugar;
     }
@@ -174,6 +202,7 @@ class MisRequerimientosController extends Controller
 
         $data = $request->validate([
             'empleado_id' => ['required', 'integer'],
+            'proyecto_id' => ['nullable', 'integer'], // el administrador corporativo, para una obra
             'tipo_requerimiento_id' => ['required', 'integer'],
             'items' => ['required', 'array', 'min:1', 'max:'.self::MAXIMO_ITEMS],
             'items.*.material_id' => ['nullable', 'integer'],
@@ -225,6 +254,7 @@ class MisRequerimientosController extends Controller
         if ($empleado->digitador) {
             throw ValidationException::withMessages(['empleado_id' => ['En este lugar eres DIGITADOR: guarda el requerimiento y el jefe de tu área lo enviará.']]);
         }
+        $empleado = $this->paraObra($empleado, isset($data['proyecto_id']) ? (int) $data['proyecto_id'] : null);
         $borrador = null;
         if (! empty($data['borrador_id'])) {
             $borrador = RequerimientoBorrador::where('empresa_id', $empresaId)->find((int) $data['borrador_id']);
@@ -242,7 +272,11 @@ class MisRequerimientosController extends Controller
             throw ValidationException::withMessages(['tipo_requerimiento_id' => ["Los requerimientos de {$tipo->nombre} los hace el administrador corporativo."]]);
         }
 
-        $flujo = FlujoAprobacion::paraRequerimiento($empresaId, $empleado->proyecto_id);
+        if ($tipo->clase === TipoRequerimiento::RESTRINGIDO && $empleado->obraDelPedido() === null) {
+            throw ValidationException::withMessages(['proyecto_id' => ["El requerimiento de {$tipo->nombre} es para un proyecto: elige cuál."]]);
+        }
+
+        $flujo = FlujoAprobacion::paraRequerimiento($empresaId, $empleado->obraDelPedido());
         $niveles = $flujo ? $flujo->niveles()->get() : collect();
         if ($niveles->isEmpty()) {
             throw ValidationException::withMessages(['empleado_id' => ['El gerente aún no configuró quién aprueba estos requerimientos. Avísale.']]);
@@ -264,7 +298,7 @@ class MisRequerimientosController extends Controller
                 $req->forceFill([
                     'empresa_id' => $empresaId,
                     'area_id' => $area->id,
-                    'proyecto_id' => $empleado->proyecto_id,
+                    'proyecto_id' => $empleado->obraDelPedido(),
                     'tipo_requerimiento_id' => $tipo->id,
                     'empleado_id' => $empleado->id,
                     'correlativo' => Requerimiento::siguienteCorrelativo($area->id, (int) $hoy->year),

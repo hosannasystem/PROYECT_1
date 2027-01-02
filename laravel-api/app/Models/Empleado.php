@@ -56,6 +56,15 @@ class Empleado extends Model
         });
     }
 
+    /** La obra que el administrador corporativo eligió para este pedido (no se guarda). */
+    public ?int $paraProyectoId = null;
+
+    /** La obra para la que pide: la elegida o la suya. Null: la oficina central. */
+    public function obraDelPedido(): ?int
+    {
+        return $this->paraProyectoId ?? $this->proyecto_id;
+    }
+
     public function proyecto(): BelongsTo
     {
         return $this->belongsTo(Proyecto::class);

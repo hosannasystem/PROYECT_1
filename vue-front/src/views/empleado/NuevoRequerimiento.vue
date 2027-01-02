@@ -47,7 +47,14 @@ const filas = ref([])
 const errores = ref({}) // { campo | `items.N.campo`: mensaje }
 let clave = 1
 
-const lugar = computed(() => op.value.lugares.find((l) => l.empleado_id === empleadoId.value))
+const suLugar = computed(() => op.value.lugares.find((l) => l.empleado_id === empleadoId.value))
+/** El administrador corporativo elige para quién es: la oficina central («corporativo») o una obra («proyecto»). */
+const eligePara = computed(() => !!suLugar.value?.obras?.length)
+const para = ref('corporativo')
+const obraId = ref(null)
+const obra = computed(() => (eligePara.value && para.value === 'proyecto' ? suLugar.value.obras.find((o) => o.proyecto.id === obraId.value) : null))
+const faltaObra = computed(() => eligePara.value && para.value === 'proyecto' && !obra.value)
+const lugar = computed(() => obra.value || suLugar.value)
 const tipo = computed(() => op.value.tipos.find((t) => t.id === tipoId.value))
 const esMaterial = computed(() => tipo.value?.clase === 'material')
 const esRestringido = computed(() => tipo.value?.clase === 'restringido') // alimentación, hospedaje
@@ -109,20 +116,20 @@ watch(lugar, async (l) => {
   partidas.value = gastos.value = centros.value = []
   if (!l) return
   const [p, g] = await Promise.all([
-    l.usa_partidas ? partidasParaPedir(l.empleado_id).catch(() => null) : { data: [] },
-    l.usa_gastos ? gastosParaPedir(l.empleado_id).catch(() => null) : { data: [] },
+    l.usa_partidas ? partidasParaPedir(l.empleado_id, obra.value?.proyecto.id).catch(() => null) : { data: [] },
+    l.usa_gastos ? gastosParaPedir(l.empleado_id, obra.value?.proyecto.id).catch(() => null) : { data: [] },
     leerCentros(),
   ])
-  if (l.empleado_id !== empleadoId.value) return
+  if (l !== lugar.value) return
   if (!p || !g) ElMessage.error('No se pudieron cargar las partidas o los gastos generales. Vuelve a abrir la página.')
   partidas.value = p?.data || []
   gastos.value = g?.data || []
 })
 /** También al abrir la lista: el administrador puede acabar de crear el que faltaba. */
 async function leerCentros() {
-  const id = empleadoId.value
-  const r = await centrosParaPedir(id).catch(() => null)
-  if (r && id === empleadoId.value) centros.value = r.data
+  const l = lugar.value
+  const r = await centrosParaPedir(l.empleado_id, obra.value?.proyecto.id).catch(() => null)
+  if (r && l === lugar.value) centros.value = r.data
 }
 function cargarA(f, valor) {
   desenlazar(f)
@@ -196,6 +203,11 @@ async function leerInsumos() {
 function alCambiarLugar() {
   filas.value.forEach(desenlazar)
   if (!tipos.value.some((t) => t.id === tipoId.value)) tipoId.value = null
+}
+function alCambiarPara() {
+  filas.value.forEach(desenlazar)
+  delete errores.value.proyecto_id
+  if (para.value === 'proyecto' && suLugar.value.obras.length === 1) obraId.value = suLugar.value.obras[0].proyecto.id
 }
 
 async function cargar() {
@@ -334,6 +346,11 @@ const unidadTexto = (id) => op.value.unidades.find((u) => u.id === id)?.nombre |
 const unidadDe = (f) => f._material?.unidad || unidadTexto(insumoDe(f) ? insumoDe(f).unidad_medida_id : f.unidad_medida_id) || insumoDe(f)?.compra_unidad || '—'
 
 function alCambiarTipo() {
+  // Alimentación y hospedaje son para el personal de una obra.
+  if (esRestringido.value && eligePara.value && para.value !== 'proyecto') {
+    para.value = 'proyecto'
+    alCambiarPara()
+  }
   // En servicios todo se escribe a mano.
   if (!esMaterial.value) filas.value.forEach((f) => ((f.insumo_clave || f.partes.length) && desenlazar(f), f.modo === 'catalogo' && cambiarModo(f, 'mano')))
   else filas.value.forEach((f) => !f.descripcion && !f.material_id && (f.modo = 'catalogo'))
@@ -373,6 +390,10 @@ async function guardar() {
     filas.value = juntas
     return ElMessageBox.alert('Había ítems con el mismo material para distintas partidas. Los juntamos en un solo ítem, con lo que necesita cada partida: revisa el total y vuelve a enviar.', 'Materiales iguales', { confirmButtonText: 'Revisar' }).catch(() => {})
   }
+  if (faltaObra.value) {
+    errores.value = { proyecto_id: 'Elige el proyecto.' }
+    return ElMessage.warning('Elige para qué proyecto es el requerimiento.')
+  }
   const enviar = filas.value.filter((f) => !filaVacia(f))
   if (!enviar.length) {
     errores.value = { items: 'Agrega al menos un ítem.' }
@@ -399,7 +420,7 @@ async function guardar() {
   }
   guardando.value = true
   try {
-    const { data } = await crearRequerimiento({ empleado_id: empleadoId.value, tipo_requerimiento_id: tipoId.value, items: enviar.map(paraApi), ...(guardadoAbierto.value ? { borrador_id: guardadoAbierto.value.id } : {}) })
+    const { data } = await crearRequerimiento({ empleado_id: empleadoId.value, proyecto_id: obra.value?.proyecto.id, tipo_requerimiento_id: tipoId.value, items: enviar.map(paraApi), ...(guardadoAbierto.value ? { borrador_id: guardadoAbierto.value.id } : {}) })
     guardado.value = true
     ElMessage.success(`Requerimiento ${data.numero} enviado.`)
     router.push({ name: 'empleado-mis-requerimientos', query: { ver: data.id } })
@@ -465,13 +486,26 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
       <el-alert v-if="!soloVer && sinConformidad" type="warning" show-icon :closable="false" data-aviso="sin-conformidad" :title="`${sinConformidad} Todavía no puedes enviar este requerimiento.`" />
       <!-- Cabecera -->
       <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-4">
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="grid grid-cols-1 gap-4" :class="eligePara ? 'md:grid-cols-2' : 'md:grid-cols-3'">
           <div>
             <div class="etiqueta">Pido desde (área y lugar)</div>
             <el-select v-model="empleadoId" placeholder="Elige" class="w-full" :disabled="!!guardadoAbierto" :class="{ 'con-error': errores.empleado_id }" @change="alCambiarLugar">
               <el-option v-for="l in lugaresElegibles" :key="l.empleado_id" :label="textoLugar(l)" :value="l.empleado_id" />
             </el-select>
             <div v-if="errores.empleado_id" class="msg-error">{{ errores.empleado_id }}</div>
+          </div>
+          <div v-if="eligePara" data-para>
+            <div class="etiqueta">Requerimiento para</div>
+            <div class="flex flex-wrap items-center gap-2">
+              <el-radio-group v-model="para" :disabled="soloVer" @change="alCambiarPara">
+                <el-radio-button value="corporativo" :disabled="esRestringido" data-para-corporativo>Corporativo</el-radio-button>
+                <el-radio-button value="proyecto" data-para-proyecto>Proyecto</el-radio-button>
+              </el-radio-group>
+              <el-select v-if="para === 'proyecto'" v-model="obraId" filterable placeholder="Elige el proyecto" class="min-w-[160px] flex-1" :disabled="soloVer" :class="{ 'con-error': errores.proyecto_id }" data-obra @change="alCambiarPara">
+                <el-option v-for="o in suLugar.obras" :key="o.proyecto.id" :label="`${o.proyecto.codigo} — ${o.proyecto.nombre}`" :value="o.proyecto.id" />
+              </el-select>
+            </div>
+            <div v-if="errores.proyecto_id" class="msg-error">{{ errores.proyecto_id }}</div>
           </div>
           <div>
             <div class="etiqueta">Tipo de requerimiento</div>
@@ -492,15 +526,16 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
           </div>
         </div>
         <div v-if="lugar" class="mt-3 text-sm text-gray-600 dark:text-gray-300 flex flex-wrap gap-x-6 gap-y-1">
-          <span><strong>Requerimiento:</strong> {{ lugar.proyecto ? 'PROYECTO' : 'CORPORATIVO' }}</span>
+          <span><strong>Requerimiento:</strong> {{ lugar.proyecto || faltaObra ? 'PROYECTO' : 'CORPORATIVO' }}</span>
           <span v-if="lugar.proyecto"><strong>Proyecto:</strong> {{ lugar.proyecto.codigo }} — {{ lugar.proyecto.nombre }}</span>
           <span><strong>Área:</strong> {{ lugar.area }} ({{ formato(lugar.codigo_area) }})</span>
           <span v-if="guardadoAbierto"><strong>Digitado por:</strong> {{ guardadoAbierto.empleado_nombre }}</span>
-          <span v-if="lugar.aprobadores.length"><strong>Aprueba:</strong> {{ lugar.aprobadores.join(' → ') }}</span>
+          <span v-if="faltaObra">Elige el proyecto para ver quién aprueba.</span>
+          <span v-else-if="lugar.aprobadores.length"><strong>Aprueba:</strong> {{ lugar.aprobadores.join(' → ') }}</span>
           <span v-else class="text-red-500">El gerente aún no configuró quién aprueba: no se podrá enviar.</span>
         </div>
         <div v-if="tipo" class="mt-1 text-xs text-gray-500">
-          {{ porPartida && !esMaterial ? 'Servicios: usa «Elegir por partida» para los subcontratos y los equipos alquilados que están en el presupuesto. Lo que agregues aparte, dinos en «Cargar a» a qué va.' : porPartida ? 'Materiales: usa «Elegir por partida» para pedir lo que está en el presupuesto. Si el mismo material es para varias partidas, sale en un solo ítem. Lo que agregues aparte, dinos en «Cargar a» a qué va.' : esMaterial ? 'Materiales: elige cada ítem del catálogo o escríbelo a mano si no está.' : esRestringido ? 'Escribe cada ítem a mano y elige en «Cargar a» la obra y su gasto general (o, si es TYM, su fila del costo directo).' : 'Servicios: escribe cada ítem a mano.' }}
+          {{ porPartida && !esMaterial ? 'Servicios: usa «Elegir por partida» para los subcontratos y los equipos alquilados que están en el presupuesto. Lo que agregues aparte, dinos en «Cargar a» a qué va.' : porPartida ? 'Materiales: usa «Elegir por partida» para pedir lo que está en el presupuesto. Si el mismo material es para varias partidas, sale en un solo ítem. Lo que agregues aparte, dinos en «Cargar a» a qué va.' : esMaterial ? 'Materiales: elige cada ítem del catálogo o escríbelo a mano si no está.' : esRestringido ? 'Escribe cada ítem a mano y elige en «Cargar a» el gasto general de la obra (o, si es TYM, su fila del costo directo).' : 'Servicios: escribe cada ítem a mano.' }}
         </div>
       </section>
 
