@@ -65,6 +65,7 @@ class TrabajadorController extends Controller
             'regimenes' => collect(FichaTrabajador::REGIMENES)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             'tipos' => collect(Trabajador::TIPOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             'categorias' => RrhhConfiguracion::categorias($request->user()->empresa_id),
+            'cargos' => RrhhConfiguracion::cargos($request->user()->empresa_id),
             'roosters' => RrhhConfiguracion::roosters($request->user()->empresa_id),
             // Quiénes usan «Estado de personal».
             'operadores' => collect(EstadoPersonal::TIPOS_OPERADOR)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
@@ -330,7 +331,7 @@ class TrabajadorController extends Controller
                 $t = mb_strtoupper(Str::ascii($texto($i, $f)));
                 if (str_starts_with($t, 'COD')) {
                     $c['codigo'] ??= $i;
-                } elseif (str_starts_with($t, 'NOMBRE') || str_starts_with($t, 'APELLIDO') || str_starts_with($t, 'TRABAJADOR')) {
+                } elseif (str_starts_with($t, 'NOMBRE') || str_starts_with($t, 'APELLIDO') || (str_starts_with($t, 'TRABAJADOR') && ! str_starts_with($t, 'TRABAJADORES DE OBRA'))) { // ese es el título de la hoja que descarga el sistema
                     $c['nombre_completo'] ??= $i;
                 } elseif (str_starts_with($t, 'DNI') || str_starts_with($t, 'DOCUMENTO')) {
                     $c['dni'] ??= $i;

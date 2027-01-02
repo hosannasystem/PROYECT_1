@@ -45,6 +45,11 @@ export function guardarLeyendaRoosterRrhh(leyendaRooster) {
 
 // ── Tareo: categorías, roosters, plazo y feriados, horario de trabajo ──
 
+/** cargos: [{ id?, nombre, activo }] (en orden) */
+export function guardarCargosRrhh(cargos) {
+  return request({ url: '/empleado/rrhh-configuracion/cargos', method: 'put', data: { cargos } })
+}
+
 /** categorias: [{ id?, nombre, activo }] (en orden) */
 export function guardarCategoriasRrhh(categorias) {
   return request({ url: '/empleado/rrhh-configuracion/categorias', method: 'put', data: { categorias } })

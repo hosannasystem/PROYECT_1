@@ -9,6 +9,7 @@ use App\Models\FaseProyecto;
 use App\Models\FlujoAprobacion;
 use App\Models\GrupoMaterial;
 use App\Models\Moneda;
+use App\Models\RrhhCargo;
 use App\Models\RrhhCategoria;
 use App\Models\RrhhIndicador;
 use App\Models\RrhhLeyendaEstado;
@@ -90,6 +91,7 @@ class EmpresaController extends Controller
                 CondicionPago::crearIniciales($empresa->id);
                 RrhhLeyendaTareo::crearIniciales($empresa->id);
                 RrhhCategoria::crearIniciales($empresa->id);
+                RrhhCargo::crearIniciales($empresa->id);
                 RrhhRooster::crearIniciales($empresa->id);
                 RrhhLeyendaRooster::crearIniciales($empresa->id);
                 RrhhIndicador::crearIniciales($empresa->id);

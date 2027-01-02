@@ -30,13 +30,15 @@ const cargando = ref(false)
 const buscar = ref('')
 const verInactivos = ref(true)
 // Listas para los datos del tareo (régimen, tipo, categoría, rooster) y turnos del proyecto.
-const listas = ref({ regimenes: [], tipos: [], categorias: [], roosters: [], operadores: [] })
+const listas = ref({ regimenes: [], tipos: [], categorias: [], cargos: [], roosters: [], operadores: [] })
 const turnos = ref([])
 const OPERADOR = { maquinaria_pesada: 'Operador', equipo_liviano: 'Conductor' }
 const TIPO = { empleado: 'Empleado', obrero: 'Obrero' }
 const nombreDe = (lista, id) => (id ? lista.find((x) => x.id === id)?.nombre : '')
 // Lo activo, más lo que ya tenía elegido (aunque esté desactivado).
 const opcionesDe = (lista, actual) => lista.filter((x) => x.activo || x.id === actual)
+// Los cargos activos, más el que ya tenía (aunque esté desactivado).
+const cargos = computed(() => [...new Set([...listas.value.cargos.filter((c) => c.activo).map((c) => c.nombre), editado.value?.cargo].filter(Boolean))])
 
 const proyecto = computed(() => proyectos.value.find((p) => p.id === proyectoId.value))
 const visibles = computed(() => {
@@ -51,7 +53,7 @@ async function cargarOpciones() {
     const r = await opcionesTrabajadores(props.quien)
     proyectos.value = r.proyectos
     editaAlguno.value = r.puede_editar
-    listas.value = { regimenes: r.regimenes || [], tipos: r.tipos || [], categorias: r.categorias || [], roosters: r.roosters || [], operadores: r.operadores || [] }
+    listas.value = { regimenes: r.regimenes || [], tipos: r.tipos || [], categorias: r.categorias || [], cargos: r.cargos || [], roosters: r.roosters || [], operadores: r.operadores || [] }
     const desdeUrl = Number(route.query.proyecto)
     proyectoId.value = proyectos.value.some((p) => p.id === desdeUrl) ? desdeUrl : proyectos.value[0]?.id ?? null
     if (!proyectoId.value) cargando.value = false
@@ -347,7 +349,9 @@ onMounted(cargarOpciones)
             <el-input v-model="form.dni" maxlength="8" data-campo="dni" />
           </el-form-item>
           <el-form-item label="Cargo (opcional)" :error="errores.cargo">
-            <el-input v-model="form.cargo" maxlength="100" placeholder="Operario, oficial, peón…" data-campo="cargo" />
+            <el-select v-model="form.cargo" clearable filterable placeholder="Elige" no-match-text="No está. Agrégalo en «Configuración de RRHH», pestaña «Cargos»." no-data-text="Agrega los cargos en «Configuración de RRHH»." class="!w-full" data-campo="cargo">
+              <el-option v-for="c in cargos" :key="c" :value="c" :label="c" />
+            </el-select>
           </el-form-item>
         </div>
         <div class="border-t border-gray-200 dark:border-gray-700 pt-3 mt-1">

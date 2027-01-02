@@ -118,8 +118,8 @@ class Trabajador extends Model
     /**
      * Revisa y limpia los datos de un trabajador: código en MAYÚSCULAS sin
      * espacios (si viene vacío, el siguiente libre), nombre en MAYÚSCULAS,
-     * DNI de 8 dígitos o vacío, cargo opcional. Sin repetir código ni DNI en
-     * el proyecto. $clave = prefijo de los errores (por ejemplo «filas.3.»).
+     * DNI de 8 dígitos o vacío, cargo opcional (de la lista de Recursos
+     * Humanos, o el que ya tenía). Sin repetir código ni DNI en el proyecto. $clave = prefijo de los errores (por ejemplo «filas.3.»).
      *
      * @param  array<string, mixed>  $d
      * @param  array<string, true>  $codigosUsados  los de las otras filas del mismo envío
@@ -148,6 +148,14 @@ class Trabajador extends Model
         }
         if (mb_strlen($cargo) > 100) {
             $err[$clave.'cargo'] = $pre.'El cargo es muy largo (hasta 100).';
+        } elseif ($cargo !== '' && ! ($ignorarId && $cargo === self::whereKey($ignorarId)->value('cargo'))) {
+            $deLista = RrhhCargo::buscar((int) Proyecto::whereKey($proyectoId)->value('empresa_id'), $cargo);
+            if (! $deLista) {
+                $err[$clave.'cargo'] = $pre."El cargo «{$cargo}» no está en la lista: agrégalo en «Configuración de RRHH», pestaña «Cargos».";
+            } elseif (! $deLista->activo) {
+                $err[$clave.'cargo'] = $pre."El cargo «{$deLista->nombre}» está desactivado en «Configuración de RRHH».";
+            }
+            $cargo = $deLista->nombre ?? $cargo;
         }
         $otros = self::where('proyecto_id', $proyectoId)->when($ignorarId, fn ($q) => $q->whereKeyNot($ignorarId));
         if ($codigo !== '' && ! isset($err[$clave.'codigo']) && (clone $otros)->where('codigo', $codigo)->exists()) {

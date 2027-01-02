@@ -37,6 +37,7 @@ async function cargarOpciones() {
   try {
     const r = await opcionesTrabajadores(props.quien)
     proyectos.value = r.proyectos
+    cargos.value = (r.cargos || []).filter((c) => c.activo).map((c) => c.nombre)
     const desdeUrl = Number(route.query.proyecto)
     proyectoId.value = proyectos.value.some((p) => p.id === desdeUrl) ? desdeUrl : proyectos.value[0]?.id ?? null
     if (!proyectoId.value) cargando.value = false
@@ -125,6 +126,7 @@ async function eliminarEnlace(e) {
 // ── Registros ──
 const aprobando = ref(null) // cuenta
 const cargo = ref('')
+const cargos = ref([]) // nombres para elegir
 const rechazando = ref(null)
 const motivo = ref('')
 const errMotivo = ref('')
@@ -333,7 +335,11 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
         <p class="mb-3"><b>{{ aprobando.nombre_completo }}</b> · DNI {{ aprobando.numero_documento }}</p>
         <p class="text-sm text-gray-500 mb-3">Pasará a «Trabajadores de obra» de este proyecto (si no estaba) y se creará su ficha con sus nombres. Podrá entrar con su DNI y su clave.</p>
         <el-form label-position="top" @submit.prevent>
-          <el-form-item label="Cargo (opcional)"><el-input v-model="cargo" maxlength="100" placeholder="Operario, oficial, peón…" data-campo="cargo" /></el-form-item>
+          <el-form-item label="Cargo (opcional)">
+            <el-select v-model="cargo" clearable filterable placeholder="Elige" no-match-text="No está. Agrégalo en «Configuración de RRHH», pestaña «Cargos»." no-data-text="Agrega los cargos en «Configuración de RRHH»." class="!w-full" data-campo="cargo">
+              <el-option v-for="c in cargos" :key="c" :value="c" :label="c" />
+            </el-select>
+          </el-form-item>
         </el-form>
       </template>
       <template #footer>
