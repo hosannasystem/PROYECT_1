@@ -29,6 +29,7 @@ use App\Services\MisHerramientas;
 use App\Services\OperadoresEquipos;
 use App\Services\PedidosAlimentacion;
 use App\Services\PedidosHospedaje;
+use App\Services\PresupuestosCorporativos;
 use App\Services\ReportePagos;
 use App\Services\ReportesDiarios;
 use App\Services\RequerimientosPersonal;
@@ -246,6 +247,9 @@ class CuentaEmpleado extends Authenticatable
             // «Requerimientos de personal»: residente, administradores y quien reemplaza al gerente (que los aprueba).
             've_requerimiento_personal' => $vePersonal = RequerimientosPersonal::entra($this),
             'requerimientos_personal_pendientes' => $vePersonal ? RequerimientosPersonal::pendientes($this) : 0,
+            // «Presupuestos corporativos»: el administrador corporativo y quien reemplaza al gerente (que los aprueba).
+            've_presupuestos_corporativos' => $veCorporativos = PresupuestosCorporativos::entra($this),
+            'presupuestos_corporativos_pendientes' => $veCorporativos ? PresupuestosCorporativos::pendientes($this) : 0,
             // «Reportes»: con el presupuesto, todos; con las planillas, el de personal.
             've_reportes' => $vePresupuesto || $vePlanillas,
             // «Fuera de presupuesto»: compras que esperan que decida de dónde salen.

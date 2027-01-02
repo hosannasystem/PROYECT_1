@@ -707,6 +707,12 @@ export default [
     meta: { actor: 'empleado', perfil: 've_valorizacion_hospedaje' },
   },
   {
+    path: '/empleado/presupuestos-corporativos',
+    name: 'empleado-presupuestos-corporativos',
+    component: () => import('@/views/empleado/PresupuestosCorporativos.vue'),
+    meta: { actor: 'empleado', perfil: 've_presupuestos_corporativos' },
+  },
+  {
     path: '/empleado/requerimientos-personal',
     name: 'empleado-requerimientos-personal',
     component: () => import('@/views/empleado/RequerimientosPersonal.vue'),

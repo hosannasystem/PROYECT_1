@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { UserFilled, Postcard, Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled, Wallet, CreditCard, Share, User, Clock, Setting, Calendar, View, Timer, DataLine, FirstAidKit, ChatLineSquare, VideoPause, Tools, Operation, DataAnalysis, ForkSpoon, HomeFilled } from '@element-plus/icons-vue'
+import { UserFilled, OfficeBuilding, Postcard, Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled, Wallet, CreditCard, Share, User, Clock, Setting, Calendar, View, Timer, DataLine, FirstAidKit, ChatLineSquare, VideoPause, Tools, Operation, DataAnalysis, ForkSpoon, HomeFilled } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 
@@ -182,6 +182,8 @@ const NAV = computed(() => {
   if (authStore.empleado?.ve_reporte_diario) opciones.push({ to: '/empleado/reporte-diario', label: authStore.empleado.llena_reporte_diario ? 'Realizar reporte' : 'Reporte diario', icon: Notebook, pendientes: authStore.empleado.reportes_diarios_pendientes })
   if (authStore.empleado?.ve_presupuesto) opciones.push({ to: '/empleado/resumen-metrados', label: 'Resumen de metrados', icon: Histogram, pendientes: authStore.empleado.valorizaciones_pendientes }, { to: '/empleado/valorizacion', label: 'Valorización', icon: Money })
   if (authStore.empleado?.ve_reportes) opciones.push({ to: '/empleado/reportes', label: 'Reportes', icon: DataLine })
+  // «Presupuestos corporativos»: los pequeños de la oficina central.
+  if (authStore.empleado?.ve_presupuestos_corporativos) opciones.push({ to: '/empleado/presupuestos-corporativos', label: 'Presupuestos corporativos', icon: OfficeBuilding, pendientes: authStore.empleado.presupuestos_corporativos_pendientes })
   // «Control del gasto» y «Flujo de vales»: solo el administrador corporativo.
   if (authStore.empleado?.ve_control_gasto) opciones.push({ to: '/empleado/control-gasto', label: 'Control del gasto', icon: DataAnalysis }, { to: '/empleado/quien-pide', label: 'Quién puede pedir', icon: UserFilled }, { to: '/empleado/centros-adicionales', label: 'Centros de costo adicionales', icon: Collection }, { to: '/empleado/fuera-presupuesto', label: 'Fuera de presupuesto', icon: Wallet, pendientes: authStore.empleado.fuera_por_decidir })
   // «Contratos de alquiler» de equipos: los digita el administrador corporativo.
