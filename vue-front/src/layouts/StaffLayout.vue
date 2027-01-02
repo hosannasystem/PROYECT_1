@@ -73,6 +73,7 @@ function alternarColapsado() {
 const { porAprobar, refrescar: refrescarPorAprobar } = usePorAprobar()
 onMounted(() => {
   if (puedeVer({ permission: 'requerimientos.aprobar' })) refrescarPorAprobar('staff')
+  if (puedeVer({ permission: 'requerimientos.aprobar' }) && empresa.value) refrescarPersonal()
   if (puedeVer({ permission: 'proyectos.administrar' }) && empresa.value) {
     refrescarValorizaciones()
     refrescarRoles()
@@ -82,8 +83,8 @@ onMounted(() => {
 })
 // Valorizaciones de equipos por aprobar u observadas por el proveedor.
 const { valorizaciones, refrescar: refrescarValorizaciones } = useValorizacionesPendientes()
-const { roles, refrescar: refrescarRoles, refrescarValorizaciones: refrescarComida, refrescarHospedaje } = useRolesPendientes()
-const numeroDe = (item) => (item.badge ? porAprobar.pendientes : { valorizaciones: valorizaciones.total, roles: roles.total, valorizacionesComida: roles.valorizaciones, valorizacionesHospedaje: roles.hospedaje }[item.numero] || 0)
+const { roles, refrescar: refrescarRoles, refrescarValorizaciones: refrescarComida, refrescarHospedaje, refrescarPersonal } = useRolesPendientes()
+const numeroDe = (item) => (item.badge ? porAprobar.pendientes : { valorizaciones: valorizaciones.total, roles: roles.total, valorizacionesComida: roles.valorizaciones, valorizacionesHospedaje: roles.hospedaje, personal: roles.personal }[item.numero] || 0)
 const numeroDeCarpeta = (carpeta) => carpeta.items.reduce((s, i) => s + numeroDe(i), 0)
 </script>
 

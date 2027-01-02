@@ -31,6 +31,7 @@ use App\Services\PedidosAlimentacion;
 use App\Services\PedidosHospedaje;
 use App\Services\ReportePagos;
 use App\Services\ReportesDiarios;
+use App\Services\RequerimientosPersonal;
 use App\Services\RolComidas;
 use App\Services\ValorizacionesAlimentacion;
 use App\Services\ValorizacionesHospedaje;
@@ -242,6 +243,9 @@ class CuentaEmpleado extends Authenticatable
             'valorizaciones_equipos_pendientes' => $veEquipos ? ValorizacionesProveedor::pendientes($this) : 0,
             // «Planilla quincenal»: la sube el administrador corporativo; Recursos Humanos la ve.
             've_planillas' => $vePlanillas = $corporativo || Trabajador::proyectosDe($this)->isNotEmpty(),
+            // «Requerimientos de personal»: residente, administradores y quien reemplaza al gerente (que los aprueba).
+            've_requerimiento_personal' => $vePersonal = RequerimientosPersonal::entra($this),
+            'requerimientos_personal_pendientes' => $vePersonal ? RequerimientosPersonal::pendientes($this) : 0,
             // «Reportes»: con el presupuesto, todos; con las planillas, el de personal.
             've_reportes' => $vePresupuesto || $vePlanillas,
             // «Fuera de presupuesto»: compras que esperan que decida de dónde salen.

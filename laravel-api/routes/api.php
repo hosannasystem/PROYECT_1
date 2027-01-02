@@ -104,6 +104,7 @@ use App\Http\Controllers\ReportePagosController;
 use App\Http\Controllers\RequerimientoAlmacenController;
 use App\Http\Controllers\RequerimientoBorradorController;
 use App\Http\Controllers\RequerimientoController;
+use App\Http\Controllers\RequerimientoPersonalController;
 use App\Http\Controllers\RequerimientosProveedorController;
 use App\Http\Controllers\ResponsablesAlimentacionController;
 use App\Http\Controllers\ResponsablesHospedajeController;
@@ -1500,6 +1501,22 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administ
     Route::get('/{trabajador}/requisitos', [FichaTrabajadorController::class, 'requisitos'])->whereNumber('trabajador');
     Route::get('/{trabajador}/induccion', [FichaTrabajadorController::class, 'induccion'])->whereNumber('trabajador');
 });
+
+// «Requerimientos de personal»: los piden el residente, los administradores y el
+// gerente; los aprueba el gerente (App\Services\RequerimientosPersonal).
+foreach (['empleado' => ['actor:empleado'], 'staff' => ['actor:staff', 'permission:requerimientos.aprobar']] as $quien => $permisos) {
+    Route::middleware(['auth:sanctum', ...$permisos])->prefix("$quien/requerimientos-personal")->group(function () {
+        Route::get('/opciones', [RequerimientoPersonalController::class, 'opciones']);
+        Route::get('/resumen', [RequerimientoPersonalController::class, 'resumen']);
+        Route::get('/', [RequerimientoPersonalController::class, 'index']);
+        Route::post('/', [RequerimientoPersonalController::class, 'store']);
+        Route::get('/{id}', [RequerimientoPersonalController::class, 'show'])->whereNumber('id');
+        Route::get('/{id}/pdf', [RequerimientoPersonalController::class, 'pdf'])->whereNumber('id');
+        Route::post('/{id}/aprobar', [RequerimientoPersonalController::class, 'aprobar'])->whereNumber('id');
+        Route::post('/{id}/rechazar', [RequerimientoPersonalController::class, 'rechazar'])->whereNumber('id');
+        Route::post('/{id}/anular', [RequerimientoPersonalController::class, 'anular'])->whereNumber('id');
+    });
+}
 
 // «Ingreso de trabajadores»: links de registro por proyecto y aprobación de
 // los registros. Recursos Humanos (de ese proyecto o corporativo) maneja; los
