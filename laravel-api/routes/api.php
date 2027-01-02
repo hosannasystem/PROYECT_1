@@ -680,6 +680,7 @@ Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefi
 Route::middleware(['auth:sanctum', 'actor:empleado', 'modulo:logistica'])->prefix('empleado/cotizaciones')->group(function () {
     Route::get('/opciones', [CotizacionController::class, 'opciones']);
     Route::get('/materiales', [CotizacionController::class, 'materiales']);
+    Route::get('/pendientes', [CotizacionController::class, 'pendientes']);
     Route::get('/plantilla', [CotizacionExcelController::class, 'plantilla']);
     Route::post('/importar', [CotizacionExcelController::class, 'importar']);
     Route::get('/', [CotizacionController::class, 'index']);

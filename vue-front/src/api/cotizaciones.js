@@ -12,6 +12,11 @@ export function buscarMaterialesCotizacion(buscar) {
   return request({ url: `${BASE}/materiales`, method: 'get', params: { buscar } })
 }
 
+/** Lo de los requerimientos aprobados que ningún proveedor atendió: { data: [{ id, requerimiento, tipo, obra, descripcion, unidad, cantidad, proveedor, observado, lista, … }] } */
+export function pendientesDeRequerimientos() {
+  return request({ url: `${BASE}/pendientes`, method: 'get' })
+}
+
 export function listarCotizaciones(params) {
   return request({ url: BASE, method: 'get', params })
 }
