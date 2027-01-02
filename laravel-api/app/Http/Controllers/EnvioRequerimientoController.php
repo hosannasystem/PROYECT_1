@@ -6,12 +6,13 @@ use App\Models\CuentaEmpleado;
 use App\Models\Empleado;
 use App\Models\Proveedor;
 use App\Models\Requerimiento;
-use App\Models\TrasladoAlmacenItem;
 use App\Models\RequerimientoEnvio;
 use App\Models\RequerimientoItem;
 use App\Models\RequerimientoItemAsignacion as Asignacion;
 use App\Models\RequerimientoOrdenCambio;
+use App\Models\RubroProveedor;
 use App\Models\TipoRequerimiento;
+use App\Models\TrasladoAlmacenItem;
 use App\Services\CorreoEmpresa;
 use App\Services\SeguimientoRequerimiento;
 use Illuminate\Http\Request;
@@ -34,7 +35,7 @@ class EnvioRequerimientoController extends Controller
     /** Proveedores aprobados de la empresa, para elegir (buscar por RUC, nombre o código). */
     public function proveedores(Request $request)
     {
-        $request->validate(['buscar' => ['nullable', 'string', 'max:100']]);
+        $request->validate(['buscar' => ['nullable', 'string', 'max:100'], 'rubro_id' => ['nullable', 'integer']]);
         $empresaId = $request->user()->empresa_id;
         $texto = trim((string) $request->query('buscar'));
 
@@ -48,10 +49,11 @@ class EnvioRequerimientoController extends Controller
                     }
                 });
             })
-            ->orderBy('razon_social')->limit(100)
+            ->when($request->integer('rubro_id'), fn ($q, $id) => $q->whereHas('rubros', fn ($r) => $r->whereKey($id)))
+            ->with('rubros')->orderBy('razon_social')->limit(100)
             ->get(['id', 'codigo', 'ruc', 'razon_social', 'celular', 'correo']);
 
-        return response()->json(['data' => $lista]);
+        return response()->json(['data' => $lista, 'rubros' => RubroProveedor::activos($empresaId)]);
     }
 
     public function show(Request $request, Requerimiento $requerimiento)

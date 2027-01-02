@@ -4,22 +4,24 @@ namespace App\Http\Controllers;
 
 use App\Models\Area;
 use App\Models\CondicionPago;
+use App\Models\Empresa;
+use App\Models\FaseProyecto;
+use App\Models\FlujoAprobacion;
+use App\Models\GrupoMaterial;
+use App\Models\Moneda;
 use App\Models\RrhhCategoria;
 use App\Models\RrhhIndicador;
 use App\Models\RrhhLeyendaEstado;
 use App\Models\RrhhLeyendaRooster;
 use App\Models\RrhhLeyendaTareo;
 use App\Models\RrhhRooster;
-use App\Models\Empresa;
-use App\Models\FaseProyecto;
-use App\Models\Moneda;
+use App\Models\RubroProveedor;
+use App\Models\TipoCompra;
 use App\Models\TipoComprobante;
 use App\Models\TipoOrden;
-use App\Models\TipoCompra;
-use App\Models\UnidadMedida;
-use App\Models\FlujoAprobacion;
-use App\Models\GrupoMaterial;
 use App\Models\TipoRequerimiento;
+use App\Models\UnidadMedida;
+use App\Models\User;
 use DomainException;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -76,6 +78,7 @@ class EmpresaController extends Controller
                 [$gerente, $passwordTemporal] = $empresa->crearGerente($data['gerente_nombre'], $data['gerente_correo']);
                 Area::crearIniciales($empresa->id);
                 TipoOrden::crearIniciales($empresa->id);
+                RubroProveedor::crearIniciales($empresa->id);
                 TipoComprobante::crearIniciales($empresa->id);
                 Moneda::crearIniciales($empresa->id);
                 FaseProyecto::crearIniciales($empresa->id);
@@ -162,7 +165,7 @@ class EmpresaController extends Controller
 
             if (! $data['activo']) {
                 DB::table('personal_access_tokens')
-                    ->where('tokenable_type', (new \App\Models\User)->getMorphClass())
+                    ->where('tokenable_type', (new User)->getMorphClass())
                     ->whereIn('tokenable_id', $empresa->usuarios()->select('id'))
                     ->delete();
             }

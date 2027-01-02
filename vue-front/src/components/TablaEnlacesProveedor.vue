@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, CopyDocument, Delete, EditPen } from '@element-plus/icons-vue'
 import {
@@ -8,10 +8,14 @@ import {
   actualizarEnlaceProveedor,
   eliminarEnlaceProveedor,
 } from '@/api/proveedores'
+import { listarRubros } from '@/api/rubrosProveedor'
+import ElegirRubros from '@/components/ElegirRubros.vue'
 
 /**
  * «Crear link para proveedor» (Logística). Cada link se copia y se manda
  * al proveedor (WhatsApp, correo); con él llena sus datos y crea su clave.
+ * Antes se elige qué tipo de proveedor será (uno o varios rubros): el que
+ * se registra con él queda con esos rubros.
  * Un link sirve para varios proveedores. No vence: se desactiva o se
  * elimina cuando se quiera (los proveedores ya registrados se quedan).
  */
@@ -20,11 +24,17 @@ const cargando = ref(false)
 const creando = ref(false)
 const ocupado = ref(null)
 const nombreNuevo = ref('')
+const rubros = ref([])
+const rubrosNuevo = ref([])
+const cambiando = ref(null) // el link al que se le cambian los rubros
+const dlgRubros = computed({ get: () => !!cambiando.value, set: (v) => !v && (cambiando.value = null) })
 
 async function cargar() {
   cargando.value = true
   try {
-    enlaces.value = (await listarEnlacesProveedor()).data
+    const [e, r] = await Promise.all([listarEnlacesProveedor(), listarRubros()])
+    enlaces.value = e.data
+    rubros.value = r.data.filter((x) => x.activo)
   } catch (e) {
     ElMessage.error(e?.response?.data?.message || 'No se pudieron cargar los links.')
   } finally {
@@ -33,14 +43,16 @@ async function cargar() {
 }
 
 async function crear() {
+  if (!rubrosNuevo.value.length) return ElMessage.warning('Elige primero qué tipo de proveedor será.')
   creando.value = true
   try {
-    const { data } = await crearEnlaceProveedor(nombreNuevo.value.trim())
+    const { data } = await crearEnlaceProveedor(nombreNuevo.value.trim(), rubrosNuevo.value)
     enlaces.value.unshift(data)
     nombreNuevo.value = ''
+    rubrosNuevo.value = []
     await copiar(data.url, 'Link creado y copiado. Pégalo en WhatsApp o en un correo para el proveedor.')
   } catch (e) {
-    ElMessage.error(e?.response?.data?.message || 'No se pudo crear el link.')
+    ElMessage.error(e?.response?.data?.errors?.rubros?.[0] || e?.response?.data?.message || 'No se pudo crear el link.')
   } finally {
     creando.value = false
   }
@@ -87,6 +99,16 @@ async function cambiarActivo(enlace, activo) {
     ElMessage.error(e?.response?.data?.message || 'No se pudo cambiar el estado del link.')
   } finally {
     ocupado.value = null
+  }
+}
+
+async function guardarRubros(ids) {
+  try {
+    reemplazar((await actualizarEnlaceProveedor(cambiando.value.id, { rubros: ids })).data)
+    ElMessage.success('Guardado. Vale para los que se registren desde ahora.')
+    return true
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.errors?.rubros?.[0] || e?.response?.data?.message || 'No se pudo guardar.')
   }
 }
 
@@ -146,7 +168,14 @@ onMounted(cargar)
 
 <template>
   <div>
-    <div class="mb-3 flex flex-wrap items-center gap-2">
+    <div class="mb-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
+      <p class="mb-1 font-semibold">¿Qué tipo de proveedor será?</p>
+      <p class="mb-2 text-sm text-gray-500">Marca uno o varios. Quien se registre con el link queda con lo que marques aquí.</p>
+      <el-checkbox-group v-model="rubrosNuevo" data-rubros-link>
+        <el-checkbox v-for="r in rubros" :key="r.id" :value="r.id" :data-rubro="r.nombre">{{ r.nombre }}</el-checkbox>
+      </el-checkbox-group>
+      <p v-if="!cargando && !rubros.length" class="text-sm text-amber-600">No hay rubros activos: créalos en «Rubros de proveedores».</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2">
       <el-input
         v-model="nombreNuevo"
         maxlength="100"
@@ -156,7 +185,9 @@ onMounted(cargar)
         @input="(v) => (nombreNuevo = (v || '').toUpperCase())"
         @keyup.enter="crear"
       />
-      <el-button type="primary" :icon="Plus" :loading="creando" @click="crear">Crear link</el-button>
+      <el-button type="primary" :icon="Plus" :loading="creando" :disabled="!rubrosNuevo.length" data-crear-link @click="crear">Crear link</el-button>
+      <span v-if="!rubrosNuevo.length" class="text-sm text-gray-500">Elige el tipo de proveedor para poder crearlo.</span>
+    </div>
     </div>
 
     <div class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 overflow-hidden">
@@ -178,7 +209,13 @@ onMounted(cargar)
             <el-button link :icon="EditPen" class="ml-1" title="Cambiar nombre" :disabled="ocupado === row.id" @click="cambiarNombre(row)" />
           </template>
         </el-table-column>
-        <el-table-column label="Link" min-width="300">
+        <el-table-column label="Tipo de proveedor" min-width="215">
+          <template #default="{ row }">
+            <el-tag v-for="r in row.rubros" :key="r.id" size="small" class="mr-1">{{ r.nombre }}</el-tag>
+            <el-button link type="primary" size="small" :disabled="ocupado === row.id" @click="cambiando = row">{{ row.rubros.length ? 'Cambiar' : 'Elegir' }}</el-button>
+          </template>
+        </el-table-column>
+        <el-table-column label="Link" min-width="260">
           <template #default="{ row }">
             <div class="flex items-center gap-2">
               <span class="link-texto" :title="row.url">{{ row.url }}</span>
@@ -213,6 +250,7 @@ onMounted(cargar)
         </el-table-column>
       </el-table>
     </div>
+    <ElegirRubros v-model="dlgRubros" :rubros="rubros" :elegidos="cambiando?.rubros" nota="Vale para los proveedores que se registren desde ahora con este link. Los ya registrados se cambian en «Relación de proveedores»." :guardar="guardarRubros" />
   </div>
 </template>
 

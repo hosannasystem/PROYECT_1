@@ -141,6 +141,7 @@ class MisDatosProveedorController extends Controller
     {
         return [
             'datos' => collect(Proveedor::CAMPOS_DATOS)->mapWithKeys(fn ($c) => [$c => $c === 'fecha_inicio_actividad' ? $p->fecha_inicio_actividad?->format('Y-m-d') : $p->{$c}])->all() + [
+                'rubros' => $p->rubros->pluck('nombre'), // los pone Logística: solo se ven
                 'estado' => $p->estado,
                 'estado_texto' => Proveedor::ESTADOS[$p->estado] ?? $p->estado,
                 'created_at' => $p->created_at?->toIso8601String(),

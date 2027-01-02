@@ -507,6 +507,12 @@ export default [
     meta: { actor: 'empleado', modulo: ['logistica', 'administracion'] },
   },
   {
+    path: '/empleado/rubros-proveedor',
+    name: 'empleado-rubros-proveedor',
+    component: () => import('@/views/empleado/RubrosProveedor.vue'),
+    meta: { actor: 'empleado', modulo: 'logistica' },
+  },
+  {
     path: '/empleado/enlaces-proveedor',
     name: 'empleado-enlaces-proveedor',
     component: () => import('@/views/empleado/EnlacesProveedor.vue'),

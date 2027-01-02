@@ -71,6 +71,7 @@ const MODULOS_MENU = {
     { to: '/empleado/unidades-medida', label: 'Unidades de medida', icon: Odometer },
     { to: '/empleado/grupos-material', label: 'Grupos de material', icon: Collection },
     MATERIALES,
+    { to: '/empleado/rubros-proveedor', label: 'Rubros de proveedores', icon: Collection },
     { to: '/empleado/enlaces-proveedor', label: 'Links para proveedores', icon: Link },
     PROVEEDORES,
   ],

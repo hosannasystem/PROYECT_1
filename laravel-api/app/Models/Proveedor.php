@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use App\Models\Concerns\PerteneceAEmpresa;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Laravel\Sanctum\HasApiTokens;
@@ -57,6 +59,18 @@ class Proveedor extends Authenticatable
     protected $hidden = ['password', 'remember_token'];
 
     protected $appends = ['codigo_texto'];
+
+    /** A qué se dedica: uno o varios. Los pone Logística. */
+    public function rubros(): BelongsToMany
+    {
+        return $this->belongsToMany(RubroProveedor::class, 'proveedor_rubro', 'proveedor_id', 'rubro_id')->orderBy('nombre');
+    }
+
+    /** Solo los de ese rubro (RubroProveedor::HOSPEDAJE o ALIMENTACION). */
+    public function scopeDeRubro(Builder $q, string $clave): void
+    {
+        $q->whereHas('rubros', fn ($r) => $r->where('clave', $clave));
+    }
 
     /** Si un proveedor nuevo no trae código, toma el siguiente de su empresa (PRO001, PRO002...). */
     protected static function booted(): void

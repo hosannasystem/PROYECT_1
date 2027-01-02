@@ -14,6 +14,7 @@ use App\Models\Proveedor;
 use App\Models\Requerimiento;
 use App\Models\RequerimientoItem;
 use App\Models\RequerimientoItemAsignacion;
+use App\Models\RubroProveedor;
 use App\Models\UnidadMedida;
 use App\Services\BuscadorMateriales;
 use App\Services\ReglasCotizacion;
@@ -41,8 +42,9 @@ class CotizacionController extends Controller
             'monedas' => Moneda::where('empresa_id', $empresaId)->where('activo', true)->orderBy('codigo')->get(['id', 'codigo', 'nombre', 'simbolo']),
             'unidades' => UnidadMedida::where('empresa_id', $empresaId)->where('activo', true)->orderBy('nombre')->get(['id', 'nombre', 'abreviatura']),
             'proveedores' => Proveedor::where('empresa_id', $empresaId)->where('estado', Proveedor::ESTADO_APROBADO)
-                ->orderBy('codigo')->get(['id', 'codigo', 'ruc', 'razon_social'])
-                ->map(fn (Proveedor $p) => ['id' => $p->id, 'codigo' => $p->codigo_texto, 'ruc' => $p->ruc, 'razon_social' => $p->razon_social]),
+                ->with('rubros')->orderBy('codigo')->get(['id', 'codigo', 'ruc', 'razon_social'])
+                ->map(fn (Proveedor $p) => ['id' => $p->id, 'codigo' => $p->codigo_texto, 'ruc' => $p->ruc, 'razon_social' => $p->razon_social, 'rubros' => $p->rubros->map->only(['id', 'nombre'])->values()]),
+            'rubros' => RubroProveedor::activos($empresaId),
             'estados' => collect(Cotizacion::ESTADOS)->map(fn ($t, $v) => ['valor' => $v, 'texto' => $t])->values(),
             'maximo_items' => ReglasCotizacion::MAXIMO_ITEMS,
             'igv' => Cotizacion::IGV,

@@ -111,6 +111,7 @@ const NAV = [
     grupo: 'configuracion', label: 'Configuración', icon: Setting,
     descripcion: 'Listas y ajustes de la empresa',
     items: [
+      { to: '/staff/rubros-proveedor', label: 'Rubros de proveedores', icon: Suitcase, permission: 'tipos_orden.administrar' },
       { to: '/staff/tipos-orden', label: 'Tipos de orden', icon: Tickets, permission: 'tipos_orden.administrar' },
       { to: '/staff/tipos-comprobante', label: 'Tipos de comprobante', icon: Document, permission: 'tipos_comprobante.administrar' },
       { to: '/staff/tipos-requerimiento', label: 'Tipos de requerimiento', icon: Memo, permission: 'tipos_requerimiento.administrar' },

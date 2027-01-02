@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\PerteneceAEmpresa;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
@@ -56,6 +57,12 @@ class EnlaceProveedor extends Model
     public function creadoPor(): BelongsTo
     {
         return $this->belongsTo(CuentaEmpleado::class, 'cuenta_empleado_id');
+    }
+
+    /** Lo que serán los proveedores que se registren con él. */
+    public function rubros(): BelongsToMany
+    {
+        return $this->belongsToMany(RubroProveedor::class, 'enlace_proveedor_rubro', 'enlace_proveedor_id', 'rubro_id')->orderBy('nombre');
     }
 
     public function proveedores(): HasMany

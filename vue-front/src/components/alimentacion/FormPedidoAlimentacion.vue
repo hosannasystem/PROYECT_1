@@ -112,7 +112,7 @@ async function guardar() {
           <el-select v-model="f.proyecto_id" class="w-full" placeholder="Elige" data-lugar @change="f.requerimiento_id = null"><el-option v-for="l in opciones.lugares" :key="l.proyecto_id" :value="l.proyecto_id" :label="l.proyecto" /></el-select>
         </el-form-item>
         <el-form-item label="Proveedor" :error="err('proveedor_id')">
-          <el-select v-model="f.proveedor_id" filterable class="w-full" placeholder="Elige el proveedor" data-proveedor><el-option v-for="p in proveedores" :key="p.id" :value="p.id" :label="`${p.razon_social} · ${p.ruc}`" /></el-select>
+          <el-select v-model="f.proveedor_id" filterable class="w-full" placeholder="Elige el proveedor" no-data-text="Ningún proveedor de alimentación: Logística lo marca en «Relación de proveedores»." data-proveedor><el-option v-for="p in proveedores" :key="p.id" :value="p.id" :label="`${p.razon_social} · ${p.ruc}`" /></el-select>
         </el-form-item>
         <el-form-item label="Desde qué día hasta qué día" :error="demasiados ? `Un pedido va hasta ${maxDias} días.` : err('desde', 'hasta')">
           <el-date-picker v-model="f.fechas" type="daterange" single-panel value-format="YYYY-MM-DD" format="DD/MM/YYYY" start-placeholder="Desde" end-placeholder="Hasta" class="!w-full" data-fechas />

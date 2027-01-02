@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Proveedor;
+use App\Models\RubroProveedor;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Border;
@@ -39,7 +41,7 @@ class ProveedorController extends Controller
         $filtros = $this->filtros($request, true);
 
         $pagina = $this->consulta($empresaId, $filtros)
-            ->with(['cuentasBancarias.moneda:id,codigo,nombre,simbolo'])
+            ->with(['cuentasBancarias.moneda:id,codigo,nombre,simbolo', 'rubros'])
             ->paginate($filtros['por_pagina'] ?? self::POR_PAGINA)
             ->withQueryString();
 
@@ -52,6 +54,7 @@ class ProveedorController extends Controller
                 'ultima_pagina' => $pagina->lastPage(),
                 'pendientes' => Proveedor::where('empresa_id', $empresaId)->where('estado', Proveedor::ESTADO_PENDIENTE)->count(),
             ],
+            'rubros' => RubroProveedor::activos($empresaId),
         ]);
     }
 
@@ -69,6 +72,10 @@ class ProveedorController extends Controller
             'estado' => ['required', 'in:'.implode(',', array_keys(Proveedor::ESTADOS))],
         ], ['estado.in' => 'Elige un estado de la lista.'], ['estado' => 'estado']);
 
+        if ($data['estado'] === Proveedor::ESTADO_APROBADO && ! $proveedor->rubros()->exists()) {
+            throw ValidationException::withMessages(['rubros' => ['Antes de aprobarlo, elige qué tipo de proveedor es.']]);
+        }
+
         DB::transaction(function () use ($proveedor, $data) {
             $proveedor->estado = $data['estado'];
             if ($data['estado'] === Proveedor::ESTADO_APROBADO && $proveedor->aprobado_en === null) {
@@ -80,7 +87,21 @@ class ProveedorController extends Controller
             }
         });
 
-        $proveedor->load('cuentasBancarias.moneda:id,codigo,nombre,simbolo');
+        $proveedor->load(['cuentasBancarias.moneda:id,codigo,nombre,simbolo', 'rubros']);
+
+        return response()->json(['data' => $this->paraLista($proveedor)]);
+    }
+
+    /** Logística marca a qué se dedica: uno o varios rubros. */
+    public function guardarRubros(Request $request, int $id)
+    {
+        $empresaId = $this->empresaDelUsuario($request);
+        $proveedor = Proveedor::where('empresa_id', $empresaId)->find($id);
+        abort_if($proveedor === null, 404, 'Este proveedor no existe o no pertenece a tu empresa.');
+        $data = $request->validate(['rubros' => ['present', 'array', 'max:100'], 'rubros.*' => ['integer']]);
+
+        $proveedor->rubros()->sync(RubroProveedor::elegidos($empresaId, $data['rubros'], $proveedor->rubros()->pluck('rubros_proveedor.id')->all()));
+        $proveedor->load(['cuentasBancarias.moneda:id,codigo,nombre,simbolo', 'rubros']);
 
         return response()->json(['data' => $this->paraLista($proveedor)]);
     }
@@ -103,21 +124,21 @@ class ProveedorController extends Controller
         $this->encabezado($hojaP, [
             'ITEM', 'CÓDIGO', 'RUC', 'RAZÓN SOCIAL', 'DIRECCIÓN', 'DISTRITO', 'PROVINCIA', 'DEPARTAMENTO', 'CELULAR', 'CORREO',
             'FECHA DE INICIO DE ACTIVIDAD', 'ACTIVIDAD 1', 'CIIU 1', 'ACTIVIDAD 2', 'CIIU 2', 'ACTIVIDAD 3', 'CIIU 3',
-            'COMENTARIO', 'ESTADO', 'FECHA DE CREACIÓN',
+            'COMENTARIO', 'ESTADO', 'FECHA DE CREACIÓN', 'RUBROS',
         ]);
         $this->encabezado($hojaC, ['ITEM', 'CÓDIGO', 'RUC', 'RAZÓN SOCIAL', 'BANCO', 'NOMENCLATURA', 'NÚMERO DE CUENTA', 'CCI', 'MONEDA']);
 
         $filaP = 2;
         $filaC = 2;
         $this->consulta($empresaId, $filtros)
-            ->with(['cuentasBancarias.moneda:id,codigo'])
+            ->with(['cuentasBancarias.moneda:id,codigo', 'rubros'])
             ->chunk(300, function ($proveedores) use ($hojaP, $hojaC, &$filaP, &$filaC) {
                 foreach ($proveedores as $p) {
                     $hojaP->fromArray([
                         $filaP - 1, $p->codigo_texto, null, $p->razon_social, $p->direccion, $p->distrito, $p->provincia, $p->departamento,
                         null, $p->correo, $p->fecha_inicio_actividad?->format('d/m/Y'),
                         $p->actividad_1, null, $p->actividad_2, null, $p->actividad_3, null,
-                        $p->comentario, mb_strtoupper(Proveedor::ESTADOS[$p->estado]), $p->created_at?->format('d/m/Y'),
+                        $p->comentario, mb_strtoupper(Proveedor::ESTADOS[$p->estado]), $p->created_at?->format('d/m/Y'), $p->rubros->pluck('nombre')->implode(', '),
                     ], null, "A{$filaP}");
                     // Números como texto: el RUC, el celular y el CIIU no deben perder ceros.
                     foreach (['C' => $p->ruc, 'I' => $p->celular, 'M' => $p->ciiu_1, 'O' => $p->ciiu_2, 'Q' => $p->ciiu_3] as $col => $valor) {
@@ -139,7 +160,7 @@ class ProveedorController extends Controller
                 }
             });
 
-        $this->terminar($hojaP, 'T', $filaP);
+        $this->terminar($hojaP, 'U', $filaP);
         $this->terminar($hojaC, 'I', $filaC);
         $libro->setActiveSheetIndex(0);
 
@@ -157,6 +178,7 @@ class ProveedorController extends Controller
         return $request->validate([
             'buscar' => ['nullable', 'string', 'max:100'],
             'estado' => ['nullable', 'in:pendiente,aprobado,inactivo,todos'],
+            'rubro_id' => ['nullable', 'integer'], // 0: sin rubro
             ...($conPaginas ? [
                 'page' => ['nullable', 'integer', 'min:1'],
                 'por_pagina' => ['nullable', 'integer', 'min:1', 'max:'.self::POR_PAGINA_MAXIMO],
@@ -190,6 +212,10 @@ class ProveedorController extends Controller
             $consulta->where('estado', $estado);
         }
 
+        if (($rubro = $filtros['rubro_id'] ?? null) !== null) {
+            (int) $rubro === 0 ? $consulta->whereDoesntHave('rubros') : $consulta->whereHas('rubros', fn ($q) => $q->whereKey((int) $rubro));
+        }
+
         return $consulta->orderBy('razon_social')->orderBy('id');
     }
 
@@ -212,6 +238,7 @@ class ProveedorController extends Controller
                 ->map(fn ($n) => ['actividad' => $p->{"actividad_{$n}"}, 'ciiu' => $p->{"ciiu_{$n}"}])
                 ->values(),
             'comentario' => $p->comentario,
+            'rubros' => $p->rubros->map->only(['id', 'nombre'])->values(),
             'estado' => $p->estado,
             'estado_texto' => Proveedor::ESTADOS[$p->estado] ?? $p->estado,
             'aprobado_en' => $p->aprobado_en?->toIso8601String(),
