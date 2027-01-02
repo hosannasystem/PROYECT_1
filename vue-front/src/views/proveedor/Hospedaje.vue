@@ -7,13 +7,15 @@ import LlenarCuadro from '@/components/hospedaje/LlenarCuadro.vue'
 import VerCuadro from '@/components/hospedaje/VerCuadro.vue'
 import Conformidad from '@/components/hospedaje/Conformidad.vue'
 import { estadoConformidad } from '@/utils/rolComidas'
+import { misValorizacionesHospedaje } from '@/api/valorizacionHospedaje'
+import MisValorizaciones from '@/components/hospedaje/MisValorizaciones.vue'
 import { listarHospedajeProveedor, cuadroPeriodo, pdfHospedajeProveedor } from '@/api/pedidosHospedaje'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { fechaCorta } from '@/utils/requerimiento'
 import { ESTADO_CUADRO, faltaEnCuadro } from '@/utils/hospedaje'
 
 /** «Pedidos de hospedaje» del hotel: ve las habitaciones que le piden, escribe sus números y ve su cuadro por semana o por mes. */
-const vista = ref('todos') // 'todos' | 'por_llenar' | 'cuadro'
+const vista = ref('todos') // 'todos' | 'por_llenar' | 'cuadro' | 'valorizaciones'
 const datos = ref(null)
 const cargando = ref(true)
 
@@ -57,7 +59,20 @@ async function verCuadro() {
     if (n === ultimo) cargando.value = false
   }
 }
-const cambiarVista = () => (vista.value === 'cuadro' ? verCuadro() : cargar())
+// ---------- Valorizaciones ----------
+const valorizaciones = ref({ data: [], por_responder: 0 })
+const cargandoVal = ref(false)
+async function cargarValorizaciones() {
+  cargandoVal.value = true
+  try {
+    valorizaciones.value = await misValorizacionesHospedaje()
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || 'No se pudieron cargar las valorizaciones.')
+  } finally {
+    cargandoVal.value = false
+  }
+}
+const cambiarVista = () => ({ cuadro: verCuadro, valorizaciones: cargarValorizaciones }[vista.value] || cargar)()
 
 const elegido = ref(null)
 const llenar = ref(false)
@@ -79,14 +94,17 @@ async function verPdf(p) {
     ElMessage.error('No se pudo abrir el PDF. Inténtalo otra vez.')
   }
 }
-onMounted(() => cargar())
+onMounted(() => {
+  cargar()
+  cargarValorizaciones()
+})
 </script>
 
 <template>
   <ProveedorLayout>
     <div class="mb-4">
       <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Pedidos de hospedaje</h2>
-      <p class="text-sm text-gray-500 dark:text-gray-400">Las habitaciones que te piden para cada obra. Escribe el número de cada habitación y quién duerme en ella. En «Cuadro» las ves todas, por semana o por mes.</p>
+      <p class="text-sm text-gray-500 dark:text-gray-400">Las habitaciones que te piden para cada obra. Escribe el número de cada habitación y quién duerme en ella. En «Cuadro» las ves todas, por semana o por mes. En «Valorizaciones» revisas lo que te pagarán.</p>
     </div>
 
     <div class="mb-3 flex flex-wrap items-center gap-3">
@@ -94,6 +112,7 @@ onMounted(() => cargar())
         <el-radio-button value="todos">Todos ({{ datos?.resumen.todos ?? 0 }})</el-radio-button>
         <el-radio-button value="por_llenar" data-por-llenar>Por llenar ({{ datos?.resumen.por_llenar ?? 0 }})</el-radio-button>
         <el-radio-button value="cuadro" data-cuadro>Cuadro</el-radio-button>
+        <el-radio-button value="valorizaciones" data-valorizaciones>Valorizaciones ({{ valorizaciones.por_responder }} por responder)</el-radio-button>
       </el-radio-group>
       <template v-if="vista === 'cuadro'">
         <el-radio-group v-model="por" size="small" @change="verCuadro"><el-radio-button value="mes">Por mes</el-radio-button><el-radio-button value="semana" data-semana>Por semana</el-radio-button></el-radio-group>
@@ -102,7 +121,8 @@ onMounted(() => cargar())
       </template>
     </div>
 
-    <section v-if="vista === 'cuadro'" v-loading="cargando" class="min-h-24 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
+    <MisValorizaciones v-if="vista === 'valorizaciones'" :filas="valorizaciones.data" :cargando="cargandoVal" @respondida="cargarValorizaciones" />
+    <section v-else-if="vista === 'cuadro'" v-loading="cargando" class="min-h-24 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
       <CuadroHabitaciones v-if="!cargando || cuartos.length" :cuartos="cuartos" vacio="No tienes habitaciones asignadas en esos días." />
     </section>
     <section v-else v-loading="cargando" class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">

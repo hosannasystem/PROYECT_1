@@ -36,6 +36,11 @@ export function guardarResponsable(proyectoId, empleadoId) {
   return request({ url: `/staff/responsables-hospedaje/${proyectoId}`, method: 'put', data: { empleado_id: empleadoId } })
 }
 
+/** Quién elabora y aprueba la valorización: 'A' | 'B'; null, en un adicional: la de su proyecto principal. */
+export function guardarFlujoHospedaje(proyectoId, opcion) {
+  return request({ url: `/staff/responsables-hospedaje/${proyectoId}/valorizacion`, method: 'put', data: { opcion } })
+}
+
 // «Cuadro de habitaciones»: lo escribe el hotel en su portal; no necesita aprobación.
 
 /** params: { vista: 'todos' | 'por_llenar', pagina } */
@@ -57,7 +62,7 @@ export function pdfHospedajeProveedor(id) {
   return request({ url: `/proveedor/hospedaje/${id}/pdf`, method: 'get', responseType: 'blob' })
 }
 
-/** «Conformidad»: filas [{ fecha, tipo, cantidad, conforme (null = quitarla), comentario, valorizar }] */
+/** «Conformidad»: filas [{ fecha, tipo, cantidad, conforme (null = quitarla), comentario, valorizar, no_conformes: [número] }] */
 export function guardarConformidad(id, filas) {
   return request({ url: `${base('empleado')}/${id}/conformidad`, method: 'put', data: { filas } })
 }

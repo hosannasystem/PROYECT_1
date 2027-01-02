@@ -14,9 +14,9 @@ const nombreDia = (f) => NOMBRE_DIA[new Date(`${f}T00:00:00Z`).getUTCDay()]
 const filas = ref([])
 const guardando = ref(false)
 
-const copia = () => (props.pedido?.conformidad.filas || []).map((f) => ({ ...f, conforme: f.conforme ?? undefined, comentario: f.comentario || '' }))
+const copia = () => (props.pedido?.conformidad.filas || []).map((f) => ({ ...f, conforme: f.conforme ?? undefined, comentario: f.comentario || '', no_conformes: [...f.no_conformes] }))
 const abrir = () => { filas.value = copia() }
-const clave = (f) => JSON.stringify([f.conforme ?? null, f.comentario.trim(), f.valorizar])
+const clave = (f) => JSON.stringify([f.conforme ?? null, f.comentario.trim(), f.valorizar, f.no_conformes])
 const cambiadas = computed(() => {
   const antes = copia()
   return filas.value.filter((f, i) => antes[i] && clave(f) !== clave(antes[i]))
@@ -28,10 +28,14 @@ const porValorizar = computed(() => filas.value.reduce((s, f) => s + (dada(f) &&
 const conformes = computed(() => filas.value.reduce((s, f) => s + (f.conforme || 0), 0))
 const pedidos = computed(() => filas.value.reduce((s, f) => s + f.cantidad, 0))
 const faltaMotivo = (f) => dada(f) && !f.valorizar && !f.comentario.trim()
+// Si no todas estuvieron conformes y el hotel ya puso sus números, se marca cuáles fallaron.
+const pideCuales = (f) => dada(f) && f.conforme < f.cantidad && f.cuartos.length > 0
+const faltaCual = (f) => pideCuales(f) && f.valorizar && f.conforme > 0 && f.cuartos.length === f.cantidad && f.no_conformes.length < f.cantidad - f.conforme
 const porMarcar = computed(() => filas.value.filter((f) => f.llego && !dada(f)))
 const todoConforme = () => porMarcar.value.forEach((f) => { f.conforme = f.cantidad })
 /** Sin conformidad no hay comentario ni «no valorizar». */
 function alCambiar(f) {
+  f.no_conformes = pideCuales(f) ? f.no_conformes.slice(0, f.cantidad - f.conforme) : []
   if (dada(f)) return
   f.comentario = ''
   f.valorizar = true
@@ -39,7 +43,7 @@ function alCambiar(f) {
 async function guardar() {
   guardando.value = true
   try {
-    ElMessage.success((await guardarConformidad(props.pedido.id, cambiadas.value.map((f) => ({ fecha: f.fecha, tipo: f.tipo, cantidad: f.cantidad, conforme: f.conforme ?? null, comentario: f.comentario, valorizar: f.valorizar })))).message)
+    ElMessage.success((await guardarConformidad(props.pedido.id, cambiadas.value.map((f) => ({ fecha: f.fecha, tipo: f.tipo, cantidad: f.cantidad, conforme: f.conforme ?? null, comentario: f.comentario, valorizar: f.valorizar, no_conformes: f.no_conformes })))).message)
     visible.value = false
     emit('guardado')
   } catch (e) {
@@ -62,7 +66,7 @@ async function cerrar(listo) {
   <el-dialog v-model="visible" :title="pedido ? `Conformidad · pedido ${pedido.numero}` : ''" width="min(960px, 96vw)" top="4vh" :close-on-click-modal="!editar" :before-close="cerrar" @open="abrir">
     <template v-if="pedido">
       <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <p class="text-sm text-gray-500">{{ editar ? 'Escribe cuántas habitaciones estuvieron conformes cada noche. Con «Valorizar NO» no se paga ese tipo esa noche: explica por qué en el comentario.' : 'Cuántas habitaciones estuvieron conformes cada noche y cuáles se pagan.' }}</p>
+        <p class="text-sm text-gray-500">{{ editar ? 'Escribe cuántas habitaciones estuvieron conformes cada noche. Con «Valorizar NO» no se paga ese tipo esa noche: explica por qué en el comentario. Si alguna no estuvo conforme, marca cuál.' : 'Cuántas habitaciones estuvieron conformes cada noche y cuáles se pagan.' }}</p>
         <el-button v-if="editar && porMarcar.length" size="small" data-todo-conforme @click="todoConforme">Lo que falta, todo conforme</el-button>
       </div>
       <div class="max-h-[58vh] overflow-auto">
@@ -74,15 +78,17 @@ async function cerrar(listo) {
               <td>{{ f.tipo_nombre }}</td>
               <td class="text-center">{{ f.cantidad }}</td>
               <template v-if="!f.llego"><td colspan="3" class="text-center text-xs">Todavía no pasa la noche</td></template>
-              <template v-else-if="editar">
+              <template v-else-if="editar && !f.valorizada">
                 <td class="text-center"><el-input-number v-model="f.conforme" :min="0" :max="f.cantidad" :precision="0" :controls="false" :value-on-clear="null" placeholder="—" size="small" class="!w-16" :aria-label="`Conformes ${f.tipo_nombre} ${fechaCorta(f.fecha)}`" data-conforme @change="alCambiar(f)" /></td>
-                <td><el-input v-model="f.comentario" size="small" maxlength="200" :disabled="!dada(f)" :placeholder="faltaMotivo(f) ? 'Escribe por qué no se paga' : 'Opcional'" :class="{ falta: faltaMotivo(f) }" data-comentario /></td>
+                <td><el-input v-model="f.comentario" size="small" maxlength="200" :disabled="!dada(f)" :placeholder="faltaMotivo(f) ? 'Escribe por qué no se paga' : 'Opcional'" :class="{ falta: faltaMotivo(f) }" data-comentario />
+                  <el-select v-if="pideCuales(f)" v-model="f.no_conformes" multiple size="small" :multiple-limit="f.cantidad - f.conforme" :placeholder="f.cantidad - f.conforme === 1 ? '¿Cuál no estuvo conforme?' : `¿Cuáles ${f.cantidad - f.conforme} no estuvieron conformes?`" class="mt-1 w-full" :class="{ falta: faltaCual(f) }" data-cuales><el-option v-for="n in f.cuartos" :key="n" :value="n" :label="n" /></el-select>
+                </td>
                 <td class="text-center"><el-switch v-model="f.valorizar" style="--el-switch-off-color: #dc2626" inline-prompt active-text="SI" inactive-text="NO" :disabled="!dada(f)" data-valorizar /></td>
               </template>
               <template v-else>
                 <td class="text-center"><b v-if="dada(f)">{{ f.conforme }}</b><span v-else class="text-xs text-amber-600">Falta</span></td>
-                <td>{{ f.comentario }}</td>
-                <td class="text-center"><b v-if="dada(f)" :class="f.valorizar ? 'text-green-700' : 'text-red-600'">{{ f.valorizar ? 'SI' : 'NO' }}</b></td>
+                <td>{{ f.comentario }}<div v-if="f.no_conformes.length" class="text-xs text-red-600">No conforme: {{ f.no_conformes.join(', ') }}</div></td>
+                <td class="text-center"><b v-if="dada(f)" :class="f.valorizar ? 'text-green-700' : 'text-red-600'">{{ f.valorizar ? 'SI' : 'NO' }}</b><div v-if="f.valorizada" class="text-[10px] leading-tight text-gray-500">Ya valorizada</div></td>
               </template>
             </tr>
           </tbody>
@@ -92,7 +98,7 @@ async function cerrar(listo) {
     </template>
     <template #footer>
       <el-button @click="cerrar(() => (visible = false))">Cerrar</el-button>
-      <el-button v-if="editar" type="primary" :loading="guardando" :disabled="!cambiadas.length || filas.some(faltaMotivo)" data-guardar-conformidad @click="guardar">Guardar conformidad</el-button>
+      <el-button v-if="editar" type="primary" :loading="guardando" :disabled="!cambiadas.length || filas.some((f) => !f.valorizada && (faltaMotivo(f) || (faltaCual(f) && cambiadas.includes(f))))" data-guardar-conformidad @click="guardar">Guardar conformidad</el-button>
     </template>
   </el-dialog>
 </template>
@@ -102,5 +108,5 @@ async function cerrar(listo) {
 .conf th { background: #002060; color: #fff; font-size: 12px; padding: 5px 8px; position: sticky; top: 0; z-index: 1; }
 .conf td { border: 1px solid #cbd5e1; padding: 4px 8px; overflow-wrap: anywhere; }
 .conf tfoot td { background: #ffff00; color: #111; font-weight: 700; position: sticky; bottom: 0; }
-.falta :deep(.el-input__wrapper) { box-shadow: 0 0 0 1px #ef4444 inset; }
+.falta :deep(.el-input__wrapper), .falta :deep(.el-select__wrapper) { box-shadow: 0 0 0 1px #ef4444 inset; }
 </style>

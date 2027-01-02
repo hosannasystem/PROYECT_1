@@ -213,6 +213,7 @@ const NAV = computed(() => {
   if (authStore.empleado?.ve_valorizacion_alimentacion) vales.push({ to: '/empleado/valorizacion-alimentacion', label: 'Valorizar alimentación', icon: ForkSpoon, pendientes: authStore.empleado.valorizaciones_alimentacion_pendientes })
   // «Pedidos de hospedaje»: igual, con su propio responsable.
   if (authStore.empleado?.ve_hospedaje) vales.push({ to: '/empleado/pedidos-hospedaje', label: 'Pedidos de hospedaje', icon: HomeFilled, pendientes: authStore.empleado.conformidades_hospedaje_pendientes })
+  if (authStore.empleado?.ve_valorizacion_hospedaje) vales.push({ to: '/empleado/valorizacion-hospedaje', label: 'Valorizar hospedaje', icon: HomeFilled, pendientes: authStore.empleado.valorizaciones_hospedaje_pendientes })
   if (authStore.empleado?.autoriza_vales) vales.push({ to: '/empleado/autorizar-vales', label: 'Autorizar vales', icon: Stamp })
   return [{ to: '/empleado', label: 'Inicio', icon: House }, { to: '/empleado/mis-requerimientos', label: 'Mis requerimientos', icon: Document }, ...miTareo, ...guardados, ...vales, ...stockArea, ...aprobar, ...new Set(opciones)]
 })

@@ -3,12 +3,14 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search, WarningFilled } from '@element-plus/icons-vue'
 import StaffLayout from '@/layouts/StaffLayout.vue'
-import { listarResponsables, guardarResponsable } from '@/api/pedidosHospedaje'
+import { listarResponsables, guardarResponsable, guardarFlujoHospedaje } from '@/api/pedidosHospedaje'
 import { nombreProyecto } from '@/utils/presupuesto'
 import { coincideTexto } from '@/utils/texto'
 import { errorDe } from '@/utils/trasladoAlmacen'
 
-/** «Responsables de hospedaje»: el gerente designa, por obra, a quien pide las habitaciones del personal. Se guarda al elegir. */
+/** «Responsables de hospedaje»: el gerente designa, por obra, a quien pide las habitaciones del personal y elige quién elabora y aprueba la valorización. Se guarda al elegir. */
+const PRINCIPAL = 'principal' // valor del select para «la del proyecto principal»
+const opcionesValorizacion = ref([])
 const proyectos = ref([])
 const cargando = ref(true)
 const guardando = ref(null) // id del proyecto que se guarda
@@ -22,7 +24,9 @@ const opciones = (p) => (p.empleado_id && !p.empleados.some((e) => e.id === p.em
 
 onMounted(async () => {
   try {
-    proyectos.value = (await listarResponsables()).proyectos
+    const r = await listarResponsables()
+    proyectos.value = r.proyectos
+    opcionesValorizacion.value = r.opciones_valorizacion
   } catch (e) {
     ElMessage.error(errorDe(e, 'No se pudo cargar.'))
   } finally {
@@ -40,13 +44,24 @@ async function cambiar(p, id) {
     guardando.value = null
   }
 }
+async function cambiarFlujo(p, valor) {
+  guardando.value = `valorizacion-${p.id}`
+  try {
+    proyectos.value = (await guardarFlujoHospedaje(p.id, valor === PRINCIPAL ? null : valor)).proyectos
+    ElMessage.success(valor === PRINCIPAL ? `${p.codigo}: usa la opción de ${p.padre_codigo}.` : `${p.codigo}: opción ${valor} guardada.`)
+  } catch (e) {
+    ElMessage.error(errorDe(e, 'No se pudo guardar.'))
+  } finally {
+    guardando.value = null
+  }
+}
 </script>
 
 <template>
   <StaffLayout>
     <div class="mb-4">
       <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Responsables de hospedaje</h2>
-      <p class="text-sm text-gray-500 dark:text-gray-400">Elige, en cada obra, <b>quién pide</b> las habitaciones para el personal. Puede ser la misma persona de alimentación u otra.</p>
+      <p class="text-sm text-gray-500 dark:text-gray-400">Elige, en cada obra, <b>quién pide</b> las habitaciones para el personal. Puede ser la misma persona de alimentación u otra. Elige también <b>quién elabora y aprueba la valorización</b>.</p>
     </div>
 
     <div v-loading="cargando">
@@ -68,6 +83,18 @@ async function cambiar(p, id) {
             </el-select>
             <div v-if="row.empleado_id && !row.puede" class="mt-1 text-xs text-amber-600 dark:text-amber-400"><el-icon class="align-middle"><WarningFilled /></el-icon> Ya no tiene acceso. Elige a otra persona.</div>
             <div v-if="row.actualizado_nombre" class="mt-1 text-[11px] text-gray-400">Cambiado por {{ row.actualizado_nombre }} · {{ fechaHora(row.actualizado_en) }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="Valorización: elabora → aprueba" min-width="270">
+          <template #default="{ row }">
+            <el-select :model-value="row.valorizacion ?? (row.es_adicional ? PRINCIPAL : undefined)" :loading="guardando === `valorizacion-${row.id}`" :disabled="guardando !== null" placeholder="Elige A o B" class="w-full" :data-valorizacion="row.codigo" @change="(v) => cambiarFlujo(row, v)">
+              <el-option v-if="row.es_adicional" :value="PRINCIPAL" :label="`La misma de ${row.padre_codigo}`" />
+              <el-option v-for="o in opcionesValorizacion" :key="o.valor" :value="o.valor" :label="`${o.valor}: ${o.texto}`" />
+            </el-select>
+            <div class="mt-1 text-xs" :data-personas-valorizacion="row.codigo">
+              <template v-if="row.valorizacion_personas"><div v-for="(x, k) in row.valorizacion_personas" :key="k" :class="x.personas.length ? 'text-gray-500' : 'text-amber-600 dark:text-amber-400'">{{ k === 'elabora' ? 'Elabora' : 'Aprueba' }}: {{ x.personas.length ? x.personas.join(', ') : `${x.papel}, nadie con acceso al sistema` }}</div></template>
+              <span v-else class="text-gray-500">Sin elegir: todavía no se puede valorizar</span>
+            </div>
           </template>
         </el-table-column>
       </el-table>

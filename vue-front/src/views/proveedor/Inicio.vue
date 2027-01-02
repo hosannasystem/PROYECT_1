@@ -8,6 +8,7 @@ import { listarMisValorizaciones } from '@/api/misValorizaciones'
 import { listarAlimentacionProveedor } from '@/api/pedidosAlimentacion'
 import { listarHospedajeProveedor } from '@/api/pedidosHospedaje'
 import { misValorizacionesAlimentacion } from '@/api/valorizacionAlimentacion'
+import { misValorizacionesHospedaje } from '@/api/valorizacionHospedaje'
 import ProveedorLayout from '@/layouts/ProveedorLayout.vue'
 import { useAuthStore } from '@/stores/AuthStore'
 
@@ -27,6 +28,7 @@ const comidas = ref({ por_llenar: 0, todos: 0 })
 const comidasPorResponder = ref(0)
 // Pedidos de hospedaje que esperan sus números de habitación (sin pedidos: no se muestra el acceso).
 const hospedaje = ref({ por_llenar: 0, todos: 0 })
+const hospedajePorResponder = ref(0)
 // Comprobantes que la empresa rechazó: hay que anularlos y registrar otro.
 const rechazados = ref(0)
 
@@ -47,6 +49,9 @@ onMounted(() => {
     .catch(() => {})
   listarHospedajeProveedor({ vista: 'por_llenar' })
     .then((r) => (hospedaje.value = r.resumen))
+    .catch(() => {})
+  misValorizacionesHospedaje()
+    .then((r) => (hospedajePorResponder.value = r.por_responder))
     .catch(() => {})
   misValorizacionesAlimentacion()
     .then((r) => (comidasPorResponder.value = r.por_responder))
@@ -109,6 +114,7 @@ onMounted(() => {
           <div class="font-semibold">Pedidos de hospedaje</div>
           <div class="text-sm text-gray-500">Las habitaciones que te piden para las obras: escribe el número de cada una y quién duerme en ella.</div>
         </div>
+        <el-tag v-if="hospedajePorResponder" type="danger" data-hospedaje-por-responder>{{ hospedajePorResponder }} {{ hospedajePorResponder === 1 ? 'valorización' : 'valorizaciones' }} por responder</el-tag>
         <el-tag v-if="hospedaje.por_llenar" type="warning">{{ hospedaje.por_llenar }} por llenar</el-tag>
       </router-link>
       <router-link to="/proveedor/valorizaciones" class="acceso sm:col-span-2" data-acceso-valorizaciones>

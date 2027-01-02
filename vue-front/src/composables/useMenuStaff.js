@@ -78,6 +78,7 @@ const NAV = [
       { to: '/staff/pedidos-alimentacion', label: 'Pedidos de alimentación', icon: ForkSpoon, permission: 'proyectos.administrar', numero: 'roles' },
       { to: '/staff/valorizacion-alimentacion', label: 'Valorizar alimentación', icon: ForkSpoon, permission: 'proyectos.administrar', numero: 'valorizacionesComida' },
       { to: '/staff/pedidos-hospedaje', label: 'Pedidos de hospedaje', icon: HomeFilled, permission: 'proyectos.administrar' },
+      { to: '/staff/valorizacion-hospedaje', label: 'Valorizar hospedaje', icon: HomeFilled, permission: 'proyectos.administrar', numero: 'valorizacionesHospedaje' },
       { to: '/staff/proveedores', label: 'Relación de proveedores', icon: Suitcase, permission: 'proveedores.ver' },
       { to: '/staff/materiales', label: 'Catálogo de materiales', icon: Goods, permission: 'materiales.ver' },
     ],

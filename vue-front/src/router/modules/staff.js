@@ -177,6 +177,12 @@ export default [
     meta: { actor: 'staff', permission: 'proyectos.administrar' },
   },
   {
+    path: '/staff/valorizacion-hospedaje',
+    name: 'staff-valorizacion-hospedaje',
+    component: () => import('@/views/staff/ValorizacionHospedaje.vue'),
+    meta: { actor: 'staff', permission: 'proyectos.administrar' },
+  },
+  {
     path: '/staff/pedidos-hospedaje',
     name: 'staff-pedidos-hospedaje',
     component: () => import('@/views/staff/PedidosHospedaje.vue'),
