@@ -35,3 +35,24 @@ export function listarResponsables() {
 export function guardarResponsable(proyectoId, empleadoId) {
   return request({ url: `/staff/responsables-hospedaje/${proyectoId}`, method: 'put', data: { empleado_id: empleadoId } })
 }
+
+// «Cuadro de habitaciones»: lo escribe el hotel en su portal; no necesita aprobación.
+
+/** params: { vista: 'todos' | 'por_llenar', pagina } */
+export function listarHospedajeProveedor(params) {
+  return request({ url: '/proveedor/hospedaje', method: 'get', params })
+}
+
+/** Todas sus habitaciones ocupadas entre dos días: { data: [{ numero, tipo_nombre, personas, pedido, obra, desde, hasta }] } */
+export function cuadroPeriodo(desde, hasta) {
+  return request({ url: '/proveedor/hospedaje/cuadro', method: 'get', params: { desde, hasta } })
+}
+
+/** cuartos: [{ tipo, numero, personas: [clave] }]; huella: la del pedido que está viendo. */
+export function guardarCuadro(id, huella, cuartos) {
+  return request({ url: `/proveedor/hospedaje/${id}/cuadro`, method: 'put', data: { huella, cuartos } })
+}
+
+export function pdfHospedajeProveedor(id) {
+  return request({ url: `/proveedor/hospedaje/${id}/pdf`, method: 'get', responseType: 'blob' })
+}

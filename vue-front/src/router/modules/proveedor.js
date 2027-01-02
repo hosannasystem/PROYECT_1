@@ -43,6 +43,12 @@ export default [
     meta: { actor: 'proveedor' },
   },
   {
+    path: '/proveedor/hospedaje',
+    name: 'proveedor-hospedaje',
+    component: () => import('@/views/proveedor/Hospedaje.vue'),
+    meta: { actor: 'proveedor' },
+  },
+  {
     path: '/proveedor/valorizaciones',
     name: 'proveedor-valorizaciones',
     component: () => import('@/views/proveedor/Valorizaciones.vue'),
