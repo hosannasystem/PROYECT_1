@@ -8,8 +8,8 @@ import { listarFlujosAprobacion } from '@/api/aprobaciones'
 
 /**
  * Quién aprueba los requerimientos, en orden (1 a 3 niveles):
- * - corporativos (oficina central);
- * - de proyecto: uno general y, si hace falta, uno propio para un proyecto.
+ * - corporativos: los que pide la oficina central, también para una obra;
+ * - de proyecto: los que piden las áreas de la obra; uno general y, si hace falta, uno propio para un proyecto.
  * Cambiar un flujo solo afecta a los requerimientos nuevos.
  */
 const flujos = ref([])
@@ -64,7 +64,7 @@ onMounted(cargar)
     <div v-loading="cargando" class="space-y-4 max-w-5xl">
       <EditorFlujoAprobacion
         titulo="Requerimientos corporativos"
-        ayuda="Los que piden las áreas de la oficina central. Aprueban áreas corporativas."
+        ayuda="Los que piden las áreas de la oficina central, también cuando piden para un proyecto. Aprueban áreas corporativas. Lo que pides tú queda aprobado al enviarlo."
         ambito="corporativo"
         :flujo="corporativo"
         :areas="areas"
@@ -72,7 +72,7 @@ onMounted(cargar)
       />
       <EditorFlujoAprobacion
         titulo="Requerimientos de proyecto (todos los proyectos)"
-        ayuda="Vale para todos los proyectos, salvo los que tengan un flujo propio (abajo). Alimentación y hospedaje no van por aquí: los aprueba siempre el gerente general."
+        ayuda="Los que piden las áreas del proyecto. Vale para todos los proyectos, salvo los que tengan un flujo propio (abajo). Alimentación y hospedaje no van por aquí: los aprueba siempre el gerente general."
         ambito="proyecto"
         :flujo="general"
         :areas="areas"
