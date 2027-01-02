@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Cotizacion;
+use App\Models\CotizacionItem;
 use App\Models\CotizacionPrecio;
 use App\Models\CotizacionPrecioEnvio;
 use App\Models\CotizacionProveedor;
@@ -10,6 +11,9 @@ use App\Models\CuentaEmpleado;
 use App\Models\Empleado;
 use App\Models\Moneda;
 use App\Models\Proveedor;
+use App\Models\Requerimiento;
+use App\Models\RequerimientoItem;
+use App\Models\RequerimientoItemAsignacion;
 use App\Models\UnidadMedida;
 use App\Services\BuscadorMateriales;
 use App\Services\ReglasCotizacion;
@@ -48,6 +52,40 @@ class CotizacionController extends Controller
     public function materiales(Request $request)
     {
         return response()->json(['data' => BuscadorMateriales::buscar($this->cuenta($request)->empresa_id, (string) $request->query('buscar', ''))]);
+    }
+
+    /**
+     * Lo de los requerimientos aprobados que ningún proveedor atendió todavía,
+     * para ponerlo en la lista sin digitarlo: lo que no tiene proveedor y lo
+     * enviado u observado. Avisa si ya está en otra lista (el mismo material
+     * o, si se escribió a mano, la misma descripción).
+     */
+    public function pendientes(Request $request)
+    {
+        $empresaId = $this->cuenta($request)->empresa_id;
+        $items = RequerimientoItem::whereHas('requerimiento', fn ($q) => $q->where('empresa_id', $empresaId)
+            ->whereIn('estado', [Requerimiento::APROBADO, Requerimiento::ENVIADO, Requerimiento::OBSERVADO, Requerimiento::PARCIAL]))
+            ->whereDoesntHave('asignaciones', fn ($q) => $q->where('estado', RequerimientoItemAsignacion::ATENDIDO))
+            ->with(['requerimiento.proyecto:id,codigo,nombre', 'requerimiento.tipoRequerimiento:id,nombre', 'unidadMedida:id,nombre', 'material:id,codigo',
+                'asignaciones' => fn ($q) => $q->where('estado', '<>', RequerimientoItemAsignacion::RETIRADO)->with('envio.proveedor:id,razon_social')])
+            ->orderByDesc('requerimiento_id')->orderBy('item')->limit(1000)->get();
+
+        $clave = fn ($i) => $i->material_id ? "m{$i->material_id}" : "d{$i->descripcion}";
+        $listas = CotizacionItem::whereHas('cotizacion', fn ($q) => $q->where('empresa_id', $empresaId)->where('estado', '<>', Cotizacion::ANULADA))
+            ->where(fn ($q) => $q->whereIn('material_id', $items->pluck('material_id')->filter()->unique())
+                ->orWhere(fn ($w) => $w->whereNull('material_id')->whereIn('descripcion', $items->whereNull('material_id')->pluck('descripcion')->unique())))
+            ->with('cotizacion')->orderBy('cotizacion_id')->get()->keyBy($clave); // la última
+
+        return response()->json(['data' => $items->map(function (RequerimientoItem $i) use ($clave, $listas) {
+            $r = $i->requerimiento;
+            $a = $i->asignaciones->first();
+
+            return ['id' => $i->id, 'requerimiento' => $r->numero, 'tipo' => $r->tipoRequerimiento?->nombre, 'obra' => $r->proyecto?->codigo, 'obra_nombre' => $r->proyecto?->nombre ?? 'Oficina central',
+                'material_id' => $i->material_id, 'codigo' => $i->material?->codigo, 'descripcion' => $i->descripcion, 'unidad_medida_id' => $i->unidad_medida_id, 'unidad' => $i->unidadMedida?->nombre,
+                'cantidad' => (float) $i->cantidad, 'observaciones' => $i->observaciones,
+                'proveedor' => $a?->envio?->proveedor?->razon_social, 'observado' => $a?->estado === RequerimientoItemAsignacion::OBSERVADO,
+                'lista' => $listas->get($clave($i))?->cotizacion->numero];
+        })->values()]);
     }
 
     /** Lista de cotizaciones de la empresa. Filtros: estado, buscar (número, material o proveedor). */
@@ -251,7 +289,7 @@ class CotizacionController extends Controller
     {
         $data = $request->validate(
             ['moneda_id' => ['required', 'integer']] + ReglasCotizacion::reglasItems(),
-            ['moneda_id.required' => 'Elige la moneda (paso 1).'] + ReglasCotizacion::mensajesItems(),
+            ['moneda_id.required' => 'Elige la moneda.'] + ReglasCotizacion::mensajesItems(),
         );
         $moneda = Moneda::where('empresa_id', $empresaId)->find($data['moneda_id']);
         // Una moneda que se desactivó después puede quedarse en la lista que ya la tenía.

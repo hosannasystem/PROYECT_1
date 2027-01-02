@@ -2,11 +2,12 @@
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Delete, Check, Back, Upload, Download, Promotion, CircleClose, UploadFilled, DataAnalysis } from '@element-plus/icons-vue'
+import { Plus, Delete, Check, Back, Upload, Download, Promotion, CircleClose, EditPen, List, UploadFilled, DataAnalysis } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
 import {
   opcionesCotizacion,
   buscarMaterialesCotizacion,
+  pendientesDeRequerimientos,
   verCotizacion,
   crearCotizacion,
   actualizarCotizacion,
@@ -22,7 +23,7 @@ import { fechaCorta, fechaHora as fechaHoraPeru } from '@/utils/requerimiento'
 /**
  * «Crear materiales para cotización a proveedor» (hoja del usuario), 5 pasos:
  * 1) moneda (solo para esta lista); 2) materiales (del catálogo o a mano,
- * o desde Excel); 3) guardar (queda en borrador y se puede seguir
+ * desde los requerimientos pendientes o desde Excel); 3) guardar (queda en borrador y se puede seguir
  * cambiando); 4) elegir proveedores (por RUC o de la lista); 5) enviar.
  * Ya enviada, los materiales quedan fijos, pero se puede enviar a más
  * proveedores.
@@ -105,9 +106,12 @@ async function cargar() {
 }
 
 // ---------- Paso 2: materiales ----------
-function agregarItem() {
+function agregarItem(modo = 'catalogo') {
+  // La última fila, si sigue vacía, se aprovecha.
+  const ultima = filas.value.at(-1)
+  if (ultima && ultima.modo !== modo && filaVacia(ultima)) return cambiarModo(ultima, modo)
   if (filas.value.length >= op.value.maximo_items) return ElMessage.warning(`Máximo ${op.value.maximo_items} ítems.`)
-  filas.value.push(filaNueva())
+  filas.value.push(filaNueva({ modo }))
 }
 function quitar(fila) {
   filas.value = filas.value.filter((f) => f !== fila)
@@ -133,6 +137,55 @@ function elegirMaterial(fila, id) {
 }
 const unidadTexto = (id) => op.value.unidades.find((u) => u.id === id)?.nombre || ''
 const err = (fila, campo) => errores.value[`${fila._key}.${campo}`]
+
+// ---------- Desde los requerimientos pendientes ----------
+const ventanaReq = ref(false)
+const pendientes = ref([])
+const leyendoReq = ref(false)
+const filtroReq = ref('')
+const marcados = ref([]) // ids
+const claveDe = (x) => (x.material_id ? `m${x.material_id}` : `d${(x.descripcion || '').trim().replace(/\s+/g, ' ')}|${x.unidad_medida_id}`)
+const yaPuestos = computed(() => new Set(filas.value.filter((f) => !filaVacia(f)).map(claveDe)))
+const pendientesVistos = computed(() => {
+  const t = filtroReq.value.trim().toUpperCase()
+  return pendientes.value.filter((p) => !t || [p.requerimiento, p.tipo, p.obra, p.obra_nombre, p.descripcion, p.proveedor].some((x) => (x || '').toUpperCase().includes(t)))
+})
+const marcables = computed(() => pendientesVistos.value.filter((p) => !yaPuestos.value.has(claveDe(p))))
+const todosMarcados = computed(() => !!marcables.value.length && marcables.value.every((p) => marcados.value.includes(p.id)))
+function marcarReq(lista, si) {
+  const ids = new Set(lista.map((p) => p.id))
+  marcados.value = [...marcados.value.filter((id) => !ids.has(id)), ...(si ? ids : [])]
+}
+async function abrirRequerimientos() {
+  ventanaReq.value = leyendoReq.value = true
+  marcados.value = []
+  filtroReq.value = ''
+  try {
+    pendientes.value = (await pendientesDeRequerimientos()).data
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || 'No se pudieron cargar los requerimientos.')
+    ventanaReq.value = false
+  } finally {
+    leyendoReq.value = false
+  }
+}
+/** Lo mismo pedido en varios requerimientos va en un solo ítem, con la cantidad sumada: se cotiza una vez. */
+function ponerDeRequerimientos() {
+  const juntos = new Map()
+  for (const p of pendientes.value.filter((x) => marcados.value.includes(x.id))) {
+    const k = claveDe(p)
+    const ya = juntos.get(k)
+    if (ya) ya.cantidad = Math.round((ya.cantidad + p.cantidad) * 1000) / 1000
+    else juntos.set(k, { ...p, comentario: p.observaciones })
+  }
+  const actuales = filas.value.filter((f) => !filaVacia(f))
+  if (actuales.length + juntos.size > op.value.maximo_items) {
+    return ElMessage.error(`Con estos quedarían ${actuales.length + juntos.size} ítems: el máximo es ${op.value.maximo_items}.`)
+  }
+  filas.value = [...actuales, ...[...juntos.values()].map(filaDeItem)]
+  ventanaReq.value = false
+  ElMessage.success(`${juntos.size} ${juntos.size === 1 ? 'ítem agregado' : 'ítems agregados'}. Revisa y pulsa «Guardar».`)
+}
 
 // ---------- Excel ----------
 const ventanaExcel = ref(false)
@@ -238,8 +291,8 @@ function agregarPorRuc() {
 const nombresElegidos = computed(() => op.value.proveedores.filter((p) => elegidos.value.includes(p.id)).map((p) => p.razon_social))
 
 async function enviar() {
-  if (hayCambios.value) return ElMessage.warning('Primero guarda los cambios (paso 3).')
-  if (!elegidos.value.length) return ElMessage.warning('Elige al menos un proveedor (paso 4).')
+  if (hayCambios.value) return ElMessage.warning('Primero guarda los cambios.')
+  if (!elegidos.value.length) return ElMessage.warning('Elige al menos un proveedor.')
   try {
     await ElMessageBox.confirm(
       `Se enviará la lista ${cot.value.numero} (${cot.value.items.length} ítems, en ${moneda.value?.codigo}) a: ${nombresElegidos.value.join(', ')}. La verán en su portal para poner sus precios.${editable.value ? ' Después ya no podrás cambiar los materiales.' : ''}`,
@@ -326,7 +379,7 @@ const fechaHora = (v) => (v ? fechaHoraPeru(v).texto : '')
         </h2>
         <p class="text-sm text-gray-500 dark:text-gray-400">
           <template v-if="cot">Del {{ fechaCorta(cot.fecha) }} · creada por {{ cot.creador }}</template>
-          <template v-else>Sigue los 5 pasos: moneda, materiales, guardar, proveedores y enviar.</template>
+          <template v-else>Elige la moneda, pon los materiales o servicios y guarda. Después eliges los proveedores y la envías.</template>
         </p>
       </div>
       <div class="flex gap-2">
@@ -342,7 +395,7 @@ const fechaHora = (v) => (v ? fechaHoraPeru(v).texto : '')
     <div v-loading="cargando" class="space-y-4">
       <!-- Paso 1 -->
       <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-4">
-        <div class="paso">PASO 1 · Moneda</div>
+        <div class="paso">Moneda</div>
         <div class="flex flex-wrap items-center gap-3">
           <el-radio-group v-model="monedaId" :disabled="!editable" data-monedas>
             <el-radio-button v-for="m in op.monedas" :key="m.id" :value="m.id">{{ m.codigo }} <span class="text-xs opacity-70">({{ m.simbolo }})</span></el-radio-button>
@@ -355,7 +408,7 @@ const fechaHora = (v) => (v ? fechaHoraPeru(v).texto : '')
 
       <!-- Paso 2 -->
       <section class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 overflow-hidden">
-        <div class="paso m-4 mb-2">PASO 2 · Materiales</div>
+        <div class="paso m-4 mb-2">Materiales y servicios</div>
         <el-table :data="filas" row-key="_key" border class="tabla-excel" size="small">
           <el-table-column label="Ítem" width="56" align="center">
             <template #default="{ $index }">{{ $index + 1 }}</template>
@@ -431,10 +484,12 @@ const fechaHora = (v) => (v ? fechaHoraPeru(v).texto : '')
         <div class="p-4 pt-3">
           <div v-if="errores.items" class="msg-error mb-2">{{ errores.items }}</div>
           <div v-if="editable" class="flex flex-wrap items-center gap-2">
-            <el-button type="primary" :icon="Plus" @click="agregarItem">Agregar ítem</el-button>
+            <el-button type="primary" :icon="List" data-traer @click="abrirRequerimientos">Traer de requerimientos pendientes</el-button>
+            <el-button type="primary" plain :icon="EditPen" data-a-mano @click="agregarItem('mano')">Escribir a mano</el-button>
+            <el-button type="primary" plain :icon="Plus" @click="agregarItem()">Del catálogo</el-button>
             <el-button type="success" plain :icon="Upload" @click="ventanaExcel = true">Importar desde Excel</el-button>
             <!-- Paso 3 -->
-            <el-button type="warning" :icon="Check" :loading="guardando" :disabled="!monedaId || (!!cot && !hayCambios)" class="!ml-auto" @click="guardar">Guardar (paso 3)</el-button>
+            <el-button type="warning" :icon="Check" :loading="guardando" :disabled="!monedaId || (!!cot && !hayCambios)" class="!ml-auto" @click="guardar">Guardar</el-button>
           </div>
           <p v-else class="text-xs text-gray-500">La lista ya se envió: sus materiales ya no se cambian.</p>
           <p v-if="editable && hayCambios && cot" class="text-xs text-amber-600 mt-2 text-right">Hay cambios sin guardar.</p>
@@ -443,7 +498,7 @@ const fechaHora = (v) => (v ? fechaHoraPeru(v).texto : '')
 
       <!-- Pasos 4 y 5 -->
       <section v-if="cot && !anulada" class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-4">
-        <div class="paso">PASO 4 · Seleccionar proveedor{{ cot.proveedores.length ? ' (puedes enviar a más)' : '' }}</div>
+        <div class="paso">Seleccionar proveedor{{ cot.proveedores.length ? ' (puedes enviar a más)' : '' }}</div>
         <div class="flex flex-wrap items-center gap-2 mb-3">
           <span class="text-sm font-medium">Buscar por RUC</span>
           <el-input v-model="rucBuscado" maxlength="11" placeholder="20505792043" class="!w-44" data-ruc @input="rucBuscado = rucBuscado.replace(/\D/g, '')" @keyup.enter="agregarPorRuc" />
@@ -465,17 +520,17 @@ const fechaHora = (v) => (v ? fechaHoraPeru(v).texto : '')
           </el-table-column>
         </el-table>
 
-        <div class="paso mt-4">PASO 5 · Enviar</div>
+        <div class="paso mt-4">Enviar</div>
         <div class="flex flex-wrap items-center gap-3">
           <el-button type="danger" :icon="Promotion" :loading="enviando" :disabled="!elegidos.length || hayCambios" @click="enviar">
             Enviar a proveedor{{ elegidos.length ? ` (${elegidos.length})` : '' }}
           </el-button>
-          <span v-if="hayCambios" class="text-sm text-amber-600">Primero guarda los cambios (paso 3).</span>
+          <span v-if="hayCambios" class="text-sm text-amber-600">Primero guarda los cambios.</span>
           <span v-else-if="elegidos.length" class="text-sm text-gray-600">Se enviará a: {{ nombresElegidos.join(', ') }}</span>
           <span v-else class="text-sm text-gray-500">Elige al menos un proveedor.</span>
         </div>
       </section>
-      <p v-else-if="!cot" class="text-sm text-gray-500">Los pasos 4 y 5 (elegir proveedores y enviar) aparecen después de guardar.</p>
+      <p v-else-if="!cot" class="text-sm text-gray-500">Después de guardar eliges los proveedores y envías la lista.</p>
 
       <!-- Enviada a -->
       <section v-if="cot?.proveedores.length" class="bg-white dark:bg-gray-900 rounded-2xl shadow-sm ring-1 ring-gray-200/70 dark:ring-gray-800/70 p-4">
@@ -501,6 +556,37 @@ const fechaHora = (v) => (v ? fechaHoraPeru(v).texto : '')
         </el-table>
       </section>
     </div>
+
+    <!-- Traer de requerimientos -->
+    <el-dialog v-model="ventanaReq" title="Requerimientos pendientes de proveedor" width="min(1060px, 96vw)" top="6vh">
+      <p class="mb-3 text-sm text-gray-600 dark:text-gray-300">Productos y servicios de requerimientos aprobados que ningún proveedor atendió todavía. Marca los que quieres cotizar: pasan a la lista con su descripción, unidad y cantidad.</p>
+      <el-input v-model="filtroReq" clearable placeholder="Buscar por número, obra, tipo, descripción o proveedor" class="mb-3 max-w-md" data-filtro-req />
+      <el-table v-loading="leyendoReq" :data="pendientesVistos" row-key="id" size="small" border max-height="52vh" class="tabla-excel" :empty-text="leyendoReq ? ' ' : filtroReq ? 'Nada con esa búsqueda.' : 'No hay requerimientos pendientes de proveedor.'" data-pendientes>
+        <el-table-column width="48" align="center">
+          <template #header><el-checkbox :model-value="todosMarcados" :disabled="!marcables.length" data-todos @change="(v) => marcarReq(marcables, v)" /></template>
+          <template #default="{ row }"><el-checkbox :model-value="marcados.includes(row.id) || yaPuestos.has(claveDe(row))" :disabled="yaPuestos.has(claveDe(row))" :data-marca="row.id" @change="(v) => marcarReq([row], v)" /></template>
+        </el-table-column>
+        <el-table-column label="Requerimiento" width="130"><template #default="{ row }"><b>{{ row.requerimiento }}</b><div class="text-[11px] leading-tight text-gray-500">{{ row.tipo }}</div></template></el-table-column>
+        <el-table-column label="Para" width="100"><template #default="{ row }"><span :title="row.obra_nombre">{{ row.obra || 'Oficina central' }}</span></template></el-table-column>
+        <el-table-column label="Descripción" min-width="240"><template #default="{ row }">{{ row.descripcion }}<div v-if="row.observaciones" class="text-[11px] leading-tight text-gray-500">{{ row.observaciones }}</div></template></el-table-column>
+        <el-table-column label="Unidad" prop="unidad" width="100" />
+        <el-table-column label="Cantidad" prop="cantidad" width="90" align="right" />
+        <el-table-column label="Situación" min-width="170">
+          <template #default="{ row }">
+            <div v-if="yaPuestos.has(claveDe(row))" class="text-green-600">Ya está en esta lista</div>
+            <template v-else>
+              <div v-if="row.proveedor">{{ row.observado ? 'Observado por' : 'Enviado a' }} {{ row.proveedor }}</div>
+              <div v-else class="text-amber-600">Sin proveedor</div>
+              <div v-if="row.lista" class="text-[11px] leading-tight text-gray-500">Ya se puso en la lista {{ row.lista }}</div>
+            </template>
+          </template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button @click="ventanaReq = false">Cerrar</el-button>
+        <el-button type="primary" :disabled="!marcados.length" data-poner-req @click="ponerDeRequerimientos">Agregar a la lista{{ marcados.length ? ` (${marcados.length})` : '' }}</el-button>
+      </template>
+    </el-dialog>
 
     <!-- Importar desde Excel -->
     <el-dialog v-model="ventanaExcel" title="Importar materiales desde Excel" width="760px" @closed="revision = null">
