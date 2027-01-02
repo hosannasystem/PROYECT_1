@@ -93,6 +93,7 @@ class Requerimiento extends Model
             'proyecto_id' => 'integer',
             'tipo_requerimiento_id' => 'integer',
             'empleado_id' => 'integer',
+            'user_id' => 'integer',
             'correlativo' => 'integer',
             'codigo_area' => 'integer',
             'anio' => 'integer',
@@ -352,11 +353,11 @@ class Requerimiento extends Model
             ->where('anio', $anio)->max('correlativo')) + 1;
     }
 
-    /** material | servicio según la clase del tipo. Los restringidos (alimentación, hospedaje) se escriben a mano y solo los pide el administrador corporativo: para los demás, null. */
+    /** material | servicio según la clase del tipo. Los restringidos (alimentación, hospedaje) se escriben a mano y solo los piden el administrador corporativo y el gerente: para los demás, null. */
     public static function claseDeTipo(TipoRequerimiento $tipo, Empleado $lugar): ?string
     {
         if ($tipo->clase === TipoRequerimiento::RESTRINGIDO) {
-            return PedidoPorGasto::esAdministradorCorporativo($lugar) ? self::CLASE_SERVICIO : null;
+            return PedidoPorGasto::eligeObra($lugar) ? self::CLASE_SERVICIO : null;
         }
 
         return in_array($tipo->clase, [self::CLASE_MATERIAL, self::CLASE_SERVICIO], true) ? $tipo->clase : null;

@@ -59,6 +59,9 @@ class Empleado extends Model
     /** La obra que el administrador corporativo eligió para este pedido (no se guarda). */
     public ?int $paraProyectoId = null;
 
+    /** El gerente que pide: no es un empleado, es un usuario (ver MisRequerimientosController). No se guarda. */
+    public bool $gerente = false;
+
     /** La obra para la que pide: la elegida o la suya. Null: la oficina central. */
     public function obraDelPedido(): ?int
     {

@@ -6,13 +6,14 @@ import { numeroS10, grupoDeRecurso } from '@/utils/presupuesto'
 import { quedaPorPedir } from '@/utils/pedidoPartida'
 
 /**
- * Elegir por partida (Producción y Residente): los insumos de su APU o su
+ * Elegir por partida (Producción y Residente; administración, en las que tiene para ella): los insumos de su APU o su
  * complemento, con lo previsto, lo ya pedido y lo que queda; y sus subcontratos,
  * equipos y herramientas, que se controlan por monto. En un requerimiento de
  * servicios (`servicio`) no salen los materiales. Solo cantidades. `enFormulario(clave, compra?)`: lo que ya está en las filas sin enviar.
  */
 const props = defineProps({
   empleadoId: { type: Number, default: null },
+  proyectoId: { type: Number, default: null }, // la obra que eligió administración
   enFormulario: { type: Function, required: true },
   servicio: { type: Boolean, default: false },
 })
@@ -27,13 +28,14 @@ const cargando = ref(false)
 let cargadasDe = null
 
 async function abrir() {
-  if (cargadasDe === props.empleadoId) return partidaId.value && elegir()
+  const de = `${props.empleadoId}|${props.proyectoId}`
+  if (cargadasDe === de) return partidaId.value && elegir()
   partidaId.value = datos.value = null
   filas.value = recursos.value = partidas.value = []
   cargando.value = true
   try {
-    partidas.value = (await partidasParaPedir(props.empleadoId)).data.filter((p) => !p.tym) // las TYM no tienen APU
-    cargadasDe = props.empleadoId
+    partidas.value = (await partidasParaPedir(props.empleadoId, props.proyectoId)).data.filter((p) => !p.tym) // las TYM no tienen APU
+    cargadasDe = de
   } catch (e) {
     ElMessage.error(e?.response?.data?.message || 'No se pudieron cargar las partidas.')
   } finally {
@@ -57,7 +59,7 @@ async function elegir() {
   if (!id) return
   cargando.value = true
   try {
-    const r = await insumosParaPedir(props.empleadoId, id)
+    const r = await insumosParaPedir(props.empleadoId, id, props.proyectoId)
     if (id !== partidaId.value) return
     datos.value = r
     recursos.value = r.partida.recursos.map((x) => ({ ...x, elegida: false }))

@@ -14,15 +14,22 @@ use Illuminate\Support\Collection;
  * Cargar un pedido a un gasto general: el residente y el administrador de
  * obra, a los de su obra y sus adicionales; el administrador corporativo
  * (que pide alimentación y hospedaje), a los de todas las obras. Aquí no hay
- * precios: el control por monto está en ControlGasto.
+ * precios: el control por monto está en ControlGasto. El gerente puede cerrar
+ * grupos o dejarlos para administración (QuienPide).
  */
 class PedidoPorGasto
 {
-    private const AREAS_OBRA = [AccesoTareo::AREA_RESIDENTE, 'Administrador de obra'];
+    public const AREAS_OBRA = [AccesoTareo::AREA_RESIDENTE, 'Administrador de obra'];
 
     public static function usa(Empleado $lugar): bool
     {
         return self::consulta($lugar)?->exists() ?? false;
+    }
+
+    /** ¿Le tocaría, aunque el gerente se lo haya cerrado? Entonces sigue obligado a decir a qué carga. */
+    public static function leToca(Empleado $lugar): bool
+    {
+        return self::usa($lugar) || (self::consulta($lugar, true, false)?->exists() ?? false);
     }
 
     /**
@@ -34,7 +41,7 @@ class PedidoPorGasto
      */
     public static function obliga(Empleado $lugar, bool $restringido): bool
     {
-        return ! self::pideParaOficina($lugar, $restringido) && (PedidoPorPartida::usa($lugar) || self::usa($lugar) || CentrosAdicionales::hay($lugar));
+        return $lugar->gerente || ! self::pideParaOficina($lugar, $restringido) && (PedidoPorPartida::leToca($lugar) || self::leToca($lugar) || CentrosAdicionales::hay($lugar));
     }
 
     /**
@@ -69,6 +76,12 @@ class PedidoPorGasto
             ]);
     }
 
+    /** Los que le tocarían y el gerente cerró o dejó para otros. */
+    public static function cerrados(Empleado $lugar): array
+    {
+        return QuienPide::cerradas(self::consulta($lugar, true, false), self::consulta($lugar)?->pluck('id') ?? collect(), QuienPide::GASTO);
+    }
+
     /**
      * De esos ids, los que sí puede usar.
      *
@@ -77,6 +90,12 @@ class PedidoPorGasto
     public static function validos(Empleado $lugar, Collection $ids): Collection
     {
         return $ids->isEmpty() ? collect() : (self::consulta($lugar)?->whereIn('id', $ids)->pluck('id') ?? collect());
+    }
+
+    /** Elige para qué obra pide: el administrador corporativo y el gerente. */
+    public static function eligeObra(Empleado $lugar): bool
+    {
+        return $lugar->gerente || self::esAdministradorCorporativo($lugar);
     }
 
     public static function esAdministradorCorporativo(Empleado $lugar): bool
@@ -95,17 +114,18 @@ class PedidoPorGasto
         return $lugar->proyecto_id !== null && $lugar->area?->tipo === Area::TIPO_PROYECTO && in_array($lugar->area->nombre, self::AREAS_OBRA, true);
     }
 
-    /** Los que se pueden elegir (de gastos generales conformes; con $conformes = false, de los que siguen en borrador): no son título, se compran y no se quitaron (cantidad en 0). */
-    private static function consulta(Empleado $lugar, bool $conformes = true): ?Builder
+    /** Los que se pueden elegir (de gastos generales conformes; con $conformes = false, de los que siguen en borrador): no son título, se compran y no se quitaron (cantidad en 0). Con $configurado = false, sin mirar lo que cerró el gerente. */
+    private static function consulta(Empleado $lugar, bool $conformes = true, bool $configurado = true): ?Builder
     {
-        $corporativo = self::esAdministradorCorporativo($lugar);
-        if (! $corporativo && ! self::esDeObra($lugar)) {
+        $siempre = self::esAdministradorCorporativo($lugar) || self::esDeObra($lugar);
+        if (! $siempre && ! ($configurado && QuienPide::suyas($lugar))) {
             return null;
         }
 
         return PresupuestoGasto::where('es_titulo', false)->where('se_compra', true)->where(fn ($q) => $q->whereNull('precio')->orWhere('parcial', '>', 0))
             ->whereHas('presupuesto', fn ($q) => $q->where('empresa_id', $lugar->empresa_id)->whereNull('gastos_fijados_en', 'and', $conformes)
                 ->when($lugar->obraDelPedido(), fn ($q, $obra) => $q->where(fn ($w) => $w->where('proyecto_id', $obra)
-                    ->orWhereIn('proyecto_id', Proyecto::where('proyecto_padre_id', $obra)->select('id')))));
+                    ->orWhereIn('proyecto_id', Proyecto::where('proyecto_padre_id', $obra)->select('id')))))
+            ->when($configurado, fn ($q) => QuienPide::filtrar($q, $lugar, QuienPide::GASTO, $siempre ? fn ($x) => $x : null));
     }
 }

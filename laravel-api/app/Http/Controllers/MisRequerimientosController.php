@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Area;
 use App\Models\CuentaEmpleado;
 use App\Models\Empleado;
 use App\Models\FaseProyecto;
@@ -13,11 +14,13 @@ use App\Models\RequerimientoAprobacion;
 use App\Models\RequerimientoBorrador;
 use App\Models\TipoRequerimiento;
 use App\Models\UnidadMedida;
+use App\Models\User;
 use App\Services\AprobacionPrecios;
 use App\Services\BuscadorMateriales;
 use App\Services\CentrosAdicionales;
 use App\Services\PedidoPorGasto;
 use App\Services\PedidoPorPartida;
+use App\Services\QuienPide;
 use App\Services\RequerimientoPdf;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
@@ -32,6 +35,8 @@ use Illuminate\Validation\ValidationException;
  * - Crear: número automático (correlativo por área y año), fecha de hoy y
  *   los niveles de aprobación copiados del flujo que configuró el gerente.
  * - Ver los suyos y anularlos mientras sigan pendientes de aprobación.
+ * - El gerente (actor «staff») también pide, para una obra, lo que dejó para él
+ *   en «Quién puede pedir»: su lugar es el área «Gerente general», sin empleado.
  */
 class MisRequerimientosController extends Controller
 {
@@ -45,7 +50,8 @@ class MisRequerimientosController extends Controller
 
         $datos = function (Empleado $e, ?Proyecto $obra) use ($empresaId) {
             return [
-                'empleado_id' => $e->id,
+                'empleado_id' => (int) $e->id,
+                'gerente' => $e->gerente,
                 'area' => $e->area?->nombre,
                 'codigo_area' => $e->area?->codigo,
                 'proyecto' => $obra?->only(['id', 'codigo', 'nombre']),
@@ -55,30 +61,30 @@ class MisRequerimientosController extends Controller
                 // DIGITADOR: solo guarda; lo envía uno de sus jefes (misma área y lugar).
                 'digitador' => (bool) $e->digitador,
                 // Producción y Residente cargan a una partida; si el presupuesto es TYM, también los administradores.
-                'usa_partidas' => PedidoPorPartida::usa($e),
+                'usa_partidas' => PedidoPorPartida::leToca($e),
                 // Con APUs, además eligen los materiales de la partida.
                 'elige_insumos' => PedidoPorPartida::eligeInsumos($e),
                 // Residente, administrador de obra y administrador corporativo cargan a un gasto general.
-                'usa_gastos' => PedidoPorGasto::usa($e),
+                'usa_gastos' => PedidoPorGasto::leToca($e),
                 'obliga_cargo' => PedidoPorGasto::obliga($e, false),
                 'centros_de_otras' => CentrosAdicionales::soloDeOtras($e),
                 'obliga_cargo_restringido' => PedidoPorGasto::obliga($e, true),
                 // Su presupuesto sigue en borrador: el aviso con que no podrá enviar.
                 'sin_conformidad' => PedidoPorGasto::sinConformidad($e, false),
                 'sin_conformidad_restringido' => PedidoPorGasto::sinConformidad($e, true),
-                'pide_restringidos' => PedidoPorGasto::esAdministradorCorporativo($e),
+                'pide_restringidos' => PedidoPorGasto::eligeObra($e),
                 'jefes' => $e->digitador ? RequerimientoBorrador::jefesDe($e)->pluck('nombre_completo')->values() : [],
             ];
         };
         // El administrador corporativo elige si pide para la oficina central o para una obra: lo que cambia con cada una.
         $obras = Proyecto::where('empresa_id', $empresaId)->where('estado', '<>', 'terminado')->orderBy('codigo')->get(['id', 'codigo', 'nombre']);
         $lugares = $this->lugares($cuenta)->map(fn (Empleado $e) => $datos($e, $e->proyecto) + [
-            'obras' => $e->digitador || ! PedidoPorGasto::esAdministradorCorporativo($e) ? [] : $obras->map(function (Proyecto $o) use ($e, $datos) {
+            'obras' => $e->digitador || ! PedidoPorGasto::eligeObra($e) ? [] : $obras->map(function (Proyecto $o) use ($e, $datos) {
                 $para = clone $e;
                 $para->paraProyectoId = $o->id;
 
                 return $datos($para, $o);
-            })->all(),
+            })->filter(fn ($d) => ! $e->gerente || $d['usa_partidas'] || $d['usa_gastos'])->values()->all(),
         ])->values();
 
         return response()->json([
@@ -109,13 +115,13 @@ class MisRequerimientosController extends Controller
     /** Las partidas del presupuesto para las que se puede pedir desde ese lugar (sin precios). */
     public function partidas(Request $request)
     {
-        return response()->json(['data' => PedidoPorPartida::partidas($this->lugar($request))]);
+        return response()->json(['data' => PedidoPorPartida::partidas($lugar = $this->lugar($request)), 'cerradas' => PedidoPorPartida::cerradas($lugar)]);
     }
 
     /** Los gastos generales a los que se puede cargar un pedido desde ese lugar (sin precios). */
     public function gastos(Request $request)
     {
-        return response()->json(['data' => PedidoPorGasto::gastos($this->lugar($request))]);
+        return response()->json(['data' => PedidoPorGasto::gastos($lugar = $this->lugar($request)), 'cerradas' => PedidoPorGasto::cerrados($lugar)]);
     }
 
     /** Los centros de costo adicionales: lo que no está en el presupuesto. */
@@ -129,7 +135,7 @@ class MisRequerimientosController extends Controller
     {
         $lugar = $this->lugar($request);
         $p = PedidoPorPartida::partida($lugar, $partida);
-        abort_unless($p, 404, 'Esa partida no es de tu obra o ya no se valoriza.');
+        abort_unless($p, 404, QuienPide::porQueNo($lugar->empresa_id, QuienPide::PARTIDA, $partida) ?? 'Esa partida no es de tu obra o ya no se valoriza.');
 
         return response()->json(['partida' => PedidoPorPartida::partidaVista($p) + ['recursos' => PedidoPorPartida::recursosConPedidos($p, $lugar->empresa_id)->values()], 'insumos' => PedidoPorPartida::insumos($p, $lugar->empresa_id)->values()]);
     }
@@ -143,13 +149,13 @@ class MisRequerimientosController extends Controller
         return $this->paraObra($lugar, $request->integer('proyecto_id') ?: null);
     }
 
-    /** El administrador corporativo puede pedir para una obra; los demás, solo para la suya. */
+    /** El administrador corporativo y el gerente pueden pedir para una obra; los demás, solo para la suya. */
     private function paraObra(Empleado $lugar, ?int $obra): Empleado
     {
         if ($obra === null || $obra === $lugar->proyecto_id) {
             return $lugar;
         }
-        if (! PedidoPorGasto::esAdministradorCorporativo($lugar)) {
+        if (! PedidoPorGasto::eligeObra($lugar)) {
             throw ValidationException::withMessages(['proyecto_id' => ['Desde este lugar no se pide para otra obra.']]);
         }
         if (! Proyecto::where('empresa_id', $lugar->empresa_id)->where('estado', '<>', 'terminado')->whereKey($obra)->exists()) {
@@ -166,7 +172,7 @@ class MisRequerimientosController extends Controller
         $request->validate(['estado' => ['nullable', 'string'], 'por_pagina' => ['nullable', 'integer', 'min:5', 'max:100']]);
 
         $pagina = Requerimiento::where('empresa_id', $cuenta->empresa_id)
-            ->whereIn('empleado_id', $cuenta->empleados()->pluck('id'))
+            ->when($cuenta instanceof User, fn ($q) => $q->where('user_id', $cuenta->id), fn ($q) => $q->whereIn('empleado_id', $cuenta->empleados()->pluck('id')))
             ->when($request->query('estado'), fn ($q, $estado) => $q->where('estado', $estado))
             ->with(['tipoRequerimiento:id,nombre', 'proyecto:id,codigo,nombre'])
             ->withCount('items')
@@ -254,6 +260,9 @@ class MisRequerimientosController extends Controller
             throw ValidationException::withMessages(['empleado_id' => ['En este lugar eres DIGITADOR: guarda el requerimiento y el jefe de tu área lo enviará.']]);
         }
         $empleado = $this->paraObra($empleado, isset($data['proyecto_id']) ? (int) $data['proyecto_id'] : null);
+        if ($empleado->gerente && $empleado->obraDelPedido() === null) {
+            throw ValidationException::withMessages(['proyecto_id' => ['Elige para qué proyecto es.']]);
+        }
         $borrador = null;
         if (! empty($data['borrador_id'])) {
             $borrador = RequerimientoBorrador::where('empresa_id', $empresaId)->find((int) $data['borrador_id']);
@@ -268,7 +277,7 @@ class MisRequerimientosController extends Controller
             throw ValidationException::withMessages(['tipo_requerimiento_id' => ['Ese tipo de requerimiento no existe o está inactivo.']]);
         }
         if ($clase === null) {
-            throw ValidationException::withMessages(['tipo_requerimiento_id' => ["Los requerimientos de {$tipo->nombre} los hace el administrador corporativo."]]);
+            throw ValidationException::withMessages(['tipo_requerimiento_id' => ["Los requerimientos de {$tipo->nombre} los hace administración."]]);
         }
 
         if ($tipo->clase === TipoRequerimiento::RESTRINGIDO && $empleado->obraDelPedido() === null) {
@@ -286,7 +295,7 @@ class MisRequerimientosController extends Controller
         $items = $this->validarItems($empresaId, $clase, $data['items'], $empleado, PedidoPorGasto::obliga($empleado, $tipo->clase === TipoRequerimiento::RESTRINGIDO));
 
         try {
-            $requerimiento = DB::transaction(function () use ($empresaId, $empleado, $tipo, $clase, $niveles, $items, $borrador) {
+            $requerimiento = DB::transaction(function () use ($cuenta, $empresaId, $empleado, $tipo, $clase, $niveles, $items, $borrador) {
                 if ($borrador && RequerimientoBorrador::whereKey($borrador->id)->lockForUpdate()->value('estado') !== RequerimientoBorrador::BORRADOR) {
                     throw ValidationException::withMessages(['borrador_id' => ['Ese requerimiento guardado ya fue enviado o descartado.']]);
                 }
@@ -298,7 +307,8 @@ class MisRequerimientosController extends Controller
                     'area_id' => $area->id,
                     'proyecto_id' => $empleado->obraDelPedido(),
                     'tipo_requerimiento_id' => $tipo->id,
-                    'empleado_id' => $empleado->id,
+                    'empleado_id' => $empleado->gerente ? null : $empleado->id,
+                    'user_id' => $empleado->gerente ? $cuenta->id : null,
                     'correlativo' => Requerimiento::siguienteCorrelativo($area->id, (int) $hoy->year),
                     'codigo_area' => $area->fresh()->codigo,
                     'anio' => (int) $hoy->year,
@@ -400,7 +410,7 @@ class MisRequerimientosController extends Controller
         }
 
         // La partida y el insumo de un ítem o de una de sus partes, con la fila del APU (o de su complemento) con que se pide; o el mensaje de error.
-        $cargar = function (array $x) use ($partidas, $recursos, $tym, $usaPartidas, $clase): array|string {
+        $cargar = function (array $x) use ($empresaId, $partidas, $recursos, $tym, $usaPartidas, $clase): array|string {
             $id = (int) $x['presupuesto_partida_id'];
             $insumos = $partidas[$id];
             $insumo = $insumos?->get($x['insumo_clave'] ?? '');
@@ -408,7 +418,7 @@ class MisRequerimientosController extends Controller
             $recurso = $recursos[$id]?->get($x['recurso_clave'] ?? '');
 
             return match (true) {
-                $insumos === null => $usaPartidas ? 'Esa partida no es de tu obra o ya no se valoriza (o no se compra): vuelve a elegirla.' : 'Desde este lugar no se pide por partida.',
+                $insumos === null => QuienPide::porQueNo($empresaId, QuienPide::PARTIDA, $id) ?? ($usaPartidas ? 'Esa partida no es de tu obra o ya no se valoriza (o no se compra): vuelve a elegirla.' : 'Desde este lugar no se pide por partida.'),
                 ! empty($x['insumo_clave']) && $clase !== Requerimiento::CLASE_MATERIAL => 'Los insumos del APU se piden con un requerimiento de materiales.',
                 ! empty($x['insumo_clave']) && ! empty($x['recurso_clave']) => 'Elige un insumo o un recurso del APU, no los dos.',
                 (! empty($x['insumo_clave']) && ! $compra) || (! empty($x['recurso_clave']) && ! $recurso) => 'El APU de esa partida cambió: quita el ítem y vuelve a elegirlo.',
@@ -446,7 +456,7 @@ class MisRequerimientosController extends Controller
             } elseif (($gasto && ! empty($item['presupuesto_partida_id'])) || ($partes && ($gasto || ! empty($item['presupuesto_partida_id'])))) {
                 $errores["items.$i.cargo"] = ['Elige una partida o un gasto general, no los dos.'];
             } elseif ($gasto && ! $gastos->contains($gasto)) {
-                $errores["items.$i.cargo"] = ['Ese gasto general ya no se puede elegir desde este lugar: elige otro.'];
+                $errores["items.$i.cargo"] = [QuienPide::porQueNo($empresaId, QuienPide::GASTO, $gasto) ?? 'Ese gasto general ya no se puede elegir desde este lugar: elige otro.'];
             } elseif ($gasto) {
                 $fila['presupuesto_gasto_id'] = $gasto;
             } elseif ($obligaCargo && ! $partes && empty($item['presupuesto_partida_id'])) {
@@ -579,23 +589,31 @@ class MisRequerimientosController extends Controller
         return $valor === '' ? null : $valor;
     }
 
-    /** Sus lugares de trabajo activos, con área y proyecto. */
-    private function lugares(CuentaEmpleado $cuenta)
+    /** Sus lugares de trabajo activos, con área y proyecto. El del gerente es el área «Gerente general» (no se guarda como empleado). */
+    private function lugares(CuentaEmpleado|User $cuenta)
     {
+        if ($cuenta instanceof User) {
+            $area = Area::where('empresa_id', $cuenta->empresa_id)->where('del_sistema', true)->where('nombre', Area::GERENTE_GENERAL)->firstOrFail();
+            $lugar = (new Empleado)->forceFill(['id' => 0, 'empresa_id' => $cuenta->empresa_id, 'area_id' => $area->id, 'nombre_completo' => $cuenta->name])->setRelation('area', $area)->setRelation('proyecto', null);
+            $lugar->gerente = true;
+
+            return collect([$lugar]);
+        }
+
         return $cuenta->empleadosActivos()->with(['area:id,nombre,codigo,tipo,modulos', 'proyecto:id,codigo,nombre'])
             ->orderBy('proyecto_id')->orderBy('id')->get();
     }
 
-    private function verificarPropio(CuentaEmpleado $cuenta, Requerimiento $req): void
+    private function verificarPropio(CuentaEmpleado|User $cuenta, Requerimiento $req): void
     {
-        abort_unless($req->empresa_id === $cuenta->empresa_id
+        abort_unless($req->empresa_id === $cuenta->empresa_id && $cuenta instanceof User ? $req->user_id === $cuenta->id : $req->empresa_id === $cuenta->empresa_id
             && $cuenta->empleados()->whereKey($req->empleado_id)->exists(), 404);
     }
 
-    private function cuenta(Request $request): CuentaEmpleado
+    private function cuenta(Request $request): CuentaEmpleado|User
     {
         $cuenta = $request->user();
-        abort_unless($cuenta instanceof CuentaEmpleado, 403);
+        abort_unless($cuenta instanceof User ? $cuenta->esGerente() && $cuenta->empresa_id !== null : $cuenta instanceof CuentaEmpleado, 403);
 
         return $cuenta;
     }

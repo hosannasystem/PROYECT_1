@@ -29,6 +29,8 @@ use Illuminate\Support\Str;
  * En un presupuesto TYM no hay APUs: el pedido se carga a la fila y se
  * controla por monto. A esas filas también cargan el administrador de obra y
  * el administrador corporativo (alimentación y alojamiento).
+ * El gerente puede cerrar grupos o dejarlos para administración (QuienPide): de
+ * esos, el administrador corporativo y el gerente piden también los que tienen APU.
  */
 class PedidoPorPartida
 {
@@ -49,6 +51,18 @@ class PedidoPorPartida
         return self::consulta($lugar)?->exists() ?? false;
     }
 
+    /** ¿Le tocaría, aunque el gerente se lo haya cerrado? Entonces sigue obligado a decir a qué carga. */
+    public static function leToca(Empleado $lugar): bool
+    {
+        return self::usa($lugar) || (self::consulta($lugar, true, false)?->exists() ?? false);
+    }
+
+    /** Las que le tocarían y el gerente cerró o dejó para otros. */
+    public static function cerradas(Empleado $lugar): array
+    {
+        return QuienPide::cerradas(self::consulta($lugar, true, false), self::consulta($lugar)?->pluck('id') ?? collect(), QuienPide::PARTIDA);
+    }
+
     /** Presupuestos en borrador con partidas que usaría ese lugar. @return Collection<int, int> ids */
     public static function enBorrador(Empleado $lugar): Collection
     {
@@ -58,7 +72,7 @@ class PedidoPorPartida
     /** ¿Tiene partidas con APU, de las que se eligen los insumos? */
     public static function eligeInsumos(Empleado $lugar): bool
     {
-        return self::esDeEsasAreas($lugar) && self::consulta($lugar)->whereHas('presupuesto', fn ($q) => self::sinTym($q))->exists();
+        return self::consulta($lugar)?->whereHas('presupuesto', fn ($q) => self::sinTym($q))->exists() ?? false;
     }
 
     /**
@@ -349,22 +363,23 @@ class PedidoPorPartida
         return $lugar->proyecto_id !== null && $lugar->area?->tipo === Area::TIPO_PROYECTO && in_array($lugar->area->nombre, self::AREAS, true);
     }
 
-    /** Las que se pueden elegir (solo de presupuestos conformes; con $conformes = false, solo las de borradores); en TYM, además, que se compren y no se hayan quitado (cantidad en 0). Null si desde ese lugar no se carga a partidas. */
-    private static function consulta(Empleado $lugar, bool $conformes = true): ?Builder
+    /** Las que se pueden elegir (solo de presupuestos conformes; con $conformes = false, solo las de borradores); en TYM, además, que se compren y no se hayan quitado (cantidad en 0). Null si desde ese lugar no se carga a partidas. Con $configurado = false, sin mirar lo que cerró el gerente. */
+    private static function consulta(Empleado $lugar, bool $conformes = true, bool $configurado = true): ?Builder
     {
-        $corporativo = PedidoPorGasto::esAdministradorCorporativo($lugar);
         $soloTym = ! self::esDeEsasAreas($lugar);
-        if ($soloTym && ! $corporativo && ! PedidoPorGasto::esDeObra($lugar)) {
+        $siempre = ! $soloTym || PedidoPorGasto::esAdministradorCorporativo($lugar) || PedidoPorGasto::esDeObra($lugar);
+        if (! $siempre && ! ($configurado && QuienPide::suyas($lugar))) {
             return null;
         }
+        $suyas = fn (Builder $x) => $x->when($soloTym, fn ($q) => $q->whereHas('presupuesto', fn ($w) => $w->where('tipo_contrato', Presupuesto::TYM)));
 
         return PresupuestoPartida::where('es_titulo', false)->where('valoriza', true)
             ->whereHas('presupuesto', fn ($q) => $q->where('empresa_id', $lugar->empresa_id)->whereNull('base_fijada_en', 'and', $conformes)
-                ->when($soloTym, fn ($q) => $q->where('tipo_contrato', Presupuesto::TYM))
                 ->when($lugar->obraDelPedido(), fn ($q, $obra) => $q->where(fn ($w) => $w->where('proyecto_id', $obra)
                     ->orWhereIn('proyecto_id', Proyecto::where('proyecto_padre_id', $obra)->select('id')))))
             ->where(fn ($q) => $q->whereHas('presupuesto', fn ($w) => self::sinTym($w))
-                ->orWhere(fn ($w) => $w->where('se_compra', true)->where(fn ($x) => $x->whereNull('precio')->orWhere('parcial', '>', 0))));
+                ->orWhere(fn ($w) => $w->where('se_compra', true)->where(fn ($x) => $x->whereNull('precio')->orWhere('parcial', '>', 0))))
+            ->when($configurado, fn ($q) => QuienPide::filtrar($q, $lugar, QuienPide::PARTIDA, $siempre ? $suyas : null), $suyas);
     }
 
     private static function sinTym(Builder $presupuestos): Builder
