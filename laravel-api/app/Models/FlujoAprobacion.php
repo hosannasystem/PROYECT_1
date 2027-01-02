@@ -11,8 +11,10 @@ use Illuminate\Support\Collection;
 /**
  * Quién aprueba los requerimientos, en orden (1 a 3 niveles). Lo configura
  * el gerente:
- * - ámbito «corporativo»: uno para la oficina central;
- * - ámbito «proyecto» sin proyecto: el general de todos los proyectos;
+ * - ámbito «corporativo»: lo que piden las áreas de la oficina central,
+ *   también cuando piden para una obra;
+ * - ámbito «proyecto» sin proyecto: lo que piden las áreas de una obra (el
+ *   general de todos los proyectos);
  * - ámbito «proyecto» con proyecto: uno distinto solo para ese proyecto.
  */
 class FlujoAprobacion extends Model
@@ -70,22 +72,25 @@ class FlujoAprobacion extends Model
     }
 
     /**
-     * Las áreas que aprueban un requerimiento, en orden. Los de alimentación y
-     * hospedaje (tipos restringidos) los aprueba siempre el gerente general,
-     * aunque sean para una obra. Vacío = falta configurarlo.
+     * Las áreas que aprueban lo que se pide desde ese lugar, en orden. Manda
+     * quién pide, no para dónde: el Residente solo aprueba lo de las áreas de
+     * su obra. Alimentación y hospedaje (tipos restringidos), y lo que pide el
+     * propio gerente, los aprueba siempre el gerente general. Vacío = falta
+     * configurarlo.
      *
      * @return Collection<int, Area>
      */
-    public static function areasDe(int $empresaId, ?int $proyectoId, bool $restringido): Collection
+    public static function areasDe(int $empresaId, Empleado $lugar, bool $restringido): Collection
     {
-        return $restringido
+        return $restringido || $lugar->gerente
             ? Area::where('empresa_id', $empresaId)->where('del_sistema', true)->where('nombre', Area::GERENTE_GENERAL)->get()->toBase()
-            : (static::paraRequerimiento($empresaId, $proyectoId)?->niveles()->with('area')->get()->toBase()->pluck('area') ?? collect());
+            : (static::paraRequerimiento($empresaId, $lugar->proyecto_id)?->niveles()->with('area')->get()->toBase()->pluck('area') ?? collect());
     }
 
     /**
-     * El flujo que toca a un requerimiento: si es de proyecto, primero el
-     * de ese proyecto y si no hay, el general. null = no hay flujo.
+     * El flujo que toca según la obra donde trabaja quien pide (null = la
+     * oficina central): primero el de ese proyecto y si no hay, el general.
+     * Devuelve null si no hay flujo.
      */
     public static function paraRequerimiento(int $empresaId, ?int $proyectoId): ?self
     {

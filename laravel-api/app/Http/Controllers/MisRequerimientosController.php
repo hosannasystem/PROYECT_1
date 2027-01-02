@@ -16,6 +16,7 @@ use App\Models\TipoRequerimiento;
 use App\Models\UnidadMedida;
 use App\Models\User;
 use App\Services\AprobacionPrecios;
+use App\Services\AprobacionRequerimientos;
 use App\Services\BuscadorMateriales;
 use App\Services\CentrosAdicionales;
 use App\Services\PedidoPorGasto;
@@ -56,8 +57,8 @@ class MisRequerimientosController extends Controller
                 'codigo_area' => $e->area?->codigo,
                 'proyecto' => $obra?->only(['id', 'codigo', 'nombre']),
                 // Quién aprobará (para mostrarlo antes de enviar).
-                'aprobadores' => FlujoAprobacion::areasDe($empresaId, $obra?->id, false)->pluck('nombre')->all(),
-                'aprobadores_restringido' => FlujoAprobacion::areasDe($empresaId, $obra?->id, true)->pluck('nombre')->all(),
+                'aprobadores' => FlujoAprobacion::areasDe($empresaId, $e, false)->pluck('nombre')->all(),
+                'aprobadores_restringido' => FlujoAprobacion::areasDe($empresaId, $e, true)->pluck('nombre')->all(),
                 // DIGITADOR: solo guarda; lo envía uno de sus jefes (misma área y lugar).
                 'digitador' => (bool) $e->digitador,
                 // Producción y Residente cargan a una partida; si el presupuesto es TYM, también los administradores.
@@ -284,7 +285,7 @@ class MisRequerimientosController extends Controller
             throw ValidationException::withMessages(['proyecto_id' => ["El requerimiento de {$tipo->nombre} es para un proyecto: elige cuál."]]);
         }
 
-        $niveles = FlujoAprobacion::areasDe($empresaId, $empleado->obraDelPedido(), $tipo->clase === TipoRequerimiento::RESTRINGIDO);
+        $niveles = FlujoAprobacion::areasDe($empresaId, $empleado, $tipo->clase === TipoRequerimiento::RESTRINGIDO);
         if ($niveles->isEmpty()) {
             throw ValidationException::withMessages(['empleado_id' => ['El gerente aún no configuró quién aprueba estos requerimientos. Avísale.']]);
         }
@@ -341,7 +342,8 @@ class MisRequerimientosController extends Controller
                     $ap->forceFill(['requerimiento_id' => $req->id, 'nivel' => $i + 1, 'area_id' => $area->id])->save();
                 }
 
-                return $req;
+                // Lo que pide el gerente lo aprueba él mismo: queda aprobado al enviarlo.
+                return $empleado->gerente ? app(AprobacionRequerimientos::class)->aprobar($req, $cuenta) : $req;
             });
         } catch (QueryException $e) {
             // Dos requerimientos de la misma área al mismo tiempo: casi imposible con el bloqueo, pero por si acaso.

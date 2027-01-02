@@ -65,7 +65,7 @@ const tipo = computed(() => op.value.tipos.find((t) => t.id === tipoId.value))
 const esMaterial = computed(() => tipo.value?.clase === 'material')
 const esRestringido = computed(() => tipo.value?.clase === 'restringido') // alimentación, hospedaje
 const tipos = computed(() => op.value.tipos.filter((t) => t.clase !== 'restringido' || lugar.value?.pide_restringidos))
-/** Alimentación y hospedaje los aprueba el gerente, aunque sean para una obra. */
+/** Según quién pide: la oficina central tiene su flujo, aunque pida para una obra. Alimentación y hospedaje los aprueba el gerente. */
 const aprobadores = computed(() => (esRestringido.value ? lugar.value?.aprobadores_restringido : lugar.value?.aprobadores) || [])
 const textoLugar = (l) => (l.proyecto ? `${l.area} — ${l.proyecto.codigo} (${l.proyecto.nombre})` : `${l.area} — Oficina central`)
 const formato = (n) => String(n ?? '').padStart(4, '0')
@@ -421,7 +421,7 @@ async function guardar() {
   const avisos = [pasan && `${pasan} ${pasan === 1 ? 'ítem pasa' : 'ítems pasan'} lo presupuestado en el presupuesto`, fuera && `${fuera} ${fuera === 1 ? 'está' : 'están'} fuera de presupuesto`].filter(Boolean).join(' y ')
   try {
     await ElMessageBox.confirm(
-      `${avisos ? `Atención: ${avisos}. Se puede enviar igual; quien aprueba lo verá. ` : ''}Se enviará el requerimiento con ${enviar.length} ${enviar.length === 1 ? 'ítem' : 'ítems'}${aprobador ? ` para que lo apruebe: ${aprobador}` : ''}. Después ya no podrás cambiarlo (sí anularlo mientras esté pendiente).`,
+      `${avisos ? `Atención: ${avisos}. Se puede enviar igual${esGerente ? '' : '; quien aprueba lo verá'}. ` : ''}Se enviará el requerimiento con ${enviar.length} ${enviar.length === 1 ? 'ítem' : 'ítems'}${esGerente ? ' y quedará aprobado. Después ya no podrás cambiarlo ni anularlo.' : `${aprobador ? ` para que lo apruebe: ${aprobador}` : ''}. Después ya no podrás cambiarlo (sí anularlo mientras esté pendiente).`}`,
       'Enviar requerimiento',
       { confirmButtonText: 'Enviar', cancelButtonText: 'Revisar', type: avisos ? 'warning' : 'info' }
     )
@@ -432,7 +432,7 @@ async function guardar() {
   try {
     const { data } = await crearRequerimiento({ empleado_id: empleadoId.value, proyecto_id: obra.value?.proyecto.id, tipo_requerimiento_id: tipoId.value, items: enviar.map(paraApi), ...(guardadoAbierto.value ? { borrador_id: guardadoAbierto.value.id } : {}) })
     guardado.value = true
-    ElMessage.success(`Requerimiento ${data.numero} enviado.`)
+    ElMessage.success(`Requerimiento ${data.numero} ${esGerente ? 'aprobado' : 'enviado'}.`)
     router.push({ name: misRequerimientos, query: { ver: data.id } })
   } catch (e) {
     if (e?.response?.status === 422) {
@@ -504,7 +504,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
             </el-select>
             <div v-if="errores.empleado_id" class="msg-error">{{ errores.empleado_id }}</div>
           </div>
-          <el-alert v-if="esGerente && !cargando && !eligePara" type="info" show-icon :closable="false" title="Todavía no hay partidas para ti. En «Quién puede pedir», elige A o B en los grupos que quieras pedir." data-aviso="gerente-sin-partidas" />
+          <el-alert v-if="esGerente && suLugar && !eligePara" type="info" show-icon :closable="false" title="Todavía no hay partidas para ti. En «Quién puede pedir», elige A o B en los grupos que quieras pedir." data-aviso="gerente-sin-partidas" />
           <div v-if="eligePara" data-para>
             <div class="etiqueta">Requerimiento para</div>
             <div class="flex flex-wrap items-center gap-2">
@@ -542,6 +542,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
           <span><strong>Área:</strong> {{ lugar.area }} ({{ formato(lugar.codigo_area) }})</span>
           <span v-if="guardadoAbierto"><strong>Digitado por:</strong> {{ guardadoAbierto.empleado_nombre }}</span>
           <span v-if="faltaObra && !esRestringido">Elige el proyecto para ver quién aprueba.</span>
+          <span v-else-if="esGerente">Queda <strong>aprobado</strong> al enviarlo.</span>
           <span v-else-if="aprobadores.length"><strong>Aprueba:</strong> {{ aprobadores.join(' → ') }}</span>
           <span v-else class="text-red-500">El gerente aún no configuró quién aprueba: no se podrá enviar.</span>
         </div>
@@ -707,16 +708,16 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
           <el-button v-if="porPartida" type="primary" :icon="List" :disabled="cargando" data-boton="por-partida" @click="eligiendo = true">Elegir por partida</el-button>
           <el-button type="primary" :plain="porPartida" :icon="Plus" :disabled="cargando" @click="agregarItem">Agregar ítem</el-button>
           <template v-if="esDigitador">
-            <el-button type="success" :icon="Document" :loading="guardando" :disabled="!empleadoId" data-boton="guardar-digitador" @click="guardarDigitador">Guardar</el-button>
+            <el-button type="success" :icon="Document" :loading="guardando" :disabled="!suLugar" data-boton="guardar-digitador" @click="guardarDigitador">Guardar</el-button>
             <span class="text-sm text-gray-500">Solo se guarda: todavía no se envía para aprobación.</span>
           </template>
           <template v-else>
-            <el-button type="success" :icon="Check" :loading="guardando" :disabled="!empleadoId || !tipoId || !!sinConformidad" data-boton="enviar" @click="guardar">Enviar requerimiento</el-button>
+            <el-button type="success" :icon="Check" :loading="guardando" :disabled="!suLugar || !tipoId || !!sinConformidad" data-boton="enviar" @click="guardar">Enviar requerimiento</el-button>
             <template v-if="esJefeRevisando">
               <el-button :icon="Document" :loading="guardando" data-boton="guardar-correccion" @click="guardarDigitador">Guardar corrección</el-button>
               <el-button type="danger" plain :icon="CircleClose" data-boton="descartar" @click="descartar">Descartar</el-button>
             </template>
-            <span v-if="!empleadoId || !tipoId" class="text-sm text-gray-500">Elige el lugar y el tipo para poder enviarlo.</span>
+            <span v-if="!suLugar || !tipoId" class="text-sm text-gray-500">Elige el lugar y el tipo para poder enviarlo.</span>
           </template>
         </template>
         <el-button v-else :icon="Back" @click="router.push({ name: 'empleado-requerimientos-guardados' })">Volver a los guardados</el-button>
