@@ -361,8 +361,8 @@ class PedidoPorPartida
         return PresupuestoPartida::where('es_titulo', false)->where('valoriza', true)
             ->whereHas('presupuesto', fn ($q) => $q->where('empresa_id', $lugar->empresa_id)->whereNull('base_fijada_en', 'and', $conformes)
                 ->when($soloTym, fn ($q) => $q->where('tipo_contrato', Presupuesto::TYM))
-                ->when(! $corporativo, fn ($q) => $q->where(fn ($w) => $w->where('proyecto_id', $lugar->proyecto_id)
-                    ->orWhereIn('proyecto_id', Proyecto::where('proyecto_padre_id', $lugar->proyecto_id)->select('id')))))
+                ->when($lugar->obraDelPedido(), fn ($q, $obra) => $q->where(fn ($w) => $w->where('proyecto_id', $obra)
+                    ->orWhereIn('proyecto_id', Proyecto::where('proyecto_padre_id', $obra)->select('id')))))
             ->where(fn ($q) => $q->whereHas('presupuesto', fn ($w) => self::sinTym($w))
                 ->orWhere(fn ($w) => $w->where('se_compra', true)->where(fn ($x) => $x->whereNull('precio')->orWhere('parcial', '>', 0))));
     }

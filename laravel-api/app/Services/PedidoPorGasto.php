@@ -29,11 +29,12 @@ class PedidoPorGasto
      * ¿Debe cargar cada ítem a una partida o a un gasto? Sí, si en su obra hay
      * a qué: las demás áreas, desde que tienen centros de costo adicionales
      * que pueden usar. El administrador corporativo también pide para la oficina: para él
-     * solo es obligatorio en alimentación y hospedaje (tipos restringidos).
+     * solo es obligatorio en lo que pide para una obra y en alimentación y
+     * hospedaje (tipos restringidos).
      */
     public static function obliga(Empleado $lugar, bool $restringido): bool
     {
-        return ($restringido || ! self::esAdministradorCorporativo($lugar)) && (PedidoPorPartida::usa($lugar) || self::usa($lugar) || CentrosAdicionales::hay($lugar));
+        return ! self::pideParaOficina($lugar, $restringido) && (PedidoPorPartida::usa($lugar) || self::usa($lugar) || CentrosAdicionales::hay($lugar));
     }
 
     /**
@@ -43,7 +44,7 @@ class PedidoPorGasto
      */
     public static function sinConformidad(Empleado $lugar, bool $restringido): ?string
     {
-        if ((! $restringido && self::esAdministradorCorporativo($lugar)) || self::obliga($lugar, $restringido)) {
+        if (self::pideParaOficina($lugar, $restringido) || self::obliga($lugar, $restringido)) {
             return null;
         }
         $ids = PedidoPorPartida::enBorrador($lugar)->merge(self::consulta($lugar, false)?->distinct()->pluck('presupuesto_id') ?? collect())->unique();
@@ -83,6 +84,11 @@ class PedidoPorGasto
         return $lugar->proyecto_id === null && $lugar->area?->tipo === Area::TIPO_CORPORATIVO && in_array('administracion', $lugar->area->modulos ?? [], true);
     }
 
+    private static function pideParaOficina(Empleado $lugar, bool $restringido): bool
+    {
+        return ! $restringido && $lugar->paraProyectoId === null && self::esAdministradorCorporativo($lugar);
+    }
+
     /** Residente o administrador de obra de un proyecto. */
     public static function esDeObra(Empleado $lugar): bool
     {
@@ -99,7 +105,7 @@ class PedidoPorGasto
 
         return PresupuestoGasto::where('es_titulo', false)->where('se_compra', true)->where(fn ($q) => $q->whereNull('precio')->orWhere('parcial', '>', 0))
             ->whereHas('presupuesto', fn ($q) => $q->where('empresa_id', $lugar->empresa_id)->whereNull('gastos_fijados_en', 'and', $conformes)
-                ->when(! $corporativo, fn ($q) => $q->where(fn ($w) => $w->where('proyecto_id', $lugar->proyecto_id)
-                    ->orWhereIn('proyecto_id', Proyecto::where('proyecto_padre_id', $lugar->proyecto_id)->select('id')))));
+                ->when($lugar->obraDelPedido(), fn ($q, $obra) => $q->where(fn ($w) => $w->where('proyecto_id', $obra)
+                    ->orWhereIn('proyecto_id', Proyecto::where('proyecto_padre_id', $obra)->select('id')))));
     }
 }

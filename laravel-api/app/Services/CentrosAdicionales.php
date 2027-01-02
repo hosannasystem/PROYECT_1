@@ -153,8 +153,8 @@ class CentrosAdicionales
         return PresupuestoCentro::where('es_titulo', false)->where('activo', true)
             ->when($deSuArea && ! $corporativo && $lugar->area->nombre !== AccesoTareo::AREA_RESIDENTE, fn ($q) => $q->where(fn ($w) => $w->whereDoesntHave('areas')->orWhereHas('areas', fn ($a) => $a->whereKey($lugar->area_id))))
             ->whereHas('presupuesto', fn ($q) => $q->where('empresa_id', $lugar->empresa_id)->whereNotNull('base_fijada_en')
-                ->when(! $corporativo, fn ($q) => $q->where(fn ($w) => $w->where('proyecto_id', $lugar->proyecto_id)
-                    ->orWhereIn('proyecto_id', Proyecto::where('proyecto_padre_id', $lugar->proyecto_id)->select('id')))));
+                ->when($lugar->obraDelPedido(), fn ($q, $obra) => $q->where(fn ($w) => $w->where('proyecto_id', $obra)
+                    ->orWhereIn('proyecto_id', Proyecto::where('proyecto_padre_id', $obra)->select('id')))));
     }
 
     /** F2 antes que F10. */
