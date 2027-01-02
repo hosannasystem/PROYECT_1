@@ -2,10 +2,10 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, CopyDocument, Delete, Check, Close, Key } from '@element-plus/icons-vue'
+import { Plus, CopyDocument, EditPen, Delete, Check, Close, Key } from '@element-plus/icons-vue'
 import { opcionesTrabajadores } from '@/api/trabajadores'
 import {
-  listarIngreso, crearEnlaceTrabajador, actualizarEnlaceTrabajador, eliminarEnlaceTrabajador,
+  listarIngreso, crearEnlaceTrabajador, crearLinkDeTrabajador, actualizarEnlaceTrabajador, eliminarEnlaceTrabajador,
   aprobarCuentaTrabajador, rechazarCuentaTrabajador, activarCuentaTrabajador, darClaveTrabajador,
 } from '@/api/ingresoTrabajadores'
 
@@ -23,7 +23,7 @@ const router = useRouter()
 const proyectos = ref([])
 const proyectoId = ref(null)
 const cargando = ref(false)
-const datos = ref({ enlaces: [], cuentas: [], pendientes: 0, puede_editar: false })
+const datos = ref({ enlaces: [], cuentas: [], pendientes: 0, faltan: [], puede_editar: false })
 const pestana = ref('registros')
 const filtro = ref('pendiente')
 
@@ -81,6 +81,30 @@ async function crearEnlace() {
     ElMessage.error(errs?.regimen?.[0] || errs?.nombre?.[0] || e?.response?.data?.message || 'No se pudo crear el link.')
   } finally {
     creando.value = false
+  }
+}
+// Los de «Trabajadores de obra» que aún no tienen cuenta.
+const faltan = computed(() => datos.value.faltan || [])
+const sinLink = computed(() => faltan.value.filter((f) => f.falta === 'link' || f.falta === 'dni').length)
+const FALTA = {
+  link: ['danger', 'Falta crear su link'],
+  dni: ['danger', 'Falta su DNI'],
+  registro: ['warning', 'Falta que se registre'],
+  rechazado: ['warning', 'Rechazado: que se registre otra vez'],
+  otro_dni: ['warning', 'Se registraron con otro DNI: revísalo'],
+}
+const creandoDe = ref(null) // trabajador al que se le crea su link
+async function crearLinkDe(f) {
+  creandoDe.value = f.trabajador_id
+  try {
+    const r = await crearLinkDeTrabajador(proyectoId.value, f.trabajador_id, f.regimen)
+    ElMessage.success(r.message)
+    await cargar()
+  } catch (e) {
+    const errs = e?.response?.data?.errors
+    ElMessage.error(errs?.trabajador_id?.[0] || errs?.regimen?.[0] || e?.response?.data?.message || 'No se pudo crear el link.')
+  } finally {
+    creandoDe.value = null
   }
 }
 async function copiar(url) {
@@ -289,7 +313,44 @@ const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-PE', { timeZo
         </el-tab-pane>
 
         <el-tab-pane name="enlaces">
-          <template #label><span data-pestana="enlaces">Links de registro ({{ datos.enlaces.length }})</span></template>
+          <template #label>
+            <span data-pestana="enlaces">Links de registro ({{ datos.enlaces.length }})</span>
+            <el-badge v-if="sinLink" :value="sinLink" type="warning" class="ml-2" title="Trabajadores a los que les falta su link" data-sin-link />
+          </template>
+
+          <!-- Los de la lista que aún no tienen cuenta -->
+          <template v-if="faltan.length">
+            <h3 class="text-sm font-semibold mb-1">Trabajadores que aún no tienen cuenta ({{ faltan.length }})</h3>
+            <p class="text-xs text-gray-500 mb-2">Salen solos de «Trabajadores de obra». Crea su link, cópialo y envíaselo; cuando se registre con su DNI, deja de salir aquí.</p>
+            <el-table :data="faltan" border size="small" class="mb-5" data-tabla="faltan">
+              <el-table-column label="Código" prop="codigo" width="80" />
+              <el-table-column label="Nombres y apellidos" prop="nombre_completo" min-width="200" />
+              <el-table-column label="DNI" width="95"><template #default="{ row }">{{ row.dni || '—' }}</template></el-table-column>
+              <el-table-column label="Cargo" width="140"><template #default="{ row }">{{ row.cargo || '—' }}</template></el-table-column>
+              <el-table-column label="Régimen" width="190">
+                <template #default="{ row }">
+                  <el-tag v-if="row.regimen && !row.elige" size="small" :type="row.regimen === 'construccion_civil' ? 'warning' : 'primary'">{{ REGIMENES.find((o) => o.valor === row.regimen)?.texto }}</el-tag>
+                  <el-select v-else-if="puedeEditar && row.falta === 'link'" v-model="row.regimen" size="small" placeholder="Elige" :data-regimen-de="row.codigo" @change="row.elige = true">
+                    <el-option v-for="o in REGIMENES" :key="o.valor" :value="o.valor" :label="o.texto" />
+                  </el-select>
+                  <span v-else class="text-xs text-gray-400">Sin régimen</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="Qué falta" min-width="200">
+                <template #default="{ row }"><el-tag :type="FALTA[row.falta][0]" size="small" :data-falta="row.codigo">{{ FALTA[row.falta][1] }}</el-tag></template>
+              </el-table-column>
+              <el-table-column label="" width="150" align="center">
+                <template #default="{ row }">
+                  <el-button v-if="row.url" size="small" :icon="CopyDocument" :data-copiar-de="row.codigo" @click="copiar(row.url)">Copiar link</el-button>
+                  <el-button v-else-if="puedeEditar && row.falta === 'link'" size="small" type="primary" :icon="Plus" :loading="creandoDe === row.trabajador_id" :disabled="!row.regimen" :title="row.regimen ? '' : 'Elige primero el régimen'" :data-crear-link="row.codigo" @click="crearLinkDe(row)">Crear link</el-button>
+                  <el-button v-else-if="puedeEditar && row.falta === 'dni'" size="small" :icon="EditPen" @click="router.push({ path: '/empleado/trabajadores', query: { proyecto: proyectoId } })">Poner DNI</el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+          </template>
+
+          <h3 v-if="puedeEditar" class="text-sm font-semibold mb-1">Crear un link para varios trabajadores</h3>
+          <p v-if="puedeEditar" class="text-xs text-gray-500 mb-2">Para los que todavía no están en la lista: el mismo link sirve para todos los del mismo régimen.</p>
           <div v-if="puedeEditar" class="flex flex-wrap items-center gap-2 mb-3">
             <el-input v-model="nuevoNombre" maxlength="100" placeholder="Nombre del link (opcional). Ej.: OBREROS ENERO" style="width: 340px" data-campo="nombre-enlace" />
             <el-select v-model="nuevoRegimen" placeholder="Régimen de los trabajadores" style="width: 230px" data-campo="regimen-enlace">
