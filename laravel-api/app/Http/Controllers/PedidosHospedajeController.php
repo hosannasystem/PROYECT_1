@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\CuentaEmpleado;
 use App\Models\PedidoHospedaje;
 use App\Models\User;
+use App\Services\ConformidadHospedaje;
 use App\Services\PedidoHospedajePdf;
 use App\Services\PedidosHospedaje;
 use Illuminate\Http\JsonResponse;
@@ -18,10 +19,10 @@ class PedidosHospedajeController extends Controller
     {
         $u = $this->quien($request);
         $d = $request->validate(['buscar' => ['nullable', 'string', 'max:100'], 'proyecto_id' => ['nullable', 'integer'], 'desde' => ['nullable', 'date_format:Y-m-d'], 'hasta' => ['nullable', 'date_format:Y-m-d'],
-            'anulados' => ['nullable', 'boolean'], 'pagina' => ['nullable', 'integer', 'min:1']]);
+            'sin_conformidad' => ['nullable', 'boolean'], 'anulados' => ['nullable', 'boolean'], 'pagina' => ['nullable', 'integer', 'min:1']]);
 
         return response()->json(PedidosHospedaje::lista($u, ['buscar' => trim($d['buscar'] ?? '') ?: null, 'proyecto_id' => isset($d['proyecto_id']) ? (int) $d['proyecto_id'] : null,
-            'desde' => $d['desde'] ?? null, 'hasta' => $d['hasta'] ?? null, 'anulados' => (bool) ($d['anulados'] ?? false)], (int) ($d['pagina'] ?? 1)));
+            'desde' => $d['desde'] ?? null, 'hasta' => $d['hasta'] ?? null, 'sin_conformidad' => (bool) ($d['sin_conformidad'] ?? false), 'anulados' => (bool) ($d['anulados'] ?? false)], (int) ($d['pagina'] ?? 1)));
     }
 
     public function opciones(Request $request): JsonResponse
@@ -49,6 +50,20 @@ class PedidosHospedajeController extends Controller
         PedidosHospedaje::anular($this->empleado($request), $pedido, mb_strtoupper(trim($d['motivo'])));
 
         return response()->json(['message' => 'El pedido quedó anulado.']);
+    }
+
+    /** Cuántas habitaciones estuvieron conformes, noche por noche: el responsable de hospedaje de la obra. */
+    public function conformidad(Request $request, int $pedido): JsonResponse
+    {
+        $d = $request->validate(['filas' => ['required', 'array', 'max:'.PedidosHospedaje::MAX_NOCHES * count(PedidoHospedaje::TIPOS)], 'filas.*.fecha' => ['required', 'date_format:Y-m-d'], 'filas.*.tipo' => ['required', 'in:'.implode(',', array_keys(PedidoHospedaje::TIPOS))],
+            'filas.*.cantidad' => ['required', 'integer'], 'filas.*.conforme' => ['present', 'nullable', 'integer', 'min:0', 'max:999'], 'filas.*.comentario' => ['nullable', 'string', 'max:200'], 'filas.*.valorizar' => ['required', 'boolean']],
+            ['filas.*.conforme.*' => 'Las habitaciones conformes van en números enteros.', 'filas.*.comentario.max' => 'El comentario va hasta 200 letras.', 'filas.*' => 'Hay una noche mal escrita.']);
+        // Una sola vez cada noche y tipo.
+        $filas = collect($d['filas'])->keyBy(fn ($f) => "{$f['fecha']}|{$f['tipo']}")->map(fn ($f) => ['fecha' => $f['fecha'], 'tipo' => $f['tipo'], 'cantidad' => (int) $f['cantidad'], 'conforme' => $f['conforme'] === null ? null : (int) $f['conforme'],
+            'comentario' => ($t = trim($f['comentario'] ?? '')) === '' ? null : mb_strtoupper($t), 'valorizar' => (bool) $f['valorizar']])->values()->all();
+        ConformidadHospedaje::guardar($this->empleado($request), $pedido, $filas);
+
+        return response()->json(['message' => 'Conformidad guardada.']);
     }
 
     public function pdf(Request $request, int $pedido): Response

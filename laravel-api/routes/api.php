@@ -1013,6 +1013,7 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::put('/{pedido}', [PedidosHospedajeController::class, 'update'])->whereNumber('pedido');
         Route::post('/{pedido}/anular', [PedidosHospedajeController::class, 'anular'])->whereNumber('pedido');
         Route::get('/{pedido}/pdf', [PedidosHospedajeController::class, 'pdf'])->whereNumber('pedido');
+        Route::put('/{pedido}/conformidad', [PedidosHospedajeController::class, 'conformidad'])->whereNumber('pedido');
     });
     // «Valorización de alimentación» y sus precios: quién elabora, aprueba y registra lo revisa el servicio.
     Route::middleware($mw)->prefix("$actor/valorizacion-alimentacion")->group(function () {

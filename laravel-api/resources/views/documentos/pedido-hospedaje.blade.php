@@ -2,6 +2,8 @@
     $hora = fn ($h) => $h ? str_replace(['am', 'pm'], ['a. m.', 'p. m.'], \Illuminate\Support\Carbon::parse($h)->format('h:i a')) : '—';
     $total = array_sum(array_column($habitaciones, 'cantidad'));
     $personas = $p->personas->count();
+    $hayConf = array_filter($conf) !== [];
+    $nombreDia = ['DOMINGO', 'LUNES', 'MARTES', 'MIÉRCOLES', 'JUEVES', 'VIERNES', 'SÁBADO'];
 @endphp
 <!DOCTYPE html>
 <html lang="es">
@@ -57,9 +59,9 @@
     </thead>
     <tbody>
     @foreach ($habitaciones as $h)
-        <tr><td class="c">{{ $loop->iteration }}</td><td>HABITACIONES</td><td class="c">UNIDAD</td><td class="c"><b>{{ $h['cantidad'] }}</b></td><td class="c">{{ $h['nombre'] }}</td><td class="c">{{ $p->noches }}</td><td></td><td class="c">{{ $hora($p->hora_salida) }}</td><td class="c">{{ $hora($p->hora_entrada) }}</td><td></td><td class="c">{{ $p->fase->codigo }}</td></tr>
+        <tr><td class="c">{{ $loop->iteration }}</td><td>HABITACIONES</td><td class="c">UNIDAD</td><td class="c"><b>{{ $h['cantidad'] }}</b></td><td class="c">{{ $h['nombre'] }}</td><td class="c">{{ $p->noches }}</td><td class="c">@if ($conf[$h['tipo']])<b>{{ $conf[$h['tipo']]['conformes'] }}</b> DE {{ $h['cantidad'] * $p->noches }} NOCHES @endif</td><td class="c">{{ $hora($p->hora_salida) }}</td><td class="c">{{ $hora($p->hora_entrada) }}</td><td class="c">{{ $conf[$h['tipo']]['valorizar'] ?? '' }}</td><td class="c">{{ $p->fase->codigo }}</td></tr>
     @endforeach
-        <tr class="total"><td colspan="3" class="c">TOTAL</td><td class="c">{{ $total }}</td><td colspan="7">{{ $total * $p->noches }} NOCHES DE HABITACIÓN ({{ $total }} × {{ $p->noches }})</td></tr>
+        <tr class="total"><td colspan="3" class="c">TOTAL</td><td class="c">{{ $total }}</td><td colspan="7">{{ $total * $p->noches }} NOCHES DE HABITACIÓN ({{ $total }} × {{ $p->noches }})@if ($hayConf) — CONFORMES: {{ array_sum(array_column(array_filter($conf), 'conformes')) }} — POR VALORIZAR: {{ array_sum(array_column(array_filter($conf), 'por_valorizar')) }}@endif</td></tr>
     </tbody>
 </table>
 @if ($p->condiciones)
@@ -76,6 +78,17 @@
         @foreach ($h['personas'] as $x)
             <tr><td class="c">{{ ++$n }}</td><td>{{ $x['nombre'] }}</td><td class="c">{{ $x['dni'] ?? '—' }}</td><td class="c">{{ $h['nombre'] }}</td>@if ($cuartos->isNotEmpty())<td class="c"><b>{{ $cuartos[$x['cuarto_id']] ?? '—' }}</b></td>@endif</tr>
         @endforeach
+    @endforeach
+    </tbody>
+</table>
+@endif
+@if ($hayConf)
+<h2>CONFORMIDAD POR NOCHE</h2>
+<table class="t">
+    <thead><tr><th style="width: 11%;">NOCHE DEL</th><th style="width: 11%;">DÍA</th><th style="width: 15%;">TIPO DE HABITACIÓN</th><th style="width: 9%;">PEDIDAS</th><th style="width: 10%;">CONFORMES</th><th style="width: 10%;">VALORIZAR</th><th>COMENTARIO</th></tr></thead>
+    <tbody>
+    @foreach ($filas as $f)
+        <tr><td class="c">{{ \Illuminate\Support\Carbon::parse($f['fecha'])->format('d/m/Y') }}</td><td>{{ $nombreDia[\Illuminate\Support\Carbon::parse($f['fecha'])->dayOfWeek] }}</td><td class="c">{{ $f['tipo_nombre'] }}</td><td class="c">{{ $f['cantidad'] }}</td><td class="c"><b>{{ $f['conforme'] }}</b></td><td class="c">{{ $f['conforme'] === null ? '' : ($f['valorizar'] ? 'SI' : 'NO') }}</td><td>{{ $f['comentario'] }}</td></tr>
     @endforeach
     </tbody>
 </table>
