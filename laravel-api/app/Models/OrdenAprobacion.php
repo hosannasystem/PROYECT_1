@@ -29,6 +29,7 @@ class OrdenAprobacion extends Model
             'empleado_id' => 'integer',
             'user_id' => 'integer',
             'decidido_en' => 'datetime',
+            'pasa_presupuesto' => 'array', // lo que pasaba del presupuesto corporativo al aprobarla
         ];
     }
 

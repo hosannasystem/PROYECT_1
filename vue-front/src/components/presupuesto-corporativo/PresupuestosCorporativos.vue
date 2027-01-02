@@ -58,13 +58,15 @@ onMounted(() => {
 
     <section v-loading="cargando" class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-gray-200/70 dark:bg-gray-900 dark:ring-gray-800/70">
       <el-table :data="datos?.data || []" row-key="id" size="small" border class="tabla-excel" :empty-text="cargando ? ' ' : 'Todavía no hay presupuestos corporativos.'">
-        <el-table-column label="CÓDIGO" prop="codigo" width="120"><template #default="{ row }"><b>{{ row.codigo }}</b></template></el-table-column>
-        <el-table-column label="NOMBRE DE GASTOS" min-width="220"><template #default="{ row }">{{ row.nombre }}<div v-if="row.estado === 'borrador' && row.observacion" class="text-[11px] leading-tight text-red-600">Por corregir: {{ row.observacion }}</div></template></el-table-column>
-        <el-table-column label="TOTAL" width="130" align="right"><template #default="{ row }">{{ soles(row.total) }}</template></el-table-column>
-        <el-table-column label="ELABORADO POR" min-width="160"><template #default="{ row }"><div class="leading-tight">{{ row.creado_nombre }}</div><div class="text-[11px] text-gray-500">{{ row.creado_cargo }} · {{ fechaHora(row.created_at).fecha }}</div></template></el-table-column>
-        <el-table-column label="ESTADO" width="120" align="center"><template #default="{ row }"><el-tag size="small" :type="TIPO_ESTADO[row.estado]" :data-estado-de="row.codigo">{{ row.estado_texto }}</el-tag></template></el-table-column>
-        <el-table-column label="APROBADO" min-width="130"><template #default="{ row }"><template v-if="row.aprobado_en"><div class="leading-tight">{{ row.aprobado_nombre }}</div><div class="text-[11px] text-gray-500">{{ fechaHora(row.aprobado_en).fecha }}</div></template></template></el-table-column>
-        <el-table-column label="" width="70" align="center"><template #default="{ row }"><el-link type="primary" class="!text-xs" :data-abrir="row.codigo" @click="abrir(row.id)">Abrir</el-link></template></el-table-column>
+        <el-table-column label="CÓDIGO" prop="codigo" width="90"><template #default="{ row }"><b>{{ row.codigo }}</b></template></el-table-column>
+        <el-table-column label="NOMBRE DE GASTOS" min-width="170"><template #default="{ row }">{{ row.nombre }}<div v-if="row.estado === 'borrador' && row.observacion" class="text-[11px] leading-tight text-red-600">Por corregir: {{ row.observacion }}</div></template></el-table-column>
+        <el-table-column label="PRESUPUESTADO" width="120" align="right"><template #default="{ row }">{{ soles(row.total) }}</template></el-table-column>
+        <el-table-column label="GASTADO" width="115" align="right"><template #default="{ row }"><span :data-gastado-de="row.codigo">{{ soles(row.control.gastado) }}</span></template></el-table-column>
+        <el-table-column label="EN TRÁMITE" width="115" align="right"><template #default="{ row }">{{ soles(row.control.en_tramite) }}</template></el-table-column>
+        <el-table-column label="SALDO" width="120" align="right"><template #default="{ row }"><b :class="{ 'text-red-600': row.control.saldo < 0 }" :data-saldo-de="row.codigo">{{ soles(row.control.saldo) }}</b></template></el-table-column>
+        <el-table-column label="ELABORADO POR" min-width="140"><template #default="{ row }"><div class="leading-tight">{{ row.creado_nombre }}</div><div class="text-[11px] text-gray-500">{{ row.creado_cargo }} · {{ fechaHora(row.created_at).fecha }}</div></template></el-table-column>
+        <el-table-column label="ESTADO" width="130" align="center"><template #default="{ row }"><el-tag size="small" :type="TIPO_ESTADO[row.estado]" :data-estado-de="row.codigo">{{ row.estado_texto }}</el-tag><div v-if="row.aprobado_en" class="mt-0.5 text-[11px] leading-tight text-gray-500">{{ row.aprobado_nombre }} · {{ fechaHora(row.aprobado_en).fecha }}</div></template></el-table-column>
+        <el-table-column label="" width="70" fixed="right" align="center"><template #default="{ row }"><el-link type="primary" class="!text-xs" :data-abrir="row.codigo" @click="abrir(row.id)">Abrir</el-link></template></el-table-column>
       </el-table>
     </section>
 

@@ -9,6 +9,7 @@ import { listarAprobarOrdenes, verAprobarOrden, aprobarOrden, rechazarOrden, pdf
 import { abrirPdf } from '@/utils/abrirPdf'
 import { fechaCorta, fechaHora } from '@/utils/requerimiento'
 import { ESTADO_TIPO, ESTADO_TEXTO, dinero } from '@/utils/orden'
+import { soles } from '@/utils/presupuestoCorporativo'
 
 /**
  * Bandeja de órdenes por aprobar, según las hojas «PARTE DE GERENCIA» y
@@ -116,18 +117,21 @@ async function despues(r) {
 }
 
 async function aprobar(orden) {
+  const pasa = !!orden.pasa_corporativo?.length
+  const aviso = !pasa ? '' : esGerente.value ? ' Pasa lo presupuestado.' : ' Pasa lo presupuestado: después la decide el gerente.'
   try {
-    await ElMessageBox.confirm(`¿Aprobar la orden ${orden.numero} de ${orden.proveedor?.razon_social}?`, 'Aprobar orden', {
-      confirmButtonText: 'Aprobar (OK)', cancelButtonText: 'Volver', type: 'success',
+    await ElMessageBox.confirm(`¿Aprobar la orden ${orden.numero} de ${orden.proveedor?.razon_social}?${aviso}`, 'Aprobar orden', {
+      confirmButtonText: pasa && esGerente.value ? 'Aprobar de todas formas' : 'Aprobar (OK)', cancelButtonText: 'Volver', type: pasa ? 'warning' : 'success',
     })
   } catch {
     return
   }
   decidiendo.value = 'aprobar'
   try {
-    await despues(await aprobarOrden(props.actor, orden.id))
+    await despues(await aprobarOrden(props.actor, orden.id, { acepta_exceso: pasa }))
   } catch (e) {
     ElMessage.error(e?.response?.data?.message || 'No se pudo aprobar.')
+    if (e?.response?.status === 409) await abrir(orden)
     await cargar()
   } finally {
     decidiendo.value = null
@@ -280,6 +284,14 @@ defineExpose({ cargar })
             :title="`Todavía no se puede aprobar: no está en el presupuesto ${abierta.por_decidir.join(', ')}.`">
             <template v-if="abierta.decido_yo">Decide de dónde sale en <router-link to="/empleado/fuera-presupuesto" class="underline">Fuera de presupuesto</router-link>.</template>
             <template v-else>El administrador corporativo debe decidir de dónde sale, en «Fuera de presupuesto».</template>
+          </el-alert>
+          <el-alert v-if="abierta.pasa_corporativo?.length" type="error" :closable="false" show-icon class="mb-3" data-aviso-pasa
+            :title="esGerente ? 'Esta orden pasa lo presupuestado. Tú decides si se aprueba.' : 'Esta orden pasa lo presupuestado: si la apruebas, después la decide el gerente.'">
+            <div v-for="x in abierta.pasa_corporativo" :key="`${x.codigo}-${x.item}`" class="leading-snug">
+              <b>{{ x.codigo }} · {{ x.item }} {{ x.nombre }}:</b>
+              <template v-if="x.pasa === null"> no se sabe cuánto es en soles, porque falta el tipo de cambio de la fecha de la orden.</template>
+              <template v-else> presupuestado {{ soles(x.presupuestado) }}, ya gastado {{ soles(x.gastado) }}, esta orden {{ soles(x.orden) }}. <b>Pasa en {{ soles(x.pasa) }}.</b></template>
+            </div>
           </el-alert>
           <VerOrden :orden="abierta" />
         </template>

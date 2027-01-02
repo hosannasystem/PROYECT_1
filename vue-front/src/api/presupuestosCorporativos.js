@@ -8,6 +8,8 @@ export const listarCorporativos = () => request({ url: base(), method: 'get' })
 /** { total } que esperan mi aprobación. */
 export const corporativosPorAprobar = () => request({ url: `${base()}/resumen`, method: 'get' })
 export const verCorporativo = (id) => request({ url: `${base()}/${id}`, method: 'get' })
+/** { grupos, total }: presupuestado, gastado, en trámite y saldo, con las compras de cada partida. */
+export const controlCorporativo = (id) => request({ url: `${base()}/${id}/control`, method: 'get' })
 /** data.cerrar = true: queda guardado del todo. */
 export const guardarCorporativo = (id, data) => request({ url: id ? `${base()}/${id}` : base(), method: id ? 'put' : 'post', data })
 export const eliminarCorporativo = (id) => request({ url: `${base()}/${id}`, method: 'delete' })

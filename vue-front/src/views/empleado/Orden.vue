@@ -415,6 +415,8 @@ onMounted(cargar)
     <div v-loading="cargando" class="min-h-40">
       <!-- Avisos -->
       <template v-if="orden && !esNueva">
+        <el-alert v-if="orden.pasa_corporativo?.length" type="warning" :closable="false" show-icon class="mb-3" data-aviso-pasa
+          :title="`Pasa lo presupuestado en ${orden.pasa_corporativo.join(', ')}. La orden la decide el gerente.`" />
         <el-alert v-if="orden.estado === 'rechazada'" type="error" :closable="false" show-icon class="mb-3" data-aviso-rechazo
           :title="`Rechazada: ${orden.motivo_rechazo}`"
           description="Corrígela y envíala otra vez a aprobación." />
