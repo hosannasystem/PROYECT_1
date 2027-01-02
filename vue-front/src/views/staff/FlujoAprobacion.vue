@@ -72,7 +72,7 @@ onMounted(cargar)
       />
       <EditorFlujoAprobacion
         titulo="Requerimientos de proyecto (todos los proyectos)"
-        ayuda="Vale para todos los proyectos, salvo los que tengan un flujo propio (abajo)."
+        ayuda="Vale para todos los proyectos, salvo los que tengan un flujo propio (abajo). Alimentación y hospedaje no van por aquí: los aprueba siempre el gerente general."
         ambito="proyecto"
         :flujo="general"
         :areas="areas"
@@ -87,7 +87,7 @@ onMounted(cargar)
         v-for="f in propios"
         :key="f.id"
         :titulo="textoProyecto(f.proyecto)"
-        ayuda="Solo para este proyecto. Si lo quitas, vuelve a usar el general."
+        ayuda="Solo para este proyecto. Si lo quitas, vuelve a usar el general. Alimentación y hospedaje los aprueba siempre el gerente general."
         ambito="proyecto"
         :proyecto-id="f.proyecto_id"
         :flujo="f"

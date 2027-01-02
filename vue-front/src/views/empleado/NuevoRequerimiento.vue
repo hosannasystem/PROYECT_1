@@ -59,6 +59,8 @@ const tipo = computed(() => op.value.tipos.find((t) => t.id === tipoId.value))
 const esMaterial = computed(() => tipo.value?.clase === 'material')
 const esRestringido = computed(() => tipo.value?.clase === 'restringido') // alimentación, hospedaje
 const tipos = computed(() => op.value.tipos.filter((t) => t.clase !== 'restringido' || lugar.value?.pide_restringidos))
+/** Alimentación y hospedaje los aprueba el gerente, aunque sean para una obra. */
+const aprobadores = computed(() => (esRestringido.value ? lugar.value?.aprobadores_restringido : lugar.value?.aprobadores) || [])
 const textoLugar = (l) => (l.proyecto ? `${l.area} — ${l.proyecto.codigo} (${l.proyecto.nombre})` : `${l.area} — Oficina central`)
 const formato = (n) => String(n ?? '').padStart(4, '0')
 
@@ -406,7 +408,7 @@ async function guardar() {
       return ElMessage.warning('En «Cargar a», elige a qué va cada ítem: sirve para el control del gasto.')
     }
   }
-  const aprobador = lugar.value?.aprobadores?.join(' → ') || ''
+  const aprobador = aprobadores.value.join(' → ')
   const [pasan, fuera] = [enviar.filter((f) => partesDe(f).some((p) => pasa(p) > 0)).length, enviar.filter((f) => f.centro_adicional_id || partesDe(f).some(fueraDePresupuesto)).length]
   const avisos = [pasan && `${pasan} ${pasan === 1 ? 'ítem pasa' : 'ítems pasan'} lo presupuestado en el presupuesto`, fuera && `${fuera} ${fuera === 1 ? 'está' : 'están'} fuera de presupuesto`].filter(Boolean).join(' y ')
   try {
@@ -530,8 +532,8 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
           <span v-if="lugar.proyecto"><strong>Proyecto:</strong> {{ lugar.proyecto.codigo }} — {{ lugar.proyecto.nombre }}</span>
           <span><strong>Área:</strong> {{ lugar.area }} ({{ formato(lugar.codigo_area) }})</span>
           <span v-if="guardadoAbierto"><strong>Digitado por:</strong> {{ guardadoAbierto.empleado_nombre }}</span>
-          <span v-if="faltaObra">Elige el proyecto para ver quién aprueba.</span>
-          <span v-else-if="lugar.aprobadores.length"><strong>Aprueba:</strong> {{ lugar.aprobadores.join(' → ') }}</span>
+          <span v-if="faltaObra && !esRestringido">Elige el proyecto para ver quién aprueba.</span>
+          <span v-else-if="aprobadores.length"><strong>Aprueba:</strong> {{ aprobadores.join(' → ') }}</span>
           <span v-else class="text-red-500">El gerente aún no configuró quién aprueba: no se podrá enviar.</span>
         </div>
         <div v-if="tipo" class="mt-1 text-xs text-gray-500">

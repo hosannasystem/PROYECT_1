@@ -44,15 +44,14 @@ class MisRequerimientosController extends Controller
         $empresaId = $cuenta->empresa_id;
 
         $datos = function (Empleado $e, ?Proyecto $obra) use ($empresaId) {
-            $flujo = FlujoAprobacion::paraRequerimiento($empresaId, $obra?->id);
-
             return [
                 'empleado_id' => $e->id,
                 'area' => $e->area?->nombre,
                 'codigo_area' => $e->area?->codigo,
                 'proyecto' => $obra?->only(['id', 'codigo', 'nombre']),
                 // Quién aprobará (para mostrarlo antes de enviar).
-                'aprobadores' => $flujo ? $flujo->niveles()->with('area:id,nombre')->get()->map(fn ($n) => $n->area->nombre)->all() : [],
+                'aprobadores' => FlujoAprobacion::areasDe($empresaId, $obra?->id, false)->pluck('nombre')->all(),
+                'aprobadores_restringido' => FlujoAprobacion::areasDe($empresaId, $obra?->id, true)->pluck('nombre')->all(),
                 // DIGITADOR: solo guarda; lo envía uno de sus jefes (misma área y lugar).
                 'digitador' => (bool) $e->digitador,
                 // Producción y Residente cargan a una partida; si el presupuesto es TYM, también los administradores.
@@ -276,8 +275,7 @@ class MisRequerimientosController extends Controller
             throw ValidationException::withMessages(['proyecto_id' => ["El requerimiento de {$tipo->nombre} es para un proyecto: elige cuál."]]);
         }
 
-        $flujo = FlujoAprobacion::paraRequerimiento($empresaId, $empleado->obraDelPedido());
-        $niveles = $flujo ? $flujo->niveles()->get() : collect();
+        $niveles = FlujoAprobacion::areasDe($empresaId, $empleado->obraDelPedido(), $tipo->clase === TipoRequerimiento::RESTRINGIDO);
         if ($niveles->isEmpty()) {
             throw ValidationException::withMessages(['empleado_id' => ['El gerente aún no configuró quién aprueba estos requerimientos. Avísale.']]);
         }
@@ -328,9 +326,9 @@ class MisRequerimientosController extends Controller
                     $repartos = Arr::pull($item, 'repartos', []);
                     $req->items()->create(['item' => $i + 1] + $item)->repartos()->createMany($repartos);
                 }
-                foreach ($niveles as $nivel) {
+                foreach ($niveles->values() as $i => $area) {
                     $ap = new RequerimientoAprobacion;
-                    $ap->forceFill(['requerimiento_id' => $req->id, 'nivel' => $nivel->nivel, 'area_id' => $nivel->area_id])->save();
+                    $ap->forceFill(['requerimiento_id' => $req->id, 'nivel' => $i + 1, 'area_id' => $area->id])->save();
                 }
 
                 return $req;
