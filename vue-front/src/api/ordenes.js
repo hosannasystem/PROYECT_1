@@ -114,8 +114,9 @@ export function verAprobarOrden(actor, id) {
   return request({ url: `${BASE_APROBAR[actor]}/${id}`, method: 'get' })
 }
 
-export function aprobarOrden(actor, id) {
-  return request({ url: `${BASE_APROBAR[actor]}/${id}/aprobar`, method: 'post' })
+/** data.acepta_exceso: el gerente ya vio que pasa lo presupuestado. */
+export function aprobarOrden(actor, id, data = {}) {
+  return request({ url: `${BASE_APROBAR[actor]}/${id}/aprobar`, method: 'post', data })
 }
 
 export function rechazarOrden(actor, id, motivo) {

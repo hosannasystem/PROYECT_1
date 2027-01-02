@@ -1514,6 +1514,7 @@ foreach (['empleado' => ['actor:empleado'], 'staff' => ['actor:staff', 'permissi
         Route::get('/{id}', [PresupuestoCorporativoController::class, 'show'])->whereNumber('id');
         Route::put('/{id}', [PresupuestoCorporativoController::class, 'update'])->whereNumber('id');
         Route::delete('/{id}', [PresupuestoCorporativoController::class, 'destroy'])->whereNumber('id');
+        Route::get('/{id}/control', [PresupuestoCorporativoController::class, 'control'])->whereNumber('id');
         Route::get('/{id}/pdf', [PresupuestoCorporativoController::class, 'pdf'])->whereNumber('id');
         Route::get('/{id}/excel', [PresupuestoCorporativoController::class, 'excel'])->whereNumber('id');
         Route::post('/{id}/aprobar', [PresupuestoCorporativoController::class, 'aprobar'])->whereNumber('id');

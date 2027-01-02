@@ -7,6 +7,7 @@ import { useAuthStore } from '@/stores/AuthStore'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { descargarArchivo } from '@/utils/descargarArchivo'
 import { fechaHora } from '@/utils/requerimiento'
+import ControlCorporativo from './ControlCorporativo.vue'
 import { soles, multiplicar, TIPO_ESTADO } from '@/utils/presupuestoCorporativo'
 
 /** Un presupuesto corporativo: se ve y, en borrador, se corrige (grupos y partidas). */
@@ -18,6 +19,7 @@ const esGerente = useAuthStore().actor === 'staff'
 const p = ref(null) // como está en el servidor; null = nuevo
 const f = ref(null) // lo que se escribe
 const editando = ref(false)
+const vista = ref('presupuesto') // presupuesto | control
 const cargando = ref(false)
 const errores = ref({})
 let limpio = ''
@@ -58,6 +60,7 @@ function poner(data) {
 watch(visible, async (v) => {
   if (!v) return
   f.value = null
+  vista.value = 'presupuesto'
   if (!props.id) return poner(null)
   cargando.value = true
   try {
@@ -165,6 +168,11 @@ async function dejarDeEditar() {
       <template v-if="f">
         <div v-if="p?.observacion && p.estado === 'borrador'" class="mb-3 rounded bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-200" data-observacion>Por corregir: {{ p.observacion }}</div>
 
+        <el-radio-group v-if="p && !editando" v-model="vista" size="small" class="mb-3">
+          <el-radio-button value="presupuesto" data-vista-presupuesto>Presupuesto</el-radio-button>
+          <el-radio-button value="control" data-vista-control>Control del gasto</el-radio-button>
+        </el-radio-group>
+
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_160px_210px]">
           <div>
             <div class="azul">NOMBRE DE GASTOS</div>
@@ -184,7 +192,8 @@ async function dejarDeEditar() {
           </div>
         </div>
 
-        <div class="mt-3 max-h-[54vh] overflow-auto rounded border border-gray-300 dark:border-gray-700">
+        <ControlCorporativo v-if="p && !editando && vista === 'control'" :id="p.id" class="mt-3" />
+        <div v-else class="mt-3 max-h-[54vh] overflow-auto rounded border border-gray-300 dark:border-gray-700">
           <table class="tabla w-full min-w-[760px] text-sm">
             <thead>
               <tr><th class="w-14">ÍTEM</th><th>NOMBRE DE PARTIDAS</th><th class="w-28">UNIDAD</th><th class="w-28 !text-right">CANTIDAD</th><th class="w-32 !text-right">PRECIO (CON IGV)</th><th class="w-32 !text-right">PRECIO TOTAL</th><th v-if="editando" class="w-10"></th></tr>
@@ -232,7 +241,7 @@ async function dejarDeEditar() {
         <div v-if="err('grupos')" class="malo">{{ err('grupos') }}</div>
         <el-button v-if="editando" class="mt-2" :icon="Plus" data-agregar-grupo @click="f.grupos.push(grupoNuevo())">Agregar grupo</el-button>
 
-        <div v-if="!editando && p?.historial.length" class="mt-3 text-xs text-gray-500" data-historial>
+        <div v-if="!editando && vista === 'presupuesto' && p?.historial.length" class="mt-3 text-xs text-gray-500" data-historial>
           <div v-for="(h, i) in p.historial" :key="i">{{ ACCIONES[h.accion] }} el {{ fechaHora(h.en).texto }} por {{ h.nombre }}, {{ h.cargo }} · {{ soles(h.total) }}<template v-if="h.motivo"> · Motivo: {{ h.motivo }}</template></div>
         </div>
       </template>

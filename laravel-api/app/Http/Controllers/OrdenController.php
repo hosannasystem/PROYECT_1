@@ -18,6 +18,7 @@ use App\Models\RequerimientoItemAsignacion as Asignacion;
 use App\Models\TerminoOrden;
 use App\Models\TipoRequerimiento;
 use App\Services\AprobacionOrdenes;
+use App\Services\ControlCorporativo;
 use App\Services\CorreoEmpresa;
 use App\Services\FueraPresupuesto;
 use App\Services\OrdenDesdeAlimentacion;
@@ -297,7 +298,9 @@ class OrdenController extends Controller
     public function show(Request $request, Orden $orden)
     {
         $this->verificarEmpresa($request, $orden);
-        $detalle = OrdenFormato::detalle($orden) + ['por_decidir' => FueraPresupuesto::detienen($orden)];
+        $detalle = OrdenFormato::detalle($orden) + ['por_decidir' => FueraPresupuesto::detienen($orden),
+            // Sin montos: el presupuesto lo ven el gerente y el administrador corporativo.
+            'pasa_corporativo' => $orden->editable() || $orden->estado === Orden::POR_APROBAR ? array_map(fn ($x) => "{$x['codigo']} · {$x['item']} {$x['nombre']}", ControlCorporativo::excede($orden)) : []];
         // Para editar: los productos libres del mismo proveedor y requerimiento.
         if ($orden->editable() && ! $orden->deValorizacion()) {
             $envio = $orden->envio;

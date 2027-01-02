@@ -7,6 +7,7 @@ use App\Models\PresupuestoCorporativo;
 use App\Models\Requerimiento;
 use App\Models\UnidadMedida;
 use App\Models\User;
+use App\Services\ControlCorporativo;
 use App\Services\PedidoCorporativo;
 use App\Services\PresupuestoCorporativoExcel;
 use App\Services\PresupuestosCorporativos;
@@ -21,10 +22,12 @@ class PresupuestoCorporativoController extends Controller
     {
         $actor = $this->actor($request);
 
+        $todos = PresupuestoCorporativo::where('empresa_id', $actor->empresa_id)->orderByRaw("estado = 'por_aprobar' DESC")->orderByDesc('id')->get();
+        $control = ControlCorporativo::resumen($todos);
+
         return response()->json([
-            'data' => PresupuestoCorporativo::where('empresa_id', $actor->empresa_id)->orderByRaw("estado = 'por_aprobar' DESC")->orderByDesc('id')->get()
-                ->map(fn ($p) => $p->only(['id', 'codigo', 'nombre', 'estado', 'estado_texto', 'total', 'creado_nombre', 'creado_cargo', 'aprobado_nombre', 'aprobado_en', 'observacion', 'created_at'])
-                    + ['puedo_editar' => PresupuestosCorporativos::puedeEditar($p, $actor)]),
+            'data' => $todos->map(fn ($p) => $p->only(['id', 'codigo', 'nombre', 'estado', 'estado_texto', 'total', 'creado_nombre', 'creado_cargo', 'aprobado_nombre', 'aprobado_en', 'observacion', 'created_at'])
+                    + ['puedo_editar' => PresupuestosCorporativos::puedeEditar($p, $actor), 'control' => $control[$p->id]]),
             'crea' => PresupuestosCorporativos::crea($actor),
             'unidades' => UnidadMedida::where('empresa_id', $actor->empresa_id)->where('activo', true)->orderBy('nombre')->get(['id', 'nombre', 'abreviatura']),
         ]);
@@ -41,6 +44,12 @@ class PresupuestoCorporativoController extends Controller
         $actor = $this->actor($request);
 
         return $this->respuesta($this->buscar($actor, $id), $actor);
+    }
+
+    /** Lo presupuestado, lo gastado, lo que está en trámite y el saldo, con sus compras. */
+    public function control(Request $request, int $id)
+    {
+        return response()->json(ControlCorporativo::de($this->buscar($this->actor($request), $id)));
     }
 
     public function store(Request $request)

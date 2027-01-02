@@ -8,6 +8,7 @@ use App\Models\Orden;
 use App\Models\User;
 use App\Services\AprobacionOrdenes;
 use App\Services\AprobacionPrecios;
+use App\Services\ControlCorporativo;
 use App\Services\FueraPresupuesto;
 use App\Services\OrdenFormato;
 use App\Services\OrdenPdf;
@@ -91,11 +92,14 @@ class AprobacionOrdenController extends Controller
             'quien' => $yo['quien'],
             'por_decidir' => FueraPresupuesto::detienen($orden),
             'decido_yo' => $yo['corporativo'] !== null,
+            'pasa_corporativo' => $orden->estado === Orden::POR_APROBAR ? ControlCorporativo::excede($orden) : [],
         ]]);
     }
 
     public function aprobar(Request $request, Orden $orden)
     {
+        $request->validate(['acepta_exceso' => ['nullable', 'boolean']]);
+
         return $this->decidir($request, $orden, true, null);
     }
 
@@ -141,7 +145,7 @@ class AprobacionOrdenController extends Controller
     {
         $yo = $this->quien($request);
         $this->verificar($orden, $yo);
-        DB::transaction(function () use ($orden, $yo, $aprueba, $motivo) {
+        DB::transaction(function () use ($request, $orden, $yo, $aprueba, $motivo) {
             $o = Orden::whereKey($orden->id)->lockForUpdate()->first();
             abort_unless($o->pendienteDe() === $yo['quien'], 409, $o->estado === Orden::POR_APROBAR
                 ? 'Esta orden todavía no te toca o ya la decidiste.'
@@ -150,12 +154,21 @@ class AprobacionOrdenController extends Controller
             if ($aprueba && $faltan = FueraPresupuesto::detienen($o)) {
                 abort(409, 'Falta que el administrador corporativo decida de dónde sale lo que no está en el presupuesto: '.implode(', ', array_slice($faltan, 0, 5)).(count($faltan) > 5 ? ' y '.(count($faltan) - 5).' más' : '').'. Lo hace en «Fuera de presupuesto».');
             }
+            // Lo que pasa el presupuesto corporativo lo decide el gerente, a sabiendas.
+            $pasa = $aprueba ? ControlCorporativo::excede($o, true) : [];
             if ($yo['quien'] === Orden::MODO_ADMINISTRADOR) {
                 $admin = $this->adminPara($o, $yo);
                 abort_unless($admin, 403, 'No eres administrador de esta orden.');
-                $o->decidir(Orden::MODO_ADMINISTRADOR, $aprueba, $admin->nombre_completo, mb_strtoupper($admin->area?->nombre ?? 'ADMINISTRADOR'), $motivo, $admin->id);
+                if ($pasa) {
+                    $o->modo_aprobacion = Orden::MODO_AMBOS;
+                }
+                $decision = $o->decidir(Orden::MODO_ADMINISTRADOR, $aprueba, $admin->nombre_completo, mb_strtoupper($admin->area?->nombre ?? 'ADMINISTRADOR'), $motivo, $admin->id);
             } else {
-                $o->decidir(Orden::MODO_GERENTE, $aprueba, $yo['nombre'], 'GERENTE GENERAL', $motivo, null, $yo['user_id']);
+                abort_if($pasa && ! $request->boolean('acepta_exceso'), 409, 'Esta orden pasa lo presupuestado. Vuelve a abrirla para ver en cuánto y decidir.');
+                $decision = $o->decidir(Orden::MODO_GERENTE, $aprueba, $yo['nombre'], 'GERENTE GENERAL', $motivo, null, $yo['user_id']);
+            }
+            if ($pasa) {
+                $decision->forceFill(['pasa_presupuesto' => $pasa])->save();
             }
         });
         $orden->refresh();
