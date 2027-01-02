@@ -125,7 +125,7 @@ onMounted(() => cargar())
 
     <div class="mb-3 flex flex-wrap items-center gap-2">
       <el-input v-model="filtro.buscar" clearable :maxlength="100" :prefix-icon="Search" placeholder="Buscar por DNI, RUC, nombre, descripción o fin" class="!w-96 max-w-full" data-buscar @input="buscar" @keyup.enter="cargar()" />
-      <el-date-picker v-model="fechas" type="daterange" value-format="YYYY-MM-DD" format="DD/MM/YYYY" range-separator="a" start-placeholder="Recibido desde" end-placeholder="hasta" class="!w-64 !grow-0" @change="cargar()" />
+      <el-date-picker v-model="fechas" type="daterange" single-panel value-format="YYYY-MM-DD" format="DD/MM/YYYY" range-separator="a" start-placeholder="Recibido desde" end-placeholder="hasta" class="!w-64 !grow-0" @change="cargar()" />
       <el-select v-model="filtro.estado" clearable placeholder="Todos los estados" class="!w-48" data-filtro="estado" @change="cargar()">
         <el-option v-for="(t, k) in datos?.estados || {}" :key="k" :value="k" :label="t" />
       </el-select>

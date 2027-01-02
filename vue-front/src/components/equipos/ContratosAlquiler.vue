@@ -151,7 +151,7 @@ const CAJA = 'rounded-xl border border-gray-200 dark:border-gray-700 bg-white da
             <span v-if="errores.descripcion" class="text-xs text-red-600" data-error>{{ errores.descripcion }}</span>
           </label>
           <div>Vigencia
-            <el-date-picker v-model="form.vigencia" type="daterange" format="DD/MM/YYYY" value-format="YYYY-MM-DD" start-placeholder="Desde" end-placeholder="Hasta" unlink-panels class="!w-full" data-campo="vigencia" />
+            <el-date-picker v-model="form.vigencia" type="daterange" single-panel format="DD/MM/YYYY" value-format="YYYY-MM-DD" start-placeholder="Desde" end-placeholder="Hasta" unlink-panels class="!w-full" data-campo="vigencia" />
             <span v-if="errores.vigencia" class="text-xs text-red-600" data-error>{{ errores.vigencia }}</span>
           </div>
           <label>Moneda

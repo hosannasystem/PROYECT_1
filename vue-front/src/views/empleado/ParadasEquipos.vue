@@ -117,7 +117,7 @@ async function abrir(datos) {
         <el-tab-pane name="todas" label="Todas">
           <div class="flex flex-wrap gap-2 mb-3">
             <el-select v-model="proyectoId" class="!w-full sm:!w-80" data-proyecto @change="cargarLista"><el-option v-for="p in op.proyectos" :key="p.id" :value="p.id" :label="`${p.codigo} — ${p.nombre}`" /></el-select>
-            <el-date-picker v-model="rango" type="daterange" format="DD/MM/YYYY" value-format="YYYY-MM-DD" :clearable="false" start-placeholder="Desde" end-placeholder="Hasta" class="!w-full sm:!w-72" />
+            <el-date-picker v-model="rango" type="daterange" single-panel format="DD/MM/YYYY" value-format="YYYY-MM-DD" :clearable="false" start-placeholder="Desde" end-placeholder="Hasta" class="!w-full sm:!w-72" />
             <el-select v-model="filtro" clearable placeholder="Todas" class="!w-full sm:!w-56" data-filtro><el-option v-for="[v, t] in FILTROS" :key="v" :value="v" :label="t" /></el-select>
           </div>
           <p v-if="proyecto" class="text-xs text-gray-500 mb-1" data-aprueban>{{ proyecto.aprueban.length ? `Aprueba: ${proyecto.aprueban.join(' y luego ')}.` : 'El gerente todavía no eligió quién aprueba las paradas de este proyecto.' }}</p>

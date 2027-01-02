@@ -299,7 +299,7 @@ onMounted(cargar)
           <el-select :model-value="elegida" size="small" class="!w-52" aria-label="Seleccionar cuenta" data-elegir-cuenta @change="elegir">
             <el-option v-for="c in cuentas" :key="c.id" :value="c.id" :label="`${c.banco} ${c.numero}`" />
           </el-select>
-          <el-date-picker v-model="rango" type="daterange" size="small" value-format="YYYY-MM-DD" format="DD/MM/YYYY" class="!w-56 !grow-0" range-separator="a"
+          <el-date-picker v-model="rango" type="daterange" single-panel size="small" value-format="YYYY-MM-DD" format="DD/MM/YYYY" class="!w-56 !grow-0" range-separator="a"
             :start-placeholder="detalle ? fechaCorta(detalle.desde) : 'Desde'" :end-placeholder="detalle ? fechaCorta(detalle.hasta) : 'Hasta'" @change="cargarMovimientos" />
           <div class="flex gap-2">
             <el-button size="small" :icon="Download" :loading="bajando" :disabled="!detalle" class="!ml-0" data-bajar-movimientos @click="bajar">Excel</el-button>
