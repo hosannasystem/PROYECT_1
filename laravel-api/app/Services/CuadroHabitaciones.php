@@ -85,12 +85,12 @@ class CuadroHabitaciones
         $q = $porLlenar ? $abiertos : $base;
         $total = $q()->count();
         $pagina = max(1, min($pagina, (int) ceil($total / self::POR_PAGINA)));
-        $filas = $q()->with(['habitaciones', 'personas', 'cuartos', 'proyecto:id,codigo,nombre'])->orderByDesc('desde')->orderByDesc('id')->forPage($pagina, self::POR_PAGINA)->get();
+        $filas = $q()->with(['habitaciones', 'personas', 'cuartos', 'nochesConformes', 'proyecto:id,codigo,nombre'])->orderByDesc('desde')->orderByDesc('id')->forPage($pagina, self::POR_PAGINA)->get();
         $repetidas = self::repetidas($filas);
 
         return ['data' => $filas->map(fn (PedidoHospedaje $p) => ['id' => $p->id, 'numero' => $p->numero, 'obra' => "{$p->proyecto->codigo} — {$p->proyecto->nombre}", 'solicitante' => $p->solicitante_nombre, 'desde' => $p->desde->toDateString(), 'hasta' => $p->hasta->toDateString(), 'noches' => $p->noches,
             'hora_salida' => PedidosHospedaje::hora($p->hora_salida), 'hora_entrada' => PedidosHospedaje::hora($p->hora_entrada), 'condiciones' => $p->condiciones, 'habitaciones' => PedidosHospedaje::habitaciones($p), 'anulado_motivo' => $p->anulado_motivo,
-            'escribe' => self::abierto($p), 'cuadro' => self::datos($p, $repetidas[$p->id] ?? [])])->values(),
+            'escribe' => self::abierto($p), 'cuadro' => self::datos($p, $repetidas[$p->id] ?? []), 'conformidad' => ConformidadHospedaje::datos($p)])->values(),
             'total' => $total, 'pagina' => $pagina, 'por_pagina' => self::POR_PAGINA, 'tipos' => PedidosHospedaje::tipos(), 'hoy' => PedidosAlimentacion::hoy(), 'resumen' => ['por_llenar' => $abiertos()->count(), 'todos' => $base()->count()]];
     }
 

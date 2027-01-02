@@ -108,11 +108,12 @@ class PedidosHospedaje
         return Requerimiento::where('empresa_id', $empresaId)->whereNotIn('estado', ['rechazado', 'anulado'])->whereHas('tipoRequerimiento', fn ($q) => $q->where('nombre', 'ilike', '%HOSPED%'));
     }
 
-    /** @param array{buscar: ?string, proyecto_id: ?int, desde: ?string, hasta: ?string, anulados: bool} $f */
+    /** @param array{buscar: ?string, proyecto_id: ?int, desde: ?string, hasta: ?string, sin_conformidad: bool, anulados: bool} $f */
     public static function lista(User|CuentaEmpleado $u, array $f, int $pagina): array
     {
         $base = fn () => self::visibles($u)->when($f['anulados'], fn ($q) => $q->whereNotNull('anulado_en'), fn ($q) => $q->whereNull('anulado_en'))
             ->when($f['proyecto_id'], fn ($q, $id) => $q->where('pedidos_hospedaje.proyecto_id', $id))
+            ->when($f['sin_conformidad'], ConformidadHospedaje::atrasada(...))
             // Los que tocan esas fechas.
             ->when($f['desde'], fn ($q, $d) => $q->where('hasta', '>=', $d))->when($f['hasta'], fn ($q, $d) => $q->where('desde', '<=', $d))
             ->when($f['buscar'], fn ($q, $t) => $q->where(fn ($q) => $q->whereRaw("concat_ws(' | ', 'H-' || lpad(correlativo::text, 4, '0') || '-' || anio, solicitante_nombre, area_nombre) ilike ?", [$t = '%'.addcslashes($t, '%_\\').'%'])
@@ -121,10 +122,10 @@ class PedidosHospedaje
         $total = $base()->count();
         $pagina = max(1, min($pagina, (int) ceil($total / self::POR_PAGINA)));
         $mios = $u instanceof CuentaEmpleado ? self::lugares($u) : collect();
-        $filas = $base()->with(['habitaciones', 'personas', 'cuartos', 'proyecto', 'proveedor:id,codigo,ruc,razon_social', 'fase:id,codigo,nombre', 'requerimiento'])->orderByDesc('desde')->orderByDesc('id')->forPage($pagina, self::POR_PAGINA)->get();
+        $filas = $base()->with(['habitaciones', 'personas', 'cuartos', 'nochesConformes', 'proyecto', 'proveedor:id,codigo,ruc,razon_social', 'fase:id,codigo,nombre', 'requerimiento'])->orderByDesc('desde')->orderByDesc('id')->forPage($pagina, self::POR_PAGINA)->get();
         $repetidas = CuadroHabitaciones::repetidas($filas);
 
-        return ['data' => $filas->map(fn ($p) => self::fila($p, $mios) + ['cuadro' => CuadroHabitaciones::datos($p, $repetidas[$p->id] ?? [])])->values(),
+        return ['data' => $filas->map(fn ($p) => self::fila($p, $mios) + ['cuadro' => CuadroHabitaciones::datos($p, $repetidas[$p->id] ?? []), 'conformidad' => ConformidadHospedaje::datos($p)])->values(),
             'total' => $total, 'pagina' => $pagina, 'por_pagina' => self::POR_PAGINA, 'hoy' => PedidosAlimentacion::hoy(), 'limite' => self::limite(), 'max_noches' => self::MAX_NOCHES, 'pide' => $mios->isNotEmpty(),
             'tipos' => self::tipos(),
             'proyectos' => Proyecto::whereIn('id', self::visibles($u)->distinct()->pluck('proyecto_id'))->orderBy('codigo')->get(['id', 'codigo', 'nombre'])];
@@ -148,7 +149,7 @@ class PedidosHospedaje
             'proveedor_id' => $p->proveedor_id, 'proveedor' => $p->proveedor->razon_social, 'ruc' => $p->proveedor->ruc, 'requerimiento_id' => $p->requerimiento_id, 'requerimiento' => $p->requerimiento?->numero, 'fase_proyecto_id' => $p->fase_proyecto_id, 'fase' => $p->fase->codigo, 'fase_nombre' => $p->fase->nombre,
             'desde' => $p->desde->toDateString(), 'hasta' => $p->hasta->toDateString(), 'noches' => $p->noches, 'semana' => $p->semana, 'mes' => $p->mes, 'hora_salida' => self::hora($p->hora_salida), 'hora_entrada' => self::hora($p->hora_entrada), 'condiciones' => $p->condiciones,
             'habitaciones' => self::habitaciones($p), 'anulado_motivo' => $p->anulado_motivo, 'anulado_nombre' => $p->anulado_nombre,
-            'modifica' => $suyo && $p->hasta->toDateString() >= self::limite(), 'anula' => $suyo];
+            'da_conformidad' => $suyo, 'modifica' => $suyo && $p->hasta->toDateString() >= self::limite(), 'anula' => $suyo];
     }
 
     /** Lo pedido de cada tipo, en el orden del modelo, con quién duerme. */
@@ -182,6 +183,7 @@ class PedidosHospedaje
                 self::error('hasta', 'Un pedido va hasta '.self::MAX_NOCHES.' noches.');
             }
             self::respetarLoPasado($p, $desde, $hasta, (int) $d['proveedor_id'], $pedidas);
+            ConformidadHospedaje::respetar($p, $desde, $hasta, (int) $d['proveedor_id'], $pedidas);
 
             $personas = self::personas($p, $lugar->proyecto, $d['habitaciones']);
             self::sinRepetir($c->empresa_id, $p, $desde, $hasta, $personas);
@@ -229,6 +231,7 @@ class PedidosHospedaje
     {
         DB::transaction(function () use ($c, $id, $motivo) {
             $p = self::suyo($c, $id);
+            abort_if($p->nochesConformes()->exists(), 409, 'Ese pedido ya tiene conformidad. Quítala primero para anularlo.');
             $p->forceFill(['anulado_en' => now(), 'anulado_motivo' => $motivo, 'anulado_nombre' => mb_strtoupper(self::lugarDe($c, $p)->empleado->nombre_completo)])->save();
         });
     }
@@ -295,7 +298,7 @@ class PedidosHospedaje
         }
     }
 
-    private static function suyo(CuentaEmpleado $c, int $id): PedidoHospedaje
+    public static function suyo(CuentaEmpleado $c, int $id): PedidoHospedaje
     {
         $p = PedidoHospedaje::lockForUpdate()->find(self::uno($c, $id)->id);
         self::lugarDe($c, $p);
@@ -304,7 +307,7 @@ class PedidosHospedaje
         return $p;
     }
 
-    private static function lugarDe(CuentaEmpleado $c, PedidoHospedaje $p): ResponsableHospedaje
+    public static function lugarDe(CuentaEmpleado $c, PedidoHospedaje $p): ResponsableHospedaje
     {
         return self::lugares($c)->firstWhere('proyecto_id', $p->proyecto_id) ?? abort(403, 'Solo el responsable de hospedaje de la obra cambia el pedido.');
     }

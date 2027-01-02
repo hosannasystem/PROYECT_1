@@ -28,6 +28,7 @@ use App\Services\MantenimientosEquipos;
 use App\Services\MisHerramientas;
 use App\Services\OperadoresEquipos;
 use App\Services\PedidosAlimentacion;
+use App\Services\ConformidadHospedaje;
 use App\Services\PedidosHospedaje;
 use App\Services\ReportesDiarios;
 use App\Services\RolComidas;
@@ -251,7 +252,9 @@ class CuentaEmpleado extends Authenticatable
             // Los pedidos de alimentación de su obra con comidas pasadas sin conformidad.
             'conformidades_comida_pendientes' => $veAlimentacion ? ConformidadComidas::pendientes($this) : 0,
             // «Pedidos de hospedaje»: pide el responsable que designa el gerente; residente y administradores ven.
-            've_hospedaje' => PedidosHospedaje::veAlgo($this),
+            've_hospedaje' => $veHospedaje = PedidosHospedaje::veAlgo($this),
+            // Los pedidos de hospedaje de su obra con noches pasadas sin conformidad.
+            'conformidades_hospedaje_pendientes' => $veHospedaje ? ConformidadHospedaje::pendientes($this) : 0,
             // «Valorización de alimentación»: el logístico y el administrador corporativo.
             've_valorizacion_alimentacion' => $veComida = ValorizacionesAlimentacion::ve($this),
             'valorizaciones_alimentacion_pendientes' => $veComida ? ValorizacionesAlimentacion::pendientes($this) : 0,

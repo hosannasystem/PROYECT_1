@@ -5,6 +5,8 @@ import ProveedorLayout from '@/layouts/ProveedorLayout.vue'
 import CuadroHabitaciones from '@/components/hospedaje/CuadroHabitaciones.vue'
 import LlenarCuadro from '@/components/hospedaje/LlenarCuadro.vue'
 import VerCuadro from '@/components/hospedaje/VerCuadro.vue'
+import Conformidad from '@/components/hospedaje/Conformidad.vue'
+import { estadoConformidad } from '@/utils/rolComidas'
 import { listarHospedajeProveedor, cuadroPeriodo, pdfHospedajeProveedor } from '@/api/pedidosHospedaje'
 import { abrirPdf } from '@/utils/abrirPdf'
 import { fechaCorta } from '@/utils/requerimiento'
@@ -60,6 +62,11 @@ const cambiarVista = () => (vista.value === 'cuadro' ? verCuadro() : cargar())
 const elegido = ref(null)
 const llenar = ref(false)
 const ver = ref(false)
+const confVisible = ref(false)
+function verConformidad(p) {
+  elegido.value = p
+  confVisible.value = true
+}
 function abrir(p) {
   elegido.value = p
   if (p.escribe) llenar.value = true
@@ -110,6 +117,9 @@ onMounted(() => cargar())
             <template v-else><el-tag size="small" :type="ESTADO_CUADRO[row.cuadro.estado][1]" :data-estado="row.numero">{{ ESTADO_CUADRO[row.cuadro.estado][0] }}</el-tag><div v-if="row.cuadro.estado === 'incompleto'" class="mt-0.5 text-xs leading-tight text-gray-500">{{ faltaEnCuadro(row.cuadro) }}</div><div v-if="row.cuadro.repetidas.length" class="mt-0.5 text-xs leading-tight text-red-500">Repetidas: {{ row.cuadro.repetidas.join(', ') }}</div></template>
           </template>
         </el-table-column>
+        <el-table-column label="CONFORMIDAD" width="112" align="center">
+          <template #default="{ row }"><template v-if="!row.anulado_motivo"><el-tag size="small" :type="estadoConformidad(row.conformidad)[1]">{{ estadoConformidad(row.conformidad)[0] }}</el-tag><div v-if="row.conformidad.dadas"><el-link type="primary" class="!text-[11px]" :data-ver-conformidad="row.numero" @click="verConformidad(row)">Ver</el-link></div></template><span v-else>—</span></template>
+        </el-table-column>
         <el-table-column label="" width="210" align="center">
           <template #default="{ row }">
             <el-button size="small" type="primary" :plain="!row.escribe || row.cuadro.estado === 'completo'" :data-abrir="row.numero" @click="abrir(row)">{{ !row.escribe ? 'Ver' : row.cuadro.estado === 'completo' ? 'Corregir' : 'Poner habitaciones' }}</el-button>
@@ -121,6 +131,7 @@ onMounted(() => cargar())
     </section>
 
     <LlenarCuadro v-model="llenar" :pedido="elegido" :tipos="datos?.tipos || []" @guardado="cargar(datos.pagina)" />
+    <Conformidad v-model="confVisible" :pedido="elegido" />
     <VerCuadro v-model="ver" :pedido="elegido" />
   </ProveedorLayout>
 </template>

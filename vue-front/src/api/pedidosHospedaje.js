@@ -56,3 +56,8 @@ export function guardarCuadro(id, huella, cuartos) {
 export function pdfHospedajeProveedor(id) {
   return request({ url: `/proveedor/hospedaje/${id}/pdf`, method: 'get', responseType: 'blob' })
 }
+
+/** «Conformidad»: filas [{ fecha, tipo, cantidad, conforme (null = quitarla), comentario, valorizar }] */
+export function guardarConformidad(id, filas) {
+  return request({ url: `${base('empleado')}/${id}/conformidad`, method: 'put', data: { filas } })
+}

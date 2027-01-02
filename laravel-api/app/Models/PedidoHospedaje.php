@@ -40,6 +40,12 @@ class PedidoHospedaje extends Model
         return $this->hasMany(PedidoHospedajeCuarto::class);
     }
 
+    /** La conformidad dada, por noche y tipo. Las reglas: ConformidadHospedaje. */
+    public function nochesConformes(): HasMany
+    {
+        return $this->hasMany(PedidoHospedajeNoche::class);
+    }
+
     public function proyecto(): BelongsTo
     {
         return $this->belongsTo(Proyecto::class);
