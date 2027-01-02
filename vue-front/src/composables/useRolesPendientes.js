@@ -3,9 +3,10 @@ import { rolesPendientes } from '@/api/pedidosAlimentacion'
 import { valorizacionesPendientes } from '@/api/valorizacionAlimentacion'
 import { valorizacionesHospedajePendientes } from '@/api/valorizacionHospedaje'
 import { personalPorAprobar } from '@/api/requerimientosPersonal'
+import { corporativosPorAprobar } from '@/api/presupuestosCorporativos'
 
-/** Cuántos roles, valorizaciones de alimentación y de hospedaje y requerimientos de personal esperan al gerente (si él los aprueba), para los números de su menú. */
-const estado = reactive({ total: 0, valorizaciones: 0, hospedaje: 0, personal: 0 })
+/** Cuántos roles, valorizaciones de alimentación y de hospedaje, requerimientos de personal y presupuestos corporativos esperan al gerente (si él los aprueba), para los números de su menú. */
+const estado = reactive({ total: 0, valorizaciones: 0, hospedaje: 0, personal: 0, corporativos: 0 })
 
 export function useRolesPendientes() {
   async function refrescar() {
@@ -36,5 +37,12 @@ export function useRolesPendientes() {
       estado.personal = 0
     }
   }
-  return { roles: estado, refrescar, refrescarValorizaciones, refrescarHospedaje, refrescarPersonal }
+  async function refrescarCorporativos() {
+    try {
+      estado.corporativos = (await corporativosPorAprobar()).total
+    } catch {
+      estado.corporativos = 0
+    }
+  }
+  return { roles: estado, refrescar, refrescarValorizaciones, refrescarHospedaje, refrescarPersonal, refrescarCorporativos }
 }

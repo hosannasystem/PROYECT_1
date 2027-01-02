@@ -90,6 +90,7 @@ use App\Http\Controllers\PreciosCotizarController;
 use App\Http\Controllers\PreciosProveedorController;
 use App\Http\Controllers\PrestamosController;
 use App\Http\Controllers\PresupuestoController;
+use App\Http\Controllers\PresupuestoCorporativoController;
 use App\Http\Controllers\ProgramarPagosController;
 use App\Http\Controllers\ProveedorController;
 use App\Http\Controllers\ProyectoController;
@@ -1501,6 +1502,24 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:empleados.administ
     Route::get('/{trabajador}/requisitos', [FichaTrabajadorController::class, 'requisitos'])->whereNumber('trabajador');
     Route::get('/{trabajador}/induccion', [FichaTrabajadorController::class, 'induccion'])->whereNumber('trabajador');
 });
+
+// «Presupuestos corporativos»: los pequeños de la oficina central
+// (App\Services\PresupuestosCorporativos).
+foreach (['empleado' => ['actor:empleado'], 'staff' => ['actor:staff', 'permission:proyectos.administrar']] as $quien => $permisos) {
+    Route::middleware(['auth:sanctum', ...$permisos])->prefix("$quien/presupuestos-corporativos")->group(function () {
+        Route::get('/', [PresupuestoCorporativoController::class, 'index']);
+        Route::get('/resumen', [PresupuestoCorporativoController::class, 'resumen']);
+        Route::post('/', [PresupuestoCorporativoController::class, 'store']);
+        Route::get('/{id}', [PresupuestoCorporativoController::class, 'show'])->whereNumber('id');
+        Route::put('/{id}', [PresupuestoCorporativoController::class, 'update'])->whereNumber('id');
+        Route::delete('/{id}', [PresupuestoCorporativoController::class, 'destroy'])->whereNumber('id');
+        Route::get('/{id}/pdf', [PresupuestoCorporativoController::class, 'pdf'])->whereNumber('id');
+        Route::get('/{id}/excel', [PresupuestoCorporativoController::class, 'excel'])->whereNumber('id');
+        Route::post('/{id}/aprobar', [PresupuestoCorporativoController::class, 'aprobar'])->whereNumber('id');
+        Route::post('/{id}/devolver', [PresupuestoCorporativoController::class, 'devolver'])->whereNumber('id');
+        Route::post('/{id}/reabrir', [PresupuestoCorporativoController::class, 'reabrir'])->whereNumber('id');
+    });
+}
 
 // «Requerimientos de personal»: los piden el residente, los administradores y el
 // gerente; los aprueba el gerente (App\Services\RequerimientosPersonal).

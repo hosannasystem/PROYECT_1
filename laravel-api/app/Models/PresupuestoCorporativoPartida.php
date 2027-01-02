@@ -1,0 +1,31 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+/** Un grupo (sin grupo_id) o una partida de un presupuesto corporativo. El ítem (1.2) sale del orden. */
+class PresupuestoCorporativoPartida extends Model
+{
+    protected $table = 'presupuesto_corporativo_partidas';
+
+    /** Todo lo limpia App\Services\PresupuestosCorporativos antes de guardar. */
+    protected $guarded = ['id'];
+
+    protected function casts(): array
+    {
+        return ['orden' => 'integer', 'grupo_id' => 'integer', 'unidad_medida_id' => 'integer', 'cantidad' => 'float', 'precio' => 'float', 'total' => 'float'];
+    }
+
+    public function partidas(): HasMany
+    {
+        return $this->hasMany(self::class, 'grupo_id')->orderBy('orden');
+    }
+
+    public function unidad(): BelongsTo
+    {
+        return $this->belongsTo(UnidadMedida::class, 'unidad_medida_id');
+    }
+}

@@ -183,6 +183,12 @@ export default [
     meta: { actor: 'staff', permission: 'proyectos.administrar' },
   },
   {
+    path: '/staff/presupuestos-corporativos',
+    name: 'staff-presupuestos-corporativos',
+    component: () => import('@/views/staff/PresupuestosCorporativos.vue'),
+    meta: { actor: 'staff', permission: 'proyectos.administrar' },
+  },
+  {
     path: '/staff/requerimientos-personal',
     name: 'staff-requerimientos-personal',
     component: () => import('@/views/staff/RequerimientosPersonal.vue'),

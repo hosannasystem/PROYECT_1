@@ -16,6 +16,7 @@ const NAV = [
       { to: '/staff/proyectos', label: 'Proyectos', icon: Folder, permission: 'proyectos.administrar' },
       { to: '/staff/adicionales', label: 'Adicionales', icon: FolderAdd, permission: 'proyectos.administrar' },
       { to: '/staff/presupuesto', label: 'Presupuesto base', icon: Wallet, permission: 'proyectos.administrar' },
+      { to: '/staff/presupuestos-corporativos', label: 'Presupuestos corporativos', icon: OfficeBuilding, permission: 'proyectos.administrar', numero: 'corporativos' },
       { to: '/staff/cronograma', label: 'Cronograma', icon: Calendar, permission: 'proyectos.administrar' },
       { to: '/staff/reporte-diario', label: 'Reporte diario', icon: Notebook, permission: 'proyectos.administrar' },
       { to: '/staff/resumen-metrados', label: 'Resumen de metrados', icon: Histogram, permission: 'proyectos.administrar' },
