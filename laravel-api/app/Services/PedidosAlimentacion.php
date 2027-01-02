@@ -60,6 +60,12 @@ class PedidosAlimentacion
     /** Las obras de las que ve los pedidos: null = todas. */
     private static function obras(User|CuentaEmpleado $u): ?Collection
     {
+        return self::obrasQueSupervisa($u)?->merge(self::lugares($u)->pluck('proyecto_id'))->merge(RolComidas::obrasQueAprueba($u))->unique()->values();
+    }
+
+    /** Las obras cuyos pedidos (de alimentación y de hospedaje) ve por su cargo: null = todas. */
+    public static function obrasQueSupervisa(User|CuentaEmpleado $u): ?Collection
+    {
         if ($u instanceof User || AprobacionPrecios::administradoresCorporativos($u->empresa_id)->where('cuenta_empleado_id', $u->id)->exists()) {
             return null;
         }
@@ -67,7 +73,7 @@ class PedidosAlimentacion
             ->merge($u->empleadosActivos()->whereNotNull('proyecto_id')->whereHas('area', fn ($q) => $q->where('tipo', Area::TIPO_PROYECTO)->where('nombre', AlcanceStock::AREA_RESIDENTE))->pluck('proyecto_id'));
 
         // El residente y el administrador ven también los adicionales de su obra.
-        return $suyas->merge(Proyecto::whereIn('proyecto_padre_id', $suyas)->pluck('id'))->merge(self::lugares($u)->pluck('proyecto_id'))->merge(RolComidas::obrasQueAprueba($u))->unique()->values();
+        return $suyas->merge(Proyecto::whereIn('proyecto_padre_id', $suyas)->pluck('id'))->unique()->values();
     }
 
     public static function veAlgo(CuentaEmpleado $c): bool
@@ -110,7 +116,7 @@ class PedidosAlimentacion
             ->when($f['sin_conformidad'], fn ($q) => $q->whereHas('dias', ConformidadComidas::atrasada(...)))
             // Los que tocan esas fechas.
             ->when($f['desde'], fn ($q, $d) => $q->where('hasta', '>=', $d))->when($f['hasta'], fn ($q, $d) => $q->where('desde', '<=', $d))
-            ->when($f['buscar'], fn ($q, $t) => $q->where(fn ($q) => $q->whereRaw("concat_ws(' | ', lpad(correlativo::text, 4, '0') || '-' || anio, solicitante_nombre, area_nombre) ilike ?", [$t = '%'.addcslashes($t, '%_\\').'%'])
+            ->when($f['buscar'], fn ($q, $t) => $q->where(fn ($q) => $q->whereRaw("concat_ws(' | ', 'A-' || lpad(correlativo::text, 4, '0') || '-' || anio, solicitante_nombre, area_nombre) ilike ?", [$t = '%'.addcslashes($t, '%_\\').'%'])
                 ->orWhereHas('proveedor', fn ($q) => $q->where('razon_social', 'ilike', $t)->orWhere('ruc', 'ilike', $t))));
         $total = $base()->count();
         $pagina = max(1, min($pagina, (int) ceil($total / self::POR_PAGINA)));

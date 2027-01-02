@@ -104,13 +104,15 @@ class Trabajador extends Model
     /**
      * ¿Ya se usa en algún documento? Entonces no se puede borrar (se pasa a
      * inactivo). Hoy: figura como responsable en algún vale retornable, tiene
-     * paradas en «Estado de personal» o manejó un equipo.
+     * paradas en «Estado de personal», manejó un equipo o está en un pedido de
+     * hospedaje.
      */
     public function enUso(): bool
     {
         return ValeSalidaResponsable::where('trabajador_id', $this->id)->exists()
             || EstadoPersonal::where('trabajador_id', $this->id)->exists()
-            || EquipoAsignacion::where('trabajador_id', $this->id)->exists();
+            || EquipoAsignacion::where('trabajador_id', $this->id)->exists()
+            || PedidoHospedajePersona::where('trabajador_id', $this->id)->exists();
     }
 
     /**

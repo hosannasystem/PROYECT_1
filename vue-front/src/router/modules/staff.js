@@ -177,6 +177,12 @@ export default [
     meta: { actor: 'staff', permission: 'proyectos.administrar' },
   },
   {
+    path: '/staff/pedidos-hospedaje',
+    name: 'staff-pedidos-hospedaje',
+    component: () => import('@/views/staff/PedidosHospedaje.vue'),
+    meta: { actor: 'staff', permission: 'proyectos.administrar' },
+  },
+  {
     path: '/staff/pedidos-alimentacion',
     name: 'staff-pedidos-alimentacion',
     component: () => import('@/views/staff/PedidosAlimentacion.vue'),
@@ -422,6 +428,12 @@ export default [
     path: '/staff/flujo-valorizacion-proveedor',
     name: 'staff-flujo-valorizacion-proveedor',
     component: () => import('@/views/staff/FlujoValorizacionProveedor.vue'),
+    meta: { actor: 'staff', permission: 'aprobaciones.administrar' },
+  },
+  {
+    path: '/staff/responsables-hospedaje',
+    name: 'staff-responsables-hospedaje',
+    component: () => import('@/views/staff/ResponsablesHospedaje.vue'),
     meta: { actor: 'staff', permission: 'aprobaciones.administrar' },
   },
   {
