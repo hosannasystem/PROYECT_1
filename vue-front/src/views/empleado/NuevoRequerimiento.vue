@@ -4,6 +4,8 @@ import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Delete, Check, Back, Document, CircleClose, List } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
+import StaffLayout from '@/layouts/StaffLayout.vue'
+import { useAuthStore } from '@/stores/AuthStore'
 import { opcionesRequerimiento, buscarMateriales, crearRequerimiento, verGuardado, crearGuardado, corregirGuardado, descartarGuardado, insumosParaPedir, partidasParaPedir, gastosParaPedir, centrosParaPedir } from '@/api/misRequerimientos'
 import ElegirInsumos from '@/components/presupuesto/ElegirInsumos.vue'
 import { fechaCorta } from '@/utils/requerimiento'
@@ -33,7 +35,11 @@ import { quedaPorPedir, pedidoEnFilas, pasaPrevisto, partesDe, sumaPartes, total
  * (no se envía: lo envía el jefe de su área). Con ?guardado=ID se abre lo
  * que guardó un digitador: el digitador lo corrige y vuelve a guardar; el
  * jefe lo corrige y lo ENVÍA (o lo descarta).
+ *
+ * GERENTE (ruta /staff): pide, para una obra, lo que dejó para él en «Quién puede pedir».
  */
+const esGerente = useAuthStore().actor === 'staff'
+const misRequerimientos = esGerente ? 'staff-mis-requerimientos' : 'empleado-mis-requerimientos'
 const router = useRouter()
 const route = useRoute()
 const guardadoAbierto = ref(null) // requerimiento guardado por un digitador (?guardado=ID)
@@ -50,7 +56,7 @@ let clave = 1
 const suLugar = computed(() => op.value.lugares.find((l) => l.empleado_id === empleadoId.value))
 /** El administrador corporativo elige para quién es: la oficina central («corporativo») o una obra («proyecto»). */
 const eligePara = computed(() => !!suLugar.value?.obras?.length)
-const para = ref('corporativo')
+const para = ref(esGerente ? 'proyecto' : 'corporativo')
 const obraId = ref(null)
 const obra = computed(() => (eligePara.value && para.value === 'proyecto' ? suLugar.value.obras.find((o) => o.proyecto.id === obraId.value) : null))
 const faltaObra = computed(() => eligePara.value && para.value === 'proyecto' && !obra.value)
@@ -91,6 +97,7 @@ function quitarParte(f, parte) {
 // ───── Cargar a una partida o a un gasto general ─────
 const partidas = ref([])
 const gastos = ref([])
+const cerradas = ref([]) // las que el gerente cerró o dejó para otros
 const centros = ref([]) // de costo, adicionales: lo que no está en el presupuesto
 const conCargo = computed(() => !!lugar.value && (lugar.value.usa_partidas || lugar.value.usa_gastos || !!centros.value.length || Object.keys(errores.value).some((k) => k.endsWith('.cargo'))))
 const obligaCargo = computed(() => !!(esRestringido.value ? lugar.value?.obliga_cargo_restringido : lugar.value?.obliga_cargo || (lugar.value?.proyecto && centros.value.length)))
@@ -115,7 +122,7 @@ const centroDeTym = (f) => (f._partida ? f._partida.tym && f._partida.centro_cos
 /** La unidad de medida del centro adicional también se pone sola en lo escrito a mano; la del catálogo es la del material. */
 const unidadDeCentro = (f) => op.value.unidades?.find((u) => u.abreviatura === centroDe(f)?.unidad)?.id || null
 watch(lugar, async (l) => {
-  partidas.value = gastos.value = centros.value = []
+  partidas.value = gastos.value = centros.value = cerradas.value = []
   if (!l) return
   const [p, g] = await Promise.all([
     l.usa_partidas ? partidasParaPedir(l.empleado_id, obra.value?.proyecto.id).catch(() => null) : { data: [] },
@@ -126,6 +133,7 @@ watch(lugar, async (l) => {
   if (!p || !g) ElMessage.error('No se pudieron cargar las partidas o los gastos generales. Vuelve a abrir la página.')
   partidas.value = p?.data || []
   gastos.value = g?.data || []
+  cerradas.value = [...(p?.cerradas || []), ...(g?.cerradas || [])]
 })
 /** También al abrir la lista: el administrador puede acabar de crear el que faltaba. */
 async function leerCentros() {
@@ -192,7 +200,7 @@ async function leerInsumos() {
   const cargas = filas.value.flatMap(partesDe)
   const ids = [...new Set(cargas.map((f) => f.presupuesto_partida_id))]
   await Promise.all(ids.map(async (id) => {
-    const r = await insumosParaPedir(empleadoId.value, id).catch(() => null) // si ya no se puede pedir, lo dice el servidor al enviar
+    const r = await insumosParaPedir(empleadoId.value, id, obra.value?.proyecto.id).catch(() => null) // si ya no se puede pedir, lo dice el servidor al enviar
     for (const f of cargas.filter((x) => r && x.presupuesto_partida_id === id)) {
       f._partida = r.partida
       const insumo = r.insumos.find((x) => x.clave === f.insumo_clave)
@@ -425,7 +433,7 @@ async function guardar() {
     const { data } = await crearRequerimiento({ empleado_id: empleadoId.value, proyecto_id: obra.value?.proyecto.id, tipo_requerimiento_id: tipoId.value, items: enviar.map(paraApi), ...(guardadoAbierto.value ? { borrador_id: guardadoAbierto.value.id } : {}) })
     guardado.value = true
     ElMessage.success(`Requerimiento ${data.numero} enviado.`)
-    router.push({ name: 'empleado-mis-requerimientos', query: { ver: data.id } })
+    router.push({ name: misRequerimientos, query: { ver: data.id } })
   } catch (e) {
     if (e?.response?.status === 422) {
       const lista = e.response.data.errors || {}
@@ -467,7 +475,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
 </script>
 
 <template>
-  <EmpleadoLayout>
+  <component :is="esGerente ? StaffLayout : EmpleadoLayout">
     <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div>
         <h2 class="text-lg font-semibold text-brand-primary dark:text-white">{{ guardadoAbierto ? (esJefeRevisando ? 'Revisar requerimiento guardado' : 'Requerimiento guardado') : 'Nuevo requerimiento' }}</h2>
@@ -475,7 +483,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
           Llena la cabecera y los ítems. El número y la fecha los pone el sistema al enviarlo.
         </p>
       </div>
-      <el-button :icon="Back" @click="router.push({ name: 'empleado-mis-requerimientos' })">Mis requerimientos</el-button>
+      <el-button :icon="Back" @click="router.push({ name: misRequerimientos })">Mis requerimientos</el-button>
     </div>
 
     <div v-loading="cargando" class="space-y-4">
@@ -496,10 +504,11 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
             </el-select>
             <div v-if="errores.empleado_id" class="msg-error">{{ errores.empleado_id }}</div>
           </div>
+          <el-alert v-if="esGerente && !cargando && !eligePara" type="info" show-icon :closable="false" title="Todavía no hay partidas para ti. En «Quién puede pedir», elige A o B en los grupos que quieras pedir." data-aviso="gerente-sin-partidas" />
           <div v-if="eligePara" data-para>
             <div class="etiqueta">Requerimiento para</div>
             <div class="flex flex-wrap items-center gap-2">
-              <el-radio-group v-model="para" :disabled="soloVer" @change="alCambiarPara">
+              <el-radio-group v-if="!esGerente" v-model="para" :disabled="soloVer" @change="alCambiarPara">
                 <el-radio-button value="corporativo" :disabled="esRestringido" data-para-corporativo>Corporativo</el-radio-button>
                 <el-radio-button value="proyecto" data-para-proyecto>Proyecto</el-radio-button>
               </el-radio-group>
@@ -686,7 +695,11 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
         </el-table>
       </section>
 
-      <p v-if="conCargo && !soloVer && (lugar.proyecto || centros.length)" class="text-sm text-gray-500" data-aviso-centro>En «Cargar a», busca primero en el presupuesto y después en los centros de costo adicionales. ¿No lo encuentras? Llama al administrador corporativo{{ op.administradores?.length ? `, ${op.administradores.join(' o ')},` : '' }} para que lo cree: aparece al volver a abrir la lista.</p>
+      <details v-if="cerradas.length && !soloVer" class="text-sm text-gray-500" data-cerradas>
+        <summary class="cursor-pointer">{{ cerradas.length === 1 ? 'Hay 1 partida o gasto que no puedes pedir' : `Hay ${cerradas.length} partidas o gastos que no puedes pedir` }}: mira con quién coordinar</summary>
+        <ul class="mt-1 list-disc pl-5"><li v-for="c in cerradas" :key="`${c.item}-${c.id}`">{{ c.proyecto }} · {{ c.item }} {{ c.descripcion }}: {{ c.aviso }}</li></ul>
+      </details>
+      <p v-if="conCargo && !esGerente && !soloVer && (lugar.proyecto || centros.length)" class="text-sm text-gray-500" data-aviso-centro>En «Cargar a», busca primero en el presupuesto y después en los centros de costo adicionales. ¿No lo encuentras? Llama al administrador corporativo{{ op.administradores?.length ? `, ${op.administradores.join(' o ')},` : '' }} para que lo cree: aparece al volver a abrir la lista.</p>
       <p v-else-if="lugar?.centros_de_otras && !soloVer" class="text-sm text-gray-500" data-aviso-sin-centros>Los centros de costo adicionales de esta obra son de otras áreas. Si lo que pides no está en el presupuesto, coordina con el administrador corporativo{{ op.administradores?.length ? `, ${op.administradores.join(' o ')},` : '' }} para que cree el de tu área.</p>
       <div v-if="errores.items" class="msg-error">{{ errores.items }}</div>
       <div class="flex flex-wrap items-center gap-2">
@@ -709,8 +722,8 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', avisar))
         <el-button v-else :icon="Back" @click="router.push({ name: 'empleado-requerimientos-guardados' })">Volver a los guardados</el-button>
       </div>
     </div>
-    <ElegirInsumos v-model="eligiendo" :empleado-id="empleadoId" :en-formulario="enFormulario" :servicio="!esMaterial" @agregar="agregarInsumos" @otro="agregarOtro" />
-  </EmpleadoLayout>
+    <ElegirInsumos v-model="eligiendo" :empleado-id="empleadoId" :proyecto-id="obra?.proyecto.id" :en-formulario="enFormulario" :servicio="!esMaterial" @agregar="agregarInsumos" @otro="agregarOtro" />
+  </component>
 </template>
 
 <style scoped>

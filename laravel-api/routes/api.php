@@ -93,6 +93,7 @@ use App\Http\Controllers\PresupuestoController;
 use App\Http\Controllers\ProgramarPagosController;
 use App\Http\Controllers\ProveedorController;
 use App\Http\Controllers\ProyectoController;
+use App\Http\Controllers\QuienPideController;
 use App\Http\Controllers\RecepcionAlmacenController;
 use App\Http\Controllers\ReemplazoAprobacionController;
 use App\Http\Controllers\RegistroProveedorController;
@@ -613,19 +614,22 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:aprobaciones.admin
 // Requerimientos del empleado (Bloque C): cualquier empleado con acceso
 // pide desde uno de sus lugares de trabajo; ve los suyos y los anula
 // mientras estén pendientes de aprobación.
-Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/mis-requerimientos')->group(function () {
-    Route::get('/opciones', [MisRequerimientosController::class, 'opciones']);
-    Route::get('/materiales', [MisRequerimientosController::class, 'materiales']);
-    Route::get('/partidas', [MisRequerimientosController::class, 'partidas']);
-    Route::get('/gastos', [MisRequerimientosController::class, 'gastos']);
-    Route::get('/centros', [MisRequerimientosController::class, 'centros']);
-    Route::get('/partidas/{partida}', [MisRequerimientosController::class, 'insumos'])->whereNumber('partida');
-    Route::get('/', [MisRequerimientosController::class, 'index']);
-    Route::post('/', [MisRequerimientosController::class, 'store']);
-    Route::get('/{requerimiento}', [MisRequerimientosController::class, 'show'])->whereNumber('requerimiento');
-    Route::post('/{requerimiento}/anular', [MisRequerimientosController::class, 'anular'])->whereNumber('requerimiento');
-    Route::get('/{requerimiento}/pdf', [MisRequerimientosController::class, 'pdf'])->whereNumber('requerimiento');
-});
+// El gerente, desde /staff, pide lo que dejó para él en «Quién puede pedir».
+foreach (['empleado' => ['actor:empleado'], 'staff' => ['actor:staff', 'permission:requerimientos.aprobar']] as $quien => $permisos) {
+    Route::middleware(['auth:sanctum', ...$permisos])->prefix("$quien/mis-requerimientos")->group(function () {
+        Route::get('/opciones', [MisRequerimientosController::class, 'opciones']);
+        Route::get('/materiales', [MisRequerimientosController::class, 'materiales']);
+        Route::get('/partidas', [MisRequerimientosController::class, 'partidas']);
+        Route::get('/gastos', [MisRequerimientosController::class, 'gastos']);
+        Route::get('/centros', [MisRequerimientosController::class, 'centros']);
+        Route::get('/partidas/{partida}', [MisRequerimientosController::class, 'insumos'])->whereNumber('partida');
+        Route::get('/', [MisRequerimientosController::class, 'index']);
+        Route::post('/', [MisRequerimientosController::class, 'store']);
+        Route::get('/{requerimiento}', [MisRequerimientosController::class, 'show'])->whereNumber('requerimiento');
+        Route::post('/{requerimiento}/anular', [MisRequerimientosController::class, 'anular'])->whereNumber('requerimiento');
+        Route::get('/{requerimiento}/pdf', [MisRequerimientosController::class, 'pdf'])->whereNumber('requerimiento');
+    });
+}
 
 // Bandeja «Por aprobar» (Bloque C): el gerente y los empleados a los que
 // les toca un nivel (o lo reemplazan). Qué ve cada uno lo decide
@@ -1258,6 +1262,14 @@ Route::middleware(['auth:sanctum', 'actor:empleado'])->prefix('empleado/presupue
     Route::post('/{proyecto}/partidas', [PresupuestoController::class, 'guardarPartida'])->whereNumber('proyecto');
     Route::put('/{proyecto}/partidas/{partida}', [PresupuestoController::class, 'guardarPartida'])->whereNumber(['proyecto', 'partida']);
 });
+// «Quién puede pedir» a cada grupo del presupuesto: lo configura el gerente; el administrador corporativo lo ve.
+foreach (['staff' => ['actor:staff', 'permission:aprobaciones.administrar'], 'empleado' => ['actor:empleado']] as $quien => $permisos) {
+    Route::middleware(['auth:sanctum', ...$permisos])->prefix("$quien/quien-pide")->group(function () {
+        Route::get('/opciones', [QuienPideController::class, 'opciones']);
+        Route::get('/{proyecto}', [QuienPideController::class, 'show'])->whereNumber('proyecto');
+    });
+}
+Route::middleware(['auth:sanctum', 'actor:staff', 'permission:aprobaciones.administrar'])->put('staff/quien-pide/{proyecto}', [QuienPideController::class, 'guardar'])->whereNumber('proyecto');
 // «Control del gasto»: solo el gerente y el administrador corporativo (lo revisa el controlador).
 Route::middleware(['auth:sanctum', 'actor:staff', 'permission:proyectos.administrar'])->prefix('staff/control-gasto')->group(function () {
     Route::get('/opciones', [ControlGastoController::class, 'opciones']);

@@ -417,6 +417,13 @@ export default [
     meta: { actor: 'empleado', perfil: 've_reportes' },
   },
   {
+    // «Quién puede pedir» a cada grupo del presupuesto: el administrador corporativo lo ve; lo configura el gerente.
+    path: '/empleado/quien-pide',
+    name: 'empleado-quien-pide',
+    component: () => import('@/views/empleado/QuienPide.vue'),
+    meta: { actor: 'empleado', perfil: 've_control_gasto' },
+  },
+  {
     // «Control del gasto»: solo el administrador corporativo (muestra precios).
     path: '/empleado/control-gasto',
     name: 'empleado-control-gasto',

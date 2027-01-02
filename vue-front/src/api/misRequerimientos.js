@@ -1,31 +1,32 @@
 import request from '@/utils/request'
+import { useAuthStore } from '@/stores/AuthStore'
 
-// Requerimientos del empleado que entró.
+// Requerimientos del empleado que entró, o del gerente.
 
-const BASE = '/empleado/mis-requerimientos'
+const base = () => `/${useAuthStore().actor === 'staff' ? 'staff' : 'empleado'}/mis-requerimientos`
 
 export function opcionesRequerimiento() {
-  return request({ url: `${BASE}/opciones`, method: 'get' })
+  return request({ url: `${base()}/opciones`, method: 'get' })
 }
 
 export function buscarMateriales(buscar) {
-  return request({ url: `${BASE}/materiales`, method: 'get', params: { buscar } })
+  return request({ url: `${base()}/materiales`, method: 'get', params: { buscar } })
 }
 
 export function listarMisRequerimientos(params) {
-  return request({ url: BASE, method: 'get', params })
+  return request({ url: base(), method: 'get', params })
 }
 
 export function verMiRequerimiento(id) {
-  return request({ url: `${BASE}/${id}`, method: 'get' })
+  return request({ url: `${base()}/${id}`, method: 'get' })
 }
 
 export function crearRequerimiento(datos) {
-  return request({ url: BASE, method: 'post', data: datos })
+  return request({ url: base(), method: 'post', data: datos })
 }
 
 export function anularRequerimiento(id, motivo) {
-  return request({ url: `${BASE}/${id}/anular`, method: 'post', data: { motivo } })
+  return request({ url: `${base()}/${id}/anular`, method: 'post', data: { motivo } })
 }
 
 // Requerimientos GUARDADOS por un DIGITADOR (los envía el jefe de su área).
@@ -62,20 +63,20 @@ export function descartarGuardado(id, motivo) {
 // proyectoId: la obra que eligió el administrador corporativo.
 /** { data: [{ id, item, descripcion, unidad, metrado, centro_costo, proyecto, tiene_apu }] } */
 export function partidasParaPedir(empleadoId, proyectoId) {
-  return request({ url: `${BASE}/partidas`, method: 'get', params: { empleado_id: empleadoId, proyecto_id: proyectoId || undefined } })
+  return request({ url: `${base()}/partidas`, method: 'get', params: { empleado_id: empleadoId, proyecto_id: proyectoId || undefined } })
 }
 
 /** Gastos generales a los que se puede cargar: { data: [{ id, item, descripcion, unidad, grupo, proyecto, proyecto_nombre }] } */
 export function gastosParaPedir(empleadoId, proyectoId) {
-  return request({ url: `${BASE}/gastos`, method: 'get', params: { empleado_id: empleadoId, proyecto_id: proyectoId || undefined } })
+  return request({ url: `${base()}/gastos`, method: 'get', params: { empleado_id: empleadoId, proyecto_id: proyectoId || undefined } })
 }
 
 /** Centros de costo adicionales: lo que no está en el presupuesto. { data: [{ id, item, descripcion, unidad, centro_costo, grupo, proyecto, proyecto_nombre }] } */
 export function centrosParaPedir(empleadoId, proyectoId) {
-  return request({ url: `${BASE}/centros`, method: 'get', params: { empleado_id: empleadoId, proyecto_id: proyectoId || undefined } })
+  return request({ url: `${base()}/centros`, method: 'get', params: { empleado_id: empleadoId, proyecto_id: proyectoId || undefined } })
 }
 
 /** { partida, insumos: [{ clave, insumo, unidad, necesita, previsto, pedido, filas: [{ compra_clave, descripcion, unidad, equivale, cantidad, pedido, unidad_medida_id, material }] }] } */
-export function insumosParaPedir(empleadoId, partidaId) {
-  return request({ url: `${BASE}/partidas/${partidaId}`, method: 'get', params: { empleado_id: empleadoId } })
+export function insumosParaPedir(empleadoId, partidaId, proyectoId) {
+  return request({ url: `${base()}/partidas/${partidaId}`, method: 'get', params: { empleado_id: empleadoId, proyecto_id: proyectoId || undefined } })
 }

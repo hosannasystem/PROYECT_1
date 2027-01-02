@@ -383,6 +383,24 @@ export default [
     meta: { actor: 'staff', permission: 'proveedores.ver' },
   },
   {
+    path: '/staff/mis-requerimientos',
+    name: 'staff-mis-requerimientos',
+    component: () => import('@/views/empleado/MisRequerimientos.vue'),
+    meta: { actor: 'staff', permission: 'requerimientos.aprobar' },
+  },
+  {
+    path: '/staff/mis-requerimientos/nuevo',
+    name: 'staff-nuevo-requerimiento',
+    component: () => import('@/views/empleado/NuevoRequerimiento.vue'),
+    meta: { actor: 'staff', permission: 'requerimientos.aprobar' },
+  },
+  {
+    path: '/staff/quien-pide',
+    name: 'staff-quien-pide',
+    component: () => import('@/views/staff/QuienPide.vue'),
+    meta: { actor: 'staff', permission: 'aprobaciones.administrar' },
+  },
+  {
     path: '/staff/requerimientos',
     name: 'staff-requerimientos',
     component: () => import('@/views/staff/Requerimientos.vue'),

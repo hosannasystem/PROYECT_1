@@ -4,6 +4,8 @@ import { useRouter, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, View, CircleClose, Document } from '@element-plus/icons-vue'
 import EmpleadoLayout from '@/layouts/EmpleadoLayout.vue'
+import StaffLayout from '@/layouts/StaffLayout.vue'
+import { useAuthStore } from '@/stores/AuthStore'
 import VerRequerimiento from '@/components/VerRequerimiento.vue'
 import { listarMisRequerimientos, verMiRequerimiento, anularRequerimiento } from '@/api/misRequerimientos'
 import { fechaCorta, ESTADO_TIPO, ESTADO_TEXTO, ESTADO_CLASE, estadoVer, avance } from '@/utils/requerimiento'
@@ -13,8 +15,10 @@ import { abrirPdf } from '@/utils/abrirPdf'
 /**
  * Requerimientos que hizo el empleado (desde cualquiera de sus lugares),
  * con su estado. Se abren con el formato de la empresa; mientras estén
- * pendientes de aprobación se pueden anular.
+ * pendientes de aprobación se pueden anular. También los del gerente (ruta /staff).
  */
+const esGerente = useAuthStore().actor === 'staff'
+const nuevo = esGerente ? 'staff-nuevo-requerimiento' : 'empleado-nuevo-requerimiento'
 const router = useRouter()
 const route = useRoute()
 const filas = ref([])
@@ -76,7 +80,7 @@ async function anular() {
 
 async function pdf() {
   try {
-    await abrirPdf(() => pdfRequerimiento('mis', abierto.value.id), `requerimiento-${abierto.value.numero}.pdf`)
+    await abrirPdf(() => pdfRequerimiento(esGerente ? 'staff' : 'mis', abierto.value.id), `requerimiento-${abierto.value.numero}.pdf`)
   } catch {
     ElMessage.error('No se pudo generar el PDF.')
   }
@@ -89,13 +93,13 @@ onMounted(async () => {
 </script>
 
 <template>
-  <EmpleadoLayout>
+  <component :is="esGerente ? StaffLayout : EmpleadoLayout">
     <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div>
         <h2 class="text-lg font-semibold text-brand-primary dark:text-white">Mis requerimientos</h2>
         <p class="text-sm text-gray-500 dark:text-gray-400">Los requerimientos que hiciste y en qué estado están. Ábrelos con el ojo.</p>
       </div>
-      <el-button type="primary" :icon="Plus" @click="router.push({ name: 'empleado-nuevo-requerimiento' })">Nuevo requerimiento</el-button>
+      <el-button type="primary" :icon="Plus" @click="router.push({ name: nuevo })">Nuevo requerimiento</el-button>
     </div>
 
     <div class="mb-3 flex flex-wrap gap-2">
@@ -143,7 +147,7 @@ onMounted(async () => {
         <el-button @click="viendo = false">Cerrar</el-button>
       </template>
     </el-dialog>
-  </EmpleadoLayout>
+  </component>
 </template>
 
 <style scoped>

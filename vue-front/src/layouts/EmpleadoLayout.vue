@@ -183,7 +183,7 @@ const NAV = computed(() => {
   if (authStore.empleado?.ve_presupuesto) opciones.push({ to: '/empleado/resumen-metrados', label: 'Resumen de metrados', icon: Histogram, pendientes: authStore.empleado.valorizaciones_pendientes }, { to: '/empleado/valorizacion', label: 'Valorización', icon: Money })
   if (authStore.empleado?.ve_reportes) opciones.push({ to: '/empleado/reportes', label: 'Reportes', icon: DataLine })
   // «Control del gasto» y «Flujo de vales»: solo el administrador corporativo.
-  if (authStore.empleado?.ve_control_gasto) opciones.push({ to: '/empleado/control-gasto', label: 'Control del gasto', icon: DataAnalysis }, { to: '/empleado/centros-adicionales', label: 'Centros de costo adicionales', icon: Collection }, { to: '/empleado/fuera-presupuesto', label: 'Fuera de presupuesto', icon: Wallet, pendientes: authStore.empleado.fuera_por_decidir })
+  if (authStore.empleado?.ve_control_gasto) opciones.push({ to: '/empleado/control-gasto', label: 'Control del gasto', icon: DataAnalysis }, { to: '/empleado/quien-pide', label: 'Quién puede pedir', icon: UserFilled }, { to: '/empleado/centros-adicionales', label: 'Centros de costo adicionales', icon: Collection }, { to: '/empleado/fuera-presupuesto', label: 'Fuera de presupuesto', icon: Wallet, pendientes: authStore.empleado.fuera_por_decidir })
   // «Contratos de alquiler» de equipos: los digita el administrador corporativo.
   if (authStore.empleado?.ve_contratos_alquiler) opciones.push({ to: '/empleado/contratos-alquiler', label: 'Contratos de alquiler', icon: Document })
   // «Valorización de equipos» (a proveedores): quien la elabora o la aprueba, según la opción del proyecto.

@@ -72,6 +72,7 @@ const NAV = [
     grupo: 'compras', label: 'Compras', icon: ShoppingCart,
     descripcion: 'Requerimientos, órdenes y proveedores',
     items: [
+      { to: '/staff/mis-requerimientos', label: 'Mis requerimientos', icon: Files, permission: 'requerimientos.aprobar' },
       { to: '/staff/requerimientos', label: 'Requerimientos', icon: Files, permission: 'requerimientos.ver' },
       { to: '/staff/precios-proveedor', label: 'Precios de proveedor', icon: Sell, permission: 'precios.aprobar' },
       { to: '/staff/ordenes', label: 'Órdenes', icon: DocumentCopy, permission: 'ordenes.aprobar' },
@@ -98,6 +99,7 @@ const NAV = [
     grupo: 'aprueba', label: 'Quién aprueba', icon: Stamp,
     descripcion: 'Personas que dan el visto bueno',
     items: [
+      { to: '/staff/quien-pide', label: 'Quién puede pedir', icon: UserFilled, permission: 'aprobaciones.administrar' },
       { to: '/staff/flujo-aprobacion', label: 'Flujo de aprobación', icon: Stamp, permission: 'aprobaciones.administrar' },
       { to: '/staff/reemplazos-aprobacion', label: 'Reemplazos por ausencia', icon: Switch, permission: 'aprobaciones.administrar' },
       { to: '/staff/aprobacion-precios', label: 'Aprobación de precios', icon: PriceTag, permission: 'aprobaciones.administrar' },
