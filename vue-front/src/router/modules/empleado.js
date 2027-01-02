@@ -707,6 +707,12 @@ export default [
     meta: { actor: 'empleado', perfil: 've_valorizacion_hospedaje' },
   },
   {
+    path: '/empleado/requerimientos-personal',
+    name: 'empleado-requerimientos-personal',
+    component: () => import('@/views/empleado/RequerimientosPersonal.vue'),
+    meta: { actor: 'empleado', perfil: 've_requerimiento_personal' },
+  },
+  {
     path: '/empleado/pedidos-hospedaje',
     name: 'empleado-pedidos-hospedaje',
     component: () => import('@/views/empleado/PedidosHospedaje.vue'),

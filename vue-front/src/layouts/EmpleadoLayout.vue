@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores/AppStore'
 import { useAuthStore } from '@/stores/AuthStore'
 import { useRouter, useRoute } from 'vue-router'
-import { UserFilled, Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled, Wallet, CreditCard, Share, User, Clock, Setting, Calendar, View, Timer, DataLine, FirstAidKit, ChatLineSquare, VideoPause, Tools, Operation, DataAnalysis, ForkSpoon, HomeFilled } from '@element-plus/icons-vue'
+import { UserFilled, Postcard, Sunny, Moon, SwitchButton, House, Fold, Expand, Menu, Lock, Box, Tickets, Message, Money, Memo, ShoppingCart, Odometer, Collection, Goods, Link, Suitcase, Document, Checked, Files, PriceTag, Sell, Notebook, DocumentCopy, DocumentChecked, Ticket, Van, Download, Histogram, Finished, Upload, Stamp, Switch, WarningFilled, Wallet, CreditCard, Share, User, Clock, Setting, Calendar, View, Timer, DataLine, FirstAidKit, ChatLineSquare, VideoPause, Tools, Operation, DataAnalysis, ForkSpoon, HomeFilled } from '@element-plus/icons-vue'
 import { useStorage } from '@vueuse/core'
 import { usePorAprobar } from '@/composables/usePorAprobar'
 
@@ -214,6 +214,8 @@ const NAV = computed(() => {
   // «Pedidos de hospedaje»: igual, con su propio responsable.
   if (authStore.empleado?.ve_hospedaje) vales.push({ to: '/empleado/pedidos-hospedaje', label: 'Pedidos de hospedaje', icon: HomeFilled, pendientes: authStore.empleado.conformidades_hospedaje_pendientes })
   if (authStore.empleado?.ve_valorizacion_hospedaje) vales.push({ to: '/empleado/valorizacion-hospedaje', label: 'Valorizar hospedaje', icon: HomeFilled, pendientes: authStore.empleado.valorizaciones_hospedaje_pendientes })
+  // «Requerimientos de personal»: los piden el residente y los administradores; los aprueba el gerente o quien lo reemplaza.
+  if (authStore.empleado?.ve_requerimiento_personal) vales.push({ to: '/empleado/requerimientos-personal', label: 'Requerimiento de personal', icon: Postcard, pendientes: authStore.empleado.requerimientos_personal_pendientes })
   if (authStore.empleado?.autoriza_vales) vales.push({ to: '/empleado/autorizar-vales', label: 'Autorizar vales', icon: Stamp })
   return [{ to: '/empleado', label: 'Inicio', icon: House }, { to: '/empleado/mis-requerimientos', label: 'Mis requerimientos', icon: Document }, ...miTareo, ...guardados, ...vales, ...stockArea, ...aprobar, ...new Set(opciones)]
 })

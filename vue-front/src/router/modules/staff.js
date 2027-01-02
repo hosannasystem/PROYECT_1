@@ -183,6 +183,12 @@ export default [
     meta: { actor: 'staff', permission: 'proyectos.administrar' },
   },
   {
+    path: '/staff/requerimientos-personal',
+    name: 'staff-requerimientos-personal',
+    component: () => import('@/views/staff/RequerimientosPersonal.vue'),
+    meta: { actor: 'staff', permission: 'requerimientos.aprobar' },
+  },
+  {
     path: '/staff/pedidos-hospedaje',
     name: 'staff-pedidos-hospedaje',
     component: () => import('@/views/staff/PedidosHospedaje.vue'),
