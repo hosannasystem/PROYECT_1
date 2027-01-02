@@ -6,6 +6,7 @@ use App\Models\Concerns\PerteneceAEmpresa;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 
 /**
  * Quién aprueba los requerimientos, en orden (1 a 3 niveles). Lo configura
@@ -66,6 +67,20 @@ class FlujoAprobacion extends Model
                 $flujo->niveles()->create(['nivel' => 1, 'area_id' => $area->id]);
             }
         }
+    }
+
+    /**
+     * Las áreas que aprueban un requerimiento, en orden. Los de alimentación y
+     * hospedaje (tipos restringidos) los aprueba siempre el gerente general,
+     * aunque sean para una obra. Vacío = falta configurarlo.
+     *
+     * @return Collection<int, Area>
+     */
+    public static function areasDe(int $empresaId, ?int $proyectoId, bool $restringido): Collection
+    {
+        return $restringido
+            ? Area::where('empresa_id', $empresaId)->where('del_sistema', true)->where('nombre', Area::GERENTE_GENERAL)->get()->toBase()
+            : (static::paraRequerimiento($empresaId, $proyectoId)?->niveles()->with('area')->get()->toBase()->pluck('area') ?? collect());
     }
 
     /**
