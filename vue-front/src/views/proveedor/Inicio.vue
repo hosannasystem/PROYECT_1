@@ -1,11 +1,12 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { Postcard, CreditCard, CircleCheckFilled, Clock, PriceTag, Tickets, DocumentCopy, Ticket, Money, ForkSpoon } from '@element-plus/icons-vue'
+import { Postcard, CreditCard, CircleCheckFilled, Clock, PriceTag, Tickets, DocumentCopy, Ticket, Money, ForkSpoon, HomeFilled } from '@element-plus/icons-vue'
 import { listarRequerimientosProveedor } from '@/api/requerimientosProveedor'
 import { listarOrdenesProveedor } from '@/api/ordenes'
 import { listarMisComprobantes } from '@/api/comprobantes'
 import { listarMisValorizaciones } from '@/api/misValorizaciones'
 import { listarAlimentacionProveedor } from '@/api/pedidosAlimentacion'
+import { listarHospedajeProveedor } from '@/api/pedidosHospedaje'
 import { misValorizacionesAlimentacion } from '@/api/valorizacionAlimentacion'
 import ProveedorLayout from '@/layouts/ProveedorLayout.vue'
 import { useAuthStore } from '@/stores/AuthStore'
@@ -24,6 +25,8 @@ const porResponder = ref(0)
 const comidas = ref({ por_llenar: 0, todos: 0 })
 // Valorizaciones de alimentación que aún no responde.
 const comidasPorResponder = ref(0)
+// Pedidos de hospedaje que esperan sus números de habitación (sin pedidos: no se muestra el acceso).
+const hospedaje = ref({ por_llenar: 0, todos: 0 })
 // Comprobantes que la empresa rechazó: hay que anularlos y registrar otro.
 const rechazados = ref(0)
 
@@ -41,6 +44,9 @@ onMounted(() => {
     .catch(() => {})
   listarAlimentacionProveedor({ vista: 'por_llenar' })
     .then((r) => (comidas.value = r.resumen))
+    .catch(() => {})
+  listarHospedajeProveedor({ vista: 'por_llenar' })
+    .then((r) => (hospedaje.value = r.resumen))
     .catch(() => {})
   misValorizacionesAlimentacion()
     .then((r) => (comidasPorResponder.value = r.por_responder))
@@ -96,6 +102,14 @@ onMounted(() => {
         </div>
         <el-tag v-if="comidasPorResponder" type="danger" data-comidas-por-responder>{{ comidasPorResponder }} {{ comidasPorResponder === 1 ? 'valorización' : 'valorizaciones' }} por responder</el-tag>
         <el-tag v-if="comidas.por_llenar" type="warning">{{ comidas.por_llenar }} por escribir</el-tag>
+      </router-link>
+      <router-link v-if="hospedaje.todos" to="/proveedor/hospedaje" class="acceso sm:col-span-2" data-acceso-hospedaje>
+        <el-icon :size="26"><HomeFilled /></el-icon>
+        <div class="flex-1">
+          <div class="font-semibold">Pedidos de hospedaje</div>
+          <div class="text-sm text-gray-500">Las habitaciones que te piden para las obras: escribe el número de cada una y quién duerme en ella.</div>
+        </div>
+        <el-tag v-if="hospedaje.por_llenar" type="warning">{{ hospedaje.por_llenar }} por llenar</el-tag>
       </router-link>
       <router-link to="/proveedor/valorizaciones" class="acceso sm:col-span-2" data-acceso-valorizaciones>
         <el-icon :size="26"><Money /></el-icon>

@@ -23,6 +23,7 @@ use App\Http\Controllers\CuentasEmpresaController;
 use App\Http\Controllers\IngresosController;
 use App\Http\Controllers\PedidosAlimentacionController;
 use App\Http\Controllers\PedidosHospedajeController;
+use App\Http\Controllers\CuadroHabitacionesController;
 use App\Http\Controllers\ResponsablesAlimentacionController;
 use App\Http\Controllers\ResponsablesHospedajeController;
 use App\Http\Controllers\RolComidasController;
@@ -255,6 +256,11 @@ Route::middleware(['auth:sanctum', 'actor:proveedor'])->prefix('proveedor')->gro
     Route::get('/alimentacion', [RolComidasController::class, 'index']);
     Route::put('/alimentacion/{pedido}/rol', [RolComidasController::class, 'guardar'])->whereNumber('pedido');
     Route::get('/alimentacion/{pedido}/pdf', [RolComidasController::class, 'pdf'])->whereNumber('pedido');
+    // «Pedidos de hospedaje»: escribe el número de cada habitación y quién duerme en ella.
+    Route::get('/hospedaje', [CuadroHabitacionesController::class, 'index']);
+    Route::get('/hospedaje/cuadro', [CuadroHabitacionesController::class, 'periodo']);
+    Route::put('/hospedaje/{pedido}/cuadro', [CuadroHabitacionesController::class, 'guardar'])->whereNumber('pedido');
+    Route::get('/hospedaje/{pedido}/pdf', [CuadroHabitacionesController::class, 'pdf'])->whereNumber('pedido');
     Route::get('/alimentacion/valorizaciones', [RolComidasController::class, 'valorizaciones']);
     Route::post('/alimentacion/valorizaciones/{valorizacion}/responder', [RolComidasController::class, 'responder'])->whereNumber('valorizacion');
     Route::get('/alimentacion/valorizaciones/{valorizacion}/pdf', [RolComidasController::class, 'valorizacionPdf'])->whereNumber('valorizacion');

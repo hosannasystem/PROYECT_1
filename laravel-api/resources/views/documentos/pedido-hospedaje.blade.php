@@ -69,12 +69,12 @@
 @if ($personas)
 <h2>PERSONAL QUE SE HOSPEDA ({{ $personas }})</h2>
 <table class="t" style="width: 70%;">
-    <thead><tr><th style="width: 6%;">N.º</th><th>NOMBRE</th><th style="width: 18%;">DNI</th><th style="width: 24%;">TIPO DE HABITACIÓN</th></tr></thead>
+    <thead><tr><th style="width: 6%;">N.º</th><th>NOMBRE</th><th style="width: 18%;">DNI</th><th style="width: 24%;">TIPO DE HABITACIÓN</th>@if ($cuartos->isNotEmpty())<th style="width: 16%;">N.º DE HABITACIÓN</th>@endif</tr></thead>
     <tbody>
     @php $n = 0; @endphp
     @foreach ($habitaciones as $h)
         @foreach ($h['personas'] as $x)
-            <tr><td class="c">{{ ++$n }}</td><td>{{ $x['nombre'] }}</td><td class="c">{{ $x['dni'] ?? '—' }}</td><td class="c">{{ $h['nombre'] }}</td></tr>
+            <tr><td class="c">{{ ++$n }}</td><td>{{ $x['nombre'] }}</td><td class="c">{{ $x['dni'] ?? '—' }}</td><td class="c">{{ $h['nombre'] }}</td>@if ($cuartos->isNotEmpty())<td class="c"><b>{{ $cuartos[$x['cuarto_id']] ?? '—' }}</b></td>@endif</tr>
         @endforeach
     @endforeach
     </tbody>

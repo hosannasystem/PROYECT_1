@@ -68,7 +68,7 @@ class PedidosHospedaje
     }
 
     /** El primer día que todavía se puede pedir o corregir. */
-    private static function limite(): string
+    public static function limite(): string
     {
         return Carbon::parse(PedidosAlimentacion::hoy())->subDays(self::DIAS_ATRAS)->toDateString();
     }
@@ -121,12 +121,18 @@ class PedidosHospedaje
         $total = $base()->count();
         $pagina = max(1, min($pagina, (int) ceil($total / self::POR_PAGINA)));
         $mios = $u instanceof CuentaEmpleado ? self::lugares($u) : collect();
-        $filas = $base()->with(['habitaciones', 'personas', 'proyecto', 'proveedor:id,codigo,ruc,razon_social', 'fase:id,codigo,nombre', 'requerimiento'])->orderByDesc('desde')->orderByDesc('id')->forPage($pagina, self::POR_PAGINA)->get();
+        $filas = $base()->with(['habitaciones', 'personas', 'cuartos', 'proyecto', 'proveedor:id,codigo,ruc,razon_social', 'fase:id,codigo,nombre', 'requerimiento'])->orderByDesc('desde')->orderByDesc('id')->forPage($pagina, self::POR_PAGINA)->get();
+        $repetidas = CuadroHabitaciones::repetidas($filas);
 
-        return ['data' => $filas->map(fn ($p) => self::fila($p, $mios))->values(),
+        return ['data' => $filas->map(fn ($p) => self::fila($p, $mios) + ['cuadro' => CuadroHabitaciones::datos($p, $repetidas[$p->id] ?? [])])->values(),
             'total' => $total, 'pagina' => $pagina, 'por_pagina' => self::POR_PAGINA, 'hoy' => PedidosAlimentacion::hoy(), 'limite' => self::limite(), 'max_noches' => self::MAX_NOCHES, 'pide' => $mios->isNotEmpty(),
-            'tipos' => collect(PedidoHospedaje::TIPOS)->map(fn ($t, $k) => ['tipo' => $k, 'nombre' => $t[0], 'personas' => $t[1]])->values(),
+            'tipos' => self::tipos(),
             'proyectos' => Proyecto::whereIn('id', self::visibles($u)->distinct()->pluck('proyecto_id'))->orderBy('codigo')->get(['id', 'codigo', 'nombre'])];
+    }
+
+    public static function tipos(): Collection
+    {
+        return collect(PedidoHospedaje::TIPOS)->map(fn ($t, $k) => ['tipo' => $k, 'nombre' => $t[0], 'personas' => $t[1]])->values();
     }
 
     public static function uno(User|CuentaEmpleado $u, int $id): PedidoHospedaje
@@ -149,10 +155,10 @@ class PedidosHospedaje
     public static function habitaciones(PedidoHospedaje $p): array
     {
         return collect(PedidoHospedaje::TIPOS)->map(fn ($t, $k) => ['tipo' => $k, 'nombre' => $t[0], 'cantidad' => (int) $p->habitaciones->firstWhere('tipo', $k)?->cantidad,
-            'personas' => $p->personas->where('tipo', $k)->map(fn ($x) => ['clave' => $x->clave, 'nombre' => $x->nombre, 'dni' => $x->dni])->values()])->filter(fn ($h) => $h['cantidad'] > 0)->values()->all();
+            'personas' => $p->personas->where('tipo', $k)->map(fn ($x) => ['clave' => $x->clave, 'nombre' => $x->nombre, 'dni' => $x->dni, 'cuarto_id' => $x->cuarto_id])->values()])->filter(fn ($h) => $h['cantidad'] > 0)->values()->all();
     }
 
-    private static function hora(?string $h): ?string
+    public static function hora(?string $h): ?string
     {
         return $h === null ? null : substr($h, 0, 5);
     }
@@ -201,11 +207,19 @@ class PedidosHospedaje
                 $nuevo += ['empresa_id' => $empresa, 'proyecto_id' => $lugar->proyecto_id, 'area_id' => $quien->area_id, 'empleado_id' => $quien->id, 'solicitante_nombre' => $nombre, 'area_nombre' => mb_strtoupper($quien->area->nombre),
                     'anio' => $anio, 'correlativo' => 1 + (int) PedidoHospedaje::where('proyecto_id', $lugar->proyecto_id)->where('anio', $anio)->max('correlativo')];
             }
+            // Quien sigue en el mismo tipo conserva la habitación que le dio el hotel; otro hotel empieza de cero.
+            if ($p->exists && $p->proveedor_id !== (int) $d['proveedor_id']) {
+                $p->cuartos()->delete();
+                $nuevo['cuadro_en'] = null;
+            }
+            $tenian = $p->exists ? $p->personas()->whereNotNull('cuarto_id')->get()->mapWithKeys(fn ($x) => ["{$x->tipo}|{$x->clave}" => $x->cuarto_id])->all() : [];
             $p->forceFill($nuevo)->save();
             $p->personas()->delete();
             $p->habitaciones()->whereNotIn('tipo', array_keys($pedidas))->delete();
             PedidoHospedajeHabitacion::upsert(array_map(fn ($t) => ['pedido_hospedaje_id' => $p->id, 'tipo' => $t, 'cantidad' => $pedidas[$t]], array_keys($pedidas)), ['pedido_hospedaje_id', 'tipo'], ['cantidad']);
-            PedidoHospedajePersona::insert(array_map(fn ($x) => ['pedido_hospedaje_id' => $p->id] + $x, $personas));
+            $cuarto = fn ($x) => $tenian[$x['tipo'].'|'.($x['trabajador_id'] !== null ? "t{$x['trabajador_id']}" : "e{$x['empleado_id']}")] ?? null;
+            $quedan = CuadroHabitaciones::alCambiarPedido($p, $pedidas, array_filter(array_map($cuarto, $personas)));
+            PedidoHospedajePersona::insert(array_map(fn ($x) => ['pedido_hospedaje_id' => $p->id, 'cuarto_id' => isset($quedan[$cuarto($x) ?? 0]) ? $cuarto($x) : null] + $x, $personas));
 
             return $p;
         });

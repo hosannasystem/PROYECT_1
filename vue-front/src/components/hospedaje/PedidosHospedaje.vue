@@ -5,7 +5,9 @@ import { Plus, Search } from '@element-plus/icons-vue'
 import { listarPedidos, anularPedido, pdfPedido } from '@/api/pedidosHospedaje'
 import { fechaCorta } from '@/utils/requerimiento'
 import { abrirPdf } from '@/utils/abrirPdf'
+import { ESTADO_CUADRO } from '@/utils/hospedaje'
 import FormPedidoHospedaje from './FormPedidoHospedaje.vue'
+import VerCuadro from './VerCuadro.vue'
 
 /** «Pedidos de hospedaje»: las habitaciones que se piden al hotel para el personal de cada obra. */
 const props = defineProps({ quien: { type: String, required: true } }) // 'empleado' | 'staff'
@@ -51,6 +53,12 @@ const formVisible = ref(false)
 function abrir(row) {
   elegido.value = row
   formVisible.value = true
+}
+const conCuadro = ref(null)
+const cuadroVisible = ref(false)
+function verCuadro(row) {
+  conCuadro.value = row
+  cuadroVisible.value = true
 }
 async function anular(row) {
   let motivo
@@ -115,6 +123,9 @@ onMounted(() => cargar())
         <el-table-column label="PERIODO" width="130"><template #default="{ row }"><div class="leading-tight">{{ fechaCorta(row.desde) }} al {{ fechaCorta(row.hasta) }}</div><div class="text-[11px] leading-tight text-gray-500">{{ row.noches }} {{ row.noches === 1 ? 'noche' : 'noches' }} · semana {{ row.semana }} de {{ row.mes.toLowerCase() }}</div></template></el-table-column>
         <el-table-column label="HABITACIONES" width="130"><template #default="{ row }"><div v-for="h in row.habitaciones" :key="h.tipo" class="flex justify-between text-[11px] leading-tight"><span>{{ h.nombre[0] + h.nombre.slice(1).toLowerCase() }}</span><b>{{ h.cantidad }}</b></div><div v-if="row.habitaciones.length > 1" class="flex justify-between text-[11px] leading-tight text-gray-500"><span>Total</span><b>{{ cuantas(row) }}</b></div></template></el-table-column>
         <el-table-column label="PERSONAL" width="96" align="center"><template #default="{ row }"><span v-if="personas(row)">{{ personas(row) }} {{ personas(row) === 1 ? 'persona' : 'personas' }}</span><el-tag v-else size="small" type="warning">Sin nombres</el-tag></template></el-table-column>
+        <el-table-column v-if="!filtro.anulados" label="CUADRO DEL HOTEL" width="118" align="center">
+          <template #default="{ row }"><el-tag size="small" class="cursor-pointer" :type="row.cuadro.repetidas.length ? 'danger' : ESTADO_CUADRO[row.cuadro.estado][1]" :data-cuadro-de="row.numero" @click="verCuadro(row)">{{ row.cuadro.repetidas.length ? 'Repetidas' : ESTADO_CUADRO[row.cuadro.estado][0] }}</el-tag><div><el-link type="primary" class="!text-[11px]" @click="verCuadro(row)">Ver cuadro</el-link></div></template>
+        </el-table-column>
         <el-table-column v-if="filtro.anulados" label="MOTIVO" min-width="130"><template #default="{ row }"><div class="leading-tight">{{ row.anulado_motivo }}</div><div class="text-[11px] leading-tight text-gray-500">{{ row.anulado_nombre }}</div></template></el-table-column>
         <el-table-column label="" :width="pide && !filtro.anulados ? 158 : 52" align="center">
           <template #default="{ row }">
@@ -129,6 +140,7 @@ onMounted(() => cargar())
       <div v-if="(datos?.total || 0) > (datos?.por_pagina || 50)" class="flex justify-end px-4 py-3"><el-pagination :current-page="datos.pagina" :page-size="datos.por_pagina" :total="datos.total" layout="total, prev, pager, next" @current-change="cargar" /></div>
     </section>
 
+    <VerCuadro v-model="cuadroVisible" :pedido="conCuadro" />
     <FormPedidoHospedaje v-if="datos" v-model="formVisible" :pedido="elegido" :tipos="datos.tipos" :limite="datos.limite" :max-noches="datos.max_noches" @guardado="cargar(elegido ? datos.pagina : 1)" />
   </div>
 </template>

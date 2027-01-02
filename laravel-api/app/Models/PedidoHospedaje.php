@@ -21,7 +21,7 @@ class PedidoHospedaje extends Model
 
     protected function casts(): array
     {
-        return ['anio' => 'integer', 'correlativo' => 'integer', 'desde' => 'date:Y-m-d', 'hasta' => 'date:Y-m-d', 'anulado_en' => 'datetime'];
+        return ['anio' => 'integer', 'correlativo' => 'integer', 'desde' => 'date:Y-m-d', 'hasta' => 'date:Y-m-d', 'anulado_en' => 'datetime', 'cuadro_en' => 'datetime'];
     }
 
     public function habitaciones(): HasMany
@@ -32,6 +32,12 @@ class PedidoHospedaje extends Model
     public function personas(): HasMany
     {
         return $this->hasMany(PedidoHospedajePersona::class)->orderBy('nombre');
+    }
+
+    /** Las habitaciones del hotel, con su número. Las reglas: CuadroHabitaciones. */
+    public function cuartos(): HasMany
+    {
+        return $this->hasMany(PedidoHospedajeCuarto::class);
     }
 
     public function proyecto(): BelongsTo
