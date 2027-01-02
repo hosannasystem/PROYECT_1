@@ -688,6 +688,12 @@ export default [
     meta: { actor: 'empleado', perfil: 've_valorizacion_alimentacion' },
   },
   {
+    path: '/empleado/valorizacion-hospedaje',
+    name: 'empleado-valorizacion-hospedaje',
+    component: () => import('@/views/empleado/ValorizacionHospedaje.vue'),
+    meta: { actor: 'empleado', perfil: 've_valorizacion_hospedaje' },
+  },
+  {
     path: '/empleado/pedidos-hospedaje',
     name: 'empleado-pedidos-hospedaje',
     component: () => import('@/views/empleado/PedidosHospedaje.vue'),

@@ -147,6 +147,12 @@ class CuadroHabitaciones
                 self::error("La habitación {$otro->numero} ya está ocupada en el pedido ".self::numeroDe($otro).', del '.date('d/m/Y', strtotime($otro->desde)).' al '.date('d/m/Y', strtotime($otro->hasta)).'.');
             }
 
+            foreach ($p->nochesConformes()->whereNotNull('no_conformes')->orderBy('fecha')->get() as $n) {
+                foreach ($n->no_conformes as $x) {
+                    collect($cuartos)->contains(fn ($c) => $c['numero'] === $x && $c['tipo'] === $n->tipo) || self::error("La habitación $x quedó como no conforme la noche del {$n->fecha->format('d/m/Y')}: su número ya no se cambia.");
+                }
+            }
+
             $p->cuartos()->delete(); // deja a todos sin habitación
             foreach ($cuartos as $c) {
                 $nuevo = (new PedidoHospedajeCuarto)->forceFill(['pedido_hospedaje_id' => $p->id, 'tipo' => $c['tipo'], 'numero' => $c['numero']]);

@@ -15,6 +15,6 @@ class PedidoHospedajeNoche extends Model
 
     protected function casts(): array
     {
-        return ['fecha' => 'date:Y-m-d', 'cantidad' => 'integer', 'conforme' => 'integer', 'valorizar' => 'boolean', 'conforme_en' => 'datetime'];
+        return ['fecha' => 'date:Y-m-d', 'cantidad' => 'integer', 'conforme' => 'integer', 'valorizar' => 'boolean', 'no_conformes' => 'array', 'conforme_en' => 'datetime'];
     }
 }

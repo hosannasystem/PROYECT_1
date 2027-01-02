@@ -140,6 +140,7 @@ use App\Http\Controllers\ValeSalidaController;
 use App\Http\Controllers\ValorizacionAlimentacionController;
 use App\Http\Controllers\ValorizacionController;
 use App\Http\Controllers\ValorizacionesDelProveedorController;
+use App\Http\Controllers\ValorizacionHospedajeController;
 use App\Http\Controllers\ValorizacionProveedorController;
 use App\Http\Controllers\ValorizacionProveedorFlujoController;
 use App\Http\Controllers\VerKardexEppController;
@@ -262,6 +263,9 @@ Route::middleware(['auth:sanctum', 'actor:proveedor'])->prefix('proveedor')->gro
     Route::get('/hospedaje/cuadro', [CuadroHabitacionesController::class, 'periodo']);
     Route::put('/hospedaje/{pedido}/cuadro', [CuadroHabitacionesController::class, 'guardar'])->whereNumber('pedido');
     Route::get('/hospedaje/{pedido}/pdf', [CuadroHabitacionesController::class, 'pdf'])->whereNumber('pedido');
+    Route::get('/hospedaje/valorizaciones', [CuadroHabitacionesController::class, 'valorizaciones']);
+    Route::post('/hospedaje/valorizaciones/{valorizacion}/responder', [CuadroHabitacionesController::class, 'responder'])->whereNumber('valorizacion');
+    Route::get('/hospedaje/valorizaciones/{valorizacion}/{formato}', [CuadroHabitacionesController::class, 'valorizacionDocumento'])->whereNumber('valorizacion')->whereIn('formato', ['pdf', 'excel']);
     Route::get('/alimentacion/valorizaciones', [RolComidasController::class, 'valorizaciones']);
     Route::post('/alimentacion/valorizaciones/{valorizacion}/responder', [RolComidasController::class, 'responder'])->whereNumber('valorizacion');
     Route::get('/alimentacion/valorizaciones/{valorizacion}/pdf', [RolComidasController::class, 'valorizacionPdf'])->whereNumber('valorizacion');
@@ -598,6 +602,7 @@ Route::middleware(['auth:sanctum', 'actor:staff', 'permission:aprobaciones.admin
     Route::put('/staff/responsables-alimentacion/{proyecto}', [ResponsablesAlimentacionController::class, 'guardar'])->whereNumber('proyecto');
     // Responsable de hospedaje: quién pide las habitaciones del personal de cada obra.
     Route::get('/staff/responsables-hospedaje', [ResponsablesHospedajeController::class, 'index']);
+    Route::put('/staff/responsables-hospedaje/{proyecto}/valorizacion', [ResponsablesHospedajeController::class, 'guardarFlujo'])->whereNumber('proyecto');
     Route::put('/staff/responsables-hospedaje/{proyecto}', [ResponsablesHospedajeController::class, 'guardar'])->whereNumber('proyecto');
     Route::get('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'index']);
     Route::post('/staff/reemplazos-aprobacion', [ReemplazoAprobacionController::class, 'store']);
@@ -1021,6 +1026,16 @@ foreach (['empleado' => ['auth:sanctum', 'actor:empleado'], 'staff' => ['auth:sa
         Route::post('/{pedido}/anular', [PedidosHospedajeController::class, 'anular'])->whereNumber('pedido');
         Route::get('/{pedido}/pdf', [PedidosHospedajeController::class, 'pdf'])->whereNumber('pedido');
         Route::put('/{pedido}/conformidad', [PedidosHospedajeController::class, 'conformidad'])->whereNumber('pedido');
+    });
+    // «Valorización de hospedaje»: quién elabora y aprueba lo revisa el servicio; el precio sale de «Precios de proveedor».
+    Route::middleware($mw)->prefix("$actor/valorizacion-hospedaje")->group(function () {
+        Route::get('/', [ValorizacionHospedajeController::class, 'index']);
+        Route::get('/pendientes', [ValorizacionHospedajeController::class, 'pendientes']);
+        Route::post('/calcular', [ValorizacionHospedajeController::class, 'calcular']);
+        Route::post('/', [ValorizacionHospedajeController::class, 'enviar']);
+        Route::get('/{valorizacion}', [ValorizacionHospedajeController::class, 'show'])->whereNumber('valorizacion');
+        Route::get('/{valorizacion}/{formato}', [ValorizacionHospedajeController::class, 'documento'])->whereNumber('valorizacion')->whereIn('formato', ['pdf', 'excel']);
+        Route::post('/{valorizacion}/{accion}', [ValorizacionHospedajeController::class, 'accion'])->whereNumber('valorizacion')->whereIn('accion', ['reenviar', 'aprobar', 'devolver', 'anular']);
     });
     // «Valorización de alimentación» y sus precios: quién elabora, aprueba y registra lo revisa el servicio.
     Route::middleware($mw)->prefix("$actor/valorizacion-alimentacion")->group(function () {

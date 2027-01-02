@@ -56,11 +56,12 @@ class PedidosHospedajeController extends Controller
     public function conformidad(Request $request, int $pedido): JsonResponse
     {
         $d = $request->validate(['filas' => ['required', 'array', 'max:'.PedidosHospedaje::MAX_NOCHES * count(PedidoHospedaje::TIPOS)], 'filas.*.fecha' => ['required', 'date_format:Y-m-d'], 'filas.*.tipo' => ['required', 'in:'.implode(',', array_keys(PedidoHospedaje::TIPOS))],
-            'filas.*.cantidad' => ['required', 'integer'], 'filas.*.conforme' => ['present', 'nullable', 'integer', 'min:0', 'max:999'], 'filas.*.comentario' => ['nullable', 'string', 'max:200'], 'filas.*.valorizar' => ['required', 'boolean']],
+            'filas.*.cantidad' => ['required', 'integer'], 'filas.*.conforme' => ['present', 'nullable', 'integer', 'min:0', 'max:999'], 'filas.*.comentario' => ['nullable', 'string', 'max:200'], 'filas.*.valorizar' => ['required', 'boolean'],
+            'filas.*.no_conformes' => ['nullable', 'array', 'max:999'], 'filas.*.no_conformes.*' => ['string', 'max:10', 'distinct']],
             ['filas.*.conforme.*' => 'Las habitaciones conformes van en números enteros.', 'filas.*.comentario.max' => 'El comentario va hasta 200 letras.', 'filas.*' => 'Hay una noche mal escrita.']);
         // Una sola vez cada noche y tipo.
         $filas = collect($d['filas'])->keyBy(fn ($f) => "{$f['fecha']}|{$f['tipo']}")->map(fn ($f) => ['fecha' => $f['fecha'], 'tipo' => $f['tipo'], 'cantidad' => (int) $f['cantidad'], 'conforme' => $f['conforme'] === null ? null : (int) $f['conforme'],
-            'comentario' => ($t = trim($f['comentario'] ?? '')) === '' ? null : mb_strtoupper($t), 'valorizar' => (bool) $f['valorizar']])->values()->all();
+            'comentario' => ($t = trim($f['comentario'] ?? '')) === '' ? null : mb_strtoupper($t), 'valorizar' => (bool) $f['valorizar'], 'no_conformes' => collect($f['no_conformes'] ?? [])->unique()->sort('strnatcmp')->values()->all()])->values()->all();
         ConformidadHospedaje::guardar($this->empleado($request), $pedido, $filas);
 
         return response()->json(['message' => 'Conformidad guardada.']);

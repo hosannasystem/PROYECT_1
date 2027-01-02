@@ -5,11 +5,13 @@ namespace App\Http\Controllers;
 use App\Models\PedidoHospedaje;
 use App\Services\CuadroHabitaciones;
 use App\Services\PedidoHospedajePdf;
+use App\Services\ValorizacionesHospedaje;
+use App\Services\ValorizacionHospedajeDocumento;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
-/** «Pedidos de hospedaje» en el portal del proveedor: escribe el número de cada habitación y quién duerme en ella. */
+/** «Pedidos de hospedaje» en el portal del proveedor: escribe el número de cada habitación y quién duerme en ella; y responde sus valorizaciones. */
 class CuadroHabitacionesController extends Controller
 {
     public function index(Request $request): JsonResponse
@@ -45,5 +47,26 @@ class CuadroHabitacionesController extends Controller
         $p = CuadroHabitaciones::unoDelProveedor($request->user(), $pedido);
 
         return response(PedidoHospedajePdf::generar($p), 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => "inline; filename=\"pedido-hospedaje-{$p->numero}.pdf\""]);
+    }
+
+    // ── Sus valorizaciones de hospedaje ──
+
+    public function valorizaciones(Request $request): JsonResponse
+    {
+        return response()->json(ValorizacionesHospedaje::delProveedor($request->user()));
+    }
+
+    public function responder(Request $request, int $valorizacion): JsonResponse
+    {
+        $d = $request->validate(['version' => ['required', 'integer'], 'respuesta' => ['required', 'in:aprobar,observar'], 'motivo' => ['nullable', 'required_if:respuesta,observar', 'string', 'min:3', 'max:300']], ['motivo.*' => 'Escribe qué observas (de 3 a 300 letras).']);
+        $observa = $d['respuesta'] === 'observar';
+        ValorizacionesHospedaje::responder($request->user(), $valorizacion, (int) $d['version'], $observa ? mb_strtoupper(trim($d['motivo'])) : null);
+
+        return response()->json(['message' => $observa ? 'Observada: la corregirán y te la enviarán otra vez.' : 'Aprobaste la valorización.']);
+    }
+
+    public function valorizacionDocumento(Request $request, int $valorizacion, string $formato): \Symfony\Component\HttpFoundation\Response
+    {
+        return ValorizacionHospedajeDocumento::en($formato, ValorizacionesHospedaje::unaDelProveedor($request->user(), $valorizacion));
     }
 }

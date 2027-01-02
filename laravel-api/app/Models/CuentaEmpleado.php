@@ -18,21 +18,22 @@ use App\Services\AlcanceStock;
 use App\Services\AprobacionOrdenes;
 use App\Services\AprobacionPartes;
 use App\Services\AprobacionPrecios;
-use App\Services\ConformidadComidas;
-use App\Services\CuentasEmpresa;
-use App\Services\ReportePagos;
 use App\Services\CierreValorizacion;
+use App\Services\ConformidadComidas;
+use App\Services\ConformidadHospedaje;
+use App\Services\CuentasEmpresa;
 use App\Services\EngrasesEquipos;
 use App\Services\FueraPresupuesto;
 use App\Services\MantenimientosEquipos;
 use App\Services\MisHerramientas;
 use App\Services\OperadoresEquipos;
 use App\Services\PedidosAlimentacion;
-use App\Services\ConformidadHospedaje;
 use App\Services\PedidosHospedaje;
+use App\Services\ReportePagos;
 use App\Services\ReportesDiarios;
 use App\Services\RolComidas;
 use App\Services\ValorizacionesAlimentacion;
+use App\Services\ValorizacionesHospedaje;
 use App\Services\ValorizacionesProveedor;
 use DomainException;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -258,6 +259,9 @@ class CuentaEmpleado extends Authenticatable
             // «Valorización de alimentación»: el logístico y el administrador corporativo.
             've_valorizacion_alimentacion' => $veComida = ValorizacionesAlimentacion::ve($this),
             'valorizaciones_alimentacion_pendientes' => $veComida ? ValorizacionesAlimentacion::pendientes($this) : 0,
+            // «Valorización de hospedaje»: los mismos.
+            've_valorizacion_hospedaje' => $veComida,
+            'valorizaciones_hospedaje_pendientes' => $veComida ? ValorizacionesHospedaje::pendientes($this) : 0,
             // «Vales de salida»: trabaja en un área de proyecto cuyo proyecto tiene almacén.
             'pide_vales' => $empleados->contains(fn (Empleado $e) => ValeSalida::almacenesPara($e)->isNotEmpty()),
             // «Autorizar vales»: su área (no siendo digitador) autoriza vales de su proyecto en «Flujo de vales», o tiene vales por autorizar.
