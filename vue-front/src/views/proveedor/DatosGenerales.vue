@@ -20,12 +20,14 @@ const editando = ref(false)
 const errores = ref({})
 const datos = reactive(datosVacios())
 const fechaCreacion = ref('')
+const rubros = ref([])
 let guardados = {}
 
 function poner(d) {
   const limpio = Object.fromEntries(Object.keys(datosVacios()).map((k) => [k, d[k] ?? '']))
   Object.assign(datos, limpio)
   guardados = { ...limpio }
+  rubros.value = d.rubros || []
   fechaCreacion.value = d.created_at ? new Date(d.created_at).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : ''
 }
 const hayCambios = () => Object.keys(guardados).some((k) => (datos[k] ?? '') !== (guardados[k] ?? ''))
@@ -97,6 +99,10 @@ onBeforeRouteLeave(async () => {
     </div>
 
     <div v-loading="cargando" class="tarjeta">
+      <p v-if="rubros.length" class="mb-3 text-sm" data-mis-rubros>
+        <b>Rubros:</b> <el-tag v-for="r in rubros" :key="r" size="small" class="mr-1">{{ r }}</el-tag>
+        <span class="text-xs text-gray-500">Los pone la empresa.</span>
+      </p>
       <FormDatosProveedor :datos="datos" :errores="errores" :disabled="!editando" :ruc-editable="false" />
     </div>
 

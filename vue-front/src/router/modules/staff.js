@@ -274,6 +274,12 @@ export default [
     meta: { actor: 'staff', permission: 'almacenes.administrar' },
   },
   {
+    path: '/staff/rubros-proveedor',
+    name: 'staff-rubros-proveedor',
+    component: () => import('@/views/staff/RubrosProveedor.vue'),
+    meta: { actor: 'staff', permission: 'tipos_orden.administrar' },
+  },
+  {
     path: '/staff/tipos-orden',
     name: 'staff-tipos-orden',
     component: () => import('@/views/staff/TiposOrden.vue'),

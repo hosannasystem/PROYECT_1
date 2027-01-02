@@ -33,7 +33,7 @@ const route = useRoute()
 const cargando = ref(true)
 const guardando = ref(false)
 const enviando = ref(false)
-const op = ref({ monedas: [], unidades: [], proveedores: [], maximo_items: 200 })
+const op = ref({ monedas: [], unidades: [], proveedores: [], rubros: [], maximo_items: 200 })
 const cot = ref(null) // la lista guardada (null = nueva)
 const monedaId = ref(null)
 const filas = ref([])
@@ -41,6 +41,7 @@ const errores = ref({})
 const elegidos = ref([]) // proveedores marcados para enviar
 const rucBuscado = ref('')
 const filtroProv = ref('')
+const filtroRubro = ref(null)
 let clave = 1
 const guardadoComo = ref('') // foto de lo guardado, para saber si hay cambios
 
@@ -272,7 +273,7 @@ async function guardar() {
 const yaEnviados = computed(() => new Set((cot.value?.proveedores || []).map((p) => p.proveedor_id)))
 const proveedoresLista = computed(() => {
   const t = filtroProv.value.trim().toUpperCase()
-  return op.value.proveedores.filter((p) => !t || p.ruc.includes(t) || p.razon_social.includes(t) || p.codigo.includes(t))
+  return op.value.proveedores.filter((p) => (!filtroRubro.value || p.rubros.some((r) => r.id === filtroRubro.value)) && (!t || p.ruc.includes(t) || p.razon_social.includes(t) || p.codigo.includes(t)))
 })
 function marcar(p, si) {
   if (si && !elegidos.value.includes(p.id)) elegidos.value.push(p.id)
@@ -505,6 +506,7 @@ const fechaHora = (v) => (v ? fechaHoraPeru(v).texto : '')
           <el-button @click="agregarPorRuc">Elegir</el-button>
           <span class="text-gray-400 mx-2">o marca en la lista:</span>
           <el-input v-model="filtroProv" clearable placeholder="Filtrar por nombre, código o RUC" class="!w-64" @input="filtroProv = filtroProv.toUpperCase()" />
+          <el-select v-model="filtroRubro" clearable placeholder="Todos los rubros" class="!w-56" data-filtro-rubro><el-option v-for="r in op.rubros" :key="r.id" :label="r.nombre" :value="r.id" /></el-select>
         </div>
         <el-table :data="proveedoresLista" size="small" border max-height="320" class="tabla-excel" empty-text="No hay proveedores aprobados. Apruébalos en «Relación de proveedores».">
           <el-table-column width="48" align="center">
@@ -514,6 +516,7 @@ const fechaHora = (v) => (v ? fechaHoraPeru(v).texto : '')
           </el-table-column>
           <el-table-column label="RUC" prop="ruc" width="130" />
           <el-table-column label="Nombre del proveedor" prop="razon_social" min-width="240" />
+          <el-table-column label="Rubros" min-width="200"><template #default="{ row }">{{ row.rubros.map((r) => r.nombre).join(', ') || '—' }}</template></el-table-column>
           <el-table-column label="Código" prop="codigo" width="100" />
           <el-table-column label="" width="140">
             <template #default="{ row }"><span v-if="yaEnviados.has(row.id)" class="text-xs text-green-600">Ya la recibió</span></template>

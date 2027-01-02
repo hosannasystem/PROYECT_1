@@ -82,6 +82,7 @@ class RegistroProveedorController extends Controller
                 $proveedor->estado = Proveedor::ESTADO_PENDIENTE;
                 $proveedor->password = $request->input('password');
                 $proveedor->save();
+                $proveedor->rubros()->sync($enlace->rubros()->pluck('rubros_proveedor.id')); // los que Logística eligió en el link
                 foreach ($cuentas as $c) {
                     $proveedor->cuentasBancarias()->create(ReglasProveedor::camposCuenta($c));
                 }

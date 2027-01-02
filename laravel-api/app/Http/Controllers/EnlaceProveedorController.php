@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\CuentaEmpleado;
 use App\Models\EnlaceProveedor;
+use App\Models\RubroProveedor;
 use Illuminate\Http\Request;
 
 /**
@@ -21,7 +22,7 @@ class EnlaceProveedorController extends Controller
 
         $enlaces = EnlaceProveedor::where('empresa_id', $empresaId)
             ->withCount('proveedores')
-            ->with('creadoPor:id,email')
+            ->with(['creadoPor:id,email', 'rubros'])
             ->orderByDesc('id')
             ->get();
 
@@ -32,6 +33,7 @@ class EnlaceProveedorController extends Controller
     {
         $empresaId = $this->empresaDelUsuario($request);
         $data = $this->validar($request);
+        $rubros = RubroProveedor::elegidos($empresaId, $data['rubros'] ?? []);
 
         $usuario = $request->user();
         $enlace = EnlaceProveedor::crear(
@@ -39,12 +41,13 @@ class EnlaceProveedorController extends Controller
             $data['nombre'] ?? null,
             $usuario instanceof CuentaEmpleado ? $usuario->id : null,
         );
-        $enlace->loadCount('proveedores')->load('creadoPor:id,email');
+        $enlace->rubros()->sync($rubros);
+        $enlace->loadCount('proveedores')->load(['creadoPor:id,email', 'rubros']);
 
         return response()->json(['data' => $this->paraLista($enlace)], 201);
     }
 
-    /** Cambia el nombre y/o lo activa o desactiva. */
+    /** Cambia el nombre, los rubros (valen para los que se registren desde ahora) y/o lo activa o desactiva. */
     public function actualizar(Request $request, int $id)
     {
         $enlace = $this->buscar($request, $id);
@@ -56,8 +59,11 @@ class EnlaceProveedorController extends Controller
         if (array_key_exists('activo', $data)) {
             $enlace->activo = $data['activo'];
         }
+        if (array_key_exists('rubros', $data)) {
+            $enlace->rubros()->sync(RubroProveedor::elegidos($enlace->empresa_id, $data['rubros'] ?? [], $enlace->rubros()->pluck('rubros_proveedor.id')->all()));
+        }
         $enlace->save();
-        $enlace->loadCount('proveedores')->load('creadoPor:id,email');
+        $enlace->loadCount('proveedores')->load(['creadoPor:id,email', 'rubros']);
 
         return response()->json(['data' => $this->paraLista($enlace)]);
     }
@@ -77,6 +83,8 @@ class EnlaceProveedorController extends Controller
         $data = $request->validate([
             'nombre' => ['nullable', 'string', 'max:100'],
             'activo' => [$parcial ? 'sometimes' : 'prohibited', 'boolean'],
+            'rubros' => ['sometimes', 'array', 'max:100'],
+            'rubros.*' => ['integer'],
         ], [], ['nombre' => 'nombre del link', 'activo' => 'estado']);
 
         if (array_key_exists('nombre', $data)) {
@@ -102,6 +110,7 @@ class EnlaceProveedorController extends Controller
             'nombre' => $e->nombre,
             'url' => rtrim(config('app.frontend_url'), '/').'/registro-proveedor/'.$e->token,
             'activo' => $e->activo,
+            'rubros' => $e->rubros->map->only(['id', 'nombre'])->values(),
             'proveedores_count' => $e->proveedores_count ?? 0,
             'creado_por' => $e->creadoPor?->email,
             'created_at' => $e->created_at?->toIso8601String(),

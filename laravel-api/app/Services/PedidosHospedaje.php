@@ -12,6 +12,7 @@ use App\Models\Proveedor;
 use App\Models\Proyecto;
 use App\Models\Requerimiento;
 use App\Models\ResponsableHospedaje;
+use App\Models\RubroProveedor;
 use App\Models\Trabajador;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -81,7 +82,7 @@ class PedidosHospedaje
         $lugares = self::lugares($c);
 
         return ['lugares' => $lugares->map(fn ($l) => ['proyecto_id' => $l->proyecto_id, 'proyecto' => "{$l->proyecto->codigo} — {$l->proyecto->nombre}", 'personas' => self::personal($l->proyecto)->values()])->values(),
-            'proveedores' => Proveedor::where('empresa_id', $c->empresa_id)->where('estado', 'aprobado')->orderBy('razon_social')->get(['id', 'codigo', 'ruc', 'razon_social'])->makeHidden(['password']),
+            'proveedores' => Proveedor::where('empresa_id', $c->empresa_id)->where('estado', 'aprobado')->deRubro(RubroProveedor::HOSPEDAJE)->orderBy('razon_social')->get(['id', 'codigo', 'ruc', 'razon_social'])->makeHidden(['password']),
             'fases' => FaseProyecto::where('empresa_id', $c->empresa_id)->where('activo', true)->orderBy('codigo')->get(['id', 'codigo', 'nombre']),
             'requerimientos' => self::requerimientos($c->empresa_id)->whereIn('proyecto_id', $lugares->pluck('proyecto_id'))->orderByDesc('id')->limit(200)->get()->map(fn (Requerimiento $r) => ['id' => $r->id, 'proyecto_id' => $r->proyecto_id, 'numero' => $r->numero])->values()];
     }
@@ -192,6 +193,9 @@ class PedidosHospedaje
             $prov = Proveedor::where('empresa_id', $empresa)->find($d['proveedor_id']);
             if ($prov === null || ($prov->estado !== 'aprobado' && $prov->id !== $p->proveedor_id)) {
                 self::error('proveedor_id', 'Elige un proveedor aprobado.');
+            }
+            if ($prov->id !== $p->proveedor_id && ! $prov->rubros()->where('clave', RubroProveedor::HOSPEDAJE)->exists()) {
+                self::error('proveedor_id', "{$prov->razon_social} no es proveedor de hospedaje. Logística lo marca en «Relación de proveedores».");
             }
             $fase = FaseProyecto::where('empresa_id', $empresa)->find($d['fase_proyecto_id']);
             if ($fase === null || (! $fase->activo && $fase->id !== $p->fase_proyecto_id)) {

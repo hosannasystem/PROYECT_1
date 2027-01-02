@@ -24,8 +24,8 @@ export function comentarRequerimiento(actor, id, texto) {
 }
 
 // Envío a proveedores (Bloque E1, solo Logística).
-export function proveedoresParaEnviar(buscar) {
-  return request({ url: '/empleado/requerimientos/proveedores', method: 'get', params: { buscar: buscar || undefined } })
+export function proveedoresParaEnviar(buscar, rubroId) {
+  return request({ url: '/empleado/requerimientos/proveedores', method: 'get', params: { buscar: buscar || undefined, rubro_id: rubroId || undefined } })
 }
 
 export function verEnvioRequerimiento(id) {

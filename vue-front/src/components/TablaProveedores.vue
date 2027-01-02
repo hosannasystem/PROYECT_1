@@ -1,8 +1,10 @@
 <script setup>
-import { ref, reactive, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Download, CircleCheck, CircleClose, RefreshLeft } from '@element-plus/icons-vue'
 import { listarProveedores, descargarExcelProveedores, cambiarEstadoProveedor } from '@/api/proveedores'
+import { guardarRubrosDeProveedor } from '@/api/rubrosProveedor'
+import ElegirRubros from '@/components/ElegirRubros.vue'
 import { descargarArchivo } from '@/utils/descargarArchivo'
 
 /**
@@ -29,7 +31,7 @@ const COLOR_ESTADO = { pendiente: 'warning', aprobado: 'success', inactivo: 'inf
 
 const filas = ref([])
 const meta = ref({ pagina: 1, por_pagina: 50, total: 0, ultima_pagina: 1, pendientes: 0 })
-const filtros = reactive({ buscar: '', estado: 'todos', page: 1, por_pagina: 50 })
+const filtros = reactive({ buscar: '', estado: 'todos', rubro_id: null, page: 1, por_pagina: 50 })
 const cargando = ref(false)
 const descargando = ref(false)
 const ocupado = ref(null)
@@ -37,6 +39,7 @@ let ultimaCarga = 0
 
 function parametros(conPagina = true) {
   const p = { estado: filtros.estado }
+  if (filtros.rubro_id !== null) p.rubro_id = filtros.rubro_id
   if (filtros.buscar.trim()) p.buscar = filtros.buscar.trim()
   if (conPagina) {
     p.page = filtros.page
@@ -57,6 +60,7 @@ async function cargar() {
     }
     filas.value = respuesta.data
     meta.value = respuesta.meta
+    rubros.value = respuesta.rubros
   } catch (e) {
     if (pedido !== ultimaCarga) return
     filas.value = []
@@ -74,7 +78,7 @@ watch(() => filtros.buscar, () => {
     cargar()
   }, 400)
 })
-watch(() => filtros.estado, () => {
+watch(() => [filtros.estado, filtros.rubro_id], () => {
   filtros.page = 1
   cargar()
 })
@@ -88,6 +92,24 @@ function cambiarTamano(n) {
   filtros.por_pagina = n
   filtros.page = 1
   cargar()
+}
+
+// ---------- A qué se dedica ----------
+const rubros = ref([])
+const eligiendo = ref(null) // { proveedor, aprobar }
+const dlgRubros = computed({ get: () => !!eligiendo.value, set: (v) => !v && (eligiendo.value = null) })
+async function guardarRubros(ids) {
+  const { proveedor, aprobar } = eligiendo.value
+  try {
+    const { data } = await guardarRubrosDeProveedor(proveedor.id, ids)
+    const i = filas.value.findIndex((f) => f.id === data.id)
+    if (i >= 0) filas.value[i] = data
+    if (aprobar) setTimeout(() => cambiarEstado(data, 'aprobado'))
+    else ElMessage.success('Tipo de proveedor guardado.')
+    return true
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.errors?.rubros?.[0] || e?.response?.data?.message || 'No se pudo guardar.')
+  }
 }
 
 const ACCIONES = {
@@ -109,6 +131,8 @@ const ACCIONES = {
 }
 
 async function cambiarEstado(proveedor, estado) {
+  // Se aprueba sabiendo a qué se dedica.
+  if (estado === 'aprobado' && !proveedor.rubros.length) return (eligiendo.value = { proveedor, aprobar: true })
   const accion = ACCIONES[estado]
   try {
     await ElMessageBox.confirm(accion.texto(proveedor), accion.titulo, {
@@ -177,6 +201,10 @@ onMounted(cargar)
       <el-select v-model="filtros.estado" class="filtro-estado">
         <el-option v-for="e in FILTRO_ESTADO" :key="e.valor" :label="e.texto" :value="e.valor" />
       </el-select>
+      <el-select v-model="filtros.rubro_id" clearable :value-on-clear="null" placeholder="Todos los rubros" class="!w-56" data-filtro-rubro>
+        <el-option v-for="r in rubros" :key="r.id" :label="r.nombre" :value="r.id" />
+        <el-option label="Sin rubro" :value="0" />
+      </el-select>
       <el-tag v-if="meta.pendientes" type="warning" effect="light" class="cursor-pointer" @click="filtros.estado = 'pendiente'">
         {{ meta.pendientes }} pendiente{{ meta.pendientes === 1 ? '' : 's' }} de aprobación
       </el-tag>
@@ -193,7 +221,7 @@ onMounted(cargar)
         border
         class="tabla-excel"
         :row-class-name="({ row }) => (row.estado === 'inactivo' ? 'fila-inactiva' : '')"
-        :empty-text="filtros.buscar || filtros.estado !== 'todos' ? 'Ningún proveedor coincide con la búsqueda.' : 'Todavía no hay proveedores. Se registran con el link que crea Logística.'"
+        :empty-text="filtros.buscar || filtros.estado !== 'todos' || filtros.rubro_id !== null ? 'Ningún proveedor coincide con la búsqueda.' : 'Todavía no hay proveedores. Se registran con el link que crea Logística.'"
       >
         <el-table-column type="expand" width="42">
           <template #default="{ row }">
@@ -273,6 +301,13 @@ onMounted(cargar)
         <el-table-column label="Código" prop="codigo" width="84" />
         <el-table-column label="RUC" prop="ruc" width="115" />
         <el-table-column label="Razón social" prop="razon_social" min-width="210" />
+        <el-table-column label="Rubros" min-width="215">
+          <template #default="{ row }">
+            <el-tag v-for="r in row.rubros" :key="r.id" size="small" class="mr-1">{{ r.nombre }}</el-tag>
+            <span v-if="!row.rubros.length" class="mr-1 text-xs text-amber-600">Sin rubro</span>
+            <el-button v-if="editable" link type="primary" size="small" :data-rubros-de="row.ruc" @click="eligiendo = { proveedor: row }">{{ row.rubros.length ? 'Cambiar' : 'Elegir' }}</el-button>
+          </template>
+        </el-table-column>
         <el-table-column label="Celular" prop="celular" width="105" />
         <el-table-column label="Correo" prop="correo" min-width="180" show-overflow-tooltip />
         <el-table-column label="Cuentas" width="80" align="center">
@@ -336,6 +371,7 @@ onMounted(cargar)
         @size-change="cambiarTamano"
       />
     </div>
+    <ElegirRubros v-if="editable" v-model="dlgRubros" :titulo="`Tipo de proveedor · ${eligiendo?.proveedor.razon_social || ''}`" :rubros="rubros" :elegidos="eligiendo?.proveedor.rubros" :boton="eligiendo?.aprobar ? 'Guardar y aprobar' : 'Guardar'" :guardar="guardarRubros" />
   </div>
 </template>
 

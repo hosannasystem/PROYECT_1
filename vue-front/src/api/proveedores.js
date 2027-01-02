@@ -6,7 +6,7 @@ import request from '@/utils/request'
 
 /**
  * Una página de la relación, con sus cuentas bancarias.
- * `filtros`: { buscar, estado (pendiente|aprobado|inactivo|todos), page, por_pagina }.
+ * `filtros`: { buscar, estado (pendiente|aprobado|inactivo|todos), rubro_id (0: sin rubro), page, por_pagina }.
  * → { data: [...], meta: { pagina, por_pagina, total, ultima_pagina, pendientes } }
  */
 export function listarProveedores(actor, filtros = {}) {
@@ -30,11 +30,12 @@ export function listarEnlacesProveedor() {
   return request({ url: '/empleado/enlaces-proveedor', method: 'get' })
 }
 
-export function crearEnlaceProveedor(nombre) {
-  return request({ url: '/empleado/enlaces-proveedor', method: 'post', data: { nombre: nombre || null } })
+/** rubros: [id] — lo que serán los que se registren con él. */
+export function crearEnlaceProveedor(nombre, rubros) {
+  return request({ url: '/empleado/enlaces-proveedor', method: 'post', data: { nombre: nombre || null, rubros } })
 }
 
-/** `datos`: { nombre?, activo? } */
+/** `datos`: { nombre?, activo?, rubros? } */
 export function actualizarEnlaceProveedor(id, datos) {
   return request({ url: `/empleado/enlaces-proveedor/${id}`, method: 'patch', data: datos })
 }

@@ -37,6 +37,8 @@ const dlgProv = ref(false)
 const paraItems = ref([]) // ids de los productos a los que se asigna
 const buscar = ref('')
 const proveedores = ref([])
+const rubros = ref([])
+const rubroId = ref(null)
 const buscando = ref(false)
 
 // Ventana «Avisar a los proveedores» (después de enviar)
@@ -74,11 +76,12 @@ const desdeAlmacen = (it) => router.push({ name: 'empleado-traslado-nuevo', quer
 function abrirProveedores(ids) {
   paraItems.value = ids
   buscar.value = ''
+  rubroId.value = null
   dlgProv.value = true
   cargarProveedores()
 }
 let espera = null
-watch(buscar, () => {
+watch([buscar, rubroId], () => {
   clearTimeout(espera)
   espera = setTimeout(cargarProveedores, 300)
 })
@@ -87,8 +90,10 @@ async function cargarProveedores() {
   const n = ++pedido
   buscando.value = true
   try {
-    const r = await proveedoresParaEnviar(buscar.value.trim())
-    if (n === pedido) proveedores.value = r.data
+    const r = await proveedoresParaEnviar(buscar.value.trim(), rubroId.value)
+    if (n !== pedido) return
+    proveedores.value = r.data
+    rubros.value = r.rubros
   } catch {
     if (n === pedido) ElMessage.error('No se pudo cargar la lista de proveedores.')
   } finally {
@@ -360,9 +365,10 @@ onMounted(cargar)
     <!-- Paso 3-4: seleccionar el proveedor -->
     <el-dialog v-model="dlgProv" width="640px" :title="paraItems.length === 1 ? 'Seleccionar proveedor' : `Seleccionar proveedor para ${paraItems.length} productos`">
       <el-input v-model="buscar" :prefix-icon="Search" clearable placeholder="Buscar por RUC, nombre o código (PRO001)" class="mb-2" data-buscar-ruc />
+      <el-select v-model="rubroId" clearable placeholder="Todos los rubros" class="mb-2 w-full" data-filtro-rubro><el-option v-for="r in rubros" :key="r.id" :label="r.nombre" :value="r.id" /></el-select>
       <el-table :data="proveedores" v-loading="buscando" border max-height="380" class="tabla-excel" empty-text="No hay proveedores aprobados con ese dato." @row-click="elegir">
         <el-table-column label="ITEM" type="index" width="60" align="center" />
-        <el-table-column label="NOMBRE O RAZÓN SOCIAL" prop="razon_social" min-width="220" />
+        <el-table-column label="NOMBRE O RAZÓN SOCIAL" min-width="220"><template #default="{ row }">{{ row.razon_social }}<div class="text-[11px] leading-tight text-gray-500">{{ row.rubros.map((r) => r.nombre).join(', ') }}</div></template></el-table-column>
         <el-table-column label="RUC" prop="ruc" width="125" />
         <el-table-column label="CÓDIGO" prop="codigo_texto" width="90" />
         <el-table-column width="85" align="center">
