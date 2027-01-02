@@ -92,7 +92,7 @@
                 @foreach ($g->partidas as $x)
                     <tr>
                         <td>{{ $n }}.{{ $loop->iteration }}</td>
-                        <td>{{ $x->nombre }}</td>
+                        <td>{{ $x->descripcion }}</td>
                         <td class="cen">{{ $x->unidad?->abreviatura }}</td>
                         <td class="der">{{ $x->cantidad === null ? '' : rtrim(rtrim(number_format($x->cantidad, 3), '0'), '.') }}</td>
                         <td class="der">{{ $x->precio === null ? '' : 'S/ '.number_format($x->precio, 2) }}</td>

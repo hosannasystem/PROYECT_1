@@ -61,7 +61,7 @@ class PresupuestosCorporativos
     /**
      * Crea uno o corrige un borrador. Con $cerrar queda guardado del todo.
      *
-     * @param  array<string, mixed>  $d  {codigo, nombre, grupos: [{id?, nombre, partidas: [{id?, nombre, unidad_medida_id, cantidad, precio}]}], version}
+     * @param  array<string, mixed>  $d  {codigo, nombre, grupos: [{id?, nombre, partidas: [{id?, nombre, tipo_personal?, unidad_medida_id, cantidad, precio}]}], version}
      */
     public static function guardar(CuentaEmpleado|User $actor, ?PresupuestoCorporativo $p, array $d, bool $cerrar): PresupuestoCorporativo
     {
@@ -211,7 +211,7 @@ class PresupuestosCorporativos
         }
         // Lo que ya se pidió se queda: se corrige, pero no se quita.
         $quitar = $hay->reject(fn ($x) => isset($quedan[$x->id]));
-        if ($usadas = PedidoCorporativo::usadas($quitar->modelKeys())->map(fn ($id) => $hay[$id]->nombre)->implode(', ')) {
+        if ($usadas = PedidoCorporativo::usadas($quitar->modelKeys())->map(fn ($id) => $hay[$id]->descripcion)->implode(', ')) {
             throw ValidationException::withMessages(['grupos' => ["No se puede quitar lo que ya tiene requerimientos: {$usadas}. Cancela y vuelve a editar."]]);
         }
         PresupuestoCorporativoPartida::whereKey($quitar->modelKeys())->delete();
@@ -221,6 +221,7 @@ class PresupuestosCorporativos
     private static function limpiar(int $empresaId, array $grupos, bool $cerrar): array
     {
         $unidades = UnidadMedida::where('empresa_id', $empresaId)->pluck('id')->flip();
+        $persona = UnidadMedida::where('empresa_id', $empresaId)->where('nombre', UnidadMedida::PERSONA)->value('id');
         $err = [];
         $filas = 0;
         $id = fn ($x) => is_numeric($x['id'] ?? null) ? (int) $x['id'] : null;
@@ -267,6 +268,14 @@ class PresupuestosCorporativos
                 }
                 $fila = ['id' => $id($x), 'nombre' => $nombre($x, $donde, 'Escribe la partida.'), 'unidad_medida_id' => $unidad,
                     'cantidad' => $numero($x, 'cantidad', 3, 999999, $donde, 'la cantidad'), 'precio' => $numero($x, 'precio', 2, 9999999.99, $donde, 'el precio')];
+                // Solo la mano de obra por persona lleva tipo.
+                $porPersona = $persona !== null && (int) $fila['unidad_medida_id'] === $persona && preg_match('/^MANO DE OBRA\b/u', $fila['nombre']);
+                $fila['tipo_personal'] = $porPersona ? ($x['tipo_personal'] ?? null ?: null) : null;
+                if ($porPersona && $fila['tipo_personal'] === null) {
+                    $cerrar && $err["$donde.tipo_personal"] = ['Falta el tipo.'];
+                } elseif ($porPersona && ! in_array($fila['tipo_personal'], PresupuestoCorporativoPartida::TIPOS, true)) {
+                    $err["$donde.tipo_personal"] = ['Elige el tipo de la lista.'];
+                }
                 $partidas[] = $fila + ['total' => self::multiplicar($fila['cantidad'], $fila['precio'])];
                 if (end($partidas)['total'] === 0.0 && $fila['cantidad'] && $fila['precio']) {
                     $err["$donde.precio"] = ['El precio total sale S/ 0.00. Revisa la cantidad y el precio.'];

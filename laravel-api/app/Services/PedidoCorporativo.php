@@ -31,7 +31,7 @@ class PedidoCorporativo
         $pedidos = self::pedidos($partidas->pluck('id'));
 
         return $partidas->sortBy(fn ($p) => [-$p->presupuesto_corporativo_id, $p->grupo->orden, $p->orden])->values()->map(fn (PresupuestoCorporativoPartida $p) => [
-            'id' => $p->id, 'item' => $p->item, 'descripcion' => $p->nombre, 'grupo' => $p->grupo->nombre,
+            'id' => $p->id, 'item' => $p->item, 'descripcion' => $p->descripcion, 'grupo' => $p->grupo->nombre,
             'codigo' => $p->presupuesto->codigo, 'presupuesto' => $p->presupuesto->nombre,
             'cantidad' => $p->cantidad, 'unidad' => $p->unidad?->abreviatura, 'unidad_medida_id' => $p->unidad_medida_id,
             'pedido' => (float) ($pedidos[$p->id.'|'.$p->unidad_medida_id] ?? 0),

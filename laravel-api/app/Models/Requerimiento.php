@@ -313,7 +313,7 @@ class Requerimiento extends Model
             'items.centroAdicional:id,item,descripcion,presupuesto_id',
             'items.centroAdicional.presupuesto:id,proyecto_id',
             'items.centroAdicional.presupuesto.proyecto:id,codigo',
-            'items.partidaCorporativa:id,orden,nombre,grupo_id,presupuesto_corporativo_id',
+            'items.partidaCorporativa:id,orden,nombre,tipo_personal,grupo_id,presupuesto_corporativo_id',
             'items.partidaCorporativa.grupo:id,orden,nombre',
             'items.partidaCorporativa.presupuesto:id,codigo,nombre,estado',
             'aprobaciones.area:id,nombre',

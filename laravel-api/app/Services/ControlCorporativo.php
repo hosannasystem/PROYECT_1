@@ -29,7 +29,7 @@ class ControlCorporativo
             $partidas = $g->partidas->values()->map(function ($x, $j) use ($compras, $i) {
                 $suyas = $compras->get($x->id, collect());
 
-                return ['id' => $x->id, 'item' => ($i + 1).'.'.($j + 1), 'nombre' => $x->nombre, 'unidad' => $x->unidad?->abreviatura, 'cantidad' => $x->cantidad]
+                return ['id' => $x->id, 'item' => ($i + 1).'.'.($j + 1), 'nombre' => $x->descripcion, 'unidad' => $x->unidad?->abreviatura, 'cantidad' => $x->cantidad]
                     + self::saldo($x->total, $suyas) + ['compras' => $suyas->values()];
             });
 
@@ -73,7 +73,7 @@ class ControlCorporativo
                 $gastado = self::suma($otras->where('gastado', true));
                 $esta = $suyas->contains('monto', null) ? null : self::suma($suyas);
 
-                return ['partida_id' => $x->id, 'codigo' => $x->presupuesto->codigo, 'item' => $x->item, 'nombre' => $x->nombre, 'presupuestado' => $x->total, 'gastado' => $gastado,
+                return ['partida_id' => $x->id, 'codigo' => $x->presupuesto->codigo, 'item' => $x->item, 'nombre' => $x->descripcion, 'presupuestado' => $x->total, 'gastado' => $gastado,
                     'orden' => $esta, 'pasa' => $esta === null ? null : round($gastado + $esta - $x->total, 2)];
             })->filter(fn ($x) => $x['pasa'] === null || $x['pasa'] > 0)->values()->all();
     }

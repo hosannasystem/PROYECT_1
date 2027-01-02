@@ -144,7 +144,7 @@ class RequerimientoItem extends Model
             $lineas[] = implode(' · ', array_filter(["Centro {$c->item} {$c->descripcion}", $deProyecto ? null : $c->presupuesto?->proyecto?->codigo]));
         }
         if ($x = $this->partidaCorporativa) {
-            $lineas[] = "Presupuesto {$x->presupuesto->codigo} · {$x->item} {$x->nombre}";
+            $lineas[] = "Presupuesto {$x->presupuesto->codigo} · {$x->item} {$x->descripcion}";
         }
 
         return $lineas;

@@ -11,6 +11,11 @@ class PresupuestoCorporativoPartida extends Model
 {
     protected $table = 'presupuesto_corporativo_partidas';
 
+    /** La mano de obra por persona dice de qué tipo es. */
+    public const TIPOS = ['MAESTRO', 'OFICIAL', 'PEÓN'];
+
+    protected $appends = ['descripcion'];
+
     /** Todo lo limpia App\Services\PresupuestosCorporativos antes de guardar. */
     protected $guarded = ['id'];
 
@@ -32,6 +37,12 @@ class PresupuestoCorporativoPartida extends Model
     public function presupuesto(): BelongsTo
     {
         return $this->belongsTo(PresupuestoCorporativo::class, 'presupuesto_corporativo_id');
+    }
+
+    /** «MANO DE OBRA - OFICIAL»: el nombre con su tipo, si lleva. */
+    public function getDescripcionAttribute(): string
+    {
+        return $this->nombre.($this->tipo_personal ? ' - '.$this->tipo_personal : '');
     }
 
     /** «1.2»: el orden de su grupo y el suyo. */
